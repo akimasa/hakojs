@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import coms from "../core/coms";
 import Hakojima from "../core/Hakojima";
+import { createNewIsland } from "../core/islandActions";
+import { getIsland } from "../core/queries";
 import settings from "../core/settings";
+import { turnMain } from "../core/turn/engine";
 import { createApp } from "./app";
 import { openNodeRepository } from "./db/node-driver";
 import type { GameRepository } from "./db/repository";
@@ -121,7 +124,7 @@ describe("Hono API routes", () => {
 
     const restored = new Hakojima();
     repo.loadInto(restored);
-    expect(restored.getIsland(created.id)?.commands[0]).toEqual(
+    expect(getIsland(restored, created.id)?.commands[0]).toEqual(
       nextCommands[0],
     );
 
@@ -140,12 +143,12 @@ describe("Hono API routes", () => {
 
   it("filters secret logs from public endpoints and exposes them only to authenticated owner", async () => {
     const { app, hako } = setupServer();
-    const id = (await hako.newIslandMain({
+    const id = (await createNewIsland(hako, {
       name: "SecretIsl",
       password: "pw",
       password2: "pw",
     })) as number;
-    const isl = hako.getIsland(id);
+    const isl = getIsland(hako, id);
     expect(isl).toBeDefined();
     if (!isl) return;
     isl.lands[5][5] = { kind: 2, value: 0 };
@@ -156,7 +159,7 @@ describe("Hono API routes", () => {
       y: 5,
       arg: 0,
     };
-    hako.turnMain();
+    turnMain(hako);
 
     const logsRes = await app.request("/api/logs");
     const pubLogs = (await logsRes.json()) as Array<{
@@ -187,7 +190,7 @@ describe("Hono API routes", () => {
 
   it("supports comment, change info, BBS, history, auto-turn, and maintenance routes", async () => {
     const { app, hako } = setupServer();
-    const id = (await hako.newIslandMain({
+    const id = (await createNewIsland(hako, {
       name: "OwnerIsl",
       password: "pw1",
       password2: "pw1",
@@ -222,7 +225,7 @@ describe("Hono API routes", () => {
       }),
     });
     expect(changeRes.status).toBe(200);
-    expect(hako.getIsland(id)?.name).toBe("RenamedIsl");
+    expect(getIsland(hako, id)?.name).toBe("RenamedIsl");
 
     // BBS post & delete
     const bbsRes = await app.request(`/api/island/${id}/bbs`, {
