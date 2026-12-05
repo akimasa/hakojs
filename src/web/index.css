@@ -1,21 +1,190 @@
 @import "tailwindcss";
 
-.hako-log .name {
-  color: #38bdf8;
-  font-weight: 600;
+@layer base {
+  body {
+    background-color: #eeffff;
+    color: #000000;
+    margin: 8px;
+    font-family:
+      "MS PGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    line-height: 1.4;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+    font-weight: bold;
+    margin: 0.67em 0;
+  }
+
+  a {
+    color: #0000ee;
+    text-decoration: underline;
+  }
+
+  a:visited {
+    color: #551a8b;
+  }
+
+  hr {
+    border: 0;
+    border-top: 1px solid #99bbbb;
+    margin: 0.75em 0;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  select {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #767676;
+    border-radius: 2px;
+    padding: 2px 4px;
+    font-size: 0.9rem;
+  }
+
+  input[type="submit"],
+  button.classic-btn {
+    background-color: #efefef;
+    color: #000000;
+    border: 1px solid #767676;
+    border-radius: 3px;
+    padding: 2px 8px;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  input[type="submit"]:hover,
+  button.classic-btn:hover {
+    background-color: #e2e2e2;
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: 2px;
+  }
+
+  th,
+  td {
+    border: 1px solid #88aaaa;
+    padding: 3px 6px;
+  }
 }
 
-.hako-log .command {
-  color: #34d399;
-  font-weight: 600;
+.island-map img {
+  vertical-align: bottom;
 }
 
-.hako-log .point {
-  color: #fbbf24;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.name {
+  color: #a06040;
+  font-weight: bold;
 }
 
-.hako-log .disaster {
-  color: #fb7185;
-  font-weight: 700;
+.command {
+  color: #008000;
+  font-weight: bold;
+}
+
+.point {
+  color: #0000cc;
+}
+
+.disaster {
+  color: #cc0000;
+  font-weight: bold;
+}
+
+.input div {
+  font-weight: bold;
+}
+
+.login,
+.login .main {
+  margin: auto;
+  width: 90%;
+}
+
+.login .main {
+  display: table;
+}
+
+.login .main + div {
+  width: 100%;
+  margin: auto;
+}
+
+.login .main .input {
+  text-align: center;
+  padding: 6px;
+}
+
+.login .main > div {
+  display: table-cell;
+  vertical-align: top;
+  background-color: #ccffcc;
+  padding: 4px;
+}
+
+.header {
+  text-align: center;
+  font-size: 200%;
+  font-weight: bold;
+}
+
+.commands .selected {
+  background-color: #ffffaa;
+}
+
+.commands {
+  background-color: #ccffcc;
+  padding: 4px 6px;
+}
+
+.commands .command {
+  display: block;
+  color: #0000ee;
+  font-weight: normal;
+  text-decoration: none;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+.commands .command:hover {
+  text-decoration: underline;
+}
+
+.login .main > div.commands.dirty,
+.commands.dirty {
+  background-color: #ffffff;
+}
+
+.sent {
+  color: #00f;
+}
+
+.notsent {
+  color: #f00;
+}
+
+.home table th,
+.home table .rank,
+.island-header table th {
+  background-color: #ccffcc;
+}
+
+.home table td,
+.island-header table td {
+  background-color: #ccffff;
+}
+
+.err {
+  color: #c00;
+}
+
+.big {
+  font-size: 150%;
+  font-weight: bold;
+}
+
+.center {
+  text-align: center;
 }

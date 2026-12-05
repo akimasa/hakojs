@@ -21,14 +21,14 @@ export function getLandMeta(
         image: "/img/land14.gif",
         alt: "海（浅瀬）",
         symbol: "浅",
-        tileClass: "bg-cyan-700/80 text-cyan-100 border-cyan-500/40",
+        tileClass: "bg-[#66cccc] text-[#004466] border-[#44aaaa]",
       };
     }
     return {
       image: "/img/land0.gif",
       alt: "海",
       symbol: "海",
-      tileClass: "bg-sky-950/90 text-sky-400/70 border-sky-800/40",
+      tileClass: "bg-[#3399cc] text-[#cceeff] border-[#2288bb]",
     };
   }
 
@@ -37,7 +37,7 @@ export function getLandMeta(
       image: value === 1 ? "/img/land13.gif" : "/img/land1.gif",
       alt: "荒地",
       symbol: "荒",
-      tileClass: "bg-stone-700/80 text-stone-200 border-stone-500/40",
+      tileClass: "bg-[#d2b48c] text-[#553311] border-[#b09068]",
     };
   }
 
@@ -46,7 +46,7 @@ export function getLandMeta(
       image: "/img/land2.gif",
       alt: "平地",
       symbol: "平",
-      tileClass: "bg-lime-700/70 text-lime-100 border-lime-500/40",
+      tileClass: "bg-[#99ee99] text-[#115511] border-[#77cc77]",
     };
   }
 
@@ -55,7 +55,7 @@ export function getLandMeta(
       image: "/img/land6.gif",
       alt: value > 0 ? `森(${value}${settings.unitTree})` : "森",
       symbol: "森",
-      tileClass: "bg-emerald-800/90 text-emerald-100 border-emerald-500/50",
+      tileClass: "bg-[#339933] text-[#ffffff] border-[#227722]",
     };
   }
 
@@ -73,16 +73,16 @@ export function getLandMeta(
       image,
       alt: `${label}(${value}${settings.unitPop})`,
       symbol: label[0],
-      tileClass: "bg-amber-600/80 text-amber-50 border-amber-400/50",
+      tileClass: "bg-[#ffcc66] text-[#663300] border-[#ddaa44]",
     };
   }
 
   if (kind === Lands.Base) {
     return {
       image: "/img/land9.gif",
-      alt: `ミサイル基地 (レベル/経験値 ${value})`,
+      alt: `ミサイル基地 (レベル /経験値 ${value})`,
       symbol: "基",
-      tileClass: "bg-rose-800/85 text-rose-100 border-rose-500/50",
+      tileClass: "bg-[#dd6666] text-[#ffffff] border-[#bb4444]",
     };
   }
 
@@ -92,14 +92,14 @@ export function getLandMeta(
         image: "/img/land15.gif",
         alt: `山(採掘場${value}0${settings.unitPop}規模)`,
         symbol: "鉱",
-        tileClass: "bg-zinc-600/90 text-amber-200 border-amber-400/40",
+        tileClass: "bg-[#998877] text-[#ffffcc] border-[#776655]",
       };
     }
     return {
       image: "/img/land11.gif",
       alt: "山",
       symbol: "山",
-      tileClass: "bg-zinc-700/90 text-zinc-200 border-zinc-500/40",
+      tileClass: "bg-[#888888] text-[#ffffff] border-[#666666]",
     };
   }
 
@@ -108,7 +108,7 @@ export function getLandMeta(
       image: "/img/land7.gif",
       alt: `農場(${value}0${settings.unitPop}規模)`,
       symbol: "農",
-      tileClass: "bg-green-600/80 text-green-50 border-green-400/50",
+      tileClass: "bg-[#aadd55] text-[#224400] border-[#88bb33]",
     };
   }
 
@@ -117,16 +117,16 @@ export function getLandMeta(
       image: "/img/land8.gif",
       alt: `工場(${value}0${settings.unitPop}規模)`,
       symbol: "工",
-      tileClass: "bg-slate-600/90 text-slate-100 border-slate-400/50",
+      tileClass: "bg-[#bbbbcc] text-[#222233] border-[#9999aa]",
     };
   }
 
   if (kind === Lands.Sbase) {
     return {
       image: "/img/land12.gif",
-      alt: `海底基地 (レベル/経験値 ${value})`,
+      alt: `海底基地 (レベル /経験値 ${value})`,
       symbol: "潜",
-      tileClass: "bg-indigo-900/90 text-indigo-100 border-indigo-400/50",
+      tileClass: "bg-[#336699] text-[#ffffff] border-[#224477]",
     };
   }
 
@@ -135,7 +135,7 @@ export function getLandMeta(
       image: "/img/land10.gif",
       alt: kind === Lands.Defence ? "防衛施設" : "ハリボテ",
       symbol: kind === Lands.Defence ? "防" : "張",
-      tileClass: "bg-teal-700/85 text-teal-100 border-teal-400/50",
+      tileClass: "bg-[#66bb99] text-[#003322] border-[#449977]",
     };
   }
 
@@ -144,7 +144,7 @@ export function getLandMeta(
       image: "/img/land16.gif",
       alt: "海底油田",
       symbol: "油",
-      tileClass: "bg-yellow-800/85 text-yellow-200 border-yellow-500/50",
+      tileClass: "bg-[#444466] text-[#ffcc44] border-[#222244]",
     };
   }
 
@@ -153,7 +153,7 @@ export function getLandMeta(
       image: `/img/${settings.monumentImage[value] ?? "monument0.gif"}`,
       alt: settings.monumentName[value] ?? "記念碑",
       symbol: "碑",
-      tileClass: "bg-purple-700/85 text-purple-100 border-purple-400/50",
+      tileClass: "bg-[#cc99ee] text-[#330055] border-[#aa77cc]",
     };
   }
 
@@ -171,7 +171,7 @@ export function getLandMeta(
       image: `/img/${imgFile}`,
       alt: settings.monsterName[monsterKind] ?? "怪獣",
       symbol: "獣",
-      tileClass: "bg-red-700/90 text-red-100 border-red-400/60",
+      tileClass: "bg-[#cc2222] text-[#ffffff] border-[#991111]",
     };
   }
 
@@ -179,6 +179,6 @@ export function getLandMeta(
     image: "/img/land0.gif",
     alt: String(kind),
     symbol: "?",
-    tileClass: "bg-slate-800 text-slate-300 border-slate-600",
+    tileClass: "bg-[#cccccc] text-[#333333] border-[#999999]",
   };
 }

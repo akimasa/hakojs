@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import {
@@ -47,50 +47,16 @@ export function IslandPage() {
   }, [id]);
 
   if (error) {
-    return (
-      <div className="space-y-4">
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 p-4 text-sm text-rose-200">
-          {error}
-        </div>
-        <Link
-          to="/"
-          className="inline-block text-sm text-sky-400 hover:underline"
-        >
-          ← トップへ戻る
-        </Link>
-      </div>
-    );
+    return <p className="err big">{error}</p>;
   }
 
   if (!data || !settings) {
-    return (
-      <div className="py-12 text-center text-slate-400">
-        島の情報を読み込み中...
-      </div>
-    );
+    return <div>読み込み中...</div>;
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs text-slate-400">
-            ターン {data.turn} — 観光モード
-          </p>
-          <h1 className="text-2xl font-bold text-white">
-            {data.island.name}島
-          </h1>
-        </div>
-        <Link
-          to="/"
-          className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3.5 py-2 text-sm text-slate-200 transition"
-        >
-          ← トップへ戻る
-        </Link>
-      </div>
-
+    <div>
       <IslandHeader island={data.island} settings={settings} />
-
       <IslandMap
         lands={data.island.lands}
         settings={settings}

@@ -24,7 +24,7 @@ function formatRemainingTime(nextTimeMs: number): string {
   remaining -= hours * 3600;
   const minutes = Math.floor(remaining / 60);
   const seconds = remaining - minutes * 60;
-  return `残り ${days}日${hours}時間${minutes}分${seconds}秒`;
+  return `(残り ${days}日${hours}時間${minutes}分${seconds}秒)`;
 }
 
 function renderLogHtml(html: string): ReactNode {
@@ -39,15 +39,17 @@ function renderLogHtml(html: string): ReactNode {
     const idx = match.index ?? 0;
     if (idx > lastIndex) {
       const text = html.slice(lastIndex, idx);
+      const className = currentClass ?? undefined;
       nodes.push(
-        <span
-          key={`t-${keyCounter++}`}
-          className={[currentClass, isBold ? "font-bold text-slate-100" : ""]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {text}
-        </span>,
+        isBold ? (
+          <b key={`t-${keyCounter++}`} className={className}>
+            {text}
+          </b>
+        ) : (
+          <span key={`t-${keyCounter++}`} className={className}>
+            {text}
+          </span>
+        ),
       );
     }
 
@@ -194,11 +196,7 @@ export function HomePage() {
   }
 
   if (!summary) {
-    return (
-      <div className="py-12 text-center text-slate-400">
-        {errorMsg ?? "諸島データを読み込み中..."}
-      </div>
-    );
+    return <div>{errorMsg ?? "読み込み中..."}</div>;
   }
 
   const nextTime = new Date(
@@ -206,287 +204,186 @@ export function HomePage() {
   );
 
   return (
-    <div className="space-y-8">
-      {errorMsg && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">
-          {errorMsg}
-        </div>
+    <div className="home">
+      {errorMsg && <p className="err">{errorMsg}</p>}
+
+      {summary.settings.debug > 0 && (
+        <button
+          type="button"
+          className="classic-btn"
+          onClick={handleAdvanceTurn}
+          disabled={advancingTurn}
+        >
+          {advancingTurn ? "進行中..." : "ターンを進める"}
+        </button>
       )}
 
-      {/* ターンステータス */}
-      <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-900/60 p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-300">
-              現在のターン
-            </div>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
-              ターン {summary.islandTurn}
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              次回の更新時間: {nextTime.toLocaleString("ja-JP")}
-              <span className="ml-2 font-mono text-amber-300">
-                ({remainingText})
-              </span>
-            </p>
-          </div>
+      <h1>ターン{summary.islandTurn}</h1>
+      <div className="nexttime">
+        <span>次回の更新時間：{nextTime.toLocaleString()}</span>{" "}
+        <span id="remainingtime">{remainingText}</span>
+      </div>
 
-          {summary.settings.debug > 0 && (
-            <button
-              type="button"
-              onClick={handleAdvanceTurn}
-              disabled={advancingTurn}
-              className="rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 px-4 py-2.5 text-sm font-semibold text-amber-200 transition cursor-pointer disabled:opacity-50"
-            >
-              {advancingTurn ? "進行中..." : "ターンを進める (Debug)"}
-            </button>
+      <hr />
+
+      <h1>自分の島へ</h1>
+      <form onSubmit={handleOwnerSubmit}>
+        <div>あなたの島の名前は？</div>
+        <select
+          value={selectedIslandId}
+          onChange={(e) => setSelectedIslandId(e.target.value)}
+          disabled={summary.islands.length === 0}
+        >
+          {summary.islands.length === 0 ? (
+            <option value="">登録されている島がありません</option>
+          ) : (
+            summary.islands.map((island) => (
+              <option key={island.id} value={String(island.id)}>
+                {island.name}島
+              </option>
+            ))
           )}
-        </div>
-      </section>
+        </select>
 
-      {/* ログイン & 新規島発見 */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <form
-          onSubmit={handleOwnerSubmit}
-          className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4"
-        >
-          <h2 className="text-lg font-bold text-white">自分の島へ</h2>
-          <div>
-            <label
-              htmlFor="owner-island"
-              className="block text-xs font-medium text-slate-400 mb-1"
-            >
-              あなたの島の名前は？
-            </label>
-            <select
-              id="owner-island"
-              value={selectedIslandId}
-              onChange={(e) => setSelectedIslandId(e.target.value)}
-              disabled={summary.islands.length === 0}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {summary.islands.length === 0 ? (
-                <option value="">登録されている島がありません</option>
-              ) : (
-                summary.islands.map((island) => (
-                  <option key={island.id} value={String(island.id)}>
-                    {island.name}島
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-          <div>
-            <label
-              htmlFor="owner-password"
-              className="block text-xs font-medium text-slate-400 mb-1"
-            >
-              パスワード
-            </label>
-            <input
-              id="owner-password"
-              type="password"
-              value={loginPassword}
-              onChange={(e) => setLoginPassword(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              placeholder="パスワードを入力"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={!selectedIslandId}
-            className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            開発しに行く
-          </button>
-        </form>
+        <div>パスワードをどうぞ！！</div>
+        <input
+          type="password"
+          value={loginPassword}
+          onChange={(e) => setLoginPassword(e.target.value)}
+        />
+        <br />
+        <input
+          type="submit"
+          value="開発しに行く"
+          disabled={!selectedIslandId}
+        />
+      </form>
 
-        <form
-          onSubmit={handleNewIslandSubmit}
-          className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4"
-        >
-          <h2 className="text-lg font-bold text-white">新しい島を探す</h2>
-          <div>
-            <label
-              htmlFor="new-name"
-              className="block text-xs font-medium text-slate-400 mb-1"
-            >
-              どんな名前をつける予定？
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="new-name"
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                placeholder="例: ひょうたん"
-              />
-              <span className="text-sm font-semibold text-slate-300">島</span>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="new-pass"
-                className="block text-xs font-medium text-slate-400 mb-1"
-              >
-                パスワード
-              </label>
-              <input
-                id="new-pass"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="new-pass2"
-                className="block text-xs font-medium text-slate-400 mb-1"
-              >
-                パスワード (確認)
-              </label>
-              <input
-                id="new-pass2"
-                type="password"
-                value={newPassword2}
-                onChange={(e) => setNewPassword2(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={submittingNew}
-            className="w-full rounded-xl bg-sky-600 hover:bg-sky-500 px-4 py-2.5 text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50"
-          >
-            {submittingNew ? "探索中..." : "探しに行く"}
-          </button>
-        </form>
-      </section>
+      <hr />
 
-      {/* 諸島の状況 */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-bold text-white">諸島の状況</h2>
-            <p className="text-xs text-slate-400">
-              島の名前をクリックすると観光することができます。
-            </p>
-          </div>
-          <span className="text-xs text-slate-400 font-mono">
-            {summary.islands.length} / {summary.settings.maxIsland} 島
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-950/70 text-xs uppercase text-slate-400">
-              <tr>
-                <th className="px-4 py-3">順位</th>
-                <th className="px-4 py-3">島</th>
-                <th className="px-4 py-3">人口</th>
-                <th className="px-4 py-3">面積</th>
-                <th className="px-4 py-3">資金</th>
-                <th className="px-4 py-3">食料</th>
-                <th className="px-4 py-3">農場規模</th>
-                <th className="px-4 py-3">工場規模</th>
-                <th className="px-4 py-3">採掘場規模</th>
+      <h1>諸島の状況</h1>
+      <p>
+        島の名前をクリックすると、<b>観光</b>することができます。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>順位</th>
+            <th>島</th>
+            <th>人口</th>
+            <th>面積</th>
+            <th>資金</th>
+            <th>食料</th>
+            <th>農場規模</th>
+            <th>工場規模</th>
+            <th>採掘場規模</th>
+          </tr>
+        </thead>
+        <tbody>
+          {summary.islands.map((island, idx) => {
+            const scale = formatIslandScale(island, summary.settings);
+            return (
+              <tr key={island.id}>
+                <td className="rank">{idx + 1}</td>
+                <td>
+                  <Link to={`/island/${island.id}`}>{island.name}</Link>
+                  {island.absent > 0 && `(${island.absent})`}
+                </td>
+                <td>
+                  {island.pop}
+                  {summary.settings.unitPop}
+                </td>
+                <td>
+                  {island.area}
+                  {summary.settings.unitArea}
+                </td>
+                <td>
+                  {island.money}
+                  {summary.settings.unitMoney}
+                </td>
+                <td>
+                  {island.food}
+                  {summary.settings.unitFood}
+                </td>
+                <td>{scale.farm}</td>
+                <td>{scale.factory}</td>
+                <td>{scale.mountain}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {summary.islands.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-4 py-8 text-center text-slate-500"
-                  >
-                    まだ島がありません。「新しい島を探す」から最初の島を作成してください。
-                  </td>
-                </tr>
-              ) : (
-                summary.islands.map((island, idx) => {
-                  const scale = formatIslandScale(island, summary.settings);
-                  return (
-                    <tr
-                      key={island.id}
-                      className="hover:bg-slate-800/40 transition"
-                    >
-                      <td className="px-4 py-3 font-mono text-slate-400">
-                        {idx + 1}
-                      </td>
-                      <td className="px-4 py-3 font-medium">
-                        <Link
-                          to={`/island/${island.id}`}
-                          className="text-sky-400 hover:text-sky-300 hover:underline"
-                        >
-                          {island.name}島
-                        </Link>
-                        {island.absent > 0 && (
-                          <span className="ml-1.5 text-xs text-amber-400/90">
-                            ({island.absent})
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 tabular-nums">
-                        {island.pop}
-                        {summary.settings.unitPop}
-                      </td>
-                      <td className="px-4 py-3 tabular-nums">
-                        {island.area}
-                        {summary.settings.unitArea}
-                      </td>
-                      <td className="px-4 py-3 tabular-nums">
-                        {island.money}
-                        {summary.settings.unitMoney}
-                      </td>
-                      <td className="px-4 py-3 tabular-nums">
-                        {island.food}
-                        {summary.settings.unitFood}
-                      </td>
-                      <td className="px-4 py-3 text-slate-300">{scale.farm}</td>
-                      <td className="px-4 py-3 text-slate-300">
-                        {scale.factory}
-                      </td>
-                      <td className="px-4 py-3 text-slate-300">
-                        {scale.mountain}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            );
+          })}
+        </tbody>
+      </table>
 
-      {/* 最近の出来事 */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-3">
-        <h2 className="text-lg font-bold text-white">最近の出来事</h2>
-        {logs.length === 0 ? (
-          <p className="text-sm text-slate-500">まだ出来事はありません。</p>
-        ) : (
-          <ul className="space-y-2 text-sm text-slate-300 hako-log">
-            {logs
-              .filter((item) => !item.secret)
-              .slice()
-              .reverse()
-              .map((item, idx) => (
-                <li
-                  key={`${item.turn}-${item.id}-${idx}`}
-                  className="rounded-lg bg-slate-950/60 border border-slate-800/70 px-3.5 py-2 leading-relaxed"
-                >
-                  <span className="mr-2 font-mono text-xs text-slate-500">
-                    [T{item.turn}]
-                  </span>
-                  {renderLogHtml(item.log)}
-                </li>
-              ))}
-          </ul>
-        )}
-      </section>
+      <hr />
+
+      <h1>新しい島を探す</h1>
+      <form onSubmit={handleNewIslandSubmit}>
+        <div>どんな名前をつける予定？</div>
+        <input
+          type="text"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+        />
+        島<div>パスワードは？</div>
+        <input
+          type="password"
+          name="password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+        />
+        <div>念のためパスワードをもう一回</div>
+        <input
+          type="password"
+          name="password2"
+          value={newPassword2}
+          onChange={(e) => setNewPassword2(e.target.value)}
+        />
+        <br />
+        <input type="submit" value="探しに行く" disabled={submittingNew} />
+      </form>
+
+      <hr />
+
+      <h1>島の名前とパスワードの変更</h1>
+      <p>
+        (注意)名前の変更には
+        {summary.settings.costChangeName}
+        {summary.settings.unitMoney}かかります。
+      </p>
+      <form onSubmit={(e) => e.preventDefault()}>
+        <div>どの島ですか？</div>
+        <select name="islandid">
+          {summary.islands.map((island) => (
+            <option key={island.id} value={island.id}>
+              {island.name}島
+            </option>
+          ))}
+        </select>
+        <div>どんな名前に変えますか？(変更する場合のみ)</div>
+        <input type="text" name="islandname" />島<div>パスワードは？(必須)</div>
+        <input type="password" name="oldpass" />
+        <div>新しいパスワードは？(変更する時のみ)</div>
+        <input type="password" name="password" />
+        <div>念のためパスワードをもう一回(変更する時のみ)</div>
+        <input type="password" name="password2" />
+        <br />
+        <input type="submit" value="変更する" name="ChangeInfoButton" />
+      </form>
+
+      <hr />
+
+      <h1>最近の出来事</h1>
+      <div>
+        {logs
+          .filter((item) => !item.secret)
+          .slice()
+          .reverse()
+          .map((item, idx) => (
+            <div key={`${item.turn}-${item.id}-${idx}`}>
+              {renderLogHtml(item.log)}
+            </div>
+          ))}
+      </div>
     </div>
   );
 }
