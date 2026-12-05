@@ -1,5 +1,5 @@
 import { hc, type InferResponseType } from "hono/client";
-import type { AppType } from "../../server/app";
+import type { AppType } from "../../server/api";
 
 export const apiClient = hc<AppType>("/");
 

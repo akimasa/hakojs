@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": [
+    "src/core/**/*.ts",
+    "src/server/api.ts",
+    "src/server/db/driver.ts",
+    "src/server/db/schema.ts",
+    "src/server/db/repository.ts",
+    "src/server/db/do-driver.ts",
+    "src/server/worker.ts"
+  ],
+  "exclude": ["src/**/*.test.ts"]
+}

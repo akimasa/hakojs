@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  publicDir: "static",
   build: {
     outDir: "dist/web",
     emptyOutDir: true,
@@ -11,10 +12,6 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:3000",
-        changeOrigin: true,
-      },
-      "/img": {
         target: "http://127.0.0.1:3000",
         changeOrigin: true,
       },

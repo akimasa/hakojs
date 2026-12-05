@@ -18,5 +18,6 @@
     "vite.config.ts",
     "vitest.config.ts",
     "tsup.config.ts"
-  ]
+  ],
+  "exclude": ["src/server/worker.ts", "src/server/db/do-driver.ts"]
 }

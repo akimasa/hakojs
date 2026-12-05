@@ -3,14 +3,15 @@ import coms from "../core/coms";
 import Hakojima from "../core/Hakojima";
 import settings from "../core/settings";
 import { createApp } from "./app";
-import { GameRepository } from "./db/repository";
+import { openNodeRepository } from "./db/node-driver";
+import type { GameRepository } from "./db/repository";
 
 describe("Hono API routes", () => {
   const repos: GameRepository[] = [];
   const origDebug = settings.debug;
 
   function setupServer() {
-    const repo = GameRepository.open(":memory:");
+    const repo = openNodeRepository(":memory:");
     repos.push(repo);
     const hako = new Hakojima();
     repo.saveAll(hako);
@@ -139,11 +140,11 @@ describe("Hono API routes", () => {
 
   it("filters secret logs from public endpoints and exposes them only to authenticated owner", async () => {
     const { app, hako } = setupServer();
-    const id = hako.newIslandMain({
+    const id = (await hako.newIslandMain({
       name: "SecretIsl",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
     const isl = hako.getIsland(id);
     expect(isl).toBeDefined();
     if (!isl) return;
@@ -186,11 +187,11 @@ describe("Hono API routes", () => {
 
   it("supports comment, change info, BBS, history, auto-turn, and maintenance routes", async () => {
     const { app, hako } = setupServer();
-    const id = hako.newIslandMain({
+    const id = (await hako.newIslandMain({
       name: "OwnerIsl",
       password: "pw1",
       password2: "pw1",
-    }) as number;
+    })) as number;
 
     // History check
     const histRes = await app.request("/api/history");
