@@ -7,6 +7,7 @@ import {
 } from "../../core/Island";
 import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
+import { loadSnapshot, serializeSnapshot } from "../../core/snapshot";
 import type { SyncSqlDriver } from "./driver";
 import { SCHEMA_STATEMENTS } from "./schema";
 
@@ -406,7 +407,7 @@ export class GameRepository {
 
   public createBackup(hako: Hakojima, maxBackups: number): void {
     if (maxBackups <= 0) return;
-    const snapshot = hako.serializeSnapshot();
+    const snapshot = serializeSnapshot(hako);
     const now = Date.now();
     this.driver.transaction(() => {
       this.driver.run("DELETE FROM backups WHERE slot >= ?", maxBackups - 1);
@@ -452,7 +453,7 @@ export class GameRepository {
     if (!row) {
       return false;
     }
-    hako.load(row.snapshot_json);
+    loadSnapshot(hako, row.snapshot_json);
     this.saveAll(hako);
     return true;
   }

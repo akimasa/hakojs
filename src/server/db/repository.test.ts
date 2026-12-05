@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import coms from "../../core/coms";
 import Hakojima from "../../core/Hakojima";
 import { lands as LandKind } from "../../core/Island";
+import { createNewIsland } from "../../core/islandActions";
+import { getIsland } from "../../core/queries";
+import { turnMain } from "../../core/turn/engine";
 import { NodeSqliteDriver, openNodeRepository } from "./node-driver";
 import { GameRepository } from "./repository";
 
@@ -26,18 +29,18 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(repo.hasState()).toBe(false);
 
     const hako = new Hakojima();
-    const id1 = (await hako.newIslandMain({
+    const id1 = (await createNewIsland(hako, {
       name: "Alpha",
       password: "pw1",
       password2: "pw1",
     })) as number;
-    const id2 = (await hako.newIslandMain({
+    const id2 = (await createNewIsland(hako, {
       name: "Beta",
       password: "pw2",
       password2: "pw2",
     })) as number;
 
-    const island1 = hako.getIsland(id1);
+    const island1 = getIsland(hako, id1);
     expect(island1).toBeDefined();
     if (!island1) return;
 
@@ -52,7 +55,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       arg: 1,
     };
 
-    hako.turnMain();
+    turnMain(hako);
     repo.saveAll(hako);
 
     expect(repo.hasState()).toBe(true);
@@ -73,7 +76,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(restored.islandLastTime).toBe(hako.islandLastTime);
     expect(restored.islandTurn).toBe(hako.islandTurn);
     expect(restored.islands).toHaveLength(2);
-    const restored1 = restored.getIsland(id1);
+    const restored1 = getIsland(restored, id1);
     expect(restored1?.comment).toBe("hello world");
     expect(restored1?.lands[3]?.[4]).toEqual(island1.lands[3]?.[4]);
     expect(restored1?.bbs).toEqual([
@@ -153,7 +156,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
 
     const restored = new Hakojima();
     expect(repo.loadInto(restored)).toBe(true);
-    const loaded = restored.getIsland(1);
+    const loaded = getIsland(restored, 1);
     expect(loaded?.name).toBe("LegacyIsl");
     expect(loaded?.lands[2]?.[3]).toEqual({ kind: LandKind.Town, value: 77 });
     expect(loaded?.lands[4]?.[5]).toEqual({ kind: LandKind.Base, value: 15 });
@@ -165,12 +168,12 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const hako = new Hakojima();
     repo.saveAll(hako);
 
-    const newId = (await hako.newIslandMain({
+    const newId = (await createNewIsland(hako, {
       name: "Gamma",
       password: "secret",
       password2: "secret",
     })) as number;
-    const island = hako.getIsland(newId);
+    const island = getIsland(hako, newId);
     expect(island).toBeDefined();
     if (!island) return;
 
@@ -188,7 +191,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
 
     const restored = new Hakojima();
     repo.loadInto(restored);
-    const loadedIsland = restored.getIsland(newId);
+    const loadedIsland = getIsland(restored, newId);
     expect(loadedIsland?.commands[0]).toEqual(updatedCommands[0]);
     expect(loadedIsland?.lands[0]?.[0]?.kind).toBe(LandKind.Sea);
     expect(restored.history.some((h) => h.log.includes("Gamma島"))).toBe(true);
@@ -209,7 +212,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
   it("creates, rotates, restores, and deletes backups", async () => {
     const repo = openMemoryRepo();
     const hako = new Hakojima();
-    await hako.newIslandMain({
+    await createNewIsland(hako, {
       name: "Snap1",
       password: "pw",
       password2: "pw",
@@ -217,10 +220,10 @@ describe("GameRepository (SQLite with lands_json)", () => {
     repo.saveAll(hako);
     repo.createBackup(hako, 2);
 
-    hako.turnMain();
+    turnMain(hako);
     repo.createBackup(hako, 2);
 
-    hako.turnMain();
+    turnMain(hako);
     repo.createBackup(hako, 2);
 
     const list = repo.listBackups();
