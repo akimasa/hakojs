@@ -1,10 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import coms from "./coms";
 import Hakojima from "./Hakojima";
+import type { Island } from "./Island";
+import { expToLevel, lands as LandKind } from "./lands";
 import * as lib from "./lib";
+import { parsePrize } from "./prize";
 import settings from "./settings";
 
 function loadFixtureHakojima(): Hakojima {
@@ -15,8 +18,29 @@ function loadFixtureHakojima(): Hakojima {
   return hako;
 }
 
+function makeEmptyLands() {
+  return Array.from({ length: settings.islandSize }, () =>
+    Array.from({ length: settings.islandSize }, () => ({
+      kind: LandKind.Sea,
+      value: 0,
+    })),
+  );
+}
+
+function mustGetIsland(hako: Hakojima, id: number): Island {
+  const island = hako.getIsland(id);
+  if (!island) {
+    throw new Error(`Expected island ${id} to exist`);
+  }
+  return island;
+}
+
 describe("Hakojima core", () => {
-  it("validates and creates islands via newIslandMain", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("validates and creates islands via newIslandMain (1 base, $ rejected, discovery history)", () => {
     const hako = loadFixtureHakojima();
 
     expect(
@@ -40,6 +64,14 @@ describe("Hakojima core", () => {
     ).toBeTypeOf("string");
 
     expect(
+      hako.newIslandMain({
+        name: "bad$name",
+        password: "pass",
+        password2: "pass",
+      }),
+    ).toBeTypeOf("string");
+
+    expect(
       hako.newIslandMain({ name: "", password: "pass", password2: "pass" }),
     ).toBeTypeOf("string");
 
@@ -49,7 +81,19 @@ describe("Hakojima core", () => {
       password2: "pass",
     });
     expect(createdId).toBeTypeOf("number");
-    expect(hako.getIsland(createdId as number)?.name).toBe("higehige");
+    const created = hako.getIsland(createdId as number);
+    expect(created?.name).toBe("higehige");
+    expect(created?.prize).toBe("0,0,");
+    expect(created?.money).toBe(settings.initialMoney);
+    expect(hako.history.some((h) => h.log.includes("higehige島"))).toBe(true);
+
+    let baseCount = 0;
+    for (const col of created?.lands ?? []) {
+      for (const cell of col) {
+        if (cell.kind === LandKind.Base) baseCount++;
+      }
+    }
+    expect(baseCount).toBe(1);
   });
 
   it("rejects creation when island count reaches maxIsland", () => {
@@ -80,6 +124,439 @@ describe("Hakojima core", () => {
     hako.turnMain();
     expect(hako.islandTurn).toBe(initialTurn + 1);
   });
+
+  it("computes full base and sbase levels up to Lv5 and Lv3", () => {
+    expect(
+      expToLevel(LandKind.Base, 0, settings.baseLevelUp, settings.sBaseLevelUp),
+    ).toBe(1);
+    expect(
+      expToLevel(
+        LandKind.Base,
+        20,
+        settings.baseLevelUp,
+        settings.sBaseLevelUp,
+      ),
+    ).toBe(2);
+    expect(
+      expToLevel(
+        LandKind.Base,
+        200,
+        settings.baseLevelUp,
+        settings.sBaseLevelUp,
+      ),
+    ).toBe(5);
+
+    expect(
+      expToLevel(
+        LandKind.Sbase,
+        0,
+        settings.baseLevelUp,
+        settings.sBaseLevelUp,
+      ),
+    ).toBe(1);
+    expect(
+      expToLevel(
+        LandKind.Sbase,
+        50,
+        settings.baseLevelUp,
+        settings.sBaseLevelUp,
+      ),
+    ).toBe(2);
+    expect(
+      expToLevel(
+        LandKind.Sbase,
+        200,
+        settings.baseLevelUp,
+        settings.sBaseLevelUp,
+      ),
+    ).toBe(3);
+  });
+
+  it("aborts food-cost commands on food shortage and credits money aid to money (not food)", () => {
+    const hako = new Hakojima();
+    const id1 = hako.newIslandMain({
+      name: "Donor",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const id2 = hako.newIslandMain({
+      name: "Receiver",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+
+    const donor = mustGetIsland(hako, id1);
+    const receiver = mustGetIsland(hako, id2);
+    donor.lands = makeEmptyLands();
+    donor.lands[5][5] = { kind: LandKind.Town, value: 10 };
+    receiver.lands = makeEmptyLands();
+    receiver.lands[5][5] = { kind: LandKind.Town, value: 10 };
+
+    donor.food = 10; // < 100 required for sell/food
+    donor.money = 500;
+    receiver.money = 100;
+    receiver.food = 100;
+
+    donor.commands[0] = {
+      kind: coms.coms.sell.id,
+      target: id1,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    donor.commands[1] = {
+      kind: coms.coms.money.id,
+      target: id2,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    hako.turnMain();
+
+    // sell aborted due to food shortage, then money aid ran (+200), plus receiver's donothing (+10)
+    expect(receiver.money).toBe(310);
+    expect(receiver.food).toBe(98); // 100 + 0(farm) - 2(eaten)
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.log.includes("備蓄食料不足のため中止")),
+    ).toBe(true);
+  });
+
+  it("credits monster kill corpse money to victim island and updates attacker prize", () => {
+    const hako = new Hakojima();
+    const id1 = hako.newIslandMain({
+      name: "Attacker",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const id2 = hako.newIslandMain({
+      name: "Victim",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+
+    const attacker = mustGetIsland(hako, id1);
+    const victim = mustGetIsland(hako, id2);
+    attacker.lands = makeEmptyLands();
+    attacker.lands[5][5] = { kind: LandKind.Town, value: 10 };
+    attacker.lands[4][4] = { kind: LandKind.Base, value: 0 };
+    attacker.money = 1000;
+
+    victim.lands = makeEmptyLands();
+    victim.lands[5][5] = { kind: LandKind.Town, value: 10 };
+    // Monster kind=1 (いのら), HP=1 -> lv = 11, monsterValue[1] = 400
+    victim.lands[6][6] = { kind: LandKind.Monster, value: 11 };
+    victim.money = 100;
+
+    attacker.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: id2,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+
+    vi.spyOn(
+      hako as unknown as { random(n: number): number },
+      "random",
+    ).mockImplementation((n) => (n === 19 ? 0 : n - 1));
+
+    hako.turnMain();
+
+    // Victim receives monsterValue[1] = 400 + 10 (donothing)
+    expect(victim.money).toBe(510);
+    // Attacker did NOT receive corpse money (spent 20 on 1 missile)
+    expect(attacker.money).toBe(980);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.id === id2 && l.log.includes("残骸には")),
+    ).toBe(true);
+    expect(parsePrize(attacker.prize).monsters & (1 << 1)).toBeTruthy();
+  });
+
+  it("handles refugee arrival properly and awards peace prize", () => {
+    const hako = new Hakojima();
+    const id1 = hako.newIslandMain({
+      name: "Raider",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const id2 = hako.newIslandMain({
+      name: "Target",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+
+    const raider = mustGetIsland(hako, id1);
+    const target = mustGetIsland(hako, id2);
+    raider.lands = makeEmptyLands();
+    raider.lands[4][4] = { kind: LandKind.Base, value: 200 }; // Lv5 -> 5 missiles
+    raider.money = 1000;
+
+    target.lands = makeEmptyLands();
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        target.lands[x][y] = { kind: LandKind.Town, value: 200 };
+        if (x !== 4 || y !== 4) {
+          raider.lands[x][y] = { kind: LandKind.Town, value: 10 };
+        }
+      }
+    }
+
+    raider.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: id2,
+      x: 6,
+      y: 6,
+      arg: 5,
+    };
+
+    let scatterIdx = 0;
+    vi.spyOn(
+      hako as unknown as { random(n: number): number },
+      "random",
+    ).mockImplementation((n) => (n === 19 ? scatterIdx++ : n - 1));
+
+    hako.turnMain();
+
+    // 5 missiles hit 5 distinct 200-pop towns -> boat = 1000 -> /2 = 500 -> achive >= 200
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes("難民</B>が漂着")),
+    ).toBe(true);
+    expect(parsePrize(raider.prize).flags & 8).toBeTruthy();
+    for (const col of raider.lands) {
+      for (const cell of col) {
+        expect(Number.isNaN(cell.value)).toBe(false);
+        if (cell.kind === LandKind.Town) {
+          expect(cell.value).toBeLessThanOrEqual(200);
+        }
+      }
+    }
+  });
+
+  it("hides stealth missile sender, delays public log to turn end, and hides haribote", () => {
+    const hako = new Hakojima();
+    const id1 = hako.newIslandMain({
+      name: "StealthSender",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const id2 = hako.newIslandMain({
+      name: "StealthVictim",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+
+    const sender = mustGetIsland(hako, id1);
+    const victim = mustGetIsland(hako, id2);
+    sender.lands = makeEmptyLands();
+    sender.lands[5][5] = { kind: LandKind.Town, value: 10 };
+    sender.lands[4][4] = { kind: LandKind.Base, value: 0 };
+    sender.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    sender.money = 1000;
+
+    victim.lands = makeEmptyLands();
+    victim.lands[5][5] = { kind: LandKind.Town, value: 10 };
+
+    sender.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: id2,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    sender.commands[1] = {
+      kind: coms.coms.haribote.id,
+      target: id1,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    hako.turnMain();
+    hako.turnMain();
+
+    const publicLogs = hako.logData.getPublicLogs(1);
+    const stealthPub = publicLogs.find((l) => l.log.includes("何者か"));
+    expect(stealthPub).toBeDefined();
+    expect(stealthPub?.id).toBe(id2);
+    expect(stealthPub?.log).toContain("StealthVictim島");
+    expect(stealthPub?.log).not.toContain("StealthSender");
+
+    const haribotePub = publicLogs.find((l) => l.log.includes("防衛施設建設"));
+    expect(haribotePub).toBeDefined();
+    expect(publicLogs.some((l) => l.log.includes("ハリボテ設置"))).toBe(false);
+
+    const senderLogs = hako.logData.getIslandLogs(id1, true, 1);
+    expect(
+      senderLogs.some((l) => l.secret && l.log.includes("ハリボテ設置")),
+    ).toBe(true);
+
+    const camouflaged = hako.getCamouflagedIsland(id1);
+    expect(camouflaged?.lands[3][3].kind).toBe(LandKind.Defence);
+  });
+
+  it("triggers defence auto-detonation when monster steps on it and handles wideDamage near map edge", () => {
+    const hako = new Hakojima();
+    const id1 = hako.newIslandMain({
+      name: "MonsterIsl",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const island = mustGetIsland(hako, id1);
+    island.lands = makeEmptyLands();
+    island.lands[0][0] = { kind: LandKind.Monster, value: 12 }; // いのら HP2
+    island.lands[1][0] = { kind: LandKind.Defence, value: 0 };
+    island.lands[0][1] = { kind: LandKind.Defence, value: 0 };
+    island.lands[2][0] = { kind: LandKind.Town, value: 20 };
+
+    vi.spyOn(
+      hako as unknown as { random(n: number): number },
+      "random",
+    ).mockImplementation((n) => (n === 6 ? 1 : n - 1)); // d = 1+1 = 2 -> (1, 0)
+
+    expect(() => hako.turnMain()).not.toThrow();
+
+    const logs = hako.logData.getPublicLogs(1);
+    const detLog = logs.find((l) => l.log.includes("自爆装置が作動！！"));
+    expect(detLog).toBeDefined();
+    expect(detLog?.log).toContain("怪獣いのら");
+    expect(detLog?.log).toContain("(1, 0)");
+
+    const wasteLog = logs.find((l) => l.log.includes("荒地</b>と化しました"));
+    expect(wasteLog).toBeDefined();
+    expect(wasteLog?.log).not.toContain("(1, 0)");
+  });
+
+  it("executes turn phase 2: resource caps, monument, sorting, prizes, dead removal, log pruning", () => {
+    const hako = new Hakojima();
+    const id1 = hako.newIslandMain({
+      name: "Rich",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const id2 = hako.newIslandMain({
+      name: "Doomed",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+
+    const rich = mustGetIsland(hako, id1);
+    const doomed = mustGetIsland(hako, id2);
+
+    rich.lands = makeEmptyLands();
+    rich.lands[5][5] = { kind: LandKind.Town, value: 200 };
+    rich.lands[5][6] = { kind: LandKind.Town, value: 200 };
+    rich.lands[6][5] = { kind: LandKind.Town, value: 200 };
+    rich.lands[6][6] = { kind: LandKind.Town, value: 200 };
+    for (let i = 0; i < 11; i++) {
+      rich.lands[0][i] = { kind: LandKind.Town, value: 200 };
+    }
+    rich.lands[4][4] = { kind: LandKind.Monument, value: 0 };
+    rich.money = 25000;
+    rich.food = 11000;
+
+    doomed.lands = makeEmptyLands();
+    doomed.lands[5][5] = { kind: LandKind.Town, value: 5 };
+    doomed.commands[0] = {
+      kind: coms.coms.giveup.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    rich.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id1,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    hako.islandTurn = 99;
+    hako.logData.pushPublic("old log", 1, id1);
+
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    hako.turnMain();
+
+    expect(hako.getIsland(id2)).toBeUndefined();
+    expect(hako.islands).toHaveLength(1);
+    expect(rich.food).toBe(9999);
+    expect(rich.money).toBe(9999);
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes("轟音とともに飛び立ち")),
+    ).toBe(true);
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes("何かとてつもないもの")),
+    ).toBe(true);
+
+    const p = parsePrize(rich.prize);
+    expect(p.flags & 1).toBeTruthy();
+    expect(p.turns).toContain(100);
+    expect(hako.logData.getLog().some((l) => l.turn === 1)).toBe(false);
+  });
+
+  it("supports hideMoneyMode formatting, comment, changeIslandInfo (incl. specialPassword), and BBS", async () => {
+    const hako = new Hakojima();
+    const id = hako.newIslandMain({
+      name: "Meta",
+      password: "pw1",
+      password2: "pw1",
+    }) as number;
+
+    const origMode = settings.hideMoneyMode;
+    try {
+      settings.hideMoneyMode = 0;
+      expect(hako.formatPublicMoney(1500)).toBeNull();
+      settings.hideMoneyMode = 1;
+      expect(hako.formatPublicMoney(1500)).toBe(`1500${settings.unitMoney}`);
+      settings.hideMoneyMode = 2;
+      expect(hako.formatPublicMoney(499)).toBe(
+        `推定500${settings.unitMoney}未満`,
+      );
+      expect(hako.formatPublicMoney(1500)).toBe(
+        `推定2000${settings.unitMoney}`,
+      );
+    } finally {
+      settings.hideMoneyMode = origMode;
+    }
+
+    const cRes = await hako.updateComment(id, "pw1", "こんにちは");
+    expect(cRes).toEqual({ ok: true });
+    expect(hako.getIsland(id)?.comment).toBe("こんにちは");
+
+    const chRes = await hako.changeIslandInfo({
+      id,
+      name: "Meta2",
+      oldPassword: settings.specialPassword,
+      password: "pw2",
+      password2: "pw2",
+    });
+    expect(chRes).toEqual({ ok: true });
+    const isl = mustGetIsland(hako, id);
+    expect(isl.name).toBe("Meta2");
+    expect(isl.money).toBe(9999);
+    expect(isl.food).toBe(9999);
+    await expect(hako.authIsland(id, "pw2")).resolves.toBeUndefined();
+
+    const b1 = await hako.postBbs(id, {
+      mode: "tourist",
+      name: "Guest>1",
+      message: "Nice island",
+    });
+    expect("ok" in b1).toBe(true);
+    expect(isl.bbs[0]).toContain("0>1：Guest＞1>Nice island");
+
+    const b2 = await hako.deleteBbs(id, { index: 0, password: "pw2" });
+    expect("ok" in b2).toBe(true);
+    expect(isl.bbs[0]).toBe("0>>");
+  });
 });
 
 describe("lib password hashing", () => {
@@ -95,8 +572,12 @@ describe("lib password hashing", () => {
 });
 
 describe("coms definitions", () => {
-  it("finds known command and returns undefined for unknown id", () => {
+  it("finds known command, auto commands, and returns undefined for unknown id", () => {
     expect(coms.comFromId(1)?.name).toBe("整地");
+    expect(coms.comFromId(61)?.name).toBe("整地自動入力");
+    expect(coms.isAutoCommand(61)).toBe(true);
+    expect(coms.isExecutableCommand(61)).toBe(false);
+    expect(coms.isExecutableCommand(1)).toBe(true);
     expect(coms.comFromId(999)).toBeUndefined();
   });
 });
