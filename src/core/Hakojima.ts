@@ -250,7 +250,7 @@ export default class Hakojima {
     return lib.checkPassword(island.password, input);
   }
 
-  public newIslandMain(arg: NewIslandArg): number | string {
+  public async newIslandMain(arg: NewIslandArg): Promise<number | string> {
     if (this.islands.length >= settings.maxIsland) {
       return "申し訳ありません、島が一杯で登録できません！！";
     }
@@ -272,6 +272,16 @@ export default class Hakojima {
       return "パスワードが違います。";
     }
 
+    const encodedPassword = await lib.encodepass(arg.password);
+    if (this.islands.length >= settings.maxIsland) {
+      return "申し訳ありません、島が一杯で登録できません！！";
+    }
+    for (const i of this.islands) {
+      if (i.name === arg.name) {
+        return "その島ならすでに発見されています。";
+      }
+    }
+
     const island = new Island.Island();
     island.lands = this.makeNewLand();
     island.name = arg.name;
@@ -281,7 +291,7 @@ export default class Hakojima {
     island.prize = "0,0,";
     island.absent = settings.giveupTurn - 3;
     island.comment = "(未登録)";
-    island.password = lib.encodepass(arg.password);
+    island.password = encodedPassword;
     island.money = settings.initialMoney;
     island.food = settings.initialFood;
     island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
@@ -367,7 +377,7 @@ export default class Hakojima {
     }
 
     if (arg.password !== "") {
-      island.password = lib.encodepass(arg.password);
+      island.password = await lib.encodepass(arg.password);
       changed = true;
     }
 

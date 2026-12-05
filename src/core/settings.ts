@@ -1,5 +1,4 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
+import rawSettings from "../../settings.json";
 
 export interface Settings {
   masterPassword: string;
@@ -79,19 +78,10 @@ export interface Settings {
   landHaribote: number;
 }
 
-function loadSettings(): Settings {
-  const candidates = [
-    new URL("../../settings.json", import.meta.url),
-    path.resolve(process.cwd(), "settings.json"),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      return JSON.parse(fs.readFileSync(candidate, "utf-8")) as Settings;
-    }
-  }
-  throw new Error("settings.json could not be found");
-}
+const settings: Settings = structuredClone(rawSettings) as Settings;
 
-const settings: Settings = loadSettings();
+export function applySettingsOverrides(overrides: Partial<Settings>): void {
+  Object.assign(settings, overrides);
+}
 
 export default settings;

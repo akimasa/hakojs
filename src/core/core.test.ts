@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
@@ -40,11 +41,11 @@ describe("Hakojima core", () => {
     vi.restoreAllMocks();
   });
 
-  it("validates and creates islands via newIslandMain (1 base, $ rejected, discovery history)", () => {
+  it("validates and creates islands via newIslandMain (1 base, $ rejected, discovery history)", async () => {
     const hako = loadFixtureHakojima();
 
     expect(
-      hako.newIslandMain({
+      await hako.newIslandMain({
         name: "higee",
         password: "pass",
         password2: "passwrong",
@@ -52,19 +53,31 @@ describe("Hakojima core", () => {
     ).toBeTypeOf("string");
 
     expect(
-      hako.newIslandMain({ name: "hoge", password: "pass", password2: "pass" }),
+      await hako.newIslandMain({
+        name: "hoge",
+        password: "pass",
+        password2: "pass",
+      }),
     ).toBeTypeOf("string");
 
     expect(
-      hako.newIslandMain({ name: "hogehoge", password: "", password2: "" }),
+      await hako.newIslandMain({
+        name: "hogehoge",
+        password: "",
+        password2: "",
+      }),
     ).toBeTypeOf("string");
 
     expect(
-      hako.newIslandMain({ name: "<>", password: "pass", password2: "pass" }),
+      await hako.newIslandMain({
+        name: "<>",
+        password: "pass",
+        password2: "pass",
+      }),
     ).toBeTypeOf("string");
 
     expect(
-      hako.newIslandMain({
+      await hako.newIslandMain({
         name: "bad$name",
         password: "pass",
         password2: "pass",
@@ -72,10 +85,14 @@ describe("Hakojima core", () => {
     ).toBeTypeOf("string");
 
     expect(
-      hako.newIslandMain({ name: "", password: "pass", password2: "pass" }),
+      await hako.newIslandMain({
+        name: "",
+        password: "pass",
+        password2: "pass",
+      }),
     ).toBeTypeOf("string");
 
-    const createdId = hako.newIslandMain({
+    const createdId = await hako.newIslandMain({
       name: "higehige",
       password: "pass",
       password2: "pass",
@@ -96,11 +113,11 @@ describe("Hakojima core", () => {
     expect(baseCount).toBe(1);
   });
 
-  it("rejects creation when island count reaches maxIsland", () => {
+  it("rejects creation when island count reaches maxIsland", async () => {
     const hako = loadFixtureHakojima();
     while (hako.islands.length < settings.maxIsland) {
       const idx = hako.islands.length + 1;
-      const res = hako.newIslandMain({
+      const res = await hako.newIslandMain({
         name: `extra-${idx}`,
         password: "pass",
         password2: "pass",
@@ -108,7 +125,7 @@ describe("Hakojima core", () => {
       expect(res).toBeTypeOf("number");
     }
 
-    const overflow = hako.newIslandMain({
+    const overflow = await hako.newIslandMain({
       name: "overflow-island",
       password: "pass",
       password2: "pass",
@@ -172,18 +189,18 @@ describe("Hakojima core", () => {
     ).toBe(3);
   });
 
-  it("aborts food-cost commands on food shortage and credits money aid to money (not food)", () => {
+  it("aborts food-cost commands on food shortage and credits money aid to money (not food)", async () => {
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "Donor",
       password: "pw",
       password2: "pw",
-    }) as number;
-    const id2 = hako.newIslandMain({
+    })) as number;
+    const id2 = (await hako.newIslandMain({
       name: "Receiver",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
 
     const donor = mustGetIsland(hako, id1);
     const receiver = mustGetIsland(hako, id2);
@@ -225,18 +242,18 @@ describe("Hakojima core", () => {
     ).toBe(true);
   });
 
-  it("credits monster kill corpse money to victim island and updates attacker prize", () => {
+  it("credits monster kill corpse money to victim island and updates attacker prize", async () => {
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "Attacker",
       password: "pw",
       password2: "pw",
-    }) as number;
-    const id2 = hako.newIslandMain({
+    })) as number;
+    const id2 = (await hako.newIslandMain({
       name: "Victim",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
 
     const attacker = mustGetIsland(hako, id1);
     const victim = mustGetIsland(hako, id2);
@@ -278,18 +295,18 @@ describe("Hakojima core", () => {
     expect(parsePrize(attacker.prize).monsters & (1 << 1)).toBeTruthy();
   });
 
-  it("handles refugee arrival properly and awards peace prize", () => {
+  it("handles refugee arrival properly and awards peace prize", async () => {
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "Raider",
       password: "pw",
       password2: "pw",
-    }) as number;
-    const id2 = hako.newIslandMain({
+    })) as number;
+    const id2 = (await hako.newIslandMain({
       name: "Target",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
 
     const raider = mustGetIsland(hako, id1);
     const target = mustGetIsland(hako, id2);
@@ -338,18 +355,18 @@ describe("Hakojima core", () => {
     }
   });
 
-  it("hides stealth missile sender, delays public log to turn end, and hides haribote", () => {
+  it("hides stealth missile sender, delays public log to turn end, and hides haribote", async () => {
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "StealthSender",
       password: "pw",
       password2: "pw",
-    }) as number;
-    const id2 = hako.newIslandMain({
+    })) as number;
+    const id2 = (await hako.newIslandMain({
       name: "StealthVictim",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
 
     const sender = mustGetIsland(hako, id1);
     const victim = mustGetIsland(hako, id2);
@@ -401,13 +418,13 @@ describe("Hakojima core", () => {
     expect(camouflaged?.lands[3][3].kind).toBe(LandKind.Defence);
   });
 
-  it("triggers defence auto-detonation when monster steps on it and handles wideDamage near map edge", () => {
+  it("triggers defence auto-detonation when monster steps on it and handles wideDamage near map edge", async () => {
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "MonsterIsl",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
     const island = mustGetIsland(hako, id1);
     island.lands = makeEmptyLands();
     island.lands[0][0] = { kind: LandKind.Monster, value: 12 }; // いのら HP2
@@ -433,18 +450,18 @@ describe("Hakojima core", () => {
     expect(wasteLog?.log).not.toContain("(1, 0)");
   });
 
-  it("executes turn phase 2: resource caps, monument, sorting, prizes, dead removal, log pruning", () => {
+  it("executes turn phase 2: resource caps, monument, sorting, prizes, dead removal, log pruning", async () => {
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "Rich",
       password: "pw",
       password2: "pw",
-    }) as number;
-    const id2 = hako.newIslandMain({
+    })) as number;
+    const id2 = (await hako.newIslandMain({
       name: "Doomed",
       password: "pw",
       password2: "pw",
-    }) as number;
+    })) as number;
 
     const rich = mustGetIsland(hako, id1);
     const doomed = mustGetIsland(hako, id2);
@@ -504,11 +521,11 @@ describe("Hakojima core", () => {
 
   it("supports hideMoneyMode formatting, comment, changeIslandInfo (incl. specialPassword), and BBS", async () => {
     const hako = new Hakojima();
-    const id = hako.newIslandMain({
+    const id = (await hako.newIslandMain({
       name: "Meta",
       password: "pw1",
       password2: "pw1",
-    }) as number;
+    })) as number;
 
     const origMode = settings.hideMoneyMode;
     try {
@@ -561,13 +578,42 @@ describe("Hakojima core", () => {
 
 describe("lib password hashing", () => {
   it("verifies valid, invalid, master, and blank passwords", async () => {
-    const saved = lib.encodepass("str");
+    const saved = await lib.encodepass("str");
     await expect(lib.checkPassword(saved, "str")).resolves.toBeUndefined();
     await expect(lib.checkPassword(saved, "s")).rejects.toThrow();
     await expect(
       lib.checkPassword(saved, settings.masterPassword),
     ).resolves.toBeUndefined();
     await expect(lib.checkPassword(saved, "")).rejects.toThrow();
+  });
+
+  it("is byte-for-byte compatible with legacy node:crypto pbkdf2 hashes", async () => {
+    const salt = crypto.randomBytes(16);
+    const derived = crypto.pbkdf2Sync(
+      "legacy-pass",
+      salt,
+      settings.passwordIterations,
+      128,
+      "sha512",
+    );
+    const legacySaved = `${salt.toString("base64")}:${derived.toString("base64")}`;
+    await expect(
+      lib.checkPassword(legacySaved, "legacy-pass"),
+    ).resolves.toBeUndefined();
+    await expect(
+      lib.checkPassword(legacySaved, "wrong-pass"),
+    ).rejects.toThrow();
+
+    const webSaved = await lib.encodepass("web-pass");
+    const [saltB64, keyB64] = webSaved.split(":");
+    const nodeCheck = crypto.pbkdf2Sync(
+      "web-pass",
+      Buffer.from(saltB64, "base64"),
+      settings.passwordIterations,
+      128,
+      "sha512",
+    );
+    expect(nodeCheck.toString("base64")).toBe(keyB64);
   });
 });
 
