@@ -5,9 +5,26 @@ import { createNewIsland } from "../core/islandActions";
 import { getIsland } from "../core/queries";
 import settings from "../core/settings";
 import { turnMain } from "../core/turn/engine";
+import { formatHistoryText, formatLogText, getLocale } from "../i18n";
 import { createApp } from "./app";
 import { openNodeRepository } from "./db/node-driver";
 import type { GameRepository } from "./db/repository";
+
+async function mustCreateIsland(
+  hako: Hakojima,
+  name: string,
+  password = "pw",
+): Promise<number> {
+  const res = await createNewIsland(hako, {
+    name,
+    password,
+    password2: password,
+  });
+  if (!res.ok) {
+    throw new Error(`Expected createNewIsland(${name}) to succeed: ${res.err}`);
+  }
+  return res.id;
+}
 
 describe("Hono API routes", () => {
   const repos: GameRepository[] = [];
@@ -43,6 +60,11 @@ describe("Hono API routes", () => {
       body: JSON.stringify({ name: "Test", password: "pw1", password2: "pw2" }),
     });
     expect(badCreateRes.status).toBe(400);
+    const badCreateBody = (await badCreateRes.json()) as {
+      errCode?: string;
+      err?: string;
+    };
+    expect(badCreateBody.errCode).toBe("PASSWORD_MISMATCH");
 
     const createRes = await app.request("/api/island/new", {
       method: "POST",
@@ -63,10 +85,13 @@ describe("Hono API routes", () => {
     expect(viewBody.island.name).toBe("TestIsland");
     expect(viewBody.island.password).toBeUndefined();
     expect(viewBody.island.rank).toBe(1);
-    expect(typeof viewBody.island.money).toBe("string");
+    expect(viewBody.island.money).toEqual({ kind: "below", value: 500 });
 
     const notFoundRes = await app.request("/api/island/999");
     expect(notFoundRes.status).toBe(404);
+    expect(await notFoundRes.json()).toMatchObject({
+      errCode: "ISLAND_NOT_FOUND",
+    });
 
     const badLoginRes = await app.request(`/api/island/${created.id}/login`, {
       method: "POST",
@@ -74,6 +99,7 @@ describe("Hono API routes", () => {
       body: JSON.stringify({ password: "wrong" }),
     });
     expect(badLoginRes.status).toBe(403);
+    expect(await badLoginRes.json()).toMatchObject({ errCode: "FORBIDDEN" });
 
     const loginRes = await app.request(`/api/island/${created.id}/login`, {
       method: "POST",
@@ -99,6 +125,9 @@ describe("Hono API routes", () => {
       },
     );
     expect(invalidCmdRes.status).toBe(400);
+    expect(await invalidCmdRes.json()).toMatchObject({
+      errCode: "INVALID_COMMAND",
+    });
 
     // Update commands -> 200 and persisted in SQLite
     const nextCommands = [...loginBody.island.commands];
@@ -135,6 +164,9 @@ describe("Hono API routes", () => {
     settings.debug = 0;
     const debugOffRes = await app.request("/api/debug");
     expect(debugOffRes.status).toBe(403);
+    expect(await debugOffRes.json()).toMatchObject({
+      errCode: "DEBUG_DISABLED",
+    });
 
     const afterTurn = new Hakojima();
     repo.loadInto(afterTurn);
@@ -143,11 +175,7 @@ describe("Hono API routes", () => {
 
   it("filters secret logs from public endpoints and exposes them only to authenticated owner", async () => {
     const { app, hako } = setupServer();
-    const id = (await createNewIsland(hako, {
-      name: "SecretIsl",
-      password: "pw",
-      password2: "pw",
-    })) as number;
+    const id = await mustCreateIsland(hako, "SecretIsl");
     const isl = getIsland(hako, id);
     expect(isl).toBeDefined();
     if (!isl) return;
@@ -161,13 +189,20 @@ describe("Hono API routes", () => {
     };
     turnMain(hako);
 
+    const jaLocale = getLocale("ja");
+    const enLocale = getLocale("en");
+
     const logsRes = await app.request("/api/logs");
     const pubLogs = (await logsRes.json()) as Array<{
       secret: boolean;
       log: string;
     }>;
     expect(pubLogs.every((l) => !l.secret)).toBe(true);
-    expect(pubLogs.some((l) => l.log.includes("ハリボテ設置"))).toBe(false);
+    expect(
+      pubLogs.some((l) =>
+        formatLogText(l.log, jaLocale).includes("ハリボテ設置"),
+      ),
+    ).toBe(false);
 
     const tourRes = await app.request(`/api/island/${id}`);
     const tourBody = (await tourRes.json()) as {
@@ -184,17 +219,18 @@ describe("Hono API routes", () => {
       logs: Array<{ secret: boolean; log: string }>;
     };
     expect(
-      ownerBody.logs.some((l) => l.secret && l.log.includes("ハリボテ設置")),
+      ownerBody.logs.some(
+        (l) =>
+          l.secret &&
+          formatLogText(l.log, jaLocale).includes("ハリボテ設置") &&
+          formatLogText(l.log, enLocale).includes("Build Decoy"),
+      ),
     ).toBe(true);
   });
 
   it("supports comment, change info, BBS, history, auto-turn, and maintenance routes", async () => {
     const { app, hako } = setupServer();
-    const id = (await createNewIsland(hako, {
-      name: "OwnerIsl",
-      password: "pw1",
-      password2: "pw1",
-    })) as number;
+    const id = await mustCreateIsland(hako, "OwnerIsl", "pw1");
 
     // History check
     const histRes = await app.request("/api/history");
@@ -203,7 +239,11 @@ describe("Hono API routes", () => {
       turn: number;
       log: string;
     }>;
-    expect(histBody.some((h) => h.log.includes("OwnerIsl島"))).toBe(true);
+    expect(
+      histBody.some((h) =>
+        formatHistoryText(h.log, getLocale("ja")).includes("OwnerIsl島"),
+      ),
+    ).toBe(true);
 
     // Comment update
     const commentRes = await app.request(`/api/island/${id}/comment`, {
@@ -252,6 +292,9 @@ describe("Hono API routes", () => {
       body: JSON.stringify({ password: "wrong" }),
     });
     expect(badMente.status).toBe(403);
+    expect(await badMente.json()).toMatchObject({
+      errCode: "MASTER_PASSWORD_INVALID",
+    });
 
     // Maintenance backup + time backdate -> auto-turn on /api/islands
     const bkRes = await app.request("/api/maintenance/backup/create", {

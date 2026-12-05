@@ -302,14 +302,16 @@ export class GameRepository {
       "SELECT id, turn, island_id, target_id, secret, log FROM logs ORDER BY id ASC",
     );
 
-    hako.logData.logData = logRows.map(
-      (row): LogData => ({
-        turn: row.turn,
-        id: row.island_id,
-        targetId: row.target_id ?? 0,
-        secret: row.secret !== 0,
-        log: row.log,
-      }),
+    hako.logData.replaceLogs(
+      logRows.map(
+        (row): LogData => ({
+          turn: row.turn,
+          id: row.island_id,
+          targetId: row.target_id ?? 0,
+          secret: row.secret !== 0,
+          log: row.log,
+        }),
+      ),
     );
 
     const historyRows = this.driver.all<HistoryRow>(

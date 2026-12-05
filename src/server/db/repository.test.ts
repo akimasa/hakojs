@@ -6,6 +6,7 @@ import { lands as LandKind } from "../../core/Island";
 import { createNewIsland } from "../../core/islandActions";
 import { getIsland } from "../../core/queries";
 import { turnMain } from "../../core/turn/engine";
+import { formatHistoryText, getLocale } from "../../i18n";
 import { NodeSqliteDriver, openNodeRepository } from "./node-driver";
 import { GameRepository } from "./repository";
 
@@ -29,16 +30,21 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(repo.hasState()).toBe(false);
 
     const hako = new Hakojima();
-    const id1 = (await createNewIsland(hako, {
+    const res1 = await createNewIsland(hako, {
       name: "Alpha",
       password: "pw1",
       password2: "pw1",
-    })) as number;
-    const id2 = (await createNewIsland(hako, {
+    });
+    const res2 = await createNewIsland(hako, {
       name: "Beta",
       password: "pw2",
       password2: "pw2",
-    })) as number;
+    });
+    if (!res1.ok || !res2.ok) {
+      throw new Error("Failed to create test islands");
+    }
+    const id1 = res1.id;
+    const id2 = res2.id;
 
     const island1 = getIsland(hako, id1);
     expect(island1).toBeDefined();
@@ -168,11 +174,14 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const hako = new Hakojima();
     repo.saveAll(hako);
 
-    const newId = (await createNewIsland(hako, {
+    const createRes = await createNewIsland(hako, {
       name: "Gamma",
       password: "secret",
       password2: "secret",
-    })) as number;
+    });
+    expect(createRes.ok).toBe(true);
+    if (!createRes.ok) return;
+    const newId = createRes.id;
     const island = getIsland(hako, newId);
     expect(island).toBeDefined();
     if (!island) return;
@@ -194,7 +203,11 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const loadedIsland = getIsland(restored, newId);
     expect(loadedIsland?.commands[0]).toEqual(updatedCommands[0]);
     expect(loadedIsland?.lands[0]?.[0]?.kind).toBe(LandKind.Sea);
-    expect(restored.history.some((h) => h.log.includes("Gamma島"))).toBe(true);
+    expect(
+      restored.history.some((h) =>
+        formatHistoryText(h.log, getLocale("ja")).includes("Gamma島"),
+      ),
+    ).toBe(true);
 
     hako.islands = [];
     repo.saveAll(hako);

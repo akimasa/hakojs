@@ -22,6 +22,7 @@ import {
 import settings from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
 import { checkAndAdvanceTurn, debugAdvanceTurn } from "../core/turn/engine";
+import { type ErrorCode, formatError } from "../i18n";
 import type { GameRepository } from "./db/repository";
 
 const newIslandSchema = z.object({
@@ -89,6 +90,10 @@ const backupSlotSchema = z.object({
   slot: z.number().int().min(0),
 });
 
+function apiErr(errCode: ErrorCode) {
+  return { errCode, err: formatError(errCode) };
+}
+
 function toOwnerIsland(island: Island, rank: number) {
   const { password: _password, ...safeIsland } = island;
   return { ...safeIsland, rank };
@@ -140,7 +145,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         }
         return c.json({ ok: true }, 200);
       }
-      return c.json({ err: "Debug not activated" }, 403);
+      return c.json(apiErr("DEBUG_DISABLED"), 403);
     })
     .get("/debug/data", (c) => {
       const json = getDebugSnapshotJson(hako);
@@ -149,16 +154,16 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           "Content-Type": "application/json; charset=utf-8",
         });
       }
-      return c.json({ err: "Debug not activated" }, 403);
+      return c.json(apiErr("DEBUG_DISABLED"), 403);
     })
     .get("/island/:id", (c) => {
       const id = Number.parseInt(c.req.param("id"), 10);
       if (Number.isNaN(id)) {
-        return c.json({ err: "Island not found." }, 404);
+        return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
       }
       const island = getCamouflagedIsland(hako, id);
       if (!island) {
-        return c.json({ err: "Island not found." }, 404);
+        return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
       }
       const minTurn = hako.islandTurn - settings.logMax + 1;
       const logs = hako.logData.getIslandLogs(id, false, minTurn);
@@ -167,14 +172,14 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
     .post("/island/new", zValidator("json", newIslandSchema), async (c) => {
       const body = c.req.valid("json");
       const ret = await createNewIsland(hako, body);
-      if (typeof ret === "number") {
-        const island = getIsland(hako, ret);
+      if (ret.ok) {
+        const island = getIsland(hako, ret.id);
         if (island) {
           repo.saveNewIsland(hako, island);
         }
-        return c.json({ id: ret }, 200);
+        return c.json({ id: ret.id }, 200);
       }
-      return c.json({ err: ret }, 400);
+      return c.json({ errCode: ret.errCode, err: ret.err }, 400);
     })
     .post(
       "/island/:id/login",
@@ -182,11 +187,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       async (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const island = getIsland(hako, id);
         if (!island) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const { password } = c.req.valid("json");
         try {
@@ -202,7 +207,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             200,
           );
         } catch {
-          return c.json({ err: "Island Forbidden" }, 403);
+          return c.json(apiErr("FORBIDDEN"), 403);
         }
       },
     )
@@ -212,18 +217,18 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       async (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const island = getIsland(hako, id);
         if (!island) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const { password } = c.req.valid("json");
         try {
           await authIsland(hako, id, password);
           return c.json({ commands: island.commands }, 200);
         } catch {
-          return c.json({ err: "Island Forbidden" }, 403);
+          return c.json(apiErr("FORBIDDEN"), 403);
         }
       },
     )
@@ -233,16 +238,16 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       async (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const island = getIsland(hako, id);
         if (!island) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const { password, commands } = c.req.valid("json");
         for (const cmd of commands) {
           if (!coms.isExecutableCommand(cmd.kind)) {
-            return c.json({ err: "Invalid command kind" }, 400);
+            return c.json(apiErr("INVALID_COMMAND"), 400);
           }
         }
         try {
@@ -261,7 +266,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           repo.saveCommands(id, normalized);
           return c.json({ ok: true }, 200);
         } catch {
-          return c.json({ err: "Island Forbidden" }, 403);
+          return c.json(apiErr("FORBIDDEN"), 403);
         }
       },
     )
@@ -271,16 +276,16 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       async (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const island = getIsland(hako, id);
         if (!island) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const { password, comment } = c.req.valid("json");
         const res = await updateIslandComment(hako, id, password, comment);
-        if ("err" in res) {
-          return c.json({ err: res.err }, 403);
+        if ("errCode" in res) {
+          return c.json({ errCode: res.errCode, err: res.err }, 403);
         }
         repo.saveIslandAndHistory(hako, island);
         return c.json({ ok: true, comment: island.comment }, 200);
@@ -292,17 +297,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       async (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const island = getIsland(hako, id);
         if (!island) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const body = c.req.valid("json");
         const res = await changeIslandInfo(hako, { id, ...body });
-        if ("err" in res) {
-          const status = res.err === "パスワードが違います。" ? 403 : 400;
-          return c.json({ err: res.err }, status);
+        if ("errCode" in res) {
+          const status = res.errCode === "PASSWORD_INVALID" ? 403 : 400;
+          return c.json({ errCode: res.errCode, err: res.err }, status);
         }
         repo.saveIslandAndHistory(hako, island);
         return c.json({ ok: true }, 200);
@@ -311,20 +316,20 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
     .post("/island/:id/bbs", zValidator("json", postBbsSchema), async (c) => {
       const id = Number.parseInt(c.req.param("id"), 10);
       if (Number.isNaN(id)) {
-        return c.json({ err: "Island not found." }, 404);
+        return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
       }
       if (settings.useLbbs === 0) {
-        return c.json({ err: "Local BBS is disabled." }, 403);
+        return c.json(apiErr("BBS_DISABLED"), 403);
       }
       const island = getIsland(hako, id);
       if (!island) {
-        return c.json({ err: "Island not found." }, 404);
+        return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
       }
       const body = c.req.valid("json");
       const res = await postIslandBbs(hako, id, body);
-      if ("err" in res) {
-        const status = res.err === "パスワードが違います。" ? 403 : 400;
-        return c.json({ err: res.err }, status);
+      if ("errCode" in res) {
+        const status = res.errCode === "PASSWORD_INVALID" ? 403 : 400;
+        return c.json({ errCode: res.errCode, err: res.err }, status);
       }
       repo.saveBbs(id, res.bbs);
       return c.json({ ok: true, bbs: res.bbs }, 200);
@@ -335,16 +340,16 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       async (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const island = getIsland(hako, id);
         if (!island) {
-          return c.json({ err: "Island not found." }, 404);
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const body = c.req.valid("json");
         const res = await deleteIslandBbs(hako, id, body);
-        if ("err" in res) {
-          return c.json({ err: res.err }, 403);
+        if ("errCode" in res) {
+          return c.json({ errCode: res.errCode, err: res.err }, 403);
         }
         repo.saveBbs(id, res.bbs);
         return c.json({ ok: true, bbs: res.bbs }, 200);
@@ -353,7 +358,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
     .post("/maintenance/status", zValidator("json", passwordSchema), (c) => {
       const { password } = c.req.valid("json");
       if (password !== settings.masterPassword) {
-        return c.json({ err: "Master password invalid" }, 403);
+        return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
       }
       return c.json(
         {
@@ -368,7 +373,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
     .post("/maintenance/reset", zValidator("json", passwordSchema), (c) => {
       const { password } = c.req.valid("json");
       if (password !== settings.masterPassword) {
-        return c.json({ err: "Master password invalid" }, 403);
+        return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
       }
       resetWorld(hako);
       repo.saveAll(hako);
@@ -384,7 +389,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
     .post("/maintenance/time", zValidator("json", timeSchema), (c) => {
       const { password, islandLastTime } = c.req.valid("json");
       if (password !== settings.masterPassword) {
-        return c.json({ err: "Master password invalid" }, 403);
+        return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
       }
       hako.islandLastTime = islandLastTime;
       repo.saveGameState(hako);
@@ -396,7 +401,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       (c) => {
         const { password } = c.req.valid("json");
         if (password !== settings.masterPassword) {
-          return c.json({ err: "Master password invalid" }, 403);
+          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
         repo.createBackup(hako, settings.backupTimes);
         return c.json({ ok: true, backups: repo.listBackups() }, 200);
@@ -408,10 +413,10 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       (c) => {
         const { password, slot } = c.req.valid("json");
         if (password !== settings.masterPassword) {
-          return c.json({ err: "Master password invalid" }, 403);
+          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
         if (!repo.restoreBackup(slot, hako)) {
-          return c.json({ err: "Backup not found" }, 404);
+          return c.json(apiErr("BACKUP_NOT_FOUND"), 404);
         }
         return c.json(
           {
@@ -429,10 +434,10 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       (c) => {
         const { password, slot } = c.req.valid("json");
         if (password !== settings.masterPassword) {
-          return c.json({ err: "Master password invalid" }, 403);
+          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
         if (!repo.deleteBackup(slot)) {
-          return c.json({ err: "Backup not found" }, 404);
+          return c.json(apiErr("BACKUP_NOT_FOUND"), 404);
         }
         return c.json({ ok: true, backups: repo.listBackups() }, 200);
       },
