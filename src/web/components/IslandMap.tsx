@@ -29,29 +29,31 @@ export function IslandMap({
 
   return (
     <div className="island-map select-none">
-      {!failedImages[xbarSrc] ? (
-        <img
-          src={xbarSrc}
-          alt="X座標"
-          onError={() =>
-            setFailedImages((prev) =>
-              prev[xbarSrc] ? prev : { ...prev, [xbarSrc]: true },
-            )
-          }
-        />
-      ) : (
-        <div className="inline-flex items-end bg-[#ccffcc] border-b border-[#88aaaa] pl-4">
-          {Array.from({ length: size }, (_, x) => (
-            <span
-              key={`xbar-${x}`}
-              className="inline-block w-8 text-center text-[11px] font-mono text-[#004400]"
-            >
-              {x}
-            </span>
-          ))}
-        </div>
-      )}
-      <br />
+      <div className="leading-none">
+        {!failedImages[xbarSrc] ? (
+          <img
+            src={xbarSrc}
+            alt="X座標"
+            className="block max-w-none"
+            onError={() =>
+              setFailedImages((prev) =>
+                prev[xbarSrc] ? prev : { ...prev, [xbarSrc]: true },
+              )
+            }
+          />
+        ) : (
+          <div className="inline-flex items-end bg-[#ccffcc] border-b border-[#88aaaa] pl-4">
+            {Array.from({ length: size }, (_, x) => (
+              <span
+                key={`xbar-${x}`}
+                className="inline-block w-8 text-center text-[11px] font-mono text-[#004400]"
+              >
+                {x}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
       {Array.from({ length: size }, (_, y) => {
         const spaceSrc = `/img/space${y}.gif`;
         const spaceFailed = failedImages[spaceSrc];
@@ -61,6 +63,7 @@ export function IslandMap({
           <img
             src={spaceSrc}
             alt={`Y=${y}`}
+            className="shrink-0 max-w-none block"
             onError={() =>
               setFailedImages((prev) =>
                 prev[spaceSrc] ? prev : { ...prev, [spaceSrc]: true },
@@ -68,13 +71,16 @@ export function IslandMap({
             }
           />
         ) : (
-          <span className="inline-block w-4 h-8 align-bottom bg-[#ccffcc] text-[10px] leading-8 text-center font-mono text-[#004400]">
+          <span className="inline-block shrink-0 w-4 h-8 bg-[#ccffcc] text-[10px] leading-8 text-center font-mono text-[#004400]">
             {y}
           </span>
         );
 
         return (
-          <div key={`row-${y}`} className="whitespace-nowrap leading-none">
+          <div
+            key={`row-${y}`}
+            className="flex items-end whitespace-nowrap leading-none"
+          >
             {isEvenRow && spaceElem}
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
@@ -93,7 +99,7 @@ export function IslandMap({
                   onClick={() => onSelectPoint?.(x, y)}
                   onMouseEnter={() => setNaviText(`(${x}, ${y}) ${meta.alt}`)}
                   onMouseLeave={() => setNaviText("")}
-                  className={`p-0 border-0 bg-transparent inline-block w-8 h-8 align-bottom leading-none ${
+                  className={`p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
                     onSelectPoint ? "cursor-pointer" : "cursor-default"
                   } ${isSelected ? "outline-2 outline-[#ff0000] -outline-offset-2 relative z-10" : ""}`}
                 >
@@ -103,7 +109,7 @@ export function IslandMap({
                       alt={meta.alt}
                       width={32}
                       height={32}
-                      className="w-8 h-8 block"
+                      className="w-8 h-8 block max-w-none"
                       onError={() =>
                         setFailedImages((prev) =>
                           prev[meta.image]

@@ -71,6 +71,7 @@
 }
 
 .island-map img {
+  display: inline;
   vertical-align: bottom;
 }
 
