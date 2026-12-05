@@ -1,0 +1,21 @@
+import { BrowserRouter, Route, Routes } from "react-router";
+import { Layout } from "./components/Layout";
+import { HomePage } from "./pages/HomePage";
+import { IslandPage } from "./pages/IslandPage";
+import { LoginPage } from "./pages/LoginPage";
+import { NewIslandPage } from "./pages/NewIslandPage";
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/island/new" element={<NewIslandPage />} />
+          <Route path="/island/:id" element={<IslandPage />} />
+        </Routes>
+      </Layout>
+    </BrowserRouter>
+  );
+}
