@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import coms from "../../core/coms";
 import Hakojima from "../../core/Hakojima";
 import { lands as LandKind } from "../../core/Island";
+import { NodeSqliteDriver, openNodeRepository } from "./node-driver";
 import { GameRepository } from "./repository";
 
-describe("GameRepository (normalized SQLite)", () => {
+describe("GameRepository (SQLite with lands_json)", () => {
   const repos: GameRepository[] = [];
 
   function openMemoryRepo(): GameRepository {
-    const repo = GameRepository.open(":memory:");
+    const repo = openNodeRepository(":memory:");
     repos.push(repo);
     return repo;
   }
@@ -20,21 +21,21 @@ describe("GameRepository (normalized SQLite)", () => {
     }
   });
 
-  it("initializes schema and round-trips full game state across normalized tables including target_id and history", () => {
+  it("initializes schema and round-trips full game state including lands_json, target_id, and history", async () => {
     const repo = openMemoryRepo();
     expect(repo.hasState()).toBe(false);
 
     const hako = new Hakojima();
-    const id1 = hako.newIslandMain({
+    const id1 = (await hako.newIslandMain({
       name: "Alpha",
       password: "pw1",
       password2: "pw1",
-    }) as number;
-    const id2 = hako.newIslandMain({
+    })) as number;
+    const id2 = (await hako.newIslandMain({
       name: "Beta",
       password: "pw2",
       password2: "pw2",
-    }) as number;
+    })) as number;
 
     const island1 = hako.getIsland(id1);
     expect(island1).toBeDefined();
@@ -42,6 +43,7 @@ describe("GameRepository (normalized SQLite)", () => {
 
     island1.comment = "hello world";
     island1.bbs = ["0>1：Guest>first post", "1>1：Owner>second post"];
+    island1.lands[3][4] = { kind: LandKind.Town, value: 42 };
     island1.commands[0] = {
       kind: coms.coms.money.id,
       target: id2,
@@ -55,15 +57,15 @@ describe("GameRepository (normalized SQLite)", () => {
 
     expect(repo.hasState()).toBe(true);
 
-    const logCount = repo.db
-      .prepare("SELECT COUNT(*) AS cnt FROM logs")
-      .get() as { cnt: number };
-    expect(logCount.cnt).toBe(hako.logData.getLog().length);
+    const logCount = repo.driver.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM logs",
+    );
+    expect(logCount?.cnt).toBe(hako.logData.getLog().length);
 
-    const historyCount = repo.db
-      .prepare("SELECT COUNT(*) AS cnt FROM history")
-      .get() as { cnt: number };
-    expect(historyCount.cnt).toBe(hako.history.length);
+    const historyCount = repo.driver.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM history",
+    );
+    expect(historyCount?.cnt).toBe(hako.history.length);
 
     const restored = new Hakojima();
     expect(repo.loadInto(restored)).toBe(true);
@@ -71,8 +73,10 @@ describe("GameRepository (normalized SQLite)", () => {
     expect(restored.islandLastTime).toBe(hako.islandLastTime);
     expect(restored.islandTurn).toBe(hako.islandTurn);
     expect(restored.islands).toHaveLength(2);
-    expect(restored.getIsland(id1)?.comment).toBe("hello world");
-    expect(restored.getIsland(id1)?.bbs).toEqual([
+    const restored1 = restored.getIsland(id1);
+    expect(restored1?.comment).toBe("hello world");
+    expect(restored1?.lands[3]?.[4]).toEqual(island1.lands[3]?.[4]);
+    expect(restored1?.bbs).toEqual([
       "0>1：Guest>first post",
       "1>1：Owner>second post",
     ]);
@@ -80,14 +84,40 @@ describe("GameRepository (normalized SQLite)", () => {
     expect(restored.history).toEqual(hako.history);
   });
 
-  it("migrates legacy logs table without target_id column", () => {
+  it("migrates legacy logs table without target_id and legacy island_lands table into lands_json", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(`
+      PRAGMA foreign_keys = ON;
       CREATE TABLE game_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         next_id INTEGER NOT NULL,
         island_last_time INTEGER NOT NULL,
         island_turn INTEGER NOT NULL
+      );
+      CREATE TABLE islands (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        prize TEXT NOT NULL DEFAULT '',
+        absent INTEGER NOT NULL,
+        comment TEXT NOT NULL DEFAULT '',
+        password TEXT NOT NULL,
+        money INTEGER NOT NULL,
+        food INTEGER NOT NULL,
+        pop INTEGER NOT NULL,
+        area INTEGER NOT NULL,
+        farm INTEGER NOT NULL,
+        factory INTEGER NOT NULL,
+        mountain INTEGER NOT NULL,
+        score INTEGER NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE island_lands (
+        island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+        x INTEGER NOT NULL,
+        y INTEGER NOT NULL,
+        kind INTEGER NOT NULL,
+        value INTEGER NOT NULL,
+        PRIMARY KEY (island_id, x, y)
       );
       CREATE TABLE logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,27 +126,50 @@ describe("GameRepository (normalized SQLite)", () => {
         secret INTEGER NOT NULL DEFAULT 0,
         log TEXT NOT NULL
       );
+      INSERT INTO game_state (id, next_id, island_last_time, island_turn) VALUES (1, 2, 1000, 5);
+      INSERT INTO islands (id, name, prize, absent, comment, password, money, food, pop, area, farm, factory, mountain, score, sort_order)
+      VALUES (1, 'LegacyIsl', '0,0,', 25, 'legacy', 'salt:hash', 100, 100, 10, 1, 0, 0, 0, 10, 0);
+      INSERT INTO island_lands (island_id, x, y, kind, value) VALUES (1, 2, 3, ${LandKind.Town}, 77);
+      INSERT INTO island_lands (island_id, x, y, kind, value) VALUES (1, 4, 5, ${LandKind.Base}, 15);
     `);
-    const repo = new GameRepository(db);
+
+    const driver = new NodeSqliteDriver(db);
+    const repo = new GameRepository(driver);
     repos.push(repo);
     repo.initSchema();
 
-    const cols = db.prepare("PRAGMA table_info(logs)").all() as Array<{
-      name: string;
-    }>;
-    expect(cols.some((c) => c.name === "target_id")).toBe(true);
+    const logCols = driver.all<{ name: string }>("PRAGMA table_info(logs)");
+    expect(logCols.some((c) => c.name === "target_id")).toBe(true);
+
+    const islandCols = driver.all<{ name: string }>(
+      "PRAGMA table_info(islands)",
+    );
+    expect(islandCols.some((c) => c.name === "lands_json")).toBe(true);
+
+    const legacyTable = driver.get<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'island_lands'",
+    );
+    expect(legacyTable).toBeUndefined();
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    const loaded = restored.getIsland(1);
+    expect(loaded?.name).toBe("LegacyIsl");
+    expect(loaded?.lands[2]?.[3]).toEqual({ kind: LandKind.Town, value: 77 });
+    expect(loaded?.lands[4]?.[5]).toEqual({ kind: LandKind.Base, value: 15 });
+    expect(loaded?.lands[0]?.[0]).toEqual({ kind: LandKind.Sea, value: 0 });
   });
 
-  it("persists saveNewIsland and saveCommands incrementally, and cascades deletes", () => {
+  it("persists saveNewIsland and saveCommands incrementally, and cascades deletes", async () => {
     const repo = openMemoryRepo();
     const hako = new Hakojima();
     repo.saveAll(hako);
 
-    const newId = hako.newIslandMain({
+    const newId = (await hako.newIslandMain({
       name: "Gamma",
       password: "secret",
       password2: "secret",
-    }) as number;
+    })) as number;
     const island = hako.getIsland(newId);
     expect(island).toBeDefined();
     if (!island) return;
@@ -143,20 +196,20 @@ describe("GameRepository (normalized SQLite)", () => {
     hako.islands = [];
     repo.saveAll(hako);
 
-    const remainingLands = repo.db
-      .prepare("SELECT COUNT(*) AS cnt FROM island_lands")
-      .get() as { cnt: number };
-    const remainingCmds = repo.db
-      .prepare("SELECT COUNT(*) AS cnt FROM island_commands")
-      .get() as { cnt: number };
-    expect(remainingLands.cnt).toBe(0);
-    expect(remainingCmds.cnt).toBe(0);
+    const remainingIslands = repo.driver.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM islands",
+    );
+    const remainingCmds = repo.driver.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM island_commands",
+    );
+    expect(remainingIslands?.cnt).toBe(0);
+    expect(remainingCmds?.cnt).toBe(0);
   });
 
-  it("creates, rotates, restores, and deletes backups", () => {
+  it("creates, rotates, restores, and deletes backups", async () => {
     const repo = openMemoryRepo();
     const hako = new Hakojima();
-    hako.newIslandMain({
+    await hako.newIslandMain({
       name: "Snap1",
       password: "pw",
       password2: "pw",
