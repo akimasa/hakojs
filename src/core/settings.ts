@@ -3,10 +3,17 @@ import * as path from "node:path";
 
 export interface Settings {
   masterPassword: string;
+  specialPassword: string;
   passwordIterations: number;
   unitTime: number;
   maxIsland: number;
+  topLogTurn: number;
   logMax: number;
+  historyMax: number;
+  useLbbs: number;
+  lbbsMax: number;
+  backupTurn: number;
+  backupTimes: number;
   giveupTurn: number;
   commandMax: number;
   islandSize: number;
@@ -36,6 +43,10 @@ export interface Settings {
   disMaizo: number;
   disFallBorder: number;
   disFalldown: number;
+  disMonsBorder1: number;
+  disMonsBorder2: number;
+  disMonsBorder3: number;
+  disMonster: number;
   monsterLevel: number[];
   monsterName: string[];
   monsterBHP: number[];

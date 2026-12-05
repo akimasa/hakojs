@@ -130,9 +130,32 @@ const commandDefs = {
     cost: 0,
     id: 46,
   },
+  autoPrepare: {
+    name: "整地自動入力",
+    cost: 0,
+    id: 61,
+  },
+  autoPrepare2: {
+    name: "地ならし自動入力",
+    cost: 0,
+    id: 62,
+  },
+  autoDelete: {
+    name: "全計画を白紙撤回",
+    cost: 0,
+    id: 63,
+  },
 } satisfies Record<string, CommandDef>;
 
 export type CommandMap = typeof commandDefs;
+
+export function isAutoCommand(id: number): boolean {
+  return (
+    id === commandDefs.autoPrepare.id ||
+    id === commandDefs.autoPrepare2.id ||
+    id === commandDefs.autoDelete.id
+  );
+}
 
 const coms = {
   coms: commandDefs,
@@ -143,6 +166,10 @@ const coms = {
       }
     }
     return undefined;
+  },
+  isAutoCommand,
+  isExecutableCommand(id: number): boolean {
+    return coms.comFromId(id) !== undefined && !isAutoCommand(id);
   },
 };
 

@@ -70,12 +70,13 @@ export class Island {
 }
 
 export interface CamouflagedIsland {
+  rank: number;
   name: string;
   id: number;
   prize: string;
   absent: number;
   comment: string;
-  money: number;
+  money: string | null;
   food: number;
   pop: number;
   area: number;
@@ -88,12 +89,13 @@ export interface CamouflagedIsland {
 }
 
 export interface IslandSummary {
+  rank: number;
   name: string;
   id: number;
   prize: string;
   absent: number;
   comment: string;
-  money: number;
+  money: string | null;
   food: number;
   pop: number;
   area: number;
