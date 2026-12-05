@@ -98,7 +98,7 @@ pnpm start
 ```text
 hakojs/
 ├── src/
-│   ├── core/       # ゲームロジック (Hakojima, Island, coms, lands, Log, prize, settings)
+│   ├── core/       # データモデル (Hakojima, Island) とゲームロジック (hex, snapshot, queries, islandActions, turn/, coms, lands, Log, prize, settings)
 │   ├── server/     # Hono API サーバー (app.ts, index.ts) と SQLite 永続化 (db/)
 │   └── web/        # React フロントエンド (pages/, components/, lib/)
 ├── static/img/     # 静的画像ファイル (GIF 等) と CSS
