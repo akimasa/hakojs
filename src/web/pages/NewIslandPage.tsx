@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
+import { renderLogParts } from "../components/LogList";
+import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   ensureSettings,
@@ -13,12 +15,14 @@ interface NewIslandLocationState {
   id?: number;
   name?: string;
   password?: string;
+  errCode?: string;
   err?: string;
 }
 
 export function NewIslandPage() {
   const location = useLocation();
   const state = (location.state as NewIslandLocationState | null) ?? null;
+  const { locale, resolveApiError } = useI18n();
 
   const [islandData, setIslandData] = useState<
     OwnerLoginResponse["island"] | null
@@ -56,14 +60,23 @@ export function NewIslandPage() {
     };
   }, [state]);
 
+  const errorText =
+    state?.errCode || state?.err
+      ? resolveApiError(state, state.err ?? "")
+      : null;
+
   return (
     <div>
-      {state?.err && <p className="err big">{state.err}</p>}
+      {errorText && <p className="err big">{errorText}</p>}
       {state?.name && (
         <div className="big center">
-          <p>島を発見しました！！</p>
+          <p>{locale.ui.newIslandPage.discovered}</p>
           <p>
-            <span className="name">「{state.name}島」</span>と命名します。
+            {renderLogParts(
+              locale.ui.newIslandPage.named(
+                locale.format.islandName(state.name),
+              ),
+            )}
           </p>
         </div>
       )}

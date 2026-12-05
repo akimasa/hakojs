@@ -1,10 +1,12 @@
+import type { PublicMoney } from "../../i18n";
+import { useI18n } from "../i18n/I18nContext";
 import { formatIslandScale, type SummarySettings } from "../lib/api";
 
 interface IslandHeaderProps {
   island: {
     name: string;
     pop: number;
-    money: number | string | null;
+    money: number | PublicMoney | null;
     food: number;
     area: number;
     farm: number;
@@ -12,47 +14,39 @@ interface IslandHeaderProps {
     mountain: number;
     rank?: number;
   };
-  settings: SummarySettings;
+  settings?: SummarySettings;
 }
 
-export function IslandHeader({ island, settings }: IslandHeaderProps) {
-  const scale = formatIslandScale(island, settings);
+export function IslandHeader({ island }: IslandHeaderProps) {
+  const { locale } = useI18n();
+  const scale = formatIslandScale(island, locale);
   const moneyText =
     typeof island.money === "number"
-      ? `${island.money}${settings.unitMoney}`
-      : island.money;
+      ? locale.format.money(island.money)
+      : locale.format.publicMoney(island.money);
 
   return (
     <div className="island-header">
       <table>
         <thead>
           <tr>
-            <th>順位</th>
-            <th>人口</th>
-            {moneyText !== null && <th>資金</th>}
-            <th>食料</th>
-            <th>面積</th>
-            <th>農場規模</th>
-            <th>工場規模</th>
-            <th>採掘場規模</th>
+            <th>{locale.ui.header.rank}</th>
+            <th>{locale.ui.header.pop}</th>
+            {moneyText !== null && <th>{locale.ui.header.money}</th>}
+            <th>{locale.ui.header.food}</th>
+            <th>{locale.ui.header.area}</th>
+            <th>{locale.ui.header.farm}</th>
+            <th>{locale.ui.header.factory}</th>
+            <th>{locale.ui.header.mountain}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>{island.rank && island.rank > 0 ? island.rank : "-"}</td>
-            <td>
-              {island.pop}
-              {settings.unitPop}
-            </td>
+            <td>{locale.format.popWithUnit(island.pop)}</td>
             {moneyText !== null && <td>{moneyText}</td>}
-            <td>
-              {island.food}
-              {settings.unitFood}
-            </td>
-            <td>
-              {island.area}
-              {settings.unitArea}
-            </td>
+            <td>{locale.format.food(island.food)}</td>
+            <td>{locale.format.area(island.area)}</td>
             <td>{scale.farm}</td>
             <td>{scale.factory}</td>
             <td>{scale.mountain}</td>

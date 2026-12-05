@@ -7,7 +7,9 @@ import {
 } from "react";
 import { Link, useNavigate } from "react-router";
 import { parsePrize } from "../../core/prize";
-import { LogList, renderLogHtml } from "../components/LogList";
+import type { LocaleBundle } from "../../i18n";
+import { LogList, renderHistoryEntry } from "../components/LogList";
+import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   formatIslandScale,
@@ -17,7 +19,7 @@ import {
   saveCachedSettings,
 } from "../lib/api";
 
-function formatRemainingTime(nextTimeMs: number): string {
+function formatRemainingTime(nextTimeMs: number, locale: LocaleBundle): string {
   let remaining = Math.max(0, nextTimeMs - Date.now());
   remaining = Math.floor(remaining / 1000);
   const days = Math.floor(remaining / 86400);
@@ -26,11 +28,12 @@ function formatRemainingTime(nextTimeMs: number): string {
   remaining -= hours * 3600;
   const minutes = Math.floor(remaining / 60);
   const seconds = remaining - minutes * 60;
-  return `(残り ${days}日${hours}時間${minutes}分${seconds}秒)`;
+  return locale.format.remainingTime(days, hours, minutes, seconds);
 }
 
 export function HomePage() {
   const navigate = useNavigate();
+  const { locale, resolveApiError } = useI18n();
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [logs, setLogs] = useState<LogEntryDto[]>([]);
   const [history, setHistory] = useState<HistoryEntryDto[]>([]);
@@ -95,9 +98,9 @@ export function HomePage() {
         return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
       });
     } catch {
-      setErrorMsg("サーバーからのデータ取得に失敗しました。");
+      setErrorMsg(locale.ui.home.fetchError);
     }
-  }, []);
+  }, [locale.ui.home.fetchError]);
 
   useEffect(() => {
     void fetchData();
@@ -107,12 +110,12 @@ export function HomePage() {
     if (!summary) return;
     const nextTimeMs =
       summary.islandLastTime + summary.settings.unitTime * 1000;
-    setRemainingText(formatRemainingTime(nextTimeMs));
+    setRemainingText(formatRemainingTime(nextTimeMs, locale));
     const timer = setInterval(() => {
-      setRemainingText(formatRemainingTime(nextTimeMs));
+      setRemainingText(formatRemainingTime(nextTimeMs, locale));
     }, 1000);
     return () => clearInterval(timer);
-  }, [summary]);
+  }, [summary, locale]);
 
   function handleOwnerSubmit(e: FormEvent) {
     e.preventDefault();
@@ -138,7 +141,9 @@ export function HomePage() {
           password2: newPassword2,
         },
       });
-      const data = await res.json();
+      const data = (await res.json()) as
+        | { id: number }
+        | { errCode?: string; err?: string };
       if ("id" in data) {
         localStorage.setItem("islandid", String(data.id));
         localStorage.setItem("password", newPassword);
@@ -150,12 +155,11 @@ export function HomePage() {
           },
         });
       } else {
-        const errMessage =
-          "err" in data && typeof data.err === "string"
-            ? data.err
-            : "島の作成に失敗しました。";
         navigate("/island/new", {
-          state: { err: errMessage },
+          state: {
+            errCode: data.errCode,
+            err: resolveApiError(data, locale.ui.home.newIslandFailed),
+          },
         });
       }
     } finally {
@@ -179,17 +183,21 @@ export function HomePage() {
           password2: changePassword2,
         },
       });
-      const body = (await res.json()) as { ok?: boolean; err?: string };
+      const body = (await res.json()) as {
+        ok?: boolean;
+        errCode?: string;
+        err?: string;
+      };
       if (res.ok) {
         setChangeName("");
         setChangeOldPassword("");
         setChangePassword("");
         setChangePassword2("");
-        setChangeMessage("変更完了しました");
+        setChangeMessage(locale.ui.home.changeSuccess);
         await fetchData();
       } else {
         setChangeError(true);
-        setChangeMessage(body.err ?? "変更に失敗しました。");
+        setChangeMessage(resolveApiError(body, locale.ui.home.changeFailed));
       }
     } finally {
       setSubmittingChange(false);
@@ -207,7 +215,7 @@ export function HomePage() {
   }
 
   if (!summary) {
-    return <div>{errorMsg ?? "読み込み中..."}</div>;
+    return <div>{errorMsg ?? locale.ui.loading}</div>;
   }
 
   const nextTime = new Date(
@@ -226,38 +234,43 @@ export function HomePage() {
           onClick={handleAdvanceTurn}
           disabled={advancingTurn}
         >
-          {advancingTurn ? "進行中..." : "ターンを進める"}
+          {advancingTurn
+            ? locale.ui.home.advancingTurn
+            : locale.ui.home.advanceTurn}
         </button>
       )}
 
-      <h1>ターン{summary.islandTurn}</h1>
+      <h1>{locale.format.turn(summary.islandTurn)}</h1>
       <div className="nexttime">
-        <span>次回の更新時間：{nextTime.toLocaleString()}</span>{" "}
+        <span>
+          {locale.ui.home.nextUpdatePrefix}
+          {nextTime.toLocaleString(locale.dateLocale)}
+        </span>{" "}
         <span id="remainingtime">{remainingText}</span>
       </div>
 
       <hr />
 
-      <h1>自分の島へ</h1>
+      <h1>{locale.ui.home.loginHeading}</h1>
       <form onSubmit={handleOwnerSubmit}>
-        <div>あなたの島の名前は？</div>
+        <div>{locale.ui.home.loginIslandPrompt}</div>
         <select
           value={selectedIslandId}
           onChange={(e) => setSelectedIslandId(e.target.value)}
           disabled={summary.islands.length === 0}
         >
           {summary.islands.length === 0 ? (
-            <option value="">登録されている島がありません</option>
+            <option value="">{locale.ui.home.noIslandsOption}</option>
           ) : (
             summary.islands.map((island) => (
               <option key={island.id} value={String(island.id)}>
-                {island.name}島
+                {locale.format.islandName(island.name)}
               </option>
             ))
           )}
         </select>
 
-        <div>パスワードをどうぞ！！</div>
+        <div>{locale.ui.home.loginPasswordPrompt}</div>
         <input
           type="password"
           value={loginPassword}
@@ -266,40 +279,43 @@ export function HomePage() {
         <br />
         <input
           type="submit"
-          value="開発しに行く"
+          value={locale.ui.home.loginSubmit}
           disabled={!selectedIslandId}
         />
       </form>
 
       <hr />
 
-      <h1>諸島の状況</h1>
+      <h1>{locale.ui.home.islandsHeading}</h1>
       <p>
-        島の名前をクリックすると、<b>観光</b>することができます。
+        {locale.ui.home.islandsHintBefore}
+        <b>{locale.ui.home.islandsHintBold}</b>
+        {locale.ui.home.islandsHintAfter}
       </p>
       <table>
         <thead>
           <tr>
-            <th>順位</th>
-            <th>島</th>
-            <th>人口</th>
-            <th>面積</th>
-            {showMoneyCol && <th>資金</th>}
-            <th>食料</th>
-            <th>農場規模</th>
-            <th>工場規模</th>
-            <th>採掘場規模</th>
+            <th>{locale.ui.home.colRank}</th>
+            <th>{locale.ui.home.colIsland}</th>
+            <th>{locale.ui.home.colPop}</th>
+            <th>{locale.ui.home.colArea}</th>
+            {showMoneyCol && <th>{locale.ui.home.colMoney}</th>}
+            <th>{locale.ui.home.colFood}</th>
+            <th>{locale.ui.home.colFarm}</th>
+            <th>{locale.ui.home.colFactory}</th>
+            <th>{locale.ui.home.colMountain}</th>
           </tr>
         </thead>
         <tbody>
           {summary.islands.map((island) => {
-            const scale = formatIslandScale(island, summary.settings);
+            const scale = formatIslandScale(island, locale);
             const parsedPrize = parsePrize(island.prize);
             const monsterIcons: number[] = [];
             let monsterTitle = "";
             summary.settings.monsterName.forEach((mName, mIdx) => {
               if (parsedPrize.monsters & (1 << mIdx)) {
-                monsterTitle += `[${mName}] `;
+                const localizedName = locale.monsters[mIdx] ?? mName;
+                monsterTitle += `[${localizedName}] `;
                 monsterIcons.push(mIdx);
               }
             });
@@ -307,6 +323,10 @@ export function HomePage() {
               monsterIcons.length > 0
                 ? monsterIcons[monsterIcons.length - 1]
                 : -1;
+            const commentText =
+              !island.comment || island.comment === "(未登録)"
+                ? locale.ui.home.commentUnregistered
+                : island.comment;
 
             return (
               <Fragment key={`island-${island.id}`}>
@@ -319,15 +339,16 @@ export function HomePage() {
                       to={`/island/${island.id}`}
                       className={island.absent > 0 ? "name-absent" : "name"}
                     >
-                      {island.name}島{island.absent > 0 && `(${island.absent})`}
+                      {locale.format.islandName(island.name)}
+                      {island.absent > 0 && `(${island.absent})`}
                     </Link>
                     <br />
                     {parsedPrize.turns.map((turnNum, tIdx) => (
                       <img
                         key={`turn-prize-${island.id}-${tIdx}`}
                         src="/img/prize0.gif"
-                        alt={`${turnNum}${summary.settings.prize[0]}`}
-                        title={`${turnNum}${summary.settings.prize[0]}`}
+                        alt={locale.format.turnPrize(turnNum)}
+                        title={locale.format.turnPrize(turnNum)}
                         width={16}
                         height={16}
                         className="prize-icon"
@@ -336,7 +357,8 @@ export function HomePage() {
                     {Array.from({ length: 9 }, (_, idx) => idx + 1).map((p) => {
                       const bit = 1 << (p - 1);
                       if (!(parsedPrize.flags & bit)) return null;
-                      const label = summary.settings.prize[p] ?? "";
+                      const label =
+                        locale.prizes[p] ?? summary.settings.prize[p] ?? "";
                       return (
                         <img
                           key={`flag-prize-${island.id}-${p}`}
@@ -360,27 +382,22 @@ export function HomePage() {
                       />
                     )}
                   </td>
-                  <td>
-                    {island.pop}
-                    {summary.settings.unitPop}
-                  </td>
-                  <td>
-                    {island.area}
-                    {summary.settings.unitArea}
-                  </td>
-                  {showMoneyCol && <td>{island.money ?? ""}</td>}
-                  <td>
-                    {island.food}
-                    {summary.settings.unitFood}
-                  </td>
+                  <td>{locale.format.popWithUnit(island.pop)}</td>
+                  <td>{locale.format.area(island.area)}</td>
+                  {showMoneyCol && (
+                    <td>{locale.format.publicMoney(island.money) ?? ""}</td>
+                  )}
+                  <td>{locale.format.food(island.food)}</td>
                   <td>{scale.farm}</td>
                   <td>{scale.factory}</td>
                   <td>{scale.mountain}</td>
                 </tr>
                 <tr>
                   <td colSpan={showMoneyCol ? 7 : 6} className="comment-cell">
-                    <span className="comment-label">コメント：</span>
-                    {island.comment}
+                    <span className="comment-label">
+                      {locale.ui.home.commentLabel}
+                    </span>
+                    {commentText}
                   </td>
                 </tr>
               </Fragment>
@@ -391,23 +408,24 @@ export function HomePage() {
 
       <hr />
 
-      <h1>新しい島を探す</h1>
+      <h1>{locale.ui.home.newIslandHeading}</h1>
       {summary.islands.length < summary.settings.maxIsland ? (
         <form onSubmit={handleNewIslandSubmit}>
-          <div>どんな名前をつける予定？</div>
+          <div>{locale.ui.home.newIslandNamePrompt}</div>
           <input
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
           />
-          島<div>パスワードは？</div>
+          {locale.ui.home.newIslandSuffix}
+          <div>{locale.ui.home.newIslandPasswordPrompt}</div>
           <input
             type="password"
             name="password"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
           />
-          <div>念のためパスワードをもう一回</div>
+          <div>{locale.ui.home.newIslandPasswordConfirmPrompt}</div>
           <input
             type="password"
             name="password2"
@@ -415,25 +433,29 @@ export function HomePage() {
             onChange={(e) => setNewPassword2(e.target.value)}
           />
           <br />
-          <input type="submit" value="探しに行く" disabled={submittingNew} />
+          <input
+            type="submit"
+            value={locale.ui.home.newIslandSubmit}
+            disabled={submittingNew}
+          />
         </form>
       ) : (
-        <p>島の数が最大数です・・・現在登録できません。</p>
+        <p>{locale.ui.home.newIslandFull}</p>
       )}
 
       <hr />
 
-      <h1>島の名前とパスワードの変更</h1>
+      <h1>{locale.ui.home.changeHeading}</h1>
       <p>
-        (注意)名前の変更には
-        {summary.settings.costChangeName}
-        {summary.settings.unitMoney}かかります。
+        {locale.ui.home.changeCostNotice(
+          locale.format.money(summary.settings.costChangeName),
+        )}
       </p>
       {changeMessage && (
         <p className={changeError ? "err" : ""}>{changeMessage}</p>
       )}
       <form onSubmit={handleChangeInfoSubmit}>
-        <div>どの島ですか？</div>
+        <div>{locale.ui.home.changeIslandPrompt}</div>
         <select
           name="islandid"
           value={changeIslandId}
@@ -442,32 +464,33 @@ export function HomePage() {
         >
           {summary.islands.map((island) => (
             <option key={island.id} value={String(island.id)}>
-              {island.name}島
+              {locale.format.islandName(island.name)}
             </option>
           ))}
         </select>
-        <div>どんな名前に変えますか？(変更する場合のみ)</div>
+        <div>{locale.ui.home.changeNamePrompt}</div>
         <input
           type="text"
           name="islandname"
           value={changeName}
           onChange={(e) => setChangeName(e.target.value)}
         />
-        島<div>パスワードは？(必須)</div>
+        {locale.ui.home.changeNameSuffix}
+        <div>{locale.ui.home.changeOldPasswordPrompt}</div>
         <input
           type="password"
           name="oldpass"
           value={changeOldPassword}
           onChange={(e) => setChangeOldPassword(e.target.value)}
         />
-        <div>新しいパスワードは？(変更する時のみ)</div>
+        <div>{locale.ui.home.changeNewPasswordPrompt}</div>
         <input
           type="password"
           name="password"
           value={changePassword}
           onChange={(e) => setChangePassword(e.target.value)}
         />
-        <div>念のためパスワードをもう一回(変更する時のみ)</div>
+        <div>{locale.ui.home.changeNewPasswordConfirmPrompt}</div>
         <input
           type="password"
           name="password2"
@@ -477,7 +500,11 @@ export function HomePage() {
         <br />
         <input
           type="submit"
-          value={submittingChange ? "変更中..." : "変更する"}
+          value={
+            submittingChange
+              ? locale.ui.home.changeSubmitting
+              : locale.ui.home.changeSubmit
+          }
           name="ChangeInfoButton"
           disabled={!changeIslandId || submittingChange}
         />
@@ -485,23 +512,26 @@ export function HomePage() {
 
       <hr />
 
-      <h1>最近の出来事</h1>
+      <h1>{locale.ui.home.recentLogsHeading}</h1>
       <LogList logs={logs} />
 
       <hr />
 
-      <h1>発見の記録</h1>
+      <h1>{locale.ui.home.historyHeading}</h1>
       <div>
         {history.length === 0 ? (
-          <div>記録はありません。</div>
+          <div>{locale.ui.noRecords}</div>
         ) : (
           history
             .slice()
             .reverse()
             .map((item, idx) => (
               <div key={`his-${item.turn}-${idx}`}>
-                <span className="number">ターン{item.turn}</span>：
-                {renderLogHtml(item.log)}
+                <span className="number">
+                  {locale.ui.logList.turnPrefix(item.turn)}
+                </span>
+                {locale.ui.logList.separator}
+                {renderHistoryEntry(item.log, locale)}
               </div>
             ))
         )}

@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type MaintenanceStatusResponse } from "../lib/api";
 
 export function MaintenancePage() {
+  const { locale, resolveApiError } = useI18n();
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState<MaintenanceStatusResponse | null>(null);
   const [epochSecInput, setEpochSecInput] = useState("");
@@ -14,8 +16,8 @@ export function MaintenancePage() {
       json: { password: pw },
     });
     if (!res.ok) {
-      const err = (await res.json()) as { err?: string };
-      setErrorMsg(err.err ?? "認証に失敗しました。");
+      const err = (await res.json()) as { errCode?: string; err?: string };
+      setErrorMsg(resolveApiError(err, locale.ui.maintenancePage.authFailed));
       setStatus(null);
       return;
     }
@@ -45,11 +47,13 @@ export function MaintenancePage() {
         json: { password },
       });
       if (!res.ok) {
-        const err = (await res.json()) as { err?: string };
-        setErrorMsg(err.err ?? "初期化に失敗しました。");
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setErrorMsg(
+          resolveApiError(err, locale.ui.maintenancePage.resetFailed),
+        );
         return;
       }
-      setMessage("ゲームデータを初期化しました。");
+      setMessage(locale.ui.maintenancePage.resetSuccess);
       await refreshStatus(password);
     } finally {
       setBusy(false);
@@ -60,7 +64,7 @@ export function MaintenancePage() {
     e.preventDefault();
     const sec = Number.parseInt(epochSecInput, 10);
     if (Number.isNaN(sec) || sec < 0) {
-      setErrorMsg("有効なUNIX秒を入力してください。");
+      setErrorMsg(locale.ui.maintenancePage.invalidUnixSeconds);
       return;
     }
     setBusy(true);
@@ -71,11 +75,13 @@ export function MaintenancePage() {
         json: { password, islandLastTime: sec * 1000 },
       });
       if (!res.ok) {
-        const err = (await res.json()) as { err?: string };
-        setErrorMsg(err.err ?? "更新時間の変更に失敗しました。");
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setErrorMsg(
+          resolveApiError(err, locale.ui.maintenancePage.timeUpdateFailed),
+        );
         return;
       }
-      setMessage("最終更新時間を更新しました。");
+      setMessage(locale.ui.maintenancePage.timeUpdateSuccess);
       await refreshStatus(password);
     } finally {
       setBusy(false);
@@ -91,11 +97,13 @@ export function MaintenancePage() {
         json: { password },
       });
       if (!res.ok) {
-        const err = (await res.json()) as { err?: string };
-        setErrorMsg(err.err ?? "バックアップ作成に失敗しました。");
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setErrorMsg(
+          resolveApiError(err, locale.ui.maintenancePage.backupCreateFailed),
+        );
         return;
       }
-      setMessage("バックアップを作成しました。");
+      setMessage(locale.ui.maintenancePage.backupCreateSuccess);
       await refreshStatus(password);
     } finally {
       setBusy(false);
@@ -111,11 +119,13 @@ export function MaintenancePage() {
         json: { password, slot },
       });
       if (!res.ok) {
-        const err = (await res.json()) as { err?: string };
-        setErrorMsg(err.err ?? "復元に失敗しました。");
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setErrorMsg(
+          resolveApiError(err, locale.ui.maintenancePage.backupRestoreFailed),
+        );
         return;
       }
-      setMessage(`バックアップ${slot}を復元しました。`);
+      setMessage(locale.ui.maintenancePage.backupRestoreSuccess(slot));
       await refreshStatus(password);
     } finally {
       setBusy(false);
@@ -131,11 +141,13 @@ export function MaintenancePage() {
         json: { password, slot },
       });
       if (!res.ok) {
-        const err = (await res.json()) as { err?: string };
-        setErrorMsg(err.err ?? "削除に失敗しました。");
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setErrorMsg(
+          resolveApiError(err, locale.ui.maintenancePage.backupDeleteFailed),
+        );
         return;
       }
-      setMessage(`バックアップ${slot}を削除しました。`);
+      setMessage(locale.ui.maintenancePage.backupDeleteSuccess(slot));
       await refreshStatus(password);
     } finally {
       setBusy(false);
@@ -144,13 +156,13 @@ export function MaintenancePage() {
 
   return (
     <div>
-      <h1>箱庭諸島 メンテナンスツール</h1>
+      <h1>{locale.ui.maintenancePage.title}</h1>
       {errorMsg && <p className="err">{errorMsg}</p>}
       {message && <p>{message}</p>}
 
       <form onSubmit={handleLogin} className="mb-4">
         <label>
-          マスターパスワード：
+          {locale.ui.maintenancePage.masterPasswordLabel}
           <input
             type="password"
             value={password}
@@ -159,7 +171,11 @@ export function MaintenancePage() {
         </label>{" "}
         <input
           type="submit"
-          value={busy ? "読み込み中..." : "状態を取得"}
+          value={
+            busy
+              ? locale.ui.maintenancePage.fetchingStatus
+              : locale.ui.maintenancePage.fetchStatus
+          }
           disabled={busy}
         />
       </form>
@@ -167,23 +183,32 @@ export function MaintenancePage() {
       {status && (
         <div>
           <hr />
-          <h2>現役データ</h2>
+          <h2>{locale.ui.maintenancePage.activeDataHeading}</h2>
           <p>
-            ターン：{status.islandTurn} / 登録島数：{status.islandCount}
+            {locale.ui.maintenancePage.statusSummary(
+              status.islandTurn,
+              status.islandCount,
+            )}
           </p>
           <p>
-            最終更新時間：{new Date(status.islandLastTime).toLocaleString()}
+            {locale.ui.maintenancePage.lastUpdatedLabel}
+            {new Date(status.islandLastTime).toLocaleString(locale.dateLocale)}
           </p>
 
           <form onSubmit={handleUpdateTime} className="my-2">
-            1970年1月1日から{" "}
+            {locale.ui.maintenancePage.epochPrefix}
             <input
               type="text"
               size={16}
               value={epochSecInput}
               onChange={(e) => setEpochSecInput(e.target.value)}
-            />{" "}
-            秒 <input type="submit" value="秒指定で変更" disabled={busy} />
+            />
+            {locale.ui.maintenancePage.epochUnitAndSubmit}
+            <input
+              type="submit"
+              value={locale.ui.maintenancePage.updateTimeButton}
+              disabled={busy}
+            />
           </form>
 
           <div className="space-x-2 my-3">
@@ -193,7 +218,7 @@ export function MaintenancePage() {
               disabled={busy}
               onClick={handleCreateBackup}
             >
-              バックアップを作成
+              {locale.ui.maintenancePage.createBackupButton}
             </button>
             <button
               type="button"
@@ -201,32 +226,38 @@ export function MaintenancePage() {
               disabled={busy}
               onClick={handleReset}
             >
-              新しいデータを作る（初期化）
+              {locale.ui.maintenancePage.resetButton}
             </button>
           </div>
 
           <hr />
-          <h2>バックアップ一覧</h2>
+          <h2>{locale.ui.maintenancePage.backupsHeading}</h2>
           {status.backups.length === 0 ? (
-            <p>バックアップはありません。</p>
+            <p>{locale.ui.maintenancePage.noBackups}</p>
           ) : (
             <table>
               <thead>
                 <tr>
-                  <th>スロット</th>
-                  <th>ターン</th>
-                  <th>最終更新時間</th>
-                  <th>作成日時</th>
-                  <th>操作</th>
+                  <th>{locale.ui.maintenancePage.colSlot}</th>
+                  <th>{locale.ui.maintenancePage.colTurn}</th>
+                  <th>{locale.ui.maintenancePage.colLastUpdated}</th>
+                  <th>{locale.ui.maintenancePage.colCreatedAt}</th>
+                  <th>{locale.ui.maintenancePage.colActions}</th>
                 </tr>
               </thead>
               <tbody>
                 {status.backups.map((b) => (
                   <tr key={b.slot}>
-                    <td>バックアップ{b.slot}</td>
+                    <td>{locale.ui.maintenancePage.backupSlotLabel(b.slot)}</td>
                     <td>{b.turn}</td>
-                    <td>{new Date(b.islandLastTime).toLocaleString()}</td>
-                    <td>{new Date(b.createdAt).toLocaleString()}</td>
+                    <td>
+                      {new Date(b.islandLastTime).toLocaleString(
+                        locale.dateLocale,
+                      )}
+                    </td>
+                    <td>
+                      {new Date(b.createdAt).toLocaleString(locale.dateLocale)}
+                    </td>
                     <td className="space-x-2">
                       <button
                         type="button"
@@ -234,7 +265,7 @@ export function MaintenancePage() {
                         disabled={busy}
                         onClick={() => handleRestoreBackup(b.slot)}
                       >
-                        このデータを現役に
+                        {locale.ui.maintenancePage.restoreButton}
                       </button>
                       <button
                         type="button"
@@ -242,7 +273,7 @@ export function MaintenancePage() {
                         disabled={busy}
                         onClick={() => handleDeleteBackup(b.slot)}
                       >
-                        削除
+                        {locale.ui.maintenancePage.deleteButton}
                       </button>
                     </td>
                   </tr>

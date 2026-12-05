@@ -1,4 +1,5 @@
 import { hc, type InferResponseType } from "hono/client";
+import type { LocaleBundle } from "../../i18n";
 import type { AppType } from "../../server/api";
 
 export const apiClient = hc<AppType>("/");
@@ -69,15 +70,11 @@ export async function ensureSettings(): Promise<SummarySettings> {
 
 export function formatIslandScale(
   island: { farm: number; factory: number; mountain: number },
-  settings: SummarySettings,
+  locale: LocaleBundle,
 ) {
   return {
-    farm: island.farm > 0 ? `${island.farm}0${settings.unitPop}` : "保有せず",
-    factory:
-      island.factory > 0 ? `${island.factory}0${settings.unitPop}` : "保有せず",
-    mountain:
-      island.mountain > 0
-        ? `${island.mountain}0${settings.unitPop}`
-        : "保有せず",
+    farm: locale.format.scale(island.farm),
+    factory: locale.format.scale(island.factory),
+    mountain: locale.format.scale(island.mountain),
   };
 }

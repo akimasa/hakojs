@@ -1,4 +1,11 @@
 import { Fragment, type ReactNode } from "react";
+import {
+  formatHistoryParts,
+  formatLogParts,
+  type LocaleBundle,
+  type LogPart,
+} from "../../i18n";
+import { useI18n } from "../i18n/I18nContext";
 import type { LogEntryDto } from "../lib/api";
 
 export function renderLogHtml(html: string): ReactNode {
@@ -50,13 +57,50 @@ export function renderLogHtml(html: string): ReactNode {
   return nodes;
 }
 
+export function renderLogParts(parts: LogPart[]): ReactNode {
+  return parts.map((part, idx) => {
+    if (typeof part === "string") {
+      return <Fragment key={`p-${idx}`}>{part}</Fragment>;
+    }
+    if (part.style === "bold") {
+      return <b key={`p-${idx}`}>{part.text}</b>;
+    }
+    return (
+      <span key={`p-${idx}`} className={part.style}>
+        {part.text}
+      </span>
+    );
+  });
+}
+
+export function renderLogEntry(raw: string, locale: LocaleBundle): ReactNode {
+  const parts = formatLogParts(raw, locale);
+  if (parts) {
+    return renderLogParts(parts);
+  }
+  return renderLogHtml(raw);
+}
+
+export function renderHistoryEntry(
+  raw: string,
+  locale: LocaleBundle,
+): ReactNode {
+  const parts = formatHistoryParts(raw, locale);
+  if (parts) {
+    return renderLogParts(parts);
+  }
+  return renderLogHtml(raw);
+}
+
 interface LogListProps {
   logs: LogEntryDto[];
 }
 
 export function LogList({ logs }: LogListProps) {
+  const { locale } = useI18n();
+
   if (logs.length === 0) {
-    return <div>記録はありません。</div>;
+    return <div>{locale.ui.noRecords}</div>;
   }
 
   return (
@@ -67,10 +111,11 @@ export function LogList({ logs }: LogListProps) {
         .map((item, idx) => (
           <div key={`${item.turn}-${item.id}-${idx}`}>
             <span className="number">
-              ターン{item.turn}
-              {item.secret && <b>(機密)</b>}
+              {locale.ui.logList.turnPrefix(item.turn)}
+              {item.secret && <b>{locale.ui.logList.secretBadge}</b>}
             </span>
-            ：{renderLogHtml(item.log)}
+            {locale.ui.logList.separator}
+            {renderLogEntry(item.log, locale)}
           </div>
         ))}
     </div>

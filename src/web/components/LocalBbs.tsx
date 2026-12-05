@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type SummarySettings } from "../lib/api";
 
 interface LocalBbsProps {
@@ -37,6 +38,7 @@ export function LocalBbs({
   ownerPassword,
   onUpdateBbs,
 }: LocalBbsProps) {
+  const { locale, resolveApiError } = useI18n();
   const [name, setName] = useState(
     () => localStorage.getItem("lbbs_name") ?? "",
   );
@@ -69,15 +71,16 @@ export function LocalBbs({
       const body = (await res.json()) as {
         ok?: boolean;
         bbs?: string[];
+        errCode?: string;
         err?: string;
       };
       if (res.ok && body.bbs) {
         localStorage.setItem("lbbs_name", name);
         setMessage("");
         onUpdateBbs(body.bbs);
-        setStatusMsg("記帳を行いました");
+        setStatusMsg(locale.ui.bbs.postedOk);
       } else {
-        setStatusMsg(body.err ?? "記帳に失敗しました。");
+        setStatusMsg(resolveApiError(body, locale.ui.bbs.postFailed));
       }
     } finally {
       setSubmitting(false);
@@ -98,13 +101,14 @@ export function LocalBbs({
       const body = (await res.json()) as {
         ok?: boolean;
         bbs?: string[];
+        errCode?: string;
         err?: string;
       };
       if (res.ok && body.bbs) {
         onUpdateBbs(body.bbs);
-        setStatusMsg("記帳内容を削除しました");
+        setStatusMsg(locale.ui.bbs.deletedOk);
       } else {
-        setStatusMsg(body.err ?? "削除に失敗しました。");
+        setStatusMsg(resolveApiError(body, locale.ui.bbs.deleteFailed));
       }
     } finally {
       setSubmitting(false);
@@ -115,16 +119,17 @@ export function LocalBbs({
     <div className="mt-4">
       <hr />
       <div className="big center">
-        <span className="name">{islandName}島</span>観光者通信
+        <span className="name">{locale.format.islandName(islandName)}</span>
+        {locale.ui.bbs.titleSuffix}
       </div>
       {statusMsg && <p className="center">{statusMsg}</p>}
       <form onSubmit={handlePost} className="my-2 flex justify-center">
         <table>
           <thead>
             <tr>
-              <th>名前</th>
-              <th>内容</th>
-              <th>動作</th>
+              <th>{locale.ui.bbs.nameCol}</th>
+              <th>{locale.ui.bbs.messageCol}</th>
+              <th>{locale.ui.bbs.actionCol}</th>
             </tr>
           </thead>
           <tbody>
@@ -147,13 +152,17 @@ export function LocalBbs({
                 />
               </td>
               <td>
-                <input type="submit" value="記帳する" disabled={submitting} />
+                <input
+                  type="submit"
+                  value={locale.ui.bbs.postButton}
+                  disabled={submitting}
+                />
               </td>
             </tr>
             {mode === "owner" && (
               <tr>
                 <td>
-                  パスワード：
+                  {locale.ui.bbs.passwordLabel}
                   <input
                     type="password"
                     size={16}
@@ -162,7 +171,7 @@ export function LocalBbs({
                   />
                 </td>
                 <td colSpan={2}>
-                  番号：
+                  {locale.ui.bbs.indexLabel}
                   <select
                     value={deleteIdx}
                     onChange={(e) => setDeleteIdx(Number(e.target.value))}
@@ -179,7 +188,7 @@ export function LocalBbs({
                     disabled={submitting}
                     onClick={handleDelete}
                   >
-                    削除する
+                    {locale.ui.bbs.deleteButton}
                   </button>
                 </td>
               </tr>
@@ -192,8 +201,8 @@ export function LocalBbs({
         <table>
           <thead>
             <tr>
-              <th>番号</th>
-              <th>記帳内容</th>
+              <th>{locale.ui.bbs.indexCol}</th>
+              <th>{locale.ui.bbs.entriesCol}</th>
             </tr>
           </thead>
           <tbody>
@@ -213,7 +222,9 @@ export function LocalBbs({
                         {parsed.name} &gt; {parsed.message}
                       </span>
                     ) : (
-                      <span className="text-[#888888]">(空)</span>
+                      <span className="text-[#888888]">
+                        {locale.ui.bbs.emptyEntry}
+                      </span>
                     )}
                   </td>
                 </tr>

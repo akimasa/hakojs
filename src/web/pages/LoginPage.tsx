@@ -10,7 +10,8 @@ import { lands as Lands } from "../../core/lands";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
-import { LogList } from "../components/LogList";
+import { LogList, renderLogParts } from "../components/LogList";
+import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   type CommandDefMap,
@@ -27,11 +28,24 @@ interface LoginLocationState {
   password?: string;
 }
 
+interface ApiFeedback {
+  errCode?: string;
+  err?: string;
+  fallbackKey?:
+    | "selectIslandToLogin"
+    | "invalidPassword"
+    | "loginFailed"
+    | "submitFailed"
+    | "commentUpdated"
+    | "commentUpdateFailed";
+}
+
 const MISSILE_KINDS = new Set([31, 32, 33, 34]);
 
 export function LoginPage() {
   const location = useLocation();
   const state = (location.state as LoginLocationState | null) ?? null;
+  const { locale, resolveApiError } = useI18n();
 
   const initialId =
     state?.id !== undefined
@@ -53,7 +67,9 @@ export function LoginPage() {
   const [commandsMap, setCommandsMap] = useState<CommandDefMap | null>(null);
   const [islandsNames, setIslandsNames] = useState<IslandNameItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorState, setAuthErrorState] = useState<ApiFeedback | null>(
+    null,
+  );
 
   const [slotNumber, setSlotNumber] = useState(1);
   const [kind, setKind] = useState(1);
@@ -65,21 +81,25 @@ export function LoginPage() {
   );
   const [commandsDirty, setCommandsDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+  const [submitFeedback, setSubmitFeedback] = useState<ApiFeedback | null>(
+    null,
+  );
 
   const [commentInput, setCommentInput] = useState("");
-  const [commentMsg, setCommentMsg] = useState<string | null>(null);
+  const [commentFeedback, setCommentFeedback] = useState<ApiFeedback | null>(
+    null,
+  );
   const [submittingComment, setSubmittingComment] = useState(false);
 
   const loadOwnerSession = useCallback(
     async (idToLoad: string, pwToUse: string) => {
       if (!idToLoad) {
         setLoading(false);
-        setAuthError("開発する島を選択してログインしてください。");
+        setAuthErrorState({ fallbackKey: "selectIslandToLogin" });
         return;
       }
       setLoading(true);
-      setAuthError(null);
+      setAuthErrorState(null);
 
       try {
         const [loadedSettings, loginRes, cmdsRes, namesRes] = await Promise.all(
@@ -101,9 +121,16 @@ export function LoginPage() {
         setIslandsNames(names);
 
         if (!loginRes.ok) {
-          const errBody = (await loginRes.json()) as { err?: string };
+          const errBody = (await loginRes.json()) as {
+            errCode?: string;
+            err?: string;
+          };
           setIslandData(null);
-          setAuthError(errBody.err ?? "パスワードが正しくありません。");
+          setAuthErrorState({
+            errCode: errBody.errCode,
+            err: errBody.err,
+            fallbackKey: "invalidPassword",
+          });
           return;
         }
 
@@ -117,7 +144,7 @@ export function LoginPage() {
         setTarget(payload.island.id);
         setCommandsDirty(false);
       } catch {
-        setAuthError("ログイン処理に失敗しました。");
+        setAuthErrorState({ fallbackKey: "loginFailed" });
       } finally {
         setLoading(false);
       }
@@ -134,15 +161,25 @@ export function LoginPage() {
     return Object.values(commandsMap);
   }, [commandsMap]);
 
-  function commandStr(cost: number, name: string): string {
-    if (!settings) return name;
-    if (cost === 0) return `${name}(無料)`;
-    if (cost < 0) return `${name}(${-cost}${settings.unitFood})`;
-    return `${name}(${cost}${settings.unitMoney})`;
+  function resolveFeedback(fb: ApiFeedback | null): string | null {
+    if (!fb) return null;
+    const fallback = fb.fallbackKey ? locale.ui.loginPage[fb.fallbackKey] : "";
+    return resolveApiError(fb, fallback);
   }
 
-  function getIslandNameFromId(id: number): string {
-    return islandsNames.find((item) => item.id === id)?.name ?? "無人";
+  function getCommandLabel(cmdId: number, fallbackName?: string): string {
+    return (
+      locale.commands[cmdId] ??
+      fallbackName ??
+      locale.ui.loginPage.unknownCommand(cmdId)
+    );
+  }
+
+  function getIslandDisplayName(id: number): string {
+    const raw = islandsNames.find((item) => item.id === id)?.name;
+    return raw
+      ? locale.format.islandName(raw)
+      : locale.ui.loginPage.uninhabited;
   }
 
   function getCommandDef(cmdId: number) {
@@ -189,7 +226,7 @@ export function LoginPage() {
       const updated = [...head, ...generated, ...tail].slice(0, cmds.length);
       setIslandData({ ...islandData, commands: updated });
       setCommandsDirty(true);
-      setSubmitMessage(null);
+      setSubmitFeedback(null);
       return;
     }
 
@@ -208,7 +245,7 @@ export function LoginPage() {
       );
       setIslandData({ ...islandData, commands: [...head, ...fillers] });
       setCommandsDirty(true);
-      setSubmitMessage(null);
+      setSubmitFeedback(null);
       return;
     }
 
@@ -225,7 +262,7 @@ export function LoginPage() {
       setIslandData({ ...islandData, commands: updated });
     }
     setCommandsDirty(true);
-    setSubmitMessage(null);
+    setSubmitFeedback(null);
   }
 
   function handleAddCommand() {
@@ -250,14 +287,14 @@ export function LoginPage() {
     };
     setIslandData({ ...islandData, commands: [...head, ...tail, filler] });
     setCommandsDirty(true);
-    setSubmitMessage(null);
+    setSubmitFeedback(null);
   }
 
   async function handleSubmitCommand(e: FormEvent) {
     e.preventDefault();
     if (!islandData) return;
     setSubmitting(true);
-    setSubmitMessage(null);
+    setSubmitFeedback(null);
     try {
       const res = await apiClient.api.island[":id"].command.update.$post({
         param: { id: String(islandData.id) },
@@ -268,10 +305,14 @@ export function LoginPage() {
       });
       if (res.ok) {
         setCommandsDirty(false);
-        setSubmitMessage(null);
+        setSubmitFeedback(null);
       } else {
-        const err = (await res.json()) as { err?: string };
-        setSubmitMessage(err.err ?? "送信に失敗しました。");
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setSubmitFeedback({
+          errCode: err.errCode,
+          err: err.err,
+          fallbackKey: "submitFailed",
+        });
       }
     } finally {
       setSubmitting(false);
@@ -282,7 +323,7 @@ export function LoginPage() {
     e.preventDefault();
     if (!islandData) return;
     setSubmittingComment(true);
-    setCommentMsg(null);
+    setCommentFeedback(null);
     try {
       const res = await apiClient.api.island[":id"].comment.$post({
         param: { id: String(islandData.id) },
@@ -294,13 +335,18 @@ export function LoginPage() {
       const body = (await res.json()) as {
         ok?: boolean;
         comment?: string;
+        errCode?: string;
         err?: string;
       };
       if (res.ok) {
         setIslandData({ ...islandData, comment: body.comment ?? commentInput });
-        setCommentMsg("コメントを更新しました");
+        setCommentFeedback({ fallbackKey: "commentUpdated" });
       } else {
-        setCommentMsg(body.err ?? "コメント更新に失敗しました。");
+        setCommentFeedback({
+          errCode: body.errCode,
+          err: body.err,
+          fallbackKey: "commentUpdateFailed",
+        });
       }
     } finally {
       setSubmittingComment(false);
@@ -313,31 +359,35 @@ export function LoginPage() {
   }
 
   if (loading) {
-    return <div>読み込み中...</div>;
+    return <div>{locale.ui.loading}</div>;
   }
+
+  const authError = resolveFeedback(authErrorState);
+  const submitMessage = resolveFeedback(submitFeedback);
+  const commentMsg = resolveFeedback(commentFeedback);
 
   if (authError || !islandData || !settings || !commandsMap) {
     return (
       <div className="login">
-        <div className="header">自分の島へ</div>
+        <div className="header">{locale.ui.loginPage.loginHeading}</div>
         {authError && <p className="err center">{authError}</p>}
         <form onSubmit={handleRetryLogin} className="center">
           <div>
-            島：
+            {locale.ui.loginPage.islandLabel}
             <select
               value={islandId}
               onChange={(e) => setIslandId(e.target.value)}
             >
-              <option value="">選択してください</option>
+              <option value="">{locale.ui.loginPage.selectPrompt}</option>
               {islandsNames.map((item) => (
                 <option key={item.id} value={String(item.id)}>
-                  {item.name}島
+                  {locale.format.islandName(item.name)}
                 </option>
               ))}
             </select>
           </div>
           <div className="mt-2">
-            パスワード：
+            {locale.ui.loginPage.passwordLabel}
             <input
               type="password"
               value={password}
@@ -345,17 +395,19 @@ export function LoginPage() {
             />
           </div>
           <div className="mt-2">
-            <input type="submit" value="開発しに行く" />
+            <input type="submit" value={locale.ui.loginPage.loginSubmit} />
           </div>
         </form>
       </div>
     );
   }
 
+  const formattedIslandName = locale.format.islandName(islandData.name);
+
   return (
     <div className="login">
       <div className="header">
-        <span className="name">{islandData.name}島</span>開発計画
+        {renderLogParts(locale.ui.loginPage.planTitle(formattedIslandName))}
       </div>
       <div className="mb-2 flex justify-center">
         <IslandHeader island={islandData} settings={settings} />
@@ -365,19 +417,23 @@ export function LoginPage() {
           <form onSubmit={handleSubmitCommand}>
             <input
               type="submit"
-              value={submitting ? "送信中..." : "計画送信"}
+              value={
+                submitting
+                  ? locale.ui.loginPage.submittingPlan
+                  : locale.ui.loginPage.submitPlan
+              }
               disabled={submitting}
             />
             {submitMessage && <p className="err">{submitMessage}</p>}
             <hr />
-            <div>パスワード</div>
+            <div>{locale.ui.loginPage.passwordField}</div>
             <input
               type="password"
               name="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <div>計画番号</div>
+            <div>{locale.ui.loginPage.slotField}</div>
             <select
               name="number"
               value={slotNumber}
@@ -392,7 +448,7 @@ export function LoginPage() {
               )}
             </select>
             <hr />
-            <div>開発計画</div>
+            <div>{locale.ui.loginPage.commandField}</div>
             <select
               name="command"
               value={kind}
@@ -400,35 +456,38 @@ export function LoginPage() {
             >
               {commandList.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {commandStr(item.cost, item.name)}
+                  {locale.format.commandWithCost(
+                    getCommandLabel(item.id, item.name),
+                    item.cost,
+                  )}
                 </option>
               ))}
             </select>
-            <div>コマンド入力</div>
+            <div>{locale.ui.loginPage.commandInputField}</div>
             <div className="space-x-2">
               <button
                 type="button"
                 className="classic-btn"
                 onClick={handleAddCommand}
               >
-                追加
+                {locale.ui.loginPage.addButton}
               </button>
               <button
                 type="button"
                 className="classic-btn"
                 onClick={handleOverwriteCommand}
               >
-                上書き
+                {locale.ui.loginPage.overwriteButton}
               </button>
               <button
                 type="button"
                 className="classic-btn"
                 onClick={handleDeleteCommand}
               >
-                削除
+                {locale.ui.loginPage.deleteButton}
               </button>
             </div>
-            <div>座標</div>
+            <div>{locale.ui.loginPage.pointField}</div>
             <select
               name="x"
               value={x}
@@ -452,7 +511,7 @@ export function LoginPage() {
                 </option>
               ))}
             </select>
-            <div>数量</div>
+            <div>{locale.ui.loginPage.amountField}</div>
             <select
               name="amount"
               value={arg}
@@ -464,7 +523,7 @@ export function LoginPage() {
                 </option>
               ))}
             </select>
-            <div>目標の島</div>
+            <div>{locale.ui.loginPage.targetField}</div>
             <select
               name="target"
               value={target}
@@ -472,7 +531,7 @@ export function LoginPage() {
             >
               {islandsNames.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.name}島
+                  {locale.format.islandName(item.name)}
                 </option>
               ))}
             </select>
@@ -496,16 +555,16 @@ export function LoginPage() {
 
         <div className={`commands ${commandsDirty ? "dirty" : ""}`}>
           {commandsDirty ? (
-            <div className="notsent">－－－－－未送信－－－－－</div>
+            <div className="notsent">{locale.ui.loginPage.unsentBanner}</div>
           ) : (
-            <div className="sent">－－－－ 送信済み －－－－</div>
+            <div className="sent">{locale.ui.loginPage.sentBanner}</div>
           )}
 
           {islandData.commands.map((c, idx) => {
             const isSelected = slotNumber === idx + 1;
             const isMissile = MISSILE_KINDS.has(c.kind);
             const cmdDef = getCommandDef(c.kind);
-            const cmdName = cmdDef?.name ?? `コマンド#${c.kind}`;
+            const cmdName = getCommandLabel(c.kind, cmdDef?.name);
             const rawCost = cmdDef?.cost ?? 0;
             const totalAmount = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
 
@@ -519,59 +578,50 @@ export function LoginPage() {
                   }`}
                 >
                   {idx + 1}.{" "}
+                  {isMissile
+                    ? renderLogParts(
+                        locale.ui.loginPage.formatSlotMissile(
+                          getIslandDisplayName(c.target),
+                          c.x,
+                          c.y,
+                          cmdName,
+                        ),
+                      )
+                    : c.kind === commandsMap.sendmonster.id ||
+                        c.kind === commandsMap.money.id ||
+                        c.kind === commandsMap.food.id
+                      ? renderLogParts(
+                          locale.ui.loginPage.formatSlotTarget(
+                            getIslandDisplayName(c.target),
+                            cmdName,
+                          ),
+                        )
+                      : c.kind === commandsMap.donothing.id ||
+                          c.kind === commandsMap.giveup.id ||
+                          c.kind === commandsMap.propaganda.id ||
+                          c.kind === commandsMap.sell.id
+                        ? cmdName
+                        : renderLogParts(
+                            locale.ui.loginPage.formatSlotPoint(
+                              c.x,
+                              c.y,
+                              cmdName,
+                            ),
+                          )}
                   {isMissile ? (
-                    <>
-                      {getIslandNameFromId(c.target)}島
-                      <span>
-                        ({c.x}, {c.y})
-                      </span>
-                      へ{cmdName}
-                    </>
-                  ) : c.kind === commandsMap.sendmonster.id ? (
-                    <>
-                      {getIslandNameFromId(c.target)}島へ{cmdName}
-                    </>
-                  ) : c.kind === commandsMap.donothing.id ||
-                    c.kind === commandsMap.giveup.id ||
-                    c.kind === commandsMap.propaganda.id ||
-                    c.kind === commandsMap.sell.id ? (
-                    cmdName
-                  ) : c.kind === commandsMap.money.id ||
-                    c.kind === commandsMap.food.id ? (
-                    <>
-                      {getIslandNameFromId(c.target)}島へ{cmdName}
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        ({c.x}, {c.y})
-                      </span>
-                      で{cmdName}
-                    </>
-                  )}
-                  {isMissile ? (
-                    <> ({c.arg > 0 ? `${c.arg}発` : "無制限"})</>
+                    <> ({locale.format.missileArg(c.arg)})</>
                   ) : c.kind === commandsMap.sell.id ||
                     c.kind === commandsMap.food.id ? (
-                    <>
-                      ({totalAmount}
-                      {settings.unitFood})
-                    </>
+                    <> ({locale.format.food(totalAmount)})</>
                   ) : c.kind === commandsMap.money.id ? (
-                    <>
-                      ({totalAmount}
-                      {settings.unitMoney})
-                    </>
+                    <> ({locale.format.money(totalAmount)})</>
                   ) : c.kind === commandsMap.destroy.id && c.arg > 0 ? (
-                    <>
-                      (予算{c.arg * rawCost}
-                      {settings.unitMoney})
-                    </>
+                    <> ({locale.format.budget(c.arg * rawCost)})</>
                   ) : (c.kind === commandsMap.farm.id ||
                       c.kind === commandsMap.factory.id ||
                       c.kind === commandsMap.mountain.id) &&
                     c.arg > 0 ? (
-                    <>({c.arg}回)</>
+                    <> ({locale.format.repeatCount(c.arg)})</>
                   ) : null}
                 </button>
               </div>
@@ -579,19 +629,19 @@ export function LoginPage() {
           })}
 
           {commandsDirty ? (
-            <div className="notsent">－－－－－未送信－－－－－</div>
+            <div className="notsent">{locale.ui.loginPage.unsentBanner}</div>
           ) : (
-            <div className="sent">－－－－ 送信済み －－－－</div>
+            <div className="sent">{locale.ui.loginPage.sentBanner}</div>
           )}
         </div>
       </div>
 
       <hr />
       <div className="center">
-        <div className="big">コメント更新</div>
+        <div className="big">{locale.ui.loginPage.commentHeading}</div>
         {commentMsg && <p>{commentMsg}</p>}
         <form onSubmit={handleUpdateComment}>
-          コメント{" "}
+          {locale.ui.loginPage.commentLabel}
           <input
             type="text"
             size={60}
@@ -601,7 +651,11 @@ export function LoginPage() {
           />{" "}
           <input
             type="submit"
-            value={submittingComment ? "更新中..." : "コメント更新"}
+            value={
+              submittingComment
+                ? locale.ui.loginPage.commentSubmitting
+                : locale.ui.loginPage.commentSubmit
+            }
             disabled={submittingComment}
           />
         </form>
@@ -621,7 +675,9 @@ export function LoginPage() {
 
       <hr />
       <div className="big">
-        <span className="name">{islandData.name}島</span>の近況
+        {renderLogParts(
+          locale.ui.loginPage.recentLogsTitle(formattedIslandName),
+        )}
       </div>
       <LogList logs={ownerLogs} />
     </div>

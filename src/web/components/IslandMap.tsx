@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 import type {
   CommandDefMap,
   CommandItem,
@@ -26,6 +27,7 @@ export function IslandMap({
   commands,
   commandsMap,
 }: IslandMapProps) {
+  const { locale } = useI18n();
   const [naviText, setNaviText] = useState("");
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const size = settings.islandSize;
@@ -38,16 +40,17 @@ export function IslandMap({
       if (cmd.kind < 20) {
         const def = defs.find((item) => item.id === cmd.kind);
         if (!def) return;
+        const cmdName = locale.commands[def.id] ?? def.name;
         const key = `${cmd.x},${cmd.y}`;
         const prev = map.get(key) ?? "";
-        map.set(key, `${prev} [${idx + 1}]${def.name}`);
+        map.set(key, `${prev} [${idx + 1}]${cmdName}`);
       }
     });
     return map;
-  }, [commands, commandsMap]);
+  }, [commands, commandsMap, locale]);
 
   if (!lands || lands.length !== size) {
-    return <div>マップを読み込み中...</div>;
+    return <div>{locale.ui.map.loading}</div>;
   }
 
   const xbarSrc = "/img/xbar.gif";
@@ -58,7 +61,7 @@ export function IslandMap({
         {!failedImages[xbarSrc] ? (
           <img
             src={xbarSrc}
-            alt="X座標"
+            alt={locale.ui.map.xAxisAlt}
             className="block max-w-none"
             onError={() =>
               setFailedImages((prev) =>
@@ -109,7 +112,7 @@ export function IslandMap({
             {isEvenRow && spaceElem}
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
-              const meta = getLandMeta(cell, settings, turn);
+              const meta = getLandMeta(cell, settings, locale, turn);
               const cmdHint = commandHints.get(`${x},${y}`) ?? "";
               const tooltip = `(${x}, ${y}) ${meta.alt}${cmdHint}`;
               const isSelected =
