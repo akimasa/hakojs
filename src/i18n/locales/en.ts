@@ -1,0 +1,1040 @@
+import { lands } from "../../core/lands";
+import type {
+  ErrorCode,
+  LocaleBundle,
+  LogPart,
+  Point,
+  PublicMoney,
+} from "../types";
+
+const pName = (text: string): LogPart => ({ style: "name", text });
+const pCmd = (text: string): LogPart => ({ style: "command", text });
+const pPt = (text: string): LogPart => ({ style: "point", text });
+const pDis = (text: string): LogPart => ({ style: "disaster", text });
+const pBold = (text: string): LogPart => ({ style: "bold", text });
+
+const fmtPoint = ([x, y]: Point): string => `(${x}, ${y})`;
+const fmtIsland = (name: string): string => `${name} Island`;
+const fmtNum = (v: number): string => v.toLocaleString("en-US");
+const fmtMoney = (v: number): string => `$${fmtNum(v)}M`;
+const fmtFood = (v: number): string => `${fmtNum(v * 100)} t`;
+const fmtPop = (v: number): string => fmtNum(v * 100);
+const fmtPopWithUnit = (v: number): string => `${fmtNum(v * 100)} people`;
+const fmtArea = (v: number): string => `${fmtNum(v)} km²`;
+const fmtTree = (v: number): string => `${fmtNum(v * 100)} trees`;
+
+const commands: Record<number, string> = {
+  1: "Clear Land",
+  2: "Fast Clear Land",
+  3: "Reclaim Sea",
+  4: "Excavate",
+  5: "Log Forest",
+  11: "Plant Forest",
+  12: "Build Farm",
+  13: "Build Factory",
+  14: "Build Mine",
+  15: "Build Missile Base",
+  16: "Build Defense Base",
+  17: "Build Seabed Base",
+  18: "Build Monument",
+  19: "Build Decoy",
+  31: "Fire Missile",
+  32: "Fire PP Missile",
+  33: "Fire Stealth Missile",
+  34: "Fire Land-Destroyer",
+  35: "Send Monster",
+  41: "Manage Funds",
+  42: "Export Food",
+  43: "Send Funds",
+  44: "Send Food",
+  45: "Promote Immigration",
+  46: "Abandon Island",
+  61: "Auto Clear Land",
+  62: "Auto Fast Clear",
+  63: "Clear All Plans",
+};
+
+const monsters: Record<number, string> = {
+  0: "Mecha-Inora",
+  1: "Inora",
+  2: "Sanjira",
+  3: "Red Inora",
+  4: "Dark Inora",
+  5: "Inora Ghost",
+  6: "Whale",
+  7: "King Inora",
+};
+
+const monuments: Record<number, string> = {
+  0: "Monolith",
+  1: "Peace Monument",
+  2: "War Monument",
+};
+
+const monumentFallback = "Monument";
+
+const prizes: Record<number, string> = {
+  0: "Turn Cup",
+  1: "Prosperity Prize",
+  2: "Super Prosperity Prize",
+  3: "Ultimate Prosperity Prize",
+  4: "Peace Prize",
+  5: "Super Peace Prize",
+  6: "Ultimate Peace Prize",
+  7: "Disaster Prize",
+  8: "Super Disaster Prize",
+  9: "Ultimate Disaster Prize",
+};
+
+function getCmdName(id: number): string {
+  return commands[id] ?? `Command #${id}`;
+}
+
+function getMonsterName(kind: number): string {
+  return monsters[kind] ?? "";
+}
+
+function getLandName(kind: number, value: number): string {
+  if (kind === lands.Sea) return value === 1 ? "Shallows" : "Sea";
+  if (kind === lands.Waste) return "Wasteland";
+  if (kind === lands.Plains) return "Plains";
+  if (kind === lands.Town) {
+    if (value < 30) return "Village";
+    if (value < 100) return "Town";
+    return "City";
+  }
+  if (kind === lands.Forest) return "Forest";
+  if (kind === lands.Farm) return "Farm";
+  if (kind === lands.Factory) return "Factory";
+  if (kind === lands.Base) return "Missile Base";
+  if (kind === lands.Defence) return "Defense Base";
+  if (kind === lands.Mountain) return "Mountain";
+  if (kind === lands.Monster) return getMonsterName(Math.floor(value / 10));
+  if (kind === lands.Sbase) return "Seabed Base";
+  if (kind === lands.Oil) return "Oil Field";
+  if (kind === lands.Monument) return monuments[value] ?? monumentFallback;
+  if (kind === lands.Haribote) return "Decoy";
+  return "Unknown";
+}
+
+function getLandSymbol(kind: number, value: number): string {
+  if (kind === lands.Sea) return value === 1 ? "Sh" : "~";
+  if (kind === lands.Waste) return "W";
+  if (kind === lands.Plains) return "P";
+  if (kind === lands.Town) {
+    if (value >= 100) return "C";
+    if (value >= 30) return "T";
+    return "V";
+  }
+  if (kind === lands.Forest) return "F";
+  if (kind === lands.Farm) return "Fm";
+  if (kind === lands.Factory) return "Fc";
+  if (kind === lands.Base) return "B";
+  if (kind === lands.Defence) return "D";
+  if (kind === lands.Mountain) return value > 0 ? "Mn" : "M";
+  if (kind === lands.Monster) return "K";
+  if (kind === lands.Sbase) return "SB";
+  if (kind === lands.Oil) return "O";
+  if (kind === lands.Monument) return "Mo";
+  if (kind === lands.Haribote) return "Dc";
+  return "?";
+}
+
+const errors: Record<ErrorCode, string> = {
+  ISLAND_FULL: "Sorry, the maximum number of islands has been reached.",
+  ISLAND_NAME_REQUIRED: "An island name is required.",
+  ISLAND_NAME_INVALID:
+    "Island names cannot contain ',?()<>$' or be reserved names.",
+  ISLAND_NAME_TAKEN: "That island name has already been discovered.",
+  PASSWORD_REQUIRED: "A password is required.",
+  PASSWORD_MISMATCH: "Passwords do not match.",
+  PASSWORD_INVALID: "Incorrect password.",
+  ISLAND_NOT_FOUND: "Island not found.",
+  INSUFFICIENT_MONEY: "Insufficient funds to rename the island.",
+  CHANGE_EMPTY: "Both name and password are empty.",
+  BBS_EMPTY: "Name and message cannot be empty.",
+  BBS_DISABLED: "Guestbook is disabled.",
+  INVALID_COMMAND: "Invalid command.",
+  FORBIDDEN: "Access forbidden.",
+  DEBUG_DISABLED: "Debug mode is disabled.",
+  MASTER_PASSWORD_INVALID: "Invalid master password.",
+  BACKUP_NOT_FOUND: "Backup not found.",
+};
+
+function missileActor(island: string | undefined): LogPart {
+  return island ? pName(fmtIsland(island)) : pBold("Someone");
+}
+
+function missilePrefix(
+  island: string | undefined,
+  target: string,
+  point: Point,
+  comId: number,
+): LogPart[] {
+  return [
+    missileActor(island),
+    " executed ",
+    pCmd(getCmdName(comId)),
+    " toward ",
+    pName(`${fmtIsland(target)} ${fmtPoint(point)}`),
+  ];
+}
+
+export const en = {
+  code: "en",
+  label: "English",
+  dateLocale: "en-US",
+  format: {
+    islandName: fmtIsland,
+    money: fmtMoney,
+    publicMoney: (pm: PublicMoney | null): string | null => {
+      if (!pm) return null;
+      if (pm.kind === "exact") return fmtMoney(pm.value);
+      if (pm.kind === "below") return `Est. < ${fmtMoney(pm.value)}`;
+      return `Est. ${fmtMoney(pm.value)}`;
+    },
+    pop: fmtPop,
+    popWithUnit: fmtPopWithUnit,
+    food: fmtFood,
+    area: fmtArea,
+    tree: fmtTree,
+    scale: (v: number): string => (v > 0 ? `${fmtNum(v * 1000)} jobs` : "None"),
+    remainingTime: (days, hours, minutes, seconds) =>
+      `(${days}d ${hours}h ${minutes}m ${seconds}s left)`,
+    turn: (n) => `Turn ${n}`,
+    turnPrize: (turnNum) => `Turn ${turnNum} ${prizes[0]}`,
+    commandWithCost: (name, cost) => {
+      if (cost === 0) return `${name} (Free)`;
+      if (cost < 0) return `${name} (${fmtFood(-cost)})`;
+      return `${name} (${fmtMoney(cost)})`;
+    },
+    missileArg: (arg) => (arg > 0 ? `${arg} shots` : "Unlimited"),
+    budget: (amount) => `Budget ${fmtMoney(amount)}`,
+    repeatCount: (n) => `${n}x`,
+    baseAlt: (level, exp) => `Missile Base (Lv ${level} / EXP ${exp})`,
+    sbaseAlt: (level, exp) => `Seabed Base (Lv ${level} / EXP ${exp})`,
+    forestAlt: (value) => (value > 0 ? `Forest (${fmtTree(value)})` : "Forest"),
+    townAlt: (label, value) => `${label} (${fmtPopWithUnit(value)})`,
+    mountainMineAlt: (value) => `Mountain (Mine: ${fmtNum(value * 1000)} jobs)`,
+    facilityAlt: (label, value) => `${label} (${fmtNum(value * 1000)} jobs)`,
+    monsterAlt: (name, hp) => `Monster ${name} (HP ${hp})`,
+  },
+  commands,
+  lands: {
+    name: getLandName,
+    symbol: getLandSymbol,
+    seaShallowAlt: "Sea (Shallows)",
+  },
+  monsters,
+  monuments,
+  monumentFallback,
+  prizes,
+  errors,
+  logs: {
+    "command.cancel.noMoney": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled due to insufficient funds.",
+    ],
+    "command.cancel.noFood": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled due to insufficient food.",
+    ],
+    "command.cancel.landFail": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled because ",
+      pPt(fmtPoint(e.point)),
+      " was ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      ".",
+    ],
+    "command.cancel.noLandAround": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled because there was no land around ",
+      pPt(fmtPoint(e.point)),
+      ".",
+    ],
+    "command.cancel.noTargetPeople": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled because no inhabitants were found on the target island.",
+    ],
+    "command.cancel.noTarget": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled because the target island was not found.",
+    ],
+    "command.landSuccess": (e) => {
+      const ptStr =
+        e.point === "hidden"
+          ? " (?, ?)"
+          : e.point !== undefined
+            ? ` ${fmtPoint(e.point)}`
+            : "";
+      return [
+        pCmd(getCmdName(e.comId)),
+        " was carried out on ",
+        pName(`${fmtIsland(e.island)}${ptStr}`),
+        ".",
+      ];
+    },
+    "command.plantPublic": (e) => [
+      "It seems ",
+      pBold("forests"),
+      " on ",
+      pName(fmtIsland(e.island)),
+      " have grown a little.",
+    ],
+    "command.maizo": (e) => [
+      "During ",
+      pCmd(getCmdName(e.comId)),
+      " on ",
+      pName(fmtIsland(e.island)),
+      ", ",
+      pBold(`${fmtMoney(e.amount)} of buried treasure`),
+      " was discovered!",
+    ],
+    "command.oilFound": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " with a budget of ",
+      pBold(fmtMoney(e.budget)),
+      " on ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " ",
+      pBold("struck an oil field!"),
+    ],
+    "command.oilNotFound": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " with a budget of ",
+      pBold(fmtMoney(e.budget)),
+      " on ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " found no oil.",
+    ],
+    "command.dbaseSelfDestructSet": (e) => [
+      "The ",
+      pBold("self-destruct device was armed"),
+      " on ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      ".",
+    ],
+    "command.monumentLaunch": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " ",
+      pBold("launched with a thunderous roar"),
+      "!",
+    ],
+    "command.sendMonster": (e) => [
+      pName(fmtIsland(e.island)),
+      " built an ",
+      pBold("artificial monster"),
+      " and sent it to ",
+      pName(fmtIsland(e.target)),
+      ".",
+    ],
+    "command.sellFood": (e) => [
+      pName(fmtIsland(e.island)),
+      " carried out ",
+      pCmd(getCmdName(e.comId)),
+      " for ",
+      pBold(fmtFood(e.amount)),
+      ".",
+    ],
+    "command.aid": (e) => [
+      pName(fmtIsland(e.island)),
+      " carried out ",
+      pCmd(getCmdName(e.comId)),
+      " of ",
+      pBold(e.resource === "food" ? fmtFood(e.amount) : fmtMoney(e.amount)),
+      " to ",
+      pName(fmtIsland(e.target)),
+      ".",
+    ],
+    "command.giveup": (e) => [
+      pName(fmtIsland(e.island)),
+      " was abandoned and became ",
+      pBold("uninhabited"),
+      ".",
+    ],
+    "missile.noBase": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " could not run because it ",
+      pBold("has no missile base"),
+      ".",
+    ],
+    "missile.outOfBounds": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      ", and it appears to have fallen into the ",
+      pBold("outer sea"),
+      ".",
+    ],
+    "missile.caught": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      ", but it was intercepted by a force field above ",
+      pName(fmtPoint(e.targetPoint)),
+      " and ",
+      pBold("exploded mid-air"),
+      ".",
+    ],
+    "missile.noDamage": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      ", and landed in ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      " causing no damage.",
+    ],
+    "missile.ldMountain": (e) => {
+      const lName = getLandName(e.landKind, e.landValue);
+      return [
+        ...missilePrefix(e.island, e.target, e.point, e.comId),
+        " and hit ",
+        pBold(lName),
+        " at ",
+        pName(fmtPoint(e.targetPoint)),
+        ". The ",
+        pBold(lName),
+        " was blown away and turned into wasteland.",
+      ];
+    },
+    "missile.ldSbase": (e) => {
+      const lName = getLandName(e.landKind, e.landValue);
+      return [
+        ...missilePrefix(e.island, e.target, e.point, e.comId),
+        " and detonated underwater at ",
+        pName(fmtPoint(e.targetPoint)),
+        ", obliterating the ",
+        pBold(lName),
+        " there.",
+      ];
+    },
+    "missile.ldMonster": (e) => {
+      const mName = getMonsterName(e.monsterKind);
+      return [
+        ...missilePrefix(e.island, e.target, e.point, e.comId),
+        " and struck ",
+        pBold(mName),
+        " at ",
+        pName(fmtPoint(e.targetPoint)),
+        ". The land sank beneath the sea along with ",
+        pBold(`Monster ${mName}`),
+        ".",
+      ];
+    },
+    "missile.ldSea": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      " and struck ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      ", gouging out the seabed.",
+    ],
+    "missile.ldLand": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      " and struck ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      ". The land sank beneath the sea.",
+    ],
+    "missile.waste": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      ", and fell on ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      ".",
+    ],
+    "missile.monsterHard": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      " and hit ",
+      pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      ", but it had no effect due to hardened armor.",
+    ],
+    "missile.monsterKill": (e) => {
+      const label = `Monster ${getMonsterName(e.monsterKind)}`;
+      return [
+        ...missilePrefix(e.island, e.target, e.point, e.comId),
+        " and hit ",
+        pBold(label),
+        " at ",
+        pName(fmtPoint(e.targetPoint)),
+        ". ",
+        pBold(label),
+        " collapsed and was defeated!",
+      ];
+    },
+    "missile.monsterDamage": (e) => {
+      const label = `Monster ${getMonsterName(e.monsterKind)}`;
+      return [
+        ...missilePrefix(e.island, e.target, e.point, e.comId),
+        " and hit ",
+        pBold(label),
+        " at ",
+        pName(fmtPoint(e.targetPoint)),
+        ". ",
+        pBold(label),
+        " roared in pain.",
+      ];
+    },
+    "missile.hit": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      " and struck ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      ", devastating the area.",
+    ],
+    "missile.monsterMoney": (e) => [
+      "The remains of ",
+      pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+      " fetched ",
+      pBold(fmtMoney(e.amount)),
+      ".",
+    ],
+    "missile.refugees": (e) => [
+      pBold(`${fmtPopWithUnit(e.amount)} refugees`),
+      " drifted ashore onto ",
+      pName(fmtIsland(e.island)),
+      " and were warmly welcomed.",
+    ],
+    "growth.dbaseSelfDestruct": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " ",
+      pDis("self-destructed!!"),
+    ],
+    "growth.oilIncome": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " yielded ",
+      pBold(fmtMoney(e.amount)),
+      " in revenue.",
+    ],
+    "growth.oilDry": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " appears to have run dry.",
+    ],
+    "growth.monsterDbaseTrigger": (e) => {
+      const lName = getLandName(e.landKind, e.landValue);
+      return [
+        pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+        " reached the ",
+        pBold(lName),
+        " at ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        ", ",
+        pBold(`triggering the ${lName}'s self-destruct!!`),
+      ];
+    },
+    "growth.monsterTrample": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " was trampled by ",
+      pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+      ".",
+    ],
+    "disaster.fire": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " was destroyed by ",
+      pDis("fire"),
+      ".",
+    ],
+    "wideDamage.vanish": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " vanished without a trace.",
+    ],
+    "wideDamage.monsterSink": (e) => [
+      "The land at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " sank along with ",
+      pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+      ".",
+    ],
+    "wideDamage.sink": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " ",
+      pBold("sank"),
+      " into the sea.",
+    ],
+    "wideDamage.monsterBlown": (e) => [
+      pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " was blown away.",
+    ],
+    "wideDamage.waste": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " turned into ",
+      pBold("wasteland"),
+      " in an instant.",
+    ],
+    "disaster.earthquakeStart": (e) => [
+      "A massive ",
+      pDis("earthquake"),
+      " struck ",
+      pName(fmtIsland(e.island)),
+      "!!",
+    ],
+    "disaster.earthquakeHit": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " was destroyed by the ",
+      pDis("earthquake"),
+      ".",
+    ],
+    "disaster.starvationStart": (e) => [
+      pName(fmtIsland(e.island)),
+      " is suffering from a ",
+      pDis("food shortage"),
+      "!!",
+    ],
+    "disaster.starvationHit": (e) => {
+      const lName = getLandName(e.landKind, e.landValue);
+      return [
+        pBold("Starving citizens raided"),
+        " the ",
+        pBold(lName),
+        " at ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        ", destroying it.",
+      ];
+    },
+    "disaster.tsunamiStart": (e) => [
+      "A ",
+      pDis("tsunami"),
+      " struck near ",
+      pName(fmtIsland(e.island)),
+      "!!",
+    ],
+    "disaster.tsunamiHit": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " collapsed under the ",
+      pDis("tsunami"),
+      ".",
+    ],
+    "disaster.monsterAppear": (e) => [
+      pBold(`Monster ${getMonsterName(e.monsterKind)}`),
+      " appeared on ",
+      pName(fmtIsland(e.island)),
+      "!! The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(fmtPoint(e.point)),
+      " was trampled.",
+    ],
+    "disaster.falldownStart": (e) => [
+      pDis("Land subsidence"),
+      " occurred on ",
+      pName(fmtIsland(e.island)),
+      "!!",
+    ],
+    "disaster.falldownHit": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " sank into the sea.",
+    ],
+    "disaster.typhoonStart": (e) => [
+      "A ",
+      pDis("typhoon"),
+      " made landfall on ",
+      pName(fmtIsland(e.island)),
+      "!!",
+    ],
+    "disaster.typhoonHit": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " was blown away by the ",
+      pDis("typhoon"),
+      ".",
+    ],
+    "disaster.hugeMeteo": (e) => [
+      "A ",
+      pDis("giant meteor"),
+      " fell on ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      "!!",
+    ],
+    "disaster.bigMissile": (e) => [
+      pBold("Something colossal"),
+      " fell on ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      "!!",
+    ],
+    "disaster.meteoSea": (e) => [
+      "A ",
+      pDis("meteor"),
+      " fell into the ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      ".",
+    ],
+    "disaster.meteoMountain": (e) => {
+      const lName = getLandName(e.landKind, e.landValue);
+      return [
+        "A ",
+        pDis("meteor"),
+        " fell on the ",
+        pBold(lName),
+        " at ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        ", blowing the ",
+        pBold(lName),
+        " away.",
+      ];
+    },
+    "disaster.meteoSbase": (e) => {
+      const lName = getLandName(e.landKind, e.landValue);
+      return [
+        "A ",
+        pDis("meteor"),
+        " fell on the ",
+        pBold(lName),
+        " at ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        ", destroying it.",
+      ];
+    },
+    "disaster.meteoMonster": (e) => {
+      const label = `Monster ${getMonsterName(e.monsterKind)}`;
+      return [
+        "A ",
+        pDis("meteor"),
+        " fell at ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        " where ",
+        pBold(label),
+        " stood, sinking the land along with ",
+        pBold(label),
+        ".",
+      ];
+    },
+    "disaster.meteoShallow": (e) => [
+      "A ",
+      pDis("meteor"),
+      " fell at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      ", gouging out the seabed.",
+    ],
+    "disaster.meteoLand": (e) => [
+      "A ",
+      pDis("meteor"),
+      " fell on the ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      ", submerging the area.",
+    ],
+    "disaster.eruptionStart": (e) => [
+      "A ",
+      pDis("volcano erupted"),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      ", forming a ",
+      pBold("Mountain"),
+      ".",
+    ],
+    "disaster.eruptionLand": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " became land due to the ",
+      pDis("eruption"),
+      ".",
+    ],
+    "disaster.eruptionShallow": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " rose into shallows due to the ",
+      pDis("eruption"),
+      ".",
+    ],
+    "disaster.eruptionDamage": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " was destroyed by the ",
+      pDis("eruption"),
+      ".",
+    ],
+    "island.prize": (e) => {
+      const label =
+        e.turnPrize !== undefined
+          ? `Turn ${e.turnPrize} ${prizes[0]}`
+          : (prizes[e.prizeKind] ?? "");
+      return [pName(fmtIsland(e.island)), " won the ", pBold(label), "."];
+    },
+    "island.dead": (e) => [
+      pName(fmtIsland(e.island)),
+      " lost all its people and became ",
+      pBold("uninhabited"),
+      ".",
+    ],
+  },
+  history: {
+    "history.discover": (e) => [pName(fmtIsland(e.island)), " was discovered."],
+    "history.rename": (e) => [
+      pName(fmtIsland(e.oldName)),
+      " was renamed to ",
+      pName(fmtIsland(e.newName)),
+      ".",
+    ],
+    "history.giveup": (e) => [
+      pName(fmtIsland(e.island)),
+      " was abandoned and became ",
+      pBold("uninhabited"),
+      ".",
+    ],
+    "history.dead": (e) => [
+      pName(fmtIsland(e.island)),
+      " became ",
+      pBold("uninhabited"),
+      ".",
+    ],
+    "history.prize": (e) => {
+      const label =
+        e.turnPrize !== undefined
+          ? `Turn ${e.turnPrize} ${prizes[0]}`
+          : (prizes[e.prizeKind] ?? "");
+      return [pName(fmtIsland(e.island)), " won the ", pBold(label)];
+    },
+  },
+  ui: {
+    appTitle: "Hakoniwa Shoto",
+    loading: "Loading...",
+    noRecords: "No records.",
+    layout: {
+      backToTop: "Back to Top",
+      maintenance: "Maintenance",
+      languageLabel: "Language",
+    },
+    header: {
+      rank: "Rank",
+      pop: "Population",
+      money: "Funds",
+      food: "Food",
+      area: "Area",
+      farm: "Farms",
+      factory: "Factories",
+      mountain: "Mines",
+    },
+    map: {
+      loading: "Loading map...",
+      xAxisAlt: "X Axis",
+    },
+    logList: {
+      turnPrefix: (turn) => `Turn ${turn}`,
+      secretBadge: "(Secret)",
+      separator: ": ",
+    },
+    bbs: {
+      titleSuffix: " Guestbook",
+      nameCol: "Name",
+      messageCol: "Message",
+      actionCol: "Action",
+      postButton: "Post",
+      passwordLabel: "Password: ",
+      indexLabel: "No.: ",
+      deleteButton: "Delete",
+      indexCol: "No.",
+      entriesCol: "Entries",
+      emptyEntry: "(Empty)",
+      postedOk: "Message posted.",
+      postFailed: "Failed to post message.",
+      deletedOk: "Entry deleted.",
+      deleteFailed: "Failed to delete entry.",
+    },
+    home: {
+      fetchError: "Failed to fetch data from the server.",
+      advanceTurn: "Advance Turn",
+      advancingTurn: "Advancing...",
+      nextUpdatePrefix: "Next update: ",
+      loginHeading: "To Your Island",
+      loginIslandPrompt: "Which island is yours?",
+      noIslandsOption: "No islands registered",
+      loginPasswordPrompt: "Enter your password",
+      loginSubmit: "Manage Island",
+      islandsHeading: "Islands Status",
+      islandsHintBefore: "Click an island name to ",
+      islandsHintBold: "visit",
+      islandsHintAfter: " it.",
+      colRank: "Rank",
+      colIsland: "Island",
+      colPop: "Pop",
+      colArea: "Area",
+      colMoney: "Funds",
+      colFood: "Food",
+      colFarm: "Farms",
+      colFactory: "Factories",
+      colMountain: "Mines",
+      commentLabel: "Comment: ",
+      commentUnregistered: "(Not set)",
+      newIslandHeading: "Discover a New Island",
+      newIslandNamePrompt: "Island name",
+      newIslandSuffix: " Island",
+      newIslandPasswordPrompt: "Password",
+      newIslandPasswordConfirmPrompt: "Confirm password",
+      newIslandSubmit: "Discover Island",
+      newIslandFull:
+        "Maximum number of islands reached. Registration is currently closed.",
+      newIslandFailed: "Failed to create island.",
+      changeHeading: "Rename Island / Change Password",
+      changeCostNotice: (costText) => `(Note) Renaming costs ${costText}.`,
+      changeIslandPrompt: "Which island?",
+      changeNamePrompt: "New name (if changing)",
+      changeNameSuffix: " Island",
+      changeOldPasswordPrompt: "Current password (required)",
+      changeNewPasswordPrompt: "New password (if changing)",
+      changeNewPasswordConfirmPrompt: "Confirm new password (if changing)",
+      changeSubmit: "Update",
+      changeSubmitting: "Updating...",
+      changeSuccess: "Update completed.",
+      changeFailed: "Update failed.",
+      recentLogsHeading: "Recent Events",
+      historyHeading: "World History",
+    },
+    islandPage: {
+      notFound: "Island not found.",
+      loadFailed: "Failed to load island data.",
+      welcomeTitle: (formatted) => ["Welcome to ", pName(formatted), "!!"],
+      recentLogsTitle: (formatted) => ["Recent Events on ", pName(formatted)],
+    },
+    newIslandPage: {
+      discovered: "A new island was discovered!!",
+      named: (formatted) => ["Named ", pName(formatted), "."],
+    },
+    loginPage: {
+      selectIslandToLogin: "Please select your island and log in.",
+      invalidPassword: "Incorrect password.",
+      loginFailed: "Login failed.",
+      uninhabited: "Uninhabited",
+      unknownCommand: (id) => `Command #${id}`,
+      submitFailed: "Failed to submit plans.",
+      commentUpdated: "Comment updated.",
+      commentUpdateFailed: "Failed to update comment.",
+      loginHeading: "To Your Island",
+      islandLabel: "Island: ",
+      selectPrompt: "Select an island",
+      passwordLabel: "Password: ",
+      loginSubmit: "Manage Island",
+      planTitle: (formatted) => [pName(formatted), " Development Plan"],
+      submitPlan: "Submit Plans",
+      submittingPlan: "Submitting...",
+      passwordField: "Password",
+      slotField: "Plan Slot",
+      commandField: "Command",
+      commandInputField: "Edit Action",
+      addButton: "Insert",
+      overwriteButton: "Overwrite",
+      deleteButton: "Delete",
+      pointField: "Coordinates",
+      amountField: "Quantity",
+      targetField: "Target Island",
+      unsentBanner: "----- Unsaved Changes -----",
+      sentBanner: "----- Plans Saved -----",
+      formatSlotMissile: (targetIsland, x, y, cmdName) => [
+        `${cmdName} -> ${targetIsland} `,
+        `(${x}, ${y})`,
+      ],
+      formatSlotTarget: (targetIsland, cmdName) => [
+        `${cmdName} -> ${targetIsland}`,
+      ],
+      formatSlotPoint: (x, y, cmdName) => [`${cmdName} at `, `(${x}, ${y})`],
+      commentHeading: "Update Comment",
+      commentLabel: "Comment ",
+      commentSubmit: "Update Comment",
+      commentSubmitting: "Updating...",
+      recentLogsTitle: (formatted) => ["Recent Events on ", pName(formatted)],
+    },
+    maintenancePage: {
+      title: "Hakoniwa Shoto Maintenance",
+      authFailed: "Authentication failed.",
+      resetFailed: "Reset failed.",
+      resetSuccess: "Game data has been reset.",
+      invalidUnixSeconds: "Please enter valid UNIX seconds.",
+      timeUpdateFailed: "Failed to update timestamp.",
+      timeUpdateSuccess: "Last update time has been updated.",
+      backupCreateFailed: "Failed to create backup.",
+      backupCreateSuccess: "Backup created.",
+      backupRestoreFailed: "Failed to restore backup.",
+      backupRestoreSuccess: (slot) => `Restored backup ${slot}.`,
+      backupDeleteFailed: "Failed to delete backup.",
+      backupDeleteSuccess: (slot) => `Deleted backup ${slot}.`,
+      masterPasswordLabel: "Master Password: ",
+      fetchStatus: "Load Status",
+      fetchingStatus: "Loading...",
+      activeDataHeading: "Active World",
+      statusSummary: (turn, count) =>
+        `Turn: ${turn} / Registered Islands: ${count}`,
+      lastUpdatedLabel: "Last Updated: ",
+      epochPrefix: "UNIX seconds since 1970-01-01: ",
+      epochUnitAndSubmit: " sec ",
+      updateTimeButton: "Set Timestamp",
+      createBackupButton: "Create Backup",
+      resetButton: "Reset World Data",
+      backupsHeading: "Backups",
+      noBackups: "No backups available.",
+      colSlot: "Slot",
+      colTurn: "Turn",
+      colLastUpdated: "Last Updated",
+      colCreatedAt: "Created At",
+      colActions: "Actions",
+      backupSlotLabel: (slot) => `Backup ${slot}`,
+      restoreButton: "Restore",
+      deleteButton: "Delete",
+    },
+  },
+} satisfies LocaleBundle;

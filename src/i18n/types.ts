@@ -1,0 +1,831 @@
+export type LogStyle = "name" | "command" | "point" | "disaster" | "bold";
+
+export type LogPart = string | { style: LogStyle; text: string };
+
+export type Point = [number, number];
+
+export type PublicMoney =
+  | { kind: "exact"; value: number }
+  | { kind: "below"; value: number }
+  | { kind: "approx"; value: number };
+
+export type ErrorCode =
+  | "ISLAND_FULL"
+  | "ISLAND_NAME_REQUIRED"
+  | "ISLAND_NAME_INVALID"
+  | "ISLAND_NAME_TAKEN"
+  | "PASSWORD_REQUIRED"
+  | "PASSWORD_MISMATCH"
+  | "PASSWORD_INVALID"
+  | "ISLAND_NOT_FOUND"
+  | "INSUFFICIENT_MONEY"
+  | "CHANGE_EMPTY"
+  | "BBS_EMPTY"
+  | "BBS_DISABLED"
+  | "INVALID_COMMAND"
+  | "FORBIDDEN"
+  | "DEBUG_DISABLED"
+  | "MASTER_PASSWORD_INVALID"
+  | "BACKUP_NOT_FOUND";
+
+export type LogEvent =
+  | {
+      v: 1;
+      kind: "command.cancel.noMoney";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "command.cancel.noFood";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "command.cancel.landFail";
+      island: string;
+      comId: number;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "command.cancel.noLandAround";
+      island: string;
+      comId: number;
+      point: Point;
+    }
+  | {
+      v: 1;
+      kind: "command.cancel.noTargetPeople";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "command.cancel.noTarget";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "command.landSuccess";
+      island: string;
+      comId: number;
+      point?: Point | "hidden";
+    }
+  | {
+      v: 1;
+      kind: "command.plantPublic";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "command.maizo";
+      island: string;
+      comId: number;
+      amount: number;
+    }
+  | {
+      v: 1;
+      kind: "command.oilFound";
+      island: string;
+      comId: number;
+      point: Point;
+      budget: number;
+    }
+  | {
+      v: 1;
+      kind: "command.oilNotFound";
+      island: string;
+      comId: number;
+      point: Point;
+      budget: number;
+    }
+  | {
+      v: 1;
+      kind: "command.dbaseSelfDestructSet";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "command.monumentLaunch";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "command.sendMonster";
+      island: string;
+      target: string;
+    }
+  | {
+      v: 1;
+      kind: "command.sellFood";
+      island: string;
+      comId: number;
+      amount: number;
+    }
+  | {
+      v: 1;
+      kind: "command.aid";
+      island: string;
+      target: string;
+      comId: number;
+      resource: "food" | "money";
+      amount: number;
+    }
+  | {
+      v: 1;
+      kind: "command.giveup";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "missile.noBase";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.outOfBounds";
+      island?: string;
+      target: string;
+      point: Point;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.caught";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.noDamage";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.ldMountain";
+      island: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.ldSbase";
+      island: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.ldMonster";
+      island: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.ldSea";
+      island: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.ldLand";
+      island: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.waste";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.monsterHard";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.monsterKill";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.monsterDamage";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.hit";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.monsterMoney";
+      monsterKind: number;
+      amount: number;
+    }
+  | {
+      v: 1;
+      kind: "missile.refugees";
+      island: string;
+      amount: number;
+    }
+  | {
+      v: 1;
+      kind: "growth.dbaseSelfDestruct";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "growth.oilIncome";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+      amount: number;
+    }
+  | {
+      v: 1;
+      kind: "growth.oilDry";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "growth.monsterDbaseTrigger";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "growth.monsterTrample";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.fire";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "wideDamage.vanish";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "wideDamage.monsterSink";
+      island: string;
+      point: Point;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "wideDamage.sink";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "wideDamage.monsterBlown";
+      island: string;
+      point: Point;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "wideDamage.waste";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.earthquakeStart";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "disaster.earthquakeHit";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.starvationStart";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "disaster.starvationHit";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.tsunamiStart";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "disaster.tsunamiHit";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.monsterAppear";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.falldownStart";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "disaster.falldownHit";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.typhoonStart";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "disaster.typhoonHit";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.hugeMeteo";
+      island: string;
+      point: Point;
+    }
+  | {
+      v: 1;
+      kind: "disaster.bigMissile";
+      island: string;
+      point: Point;
+    }
+  | {
+      v: 1;
+      kind: "disaster.meteoSea";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.meteoMountain";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.meteoSbase";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.meteoMonster";
+      island: string;
+      point: Point;
+      monsterKind: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.meteoShallow";
+      island: string;
+      point: Point;
+    }
+  | {
+      v: 1;
+      kind: "disaster.meteoLand";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.eruptionStart";
+      island: string;
+      point: Point;
+    }
+  | {
+      v: 1;
+      kind: "disaster.eruptionLand";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.eruptionShallow";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "disaster.eruptionDamage";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
+      kind: "island.prize";
+      island: string;
+      prizeKind: number;
+      turnPrize?: number;
+    }
+  | {
+      v: 1;
+      kind: "island.dead";
+      island: string;
+    };
+
+export type HistoryEvent =
+  | {
+      v: 1;
+      kind: "history.discover";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "history.rename";
+      oldName: string;
+      newName: string;
+    }
+  | {
+      v: 1;
+      kind: "history.giveup";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "history.dead";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "history.prize";
+      island: string;
+      prizeKind: number;
+      turnPrize?: number;
+    };
+
+export interface LocaleBundle {
+  code: string;
+  label: string;
+  dateLocale: string;
+  format: {
+    islandName: (name: string) => string;
+    money: (v: number) => string;
+    publicMoney: (pm: PublicMoney | null) => string | null;
+    pop: (v: number) => string;
+    popWithUnit: (v: number) => string;
+    food: (v: number) => string;
+    area: (v: number) => string;
+    tree: (v: number) => string;
+    scale: (v: number) => string;
+    remainingTime: (
+      days: number,
+      hours: number,
+      minutes: number,
+      seconds: number,
+    ) => string;
+    turn: (n: number) => string;
+    turnPrize: (turnNum: number) => string;
+    commandWithCost: (name: string, cost: number) => string;
+    missileArg: (arg: number) => string;
+    budget: (amount: number) => string;
+    repeatCount: (n: number) => string;
+    baseAlt: (level: number, exp: number) => string;
+    sbaseAlt: (level: number, exp: number) => string;
+    forestAlt: (value: number) => string;
+    townAlt: (label: string, value: number) => string;
+    mountainMineAlt: (value: number) => string;
+    facilityAlt: (label: string, value: number) => string;
+    monsterAlt: (name: string, hp: number) => string;
+  };
+  commands: Record<number, string>;
+  lands: {
+    name: (kind: number, value: number) => string;
+    symbol: (kind: number, value: number) => string;
+    seaShallowAlt: string;
+  };
+  monsters: Record<number, string>;
+  monuments: Record<number, string>;
+  monumentFallback: string;
+  prizes: Record<number, string>;
+  errors: Record<ErrorCode, string>;
+  logs: {
+    [K in LogEvent["kind"]]: (e: Extract<LogEvent, { kind: K }>) => LogPart[];
+  };
+  history: {
+    [K in HistoryEvent["kind"]]: (
+      e: Extract<HistoryEvent, { kind: K }>,
+    ) => LogPart[];
+  };
+  ui: {
+    appTitle: string;
+    loading: string;
+    noRecords: string;
+    layout: {
+      backToTop: string;
+      maintenance: string;
+      languageLabel: string;
+    };
+    header: {
+      rank: string;
+      pop: string;
+      money: string;
+      food: string;
+      area: string;
+      farm: string;
+      factory: string;
+      mountain: string;
+    };
+    map: {
+      loading: string;
+      xAxisAlt: string;
+    };
+    logList: {
+      turnPrefix: (turn: number) => string;
+      secretBadge: string;
+      separator: string;
+    };
+    bbs: {
+      titleSuffix: string;
+      nameCol: string;
+      messageCol: string;
+      actionCol: string;
+      postButton: string;
+      passwordLabel: string;
+      indexLabel: string;
+      deleteButton: string;
+      indexCol: string;
+      entriesCol: string;
+      emptyEntry: string;
+      postedOk: string;
+      postFailed: string;
+      deletedOk: string;
+      deleteFailed: string;
+    };
+    home: {
+      fetchError: string;
+      advanceTurn: string;
+      advancingTurn: string;
+      nextUpdatePrefix: string;
+      loginHeading: string;
+      loginIslandPrompt: string;
+      noIslandsOption: string;
+      loginPasswordPrompt: string;
+      loginSubmit: string;
+      islandsHeading: string;
+      islandsHintBefore: string;
+      islandsHintBold: string;
+      islandsHintAfter: string;
+      colRank: string;
+      colIsland: string;
+      colPop: string;
+      colArea: string;
+      colMoney: string;
+      colFood: string;
+      colFarm: string;
+      colFactory: string;
+      colMountain: string;
+      commentLabel: string;
+      commentUnregistered: string;
+      newIslandHeading: string;
+      newIslandNamePrompt: string;
+      newIslandSuffix: string;
+      newIslandPasswordPrompt: string;
+      newIslandPasswordConfirmPrompt: string;
+      newIslandSubmit: string;
+      newIslandFull: string;
+      newIslandFailed: string;
+      changeHeading: string;
+      changeCostNotice: (costText: string) => string;
+      changeIslandPrompt: string;
+      changeNamePrompt: string;
+      changeNameSuffix: string;
+      changeOldPasswordPrompt: string;
+      changeNewPasswordPrompt: string;
+      changeNewPasswordConfirmPrompt: string;
+      changeSubmit: string;
+      changeSubmitting: string;
+      changeSuccess: string;
+      changeFailed: string;
+      recentLogsHeading: string;
+      historyHeading: string;
+    };
+    islandPage: {
+      notFound: string;
+      loadFailed: string;
+      welcomeTitle: (formattedIslandName: string) => LogPart[];
+      recentLogsTitle: (formattedIslandName: string) => LogPart[];
+    };
+    newIslandPage: {
+      discovered: string;
+      named: (formattedIslandName: string) => LogPart[];
+    };
+    loginPage: {
+      selectIslandToLogin: string;
+      invalidPassword: string;
+      loginFailed: string;
+      uninhabited: string;
+      unknownCommand: (id: number) => string;
+      submitFailed: string;
+      commentUpdated: string;
+      commentUpdateFailed: string;
+      loginHeading: string;
+      islandLabel: string;
+      selectPrompt: string;
+      passwordLabel: string;
+      loginSubmit: string;
+      planTitle: (formattedIslandName: string) => LogPart[];
+      submitPlan: string;
+      submittingPlan: string;
+      passwordField: string;
+      slotField: string;
+      commandField: string;
+      commandInputField: string;
+      addButton: string;
+      overwriteButton: string;
+      deleteButton: string;
+      pointField: string;
+      amountField: string;
+      targetField: string;
+      unsentBanner: string;
+      sentBanner: string;
+      formatSlotMissile: (
+        targetIsland: string,
+        x: number,
+        y: number,
+        cmdName: string,
+      ) => LogPart[];
+      formatSlotTarget: (targetIsland: string, cmdName: string) => LogPart[];
+      formatSlotPoint: (x: number, y: number, cmdName: string) => LogPart[];
+      commentHeading: string;
+      commentLabel: string;
+      commentSubmit: string;
+      commentSubmitting: string;
+      recentLogsTitle: (formattedIslandName: string) => LogPart[];
+    };
+    maintenancePage: {
+      title: string;
+      authFailed: string;
+      resetFailed: string;
+      resetSuccess: string;
+      invalidUnixSeconds: string;
+      timeUpdateFailed: string;
+      timeUpdateSuccess: string;
+      backupCreateFailed: string;
+      backupCreateSuccess: string;
+      backupRestoreFailed: string;
+      backupRestoreSuccess: (slot: number) => string;
+      backupDeleteFailed: string;
+      backupDeleteSuccess: (slot: number) => string;
+      masterPasswordLabel: string;
+      fetchStatus: string;
+      fetchingStatus: string;
+      activeDataHeading: string;
+      statusSummary: (turn: number, count: number) => string;
+      lastUpdatedLabel: string;
+      epochPrefix: string;
+      epochUnitAndSubmit: string;
+      updateTimeButton: string;
+      createBackupButton: string;
+      resetButton: string;
+      backupsHeading: string;
+      noBackups: string;
+      colSlot: string;
+      colTurn: string;
+      colLastUpdated: string;
+      colCreatedAt: string;
+      colActions: string;
+      backupSlotLabel: (slot: number) => string;
+      restoreButton: string;
+      deleteButton: string;
+    };
+  };
+}
