@@ -1,5 +1,7 @@
+import type { HistoryEvent, LogEvent } from "../../i18n";
 import type * as Island from "../Island";
 import type Log from "../Log";
+import type { LogMode } from "../Log";
 import settings from "../settings";
 
 export interface IslandMemo {
@@ -17,11 +19,19 @@ export interface TurnContext {
   readonly islandMemo: Record<number, IslandMemo>;
   getIsland(id: number): Island.Island | undefined;
   random(i: number): number;
-  publicLog(log: string, id: number, targetId?: number): void;
-  lateLog(log: string, id: number, targetId?: number): void;
-  privateLog(log: string, id: number, targetId?: number): void;
-  pushHistory(log: string): void;
-  logPrize(id: number, name: string, prizeName: string): void;
+  logEvent(
+    event: LogEvent,
+    id: number,
+    targetId?: number,
+    mode?: LogMode,
+  ): void;
+  pushHistoryEvent(event: HistoryEvent): void;
+  logPrize(
+    id: number,
+    name: string,
+    prizeKind: number,
+    turnPrize?: number,
+  ): void;
 }
 
 export function createIslandMemo(): IslandMemo {

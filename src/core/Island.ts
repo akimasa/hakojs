@@ -1,3 +1,5 @@
+import type { PublicMoney } from "../i18n";
+
 export enum lands {
   Sea,
   Waste,
@@ -76,7 +78,7 @@ export interface CamouflagedIsland {
   prize: string;
   absent: number;
   comment: string;
-  money: string | null;
+  money: PublicMoney | null;
   food: number;
   pop: number;
   area: number;
@@ -95,7 +97,7 @@ export interface IslandSummary {
   prize: string;
   absent: number;
   comment: string;
-  money: string | null;
+  money: PublicMoney | null;
   food: number;
   pop: number;
   area: number;

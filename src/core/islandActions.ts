@@ -1,9 +1,10 @@
+import { type ErrorCode, formatError } from "../i18n";
 import coms from "./coms";
 import type Hakojima from "./Hakojima";
 import { estimateIsland, makeNewLand } from "./hex";
 import * as Island from "./Island";
 import * as lib from "./lib";
-import { authIsland, getIsland, pushHistory } from "./queries";
+import { authIsland, getIsland, pushHistoryEvent } from "./queries";
 import settings from "./settings";
 
 export interface NewIslandArg {
@@ -32,6 +33,16 @@ export interface DeleteBbsArg {
   password: string;
 }
 
+export type CreateIslandResult =
+  | { ok: true; id: number }
+  | { ok: false; errCode: ErrorCode; err: string };
+
+export type ActionError = { errCode: ErrorCode; err: string };
+
+function actionErr(errCode: ErrorCode): ActionError {
+  return { errCode, err: formatError(errCode) };
+}
+
 const FORBIDDEN_NAME_REGEX = /[,?()<>$]|^無人$/;
 
 function defaultRandom(i: number): number {
@@ -42,35 +53,35 @@ export async function createNewIsland(
   hako: Hakojima,
   arg: NewIslandArg,
   random: (i: number) => number = defaultRandom,
-): Promise<number | string> {
+): Promise<CreateIslandResult> {
   if (hako.islands.length >= settings.maxIsland) {
-    return "申し訳ありません、島が一杯で登録できません！！";
+    return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   if (arg.name === "" || arg.name === undefined) {
-    return "島につける名前が必要です。";
+    return { ok: false, ...actionErr("ISLAND_NAME_REQUIRED") };
   }
   if (FORBIDDEN_NAME_REGEX.test(arg.name)) {
-    return "',?()<>$'とか入ってたり、「無人島」とかいった変な名前はやめましょうよ〜";
+    return { ok: false, ...actionErr("ISLAND_NAME_INVALID") };
   }
   for (const i of hako.islands) {
     if (i.name === arg.name) {
-      return "その島ならすでに発見されています。";
+      return { ok: false, ...actionErr("ISLAND_NAME_TAKEN") };
     }
   }
   if (arg.password === "" || arg.password === undefined) {
-    return "パスワードが必要です。";
+    return { ok: false, ...actionErr("PASSWORD_REQUIRED") };
   }
   if (arg.password !== arg.password2) {
-    return "パスワードが違います。";
+    return { ok: false, ...actionErr("PASSWORD_MISMATCH") };
   }
 
   const encodedPassword = await lib.encodepass(arg.password);
   if (hako.islands.length >= settings.maxIsland) {
-    return "申し訳ありません、島が一杯で登録できません！！";
+    return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   for (const i of hako.islands) {
     if (i.name === arg.name) {
-      return "その島ならすでに発見されています。";
+      return { ok: false, ...actionErr("ISLAND_NAME_TAKEN") };
     }
   }
 
@@ -81,7 +92,7 @@ export async function createNewIsland(
   island.score = 0;
   island.prize = "0,0,";
   island.absent = settings.giveupTurn - 3;
-  island.comment = "(未登録)";
+  island.comment = "";
   island.password = encodedPassword;
   island.money = settings.initialMoney;
   island.food = settings.initialFood;
@@ -98,8 +109,12 @@ export async function createNewIsland(
 
   hako.islands.push(island);
   estimateIsland(island);
-  pushHistory(hako, `<span class="name">${arg.name}島</span>が発見される。`);
-  return island.id;
+  pushHistoryEvent(hako, {
+    v: 1,
+    kind: "history.discover",
+    island: arg.name,
+  });
+  return { ok: true, id: island.id };
 }
 
 export async function updateIslandComment(
@@ -107,15 +122,15 @@ export async function updateIslandComment(
   id: number,
   password: string,
   comment: string,
-): Promise<{ ok: true } | { err: string }> {
+): Promise<{ ok: true } | ActionError> {
   const island = getIsland(hako, id);
   if (!island) {
-    return { err: "島が見つかりません。" };
+    return actionErr("ISLAND_NOT_FOUND");
   }
   try {
     await authIsland(hako, id, password);
   } catch {
-    return { err: "パスワードが違います。" };
+    return actionErr("PASSWORD_INVALID");
   }
   island.comment = comment.slice(0, 80);
   return { ok: true };
@@ -124,10 +139,10 @@ export async function updateIslandComment(
 export async function changeIslandInfo(
   hako: Hakojima,
   arg: ChangeIslandArg,
-): Promise<{ ok: true } | { err: string }> {
+): Promise<{ ok: true } | ActionError> {
   const island = getIsland(hako, arg.id);
   if (!island) {
-    return { err: "島が見つかりません。" };
+    return actionErr("ISLAND_NOT_FOUND");
   }
 
   const isSpecial = arg.oldPassword === settings.specialPassword;
@@ -138,34 +153,34 @@ export async function changeIslandInfo(
     try {
       await authIsland(hako, arg.id, arg.oldPassword);
     } catch {
-      return { err: "パスワードが違います。" };
+      return actionErr("PASSWORD_INVALID");
     }
   }
 
   if (arg.password !== arg.password2) {
-    return { err: "パスワードが違います。" };
+    return actionErr("PASSWORD_MISMATCH");
   }
 
   let changed = false;
   if (arg.name !== "") {
     if (FORBIDDEN_NAME_REGEX.test(arg.name)) {
-      return {
-        err: "',?()<>$'とか入ってたり、「無人島」とかいった変な名前はやめましょうよ〜",
-      };
+      return actionErr("ISLAND_NAME_INVALID");
     }
     if (hako.islands.some((item) => item.name === arg.name)) {
-      return { err: "その島ならすでに発見されています。" };
+      return actionErr("ISLAND_NAME_TAKEN");
     }
     if (island.money < settings.costChangeName) {
-      return { err: "資金不足のため変更できません" };
+      return actionErr("INSUFFICIENT_MONEY");
     }
     if (!isSpecial) {
       island.money -= settings.costChangeName;
     }
-    pushHistory(
-      hako,
-      `<span class="name">${island.name}島</span>、名称を<span class="name">${arg.name}島</span>に変更する。`,
-    );
+    pushHistoryEvent(hako, {
+      v: 1,
+      kind: "history.rename",
+      oldName: island.name,
+      newName: arg.name,
+    });
     island.name = arg.name;
     changed = true;
   }
@@ -176,7 +191,7 @@ export async function changeIslandInfo(
   }
 
   if (!changed && !isSpecial) {
-    return { err: "名前、パスワードともに空欄です" };
+    return actionErr("CHANGE_EMPTY");
   }
 
   return { ok: true };
@@ -186,19 +201,19 @@ export async function postIslandBbs(
   hako: Hakojima,
   id: number,
   arg: PostBbsArg,
-): Promise<{ ok: true; bbs: string[] } | { err: string }> {
+): Promise<{ ok: true; bbs: string[] } | ActionError> {
   const island = getIsland(hako, id);
   if (!island) {
-    return { err: "島が見つかりません。" };
+    return actionErr("ISLAND_NOT_FOUND");
   }
   if (!arg.name.trim() || !arg.message.trim()) {
-    return { err: "名前または内容の欄が空欄です。" };
+    return actionErr("BBS_EMPTY");
   }
   if (arg.mode === "owner") {
     try {
       await authIsland(hako, id, arg.password ?? "");
     } catch {
-      return { err: "パスワードが違います。" };
+      return actionErr("PASSWORD_INVALID");
     }
   }
 
@@ -218,15 +233,15 @@ export async function deleteIslandBbs(
   hako: Hakojima,
   id: number,
   arg: DeleteBbsArg,
-): Promise<{ ok: true; bbs: string[] } | { err: string }> {
+): Promise<{ ok: true; bbs: string[] } | ActionError> {
   const island = getIsland(hako, id);
   if (!island) {
-    return { err: "島が見つかりません。" };
+    return actionErr("ISLAND_NOT_FOUND");
   }
   try {
     await authIsland(hako, id, arg.password);
   } catch {
-    return { err: "パスワードが違います。" };
+    return actionErr("PASSWORD_INVALID");
   }
 
   if (arg.index >= 0 && arg.index < island.bbs.length) {

@@ -1,3 +1,4 @@
+import { getLocale, type LogEvent } from "../i18n";
 import * as Island from "./Island";
 import { expToLevel as computeExpToLevel } from "./lands";
 import settings from "./settings";
@@ -70,31 +71,12 @@ export function monsterSpec(lv: number): {
   return { kind, name, hp };
 }
 
-export function landName(land: number, lv: number): string {
-  if (land === Island.lands.Sea) {
-    return lv === 1 ? "浅瀬" : "海";
-  }
-  if (land === Island.lands.Waste) return "荒地";
-  if (land === Island.lands.Plains) return "平地";
-  if (land === Island.lands.Town) {
-    if (lv < 30) return "村";
-    if (lv < 100) return "町";
-    return "都市";
-  }
-  if (land === Island.lands.Forest) return "森";
-  if (land === Island.lands.Farm) return "農場";
-  if (land === Island.lands.Factory) return "工場";
-  if (land === Island.lands.Base) return "ミサイル基地";
-  if (land === Island.lands.Defence) return "防衛施設";
-  if (land === Island.lands.Mountain) return "山";
-  if (land === Island.lands.Monster) return monsterSpec(lv).name;
-  if (land === Island.lands.Sbase) return "海底基地";
-  if (land === Island.lands.Oil) return "海底油田";
-  if (land === Island.lands.Monument) {
-    return settings.monumentName[lv] ?? "記念碑";
-  }
-  if (land === Island.lands.Haribote) return "ハリボテ";
-  return "不明";
+export function landName(
+  land: number,
+  lv: number,
+  localeCode?: string,
+): string {
+  return getLocale(localeCode).lands.name(land, lv);
 }
 
 export function expToLevel(land: Island.Land): number {
@@ -287,9 +269,9 @@ export function wideDamage(obj: {
   lands: Island.Land[][];
   x: number;
   y: number;
-  publicLog: (log: string, id: number, targetId?: number) => void;
+  logEvent: (event: LogEvent, id: number) => void;
 }): void {
-  const { id, name, lands, x, y, publicLog } = obj;
+  const { id, name, lands, x, y, logEvent } = obj;
 
   for (let i = 0; i < 19; i++) {
     const { sx, sy } = stepHex(x, y, i);
@@ -299,8 +281,7 @@ export function wideDamage(obj: {
 
     const landKind = lands[sx][sy].kind;
     const lv = lands[sx][sy].value;
-    const lName = landName(landKind, lv);
-    const point = `(${sx}, ${sy})`;
+    const point: [number, number] = [sx, sy];
 
     if (i < 7) {
       if (landKind === Island.lands.Sea) {
@@ -309,23 +290,40 @@ export function wideDamage(obj: {
         landKind === Island.lands.Sbase ||
         landKind === Island.lands.Oil
       ) {
-        publicLog(
-          `<span class="name">${name}島${point}</span>の` +
-            `<b>${lName}</b>は跡形もなくなりました。`,
+        logEvent(
+          {
+            v: 1,
+            kind: "wideDamage.vanish",
+            island: name,
+            point,
+            landKind,
+            landValue: lv,
+          },
           id,
         );
         lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
       } else {
         if (landKind === Island.lands.Monster) {
-          publicLog(
-            `<span class="name">${name}島${point}</span>の陸地は` +
-              `<b>怪獣${lName}</b>もろとも水没しました。`,
+          logEvent(
+            {
+              v: 1,
+              kind: "wideDamage.monsterSink",
+              island: name,
+              point,
+              monsterKind: monsterSpec(lv).kind,
+            },
             id,
           );
         } else {
-          publicLog(
-            `<span class="name">${name}島${point}</span>の` +
-              `<b>${lName}</b>は<b>水没</b>しました。`,
+          logEvent(
+            {
+              v: 1,
+              kind: "wideDamage.sink",
+              island: name,
+              point,
+              landKind,
+              landValue: lv,
+            },
             id,
           );
         }
@@ -343,15 +341,26 @@ export function wideDamage(obj: {
         continue;
       }
       if (landKind === Island.lands.Monster) {
-        publicLog(
-          `<span class="name">${name}島${point}</span>の` +
-            `<b>怪獣${lName}</b>は消し飛びました。`,
+        logEvent(
+          {
+            v: 1,
+            kind: "wideDamage.monsterBlown",
+            island: name,
+            point,
+            monsterKind: monsterSpec(lv).kind,
+          },
           id,
         );
       } else {
-        publicLog(
-          `<span class="name">${name}島${point}</span>の` +
-            `<b>${lName}</b>は一瞬にして<b>荒地</b>と化しました。`,
+        logEvent(
+          {
+            v: 1,
+            kind: "wideDamage.waste",
+            island: name,
+            point,
+            landKind,
+            landValue: lv,
+          },
           id,
         );
       }

@@ -1,10 +1,10 @@
+import type { LogEvent } from "../../i18n";
 import coms from "../coms";
 import {
   addBaseExp,
   countAround,
   expToLevel,
   inBounds,
-  landName,
   monsterSpec,
   stepHex,
 } from "../hex";
@@ -12,6 +12,26 @@ import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import type { TurnContext } from "./context";
+
+type MissileEventPayload = Extract<
+  LogEvent,
+  {
+    kind:
+      | "missile.outOfBounds"
+      | "missile.caught"
+      | "missile.noDamage"
+      | "missile.ldMountain"
+      | "missile.ldSbase"
+      | "missile.ldMonster"
+      | "missile.ldSea"
+      | "missile.ldLand"
+      | "missile.waste"
+      | "missile.monsterHard"
+      | "missile.monsterKill"
+      | "missile.monsterDamage"
+      | "missile.hit";
+  }
+>;
 
 export function executeMissileCommand(
   ctx: TurnContext,
@@ -22,8 +42,6 @@ export function executeMissileCommand(
   y: number,
   initialArg: number,
   cost: number,
-  comName: string,
-  point: string,
   rpx: number[],
   rpy: number[],
 ): number {
@@ -31,30 +49,33 @@ export function executeMissileCommand(
   const id = island.id;
   const name = island.name;
   const turn = ctx.turn;
+  const point: [number, number] = [x, y];
   const tIsland = ctx.getIsland(target);
   if (tIsland === undefined) {
-    ctx.logData.logCommandCancel({
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.cancel.noTargetPeople",
+        island: name,
+        comId: kind,
+      },
       id,
-      name,
-      comName,
-      reason: "目標の島に人が見当たらない",
-      turn,
-    });
+    );
     return 0;
   }
 
   const isStealth = kind === Commands.missileST.id;
-  const logMissileResult = (result: string, stealth = isStealth): void => {
-    ctx.logData.logMissile({
+  const logMissileResult = (
+    event: MissileEventPayload,
+    stealth = isStealth,
+  ): void => {
+    ctx.logData.logMissileEvent({
       id,
       name,
       targetId: target,
-      targetName: tIsland.name,
-      point,
-      comName,
-      result,
       turn,
       stealth,
+      event,
     });
   };
 
@@ -94,14 +115,19 @@ export function executeMissileCommand(
       const { sx: tx, sy: ty } = stepHex(x, y, r);
 
       if (!inBounds(tx, ty)) {
-        logMissileResult("行いましたが、<b>領域外の海</b>に落ちた模様です。");
+        logMissileResult({
+          v: 1,
+          kind: "missile.outOfBounds",
+          target: tIsland.name,
+          point,
+          comId: kind,
+        });
         continue;
       }
 
       let tL = tLand[tx][ty].kind;
       const tLv = tLand[tx][ty].value;
-      let tLname = landName(tL, tLv);
-      const tPoint = `(${tx}, ${ty})`;
+      const targetPoint: [number, number] = [tx, ty];
 
       let defence = 0;
       if (
@@ -112,9 +138,14 @@ export function executeMissileCommand(
       }
 
       if (defence === 1) {
-        logMissileResult(
-          `行いましたが、<span class="name">${tPoint}</span>地点上空にて力場に捉えられ、<b>空中爆発</b>しました。`,
-        );
+        logMissileResult({
+          v: 1,
+          kind: "missile.caught",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+        });
         continue;
       }
 
@@ -128,17 +159,33 @@ export function executeMissileCommand(
         if (tL === Island.lands.Sbase) {
           tL = Island.lands.Sea;
         }
-        tLname = landName(tL, tLv);
-        logMissileResult(
-          `行いましたが、<span class="name">${tPoint}</span>の<B>${tLname}</B>に落ちたので被害がありませんでした。`,
-        );
+        logMissileResult({
+          v: 1,
+          kind: "missile.noDamage",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
         continue;
       }
 
       if (kind === Commands.missileLD.id) {
         if (tL === Island.lands.Mountain) {
           logMissileResult(
-            `行い<span class="name">${tPoint}</span>の<b>${tLname}</b>に命中。<b>${tLname}</b>は消し飛び、荒地と化しました。`,
+            {
+              v: 1,
+              kind: "missile.ldMountain",
+              island: name,
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              landKind: tL,
+              landValue: tLv,
+            },
             false,
           );
           tLand[tx][ty] = { kind: Island.lands.Waste, value: 0 };
@@ -146,22 +193,61 @@ export function executeMissileCommand(
         }
         if (tL === Island.lands.Sbase) {
           logMissileResult(
-            `行い<span class="name">${tPoint}</span>の<b>${tLname}</b>に着水後爆発、同地点にあった<b>${tLname}</b>は跡形もなく吹き飛びました。`,
+            {
+              v: 1,
+              kind: "missile.ldSbase",
+              island: name,
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              landKind: tL,
+              landValue: tLv,
+            },
             false,
           );
         } else if (tL === Island.lands.Monster) {
           logMissileResult(
-            `行い<span class="name">${tPoint}</span>の<b>${tLname}</b>に着弾し爆発。陸地は<b>怪獣${tLname}</b>もろとも水没しました。`,
+            {
+              v: 1,
+              kind: "missile.ldMonster",
+              island: name,
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              monsterKind: monsterSpec(tLv).kind,
+            },
             false,
           );
         } else if (tL === Island.lands.Sea) {
           logMissileResult(
-            `行い<span class="name">${tPoint}</span>の<b>${tLname}</b>に着弾。海底がえぐられました。`,
+            {
+              v: 1,
+              kind: "missile.ldSea",
+              island: name,
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              landKind: tL,
+              landValue: tLv,
+            },
             false,
           );
         } else {
           logMissileResult(
-            `行い<span class="name">${tPoint}</span>の<b>${tLname}</b>に着弾。陸地は水没しました。`,
+            {
+              v: 1,
+              kind: "missile.ldLand",
+              island: name,
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              landKind: tL,
+              landValue: tLv,
+            },
             false,
           );
         }
@@ -182,9 +268,16 @@ export function executeMissileCommand(
         }
       } else {
         if (tL === Island.lands.Waste) {
-          logMissileResult(
-            `行いましたが、<span class="name">${tPoint}</span>の<B>${tLname}</B>に落ちました。`,
-          );
+          logMissileResult({
+            v: 1,
+            kind: "missile.waste",
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
         } else if (tL === Island.lands.Monster) {
           const mSpec = monsterSpec(tLv);
           const special = settings.monsterSpecial[mSpec.kind];
@@ -193,22 +286,39 @@ export function executeMissileCommand(
             (special === 3 && ctx.turn % 2 === 1) ||
             (special === 4 && ctx.turn % 2 === 0)
           ) {
-            logMissileResult(
-              `行い、<span class="name">${tPoint}</span>の<B>怪獣${tLname}</B>に命中、しかし硬化状態だったため効果がありませんでした。`,
-            );
+            logMissileResult({
+              v: 1,
+              kind: "missile.monsterHard",
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              monsterKind: mSpec.kind,
+            });
             continue;
           }
           if (mSpec.hp <= 1) {
             addBaseExp(island, bx, by, settings.monsterExp[mSpec.kind] ?? 0);
-            logMissileResult(
-              `行い、<span class="name">${tPoint}</span>の<B>怪獣${tLname}</B>に命中。<B>怪獣${tLname}</B>は力尽き、倒れました。`,
-            );
+            logMissileResult({
+              v: 1,
+              kind: "missile.monsterKill",
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              monsterKind: mSpec.kind,
+            });
 
             const value = settings.monsterValue[mSpec.kind] ?? 0;
             if (value > 0) {
               tIsland.money += value;
-              ctx.publicLog(
-                `<b>怪獣${mSpec.name}</b>の残骸には、<b>${value}${settings.unitMoney}</b>の値が付きました。`,
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "missile.monsterMoney",
+                  monsterKind: mSpec.kind,
+                  amount: value,
+                },
                 target,
               );
             }
@@ -217,16 +327,29 @@ export function executeMissileCommand(
             parsed.monsters |= 1 << mSpec.kind;
             island.prize = formatPrize(parsed);
           } else {
-            logMissileResult(
-              `行い、<span class="name">${tPoint}</span>の<B>怪獣${tLname}</B>に命中。<B>怪獣${tLname}</B>は苦しそうに咆哮しました。`,
-            );
+            logMissileResult({
+              v: 1,
+              kind: "missile.monsterDamage",
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              monsterKind: mSpec.kind,
+            });
             tLand[tx][ty].value--;
             continue;
           }
         } else {
-          logMissileResult(
-            `行い、<span class="name">${tPoint}</span>の<B>${tLname}</B>に命中、一帯が壊滅しました。`,
-          );
+          logMissileResult({
+            v: 1,
+            kind: "missile.hit",
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
         }
 
         if (tL === Island.lands.Town) {
@@ -249,9 +372,13 @@ export function executeMissileCommand(
   }
 
   if (flag === 0) {
-    ctx.publicLog(
-      `<span class="name">${name}島</span>で予定されていた` +
-        `<span class="command">${comName}</span>は、<b>ミサイル設備を保有していない</b>ために実行できませんでした。`,
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "missile.noBase",
+        island: name,
+        comId: kind,
+      },
       id,
     );
     return 0;
@@ -297,10 +424,13 @@ export function executeMissileCommand(
       }
     }
     if (achive > 0) {
-      ctx.publicLog(
-        `<span class="name">${name}島</span>にどこからともなく` +
-          `<B>${achive}${settings.unitPop}もの難民</B>が漂着しました。` +
-          `<span class="name">${name}島</span>は快く受け入れたようです。`,
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "missile.refugees",
+          island: name,
+          amount: achive,
+        },
         id,
       );
 
@@ -308,13 +438,13 @@ export function executeMissileCommand(
         const parsed = parsePrize(island.prize);
         if (!(parsed.flags & 8) && achive >= 200) {
           parsed.flags |= 8;
-          ctx.logPrize(id, name, settings.prize[4]);
+          ctx.logPrize(id, name, 4);
         } else if (!(parsed.flags & 16) && achive > 500) {
           parsed.flags |= 16;
-          ctx.logPrize(id, name, settings.prize[5]);
+          ctx.logPrize(id, name, 5);
         } else if (!(parsed.flags & 32) && achive > 800) {
           parsed.flags |= 32;
-          ctx.logPrize(id, name, settings.prize[6]);
+          ctx.logPrize(id, name, 6);
         }
         island.prize = formatPrize(parsed);
       }

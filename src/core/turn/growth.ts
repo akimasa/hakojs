@@ -2,7 +2,6 @@ import {
   countAround,
   countGrow,
   inBounds,
-  landName,
   monsterSpec,
   stepHex,
   wideDamage,
@@ -69,10 +68,15 @@ export function processEachHex(
       }
     } else if (landKind === Island.lands.Defence) {
       if (lv === 1) {
-        const lName = landName(landKind, lv);
-        ctx.publicLog(
-          `<span class="name">${name}島(${x}, ${y})</span>の` +
-            `<b>${lName}</b>の<span class="disaster">自爆装置作動！！</span>`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.dbaseSelfDestruct",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+          },
           id,
         );
         wideDamage({
@@ -81,22 +85,34 @@ export function processEachHex(
           lands: island.lands,
           x,
           y,
-          publicLog: ctx.publicLog,
+          logEvent: (event, targetId) => ctx.logEvent(event, targetId),
         });
       }
     } else if (landKind === Island.lands.Oil) {
       island.money += settings.oilMoney;
-      const lName = landName(landKind, lv);
-      const str = `${settings.oilMoney}${settings.unitMoney}`;
-      ctx.publicLog(
-        `<span class="name">${name}島(${x}, ${y})</span>の<B>${lName}</B>から、<B>${str}</B>の収益が上がりました。`,
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "growth.oilIncome",
+          island: name,
+          point: [x, y],
+          landKind,
+          landValue: lv,
+          amount: settings.oilMoney,
+        },
         id,
       );
       if (ctx.random(1000) < settings.oilRatio) {
         island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
-        ctx.publicLog(
-          `<span class="name">${name}島(${x}, ${y})</span>の<B>${lName}</B>は` +
-            `枯渇したようです`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.oilDry",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+          },
           id,
         );
       }
@@ -145,7 +161,6 @@ export function processEachHex(
 
       const destKind = island.lands[sx][sy].kind;
       const destLv = island.lands[sx][sy].value;
-      const lName = landName(destKind, destLv);
 
       island.lands[sx][sy].kind = island.lands[x][y].kind;
       island.lands[sx][sy].value = island.lands[x][y].value;
@@ -161,9 +176,16 @@ export function processEachHex(
       }
 
       if (destKind === Island.lands.Defence && settings.dBaseAuto === 1) {
-        ctx.publicLog(
-          `<B>怪獣${mSpec.name}</B>が<span class="name">${name}島(${sx}, ${sy})</span>` +
-            `の<B>${lName}</B>へ到達、<B>${lName}の自爆装置が作動！！</B>`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.monsterDbaseTrigger",
+            island: name,
+            point: [sx, sy],
+            landKind: destKind,
+            landValue: destLv,
+            monsterKind: mSpec.kind,
+          },
           id,
         );
         wideDamage({
@@ -172,12 +194,19 @@ export function processEachHex(
           lands: island.lands,
           x: sx,
           y: sy,
-          publicLog: ctx.publicLog,
+          logEvent: (event, targetId) => ctx.logEvent(event, targetId),
         });
       } else {
-        ctx.publicLog(
-          `<span class="name">${name}島(${sx}, ${sy})</span>の<B>${lName}</B>` +
-            `が<B>怪獣${mSpec.name}</B>に踏み荒らされました。`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.monsterTrample",
+            island: name,
+            point: [sx, sy],
+            landKind: destKind,
+            landValue: destLv,
+            monsterKind: mSpec.kind,
+          },
           id,
         );
       }
@@ -195,17 +224,17 @@ export function processEachHex(
             countAround(island.lands, x, y, Island.lands.Monument, 7) ===
           0
         ) {
-          const lName = landName(landKind, lv);
-          ctx.logData.logDisasterDamage({
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.fire",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
             id,
-            name,
-            point: `(${x}, ${y})`,
-            landName: lName,
-            particle: "が",
-            disaster: "火災",
-            result: "により壊滅しました。",
-            turn: ctx.turn,
-          });
+          );
           island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
         }
       }

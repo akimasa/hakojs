@@ -1,3 +1,9 @@
+import {
+  encodeHistoryEvent,
+  getLocale,
+  type HistoryEvent,
+  type PublicMoney,
+} from "../i18n";
 import type Hakojima from "./Hakojima";
 import { camouflageLands } from "./hex";
 import type * as Island from "./Island";
@@ -22,18 +28,25 @@ export function getIslandNames(
   return hako.islands.map((island) => ({ id: island.id, name: island.name }));
 }
 
-export function formatPublicMoney(money: number): string | null {
+export function toPublicMoney(money: number): PublicMoney | null {
   if (settings.hideMoneyMode === 0) {
     return null;
   }
   if (settings.hideMoneyMode === 1) {
-    return `${money}${settings.unitMoney}`;
+    return { kind: "exact", value: money };
   }
   if (money < 500) {
-    return `推定500${settings.unitMoney}未満`;
+    return { kind: "below", value: 500 };
   }
   const rounded = Math.trunc((money + 500) / 1000);
-  return `推定${rounded}000${settings.unitMoney}`;
+  return { kind: "approx", value: rounded * 1000 };
+}
+
+export function formatPublicMoney(
+  money: number,
+  localeCode?: string,
+): string | null {
+  return getLocale(localeCode).format.publicMoney(toPublicMoney(money));
 }
 
 export function getCamouflagedIsland(
@@ -52,7 +65,7 @@ export function getCamouflagedIsland(
     prize: island.prize,
     absent: island.absent,
     comment: island.comment,
-    money: formatPublicMoney(island.money),
+    money: toPublicMoney(island.money),
     pop: island.pop,
     food: island.food,
     area: island.area,
@@ -75,7 +88,7 @@ export function getIslandsCamouflagedSummary(
     prize: island.prize,
     absent: island.absent,
     comment: island.comment,
-    money: formatPublicMoney(island.money),
+    money: toPublicMoney(island.money),
     food: island.food,
     pop: island.pop,
     area: island.area,
@@ -138,4 +151,8 @@ export function pushHistory(hako: Hakojima, log: string): void {
       hako.history.length - settings.historyMax,
     );
   }
+}
+
+export function pushHistoryEvent(hako: Hakojima, event: HistoryEvent): void {
+  pushHistory(hako, encodeHistoryEvent(event));
 }

@@ -1,3 +1,5 @@
+import { encodeLogEvent, type LogEvent, type Point } from "../i18n";
+
 export interface LogData {
   log: string;
   turn: number;
@@ -11,8 +13,49 @@ export interface HistoryData {
   log: string;
 }
 
+export type LogMode = "public" | "late" | "secret";
+
+export type StealthMissileEvent = Extract<
+  LogEvent,
+  {
+    kind:
+      | "missile.outOfBounds"
+      | "missile.caught"
+      | "missile.noDamage"
+      | "missile.waste"
+      | "missile.monsterHard"
+      | "missile.monsterKill"
+      | "missile.monsterDamage"
+      | "missile.hit";
+  }
+>;
+
+export type LandDestroyerMissileEvent = Extract<
+  LogEvent,
+  {
+    kind:
+      | "missile.ldMountain"
+      | "missile.ldSbase"
+      | "missile.ldMonster"
+      | "missile.ldSea"
+      | "missile.ldLand";
+  }
+>;
+
+function isLandDestroyerEvent(
+  event: StealthMissileEvent | LandDestroyerMissileEvent,
+): event is LandDestroyerMissileEvent {
+  return (
+    event.kind === "missile.ldMountain" ||
+    event.kind === "missile.ldSbase" ||
+    event.kind === "missile.ldMonster" ||
+    event.kind === "missile.ldSea" ||
+    event.kind === "missile.ldLand"
+  );
+}
+
 export default class Log {
-  public logData: LogData[];
+  private logData: LogData[];
   private logPool: LogData[] = [];
   private lateLogPool: LogData[] = [];
   private secretLogPool: LogData[] = [];
@@ -26,11 +69,22 @@ export default class Log {
     return this.logData;
   }
 
+  public replaceLogs(entries: LogData[]): void {
+    this.logData = entries;
+  }
+
   public beginTurn(): void {
     this.logPool = [];
     this.lateLogPool = [];
     this.secretLogPool = [];
     this.inTurn = true;
+  }
+
+  public resetTurn(): void {
+    this.logPool = [];
+    this.lateLogPool = [];
+    this.secretLogPool = [];
+    this.inTurn = false;
   }
 
   public pushPublic(log: string, turn: number, id: number, targetId = 0): void {
@@ -60,12 +114,20 @@ export default class Log {
     }
   }
 
-  public pushLog(obj: Omit<LogData, "targetId"> & { targetId?: number }): void {
-    const targetId = obj.targetId ?? 0;
-    if (obj.secret) {
-      this.pushSecret(obj.log, obj.turn, obj.id, targetId);
+  public pushEvent(
+    event: LogEvent,
+    turn: number,
+    id: number,
+    targetId = 0,
+    mode: LogMode = "public",
+  ): void {
+    const encoded = encodeLogEvent(event);
+    if (mode === "secret") {
+      this.pushSecret(encoded, turn, id, targetId);
+    } else if (mode === "late") {
+      this.pushLate(encoded, turn, id, targetId);
     } else {
-      this.pushPublic(obj.log, obj.turn, obj.id, targetId);
+      this.pushPublic(encoded, turn, id, targetId);
     }
   }
 
@@ -109,133 +171,84 @@ export default class Log {
     });
   }
 
-  public logCommandCancel(obj: {
-    id: number;
-    name: string;
-    comName: string;
-    reason: string;
-    turn: number;
-  }): void {
-    const { id, name, comName, reason, turn } = obj;
-    this.pushPublic(
-      `<span class="name">${name}島</span>で予定されていた` +
-        `<span class="command">${comName}</span>は、${reason}ため中止されました。`,
-      turn,
-      id,
-      0,
-    );
-  }
-
   public logLandFail(obj: {
     id: number;
     name: string;
-    comName: string;
-    landName: string;
-    point: string;
+    comId: number;
+    landKind: number;
+    landValue: number;
+    point: Point;
     turn: number;
   }): void {
-    const { id, name, comName, landName, point, turn } = obj;
-    this.logCommandCancel({
-      id,
-      name,
-      comName,
-      reason: `予定地の<span class="point">${point}</span>が<b>${landName}</b>だった`,
-      turn,
-    });
+    this.pushEvent(
+      {
+        v: 1,
+        kind: "command.cancel.landFail",
+        island: obj.name,
+        comId: obj.comId,
+        point: obj.point,
+        landKind: obj.landKind,
+        landValue: obj.landValue,
+      },
+      obj.turn,
+      obj.id,
+      0,
+    );
   }
 
   public logLandSuc(obj: {
     id: number;
     name: string;
-    comName: string;
-    point?: string;
+    comId: number;
+    point?: Point | "hidden";
     turn: number;
     secret?: boolean;
   }): void {
-    const { id, turn, name, point = "", comName, secret = false } = obj;
-    const message =
-      `<span class="name">${name}島${point}</span>で` +
-      `<span class="command">${comName}</span>が行われました。`;
-    if (secret) {
-      this.pushSecret(message, turn, id, 0);
-    } else {
-      this.pushPublic(message, turn, id, 0);
-    }
+    this.pushEvent(
+      {
+        v: 1,
+        kind: "command.landSuccess",
+        island: obj.name,
+        comId: obj.comId,
+        point: obj.point,
+      },
+      obj.turn,
+      obj.id,
+      0,
+      obj.secret ? "secret" : "public",
+    );
   }
 
   public logPlantPublic(obj: { id: number; name: string; turn: number }): void {
-    const { id, name, turn } = obj;
-    this.pushPublic(
-      `こころなしか、<span class="name">${name}島</span>の` +
-        `<b>森</b>が増えたようです。`,
-      turn,
-      id,
+    this.pushEvent(
+      {
+        v: 1,
+        kind: "command.plantPublic",
+        island: obj.name,
+      },
+      obj.turn,
+      obj.id,
       0,
     );
   }
 
-  public logMissile(obj: {
+  public logMissileEvent(obj: {
     id: number;
     name: string;
     targetId: number;
-    targetName: string;
-    point: string;
-    comName: string;
-    result: string;
     turn: number;
     stealth?: boolean;
+    event: StealthMissileEvent | LandDestroyerMissileEvent;
   }): void {
-    const {
-      id,
-      name,
-      targetId,
-      targetName,
-      point,
-      comName,
-      result,
-      turn,
-      stealth = false,
-    } = obj;
-    const body =
-      `<span class="name">${targetName}島${point}</span>地点に向けて` +
-      `<span class="command">${comName}</span>を${result}`;
-    const normalMsg = `<span class="name">${name}島</span>が${body}`;
-    if (stealth) {
-      this.pushLate(`<b>何者か</b>が${body}`, turn, targetId, 0);
-      this.pushSecret(normalMsg, turn, id, targetId);
+    const { id, name, targetId, turn, stealth = false, event } = obj;
+    if (stealth && !isLandDestroyerEvent(event)) {
+      const publicEvent: StealthMissileEvent = { ...event, island: undefined };
+      const secretEvent: StealthMissileEvent = { ...event, island: name };
+      this.pushEvent(publicEvent, turn, targetId, 0, "late");
+      this.pushEvent(secretEvent, turn, id, targetId, "secret");
     } else {
-      this.pushPublic(normalMsg, turn, id, targetId);
+      const publicEvent: LogEvent = { ...event, island: name };
+      this.pushEvent(publicEvent, turn, id, targetId, "public");
     }
-  }
-
-  public logDisasterDamage(obj: {
-    id: number;
-    name: string;
-    point: string;
-    pointSuffix?: string;
-    landName: string;
-    particle?: string;
-    disaster: string;
-    result: string;
-    turn: number;
-  }): void {
-    const {
-      id,
-      name,
-      point,
-      pointSuffix = "",
-      landName,
-      particle = "は",
-      disaster,
-      result,
-      turn,
-    } = obj;
-    this.pushPublic(
-      `<span class="name">${name}島${point}</span>${pointSuffix}の` +
-        `<b>${landName}</b>${particle}<span class="disaster">${disaster}</span>${result}`,
-      turn,
-      id,
-      0,
-    );
   }
 }

@@ -1,5 +1,5 @@
 import coms from "../coms";
-import { countAround, inBounds, landName, stepHex } from "../hex";
+import { countAround, inBounds, stepHex } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
@@ -41,8 +41,8 @@ export function executeCommand(
   if (!comDef) {
     return 1;
   }
-  const [cost, comName] = [comDef.cost, comDef.name];
-  const [point, lName] = [`(${x}, ${y})`, landName(landKind, lv)];
+  const cost = comDef.cost;
+  const point: [number, number] = [x, y];
   const turn = ctx.turn;
   const memo = ctx.islandMemo[island.id];
 
@@ -66,24 +66,28 @@ export function executeCommand(
 
   if (cost > 0) {
     if (island.money < cost) {
-      ctx.logData.logCommandCancel({
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noMoney",
+          island: name,
+          comId: kind,
+        },
         id,
-        name,
-        comName,
-        reason: "資金不足の",
-        turn,
-      });
+      );
       return 0;
     }
   } else if (cost < 0) {
     if (island.food < -cost) {
-      ctx.logData.logCommandCancel({
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noFood",
+          island: name,
+          comId: kind,
+        },
         id,
-        name,
-        comName,
-        reason: "備蓄食料不足の",
-        turn,
-      });
+      );
       return 0;
     }
   }
@@ -99,8 +103,9 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
@@ -110,7 +115,7 @@ export function executeCommand(
     ctx.logData.logLandSuc({
       id,
       name,
-      comName: Commands.prepare.name,
+      comId: Commands.prepare.id,
       point,
       turn,
     });
@@ -123,9 +128,14 @@ export function executeCommand(
     if (ctx.random(1000) < settings.disMaizo) {
       const v = 100 + ctx.random(901);
       island.money += v;
-      ctx.publicLog(
-        `<span class="name">${name}島</span>での` +
-          `<span class="command">${comName}</span>中に、<b>${v + settings.unitMoney}もの埋蔵金</b>が発見されました。`,
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.maizo",
+          island: name,
+          comId: kind,
+          amount: v,
+        },
         id,
       );
     }
@@ -141,8 +151,9 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
@@ -153,18 +164,21 @@ export function executeCommand(
       countAround(island.lands, x, y, Island.lands.Oil, 7) +
       countAround(island.lands, x, y, Island.lands.Sbase, 7);
     if (seaCount === 7) {
-      ctx.logData.logCommandCancel({
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noLandAround",
+          island: name,
+          comId: kind,
+          point,
+        },
         id,
-        name,
-        comName,
-        reason: `予定地の<span class="point">${point}</span>の周辺に陸地がなかった`,
-        turn,
-      });
+      );
       return 0;
     }
     if (landKind === Island.lands.Sea && lv === 1) {
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-      ctx.logData.logLandSuc({ id, name, comName, point, turn });
+      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       island.area++;
 
       if (seaCount <= 4) {
@@ -180,7 +194,7 @@ export function executeCommand(
       }
     } else {
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
-      ctx.logData.logLandSuc({ id, name, comName, point, turn });
+      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     }
 
     island.money -= cost;
@@ -196,8 +210,9 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
@@ -208,21 +223,32 @@ export function executeCommand(
         arg = 1;
       }
       const value = Math.min(arg * cost, island.money);
-      const str = value + settings.unitMoney;
       const p = Math.floor(value / cost);
       island.money -= value;
 
       if (p > ctx.random(100)) {
-        ctx.publicLog(
-          `<span class="name">${name}島${point}</span>で<b>${str}</b>の予算をつぎ込んだ` +
-            `<span class="command">${comName}</span>が行われ、<b>油田が掘り当てられました</b>`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.oilFound",
+            island: name,
+            comId: kind,
+            point,
+            budget: value,
+          },
           id,
         );
         island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
       } else {
-        ctx.publicLog(
-          `<span class="name">${name}島${point}</span>で<b>${str}</b>の予算をつぎ込んだ` +
-            `<span class="command">${comName}</span>が行われましたが、油田は見つかりませんでした。`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.oilNotFound",
+            island: name,
+            comId: kind,
+            point,
+            budget: value,
+          },
           id,
         );
       }
@@ -236,7 +262,7 @@ export function executeCommand(
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       island.area--;
     }
-    ctx.logData.logLandSuc({ id, name, comName, point, turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     island.money -= cost;
     return 1;
   }
@@ -246,15 +272,16 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
       return 0;
     }
     island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
-    ctx.logData.logLandSuc({ id, name, comName, point, turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     island.money += settings.treeValue * lv;
     return 1;
   }
@@ -281,8 +308,9 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
@@ -291,18 +319,39 @@ export function executeCommand(
     if (kind === Commands.plant.id) {
       island.lands[x][y] = { kind: Island.lands.Forest, value: 1 };
       ctx.logData.logPlantPublic({ id, name, turn });
-      ctx.logData.logLandSuc({ id, name, comName, point, turn, secret: true });
-    } else if (kind === Commands.base.id) {
-      island.lands[x][y] = { kind: Island.lands.Base, value: 0 };
-      ctx.logData.logPlantPublic({ id, name, turn });
-      ctx.logData.logLandSuc({ id, name, comName, point, turn, secret: true });
-    } else if (kind === Commands.haribote.id) {
-      island.lands[x][y] = { kind: Island.lands.Haribote, value: 0 };
-      ctx.logData.logLandSuc({ id, name, comName, point, turn, secret: true });
       ctx.logData.logLandSuc({
         id,
         name,
-        comName: Commands.dbase.name,
+        comId: kind,
+        point,
+        turn,
+        secret: true,
+      });
+    } else if (kind === Commands.base.id) {
+      island.lands[x][y] = { kind: Island.lands.Base, value: 0 };
+      ctx.logData.logPlantPublic({ id, name, turn });
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: kind,
+        point,
+        turn,
+        secret: true,
+      });
+    } else if (kind === Commands.haribote.id) {
+      island.lands[x][y] = { kind: Island.lands.Haribote, value: 0 };
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: kind,
+        point,
+        turn,
+        secret: true,
+      });
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: Commands.dbase.id,
         point,
         turn,
       });
@@ -315,7 +364,7 @@ export function executeCommand(
       } else {
         island.lands[x][y] = { kind: Island.lands.Farm, value: 10 };
       }
-      ctx.logData.logLandSuc({ id, name, comName, point, turn });
+      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.factory.id) {
       if (landKind === Island.lands.Factory) {
         island.lands[x][y].value += 10;
@@ -325,18 +374,24 @@ export function executeCommand(
       } else {
         island.lands[x][y] = { kind: Island.lands.Factory, value: 30 };
       }
-      ctx.logData.logLandSuc({ id, name, comName, point, turn });
+      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.dbase.id) {
       if (landKind === Island.lands.Defence) {
         island.lands[x][y].value = 1;
-        ctx.publicLog(
-          `<span class="name">${name}島${point}</span>の` +
-            `<b>${lName}</b>の<b>自爆装置がセット</b>されました。`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.dbaseSelfDestructSet",
+            island: name,
+            point,
+            landKind,
+            landValue: lv,
+          },
           id,
         );
       } else {
         island.lands[x][y] = { kind: Island.lands.Defence, value: 0 };
-        ctx.logData.logLandSuc({ id, name, comName, point, turn });
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       }
     } else if (kind === Commands.monument.id) {
       if (landKind === Island.lands.Monument) {
@@ -346,9 +401,15 @@ export function executeCommand(
         }
         ctx.islandMemo[tIsland.id].bigmissile++;
         island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-        ctx.publicLog(
-          `<span class="name">${name}島${point}</span>の` +
-            `<b>${lName}</b>が<b>轟音とともに飛び立ちました</b>。`,
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.monumentLaunch",
+            island: name,
+            point,
+            landKind,
+            landValue: lv,
+          },
           id,
         );
       } else {
@@ -357,7 +418,7 @@ export function executeCommand(
           arg = 0;
         }
         island.lands[x][y].value = arg;
-        ctx.logData.logLandSuc({ id, name, comName, point, turn });
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       }
     }
 
@@ -384,8 +445,9 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
@@ -395,7 +457,7 @@ export function executeCommand(
     if (island.lands[x][y].value > 200) {
       island.lands[x][y].value = 200;
     }
-    ctx.logData.logLandSuc({ id, name, comName, point, turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
 
     island.money -= cost;
     if (arg > 1) {
@@ -417,15 +479,16 @@ export function executeCommand(
       ctx.logData.logLandFail({
         id,
         name,
-        comName,
-        landName: lName,
+        comId: kind,
+        landKind,
+        landValue: lv,
         point,
         turn,
       });
       return 0;
     }
     island.lands[x][y] = { kind: Island.lands.Sbase, value: 0 };
-    ctx.logData.logLandSuc({ id, name, comName, point: "(?, ?)", turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
     island.money -= cost;
     return 1;
   }
@@ -445,8 +508,6 @@ export function executeCommand(
       y,
       arg,
       cost,
-      comName,
-      point,
       rpx,
       rpy,
     );
@@ -455,19 +516,25 @@ export function executeCommand(
   if (kind === Commands.sendmonster.id) {
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
-      ctx.logData.logCommandCancel({
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
         id,
-        name,
-        comName,
-        reason: "目標の島に人が見当たらない",
-        turn,
-      });
+      );
       return 0;
     }
 
-    ctx.publicLog(
-      `<span class="name">${name}島</span>が<b>人造怪獣</b>を建造。` +
-        `<span class="name">${tIsland.name}島</span>へ送りこみました。`,
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.sendMonster",
+        island: name,
+        target: tIsland.name,
+      },
       id,
       target,
     );
@@ -481,9 +548,14 @@ export function executeCommand(
       arg = 1;
     }
     const value = Math.min(arg * -cost, island.food);
-    ctx.publicLog(
-      `<span class="name">${name}島</span>が` +
-        `<b>${value + settings.unitFood}</b>の<span class="command">${comName}</span>を行いました。`,
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.sellFood",
+        island: name,
+        comId: kind,
+        amount: value,
+      },
       id,
     );
     island.food -= value;
@@ -494,13 +566,15 @@ export function executeCommand(
   if (kind === Commands.food.id || kind === Commands.money.id) {
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
-      ctx.logData.logCommandCancel({
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTarget",
+          island: name,
+          comId: kind,
+        },
         id,
-        name,
-        comName,
-        reason: "対象の島が見つからない",
-        turn,
-      });
+      );
       return 0;
     }
 
@@ -508,18 +582,22 @@ export function executeCommand(
       arg = 1;
     }
     let value = 0;
-    let str = "";
     if (cost < 0) {
       value = Math.min(arg * -cost, island.food);
-      str = `${value}${settings.unitFood}`;
     } else {
       value = Math.min(arg * cost, island.money);
-      str = `${value}${settings.unitMoney}`;
     }
 
-    ctx.publicLog(
-      `<span class="name">${name}島</span>が<span class="name">${tIsland.name}島</span>へ` +
-        `<b>${str}</b>の<span class="command">${comName}</span>を行いました。`,
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.aid",
+        island: name,
+        target: tIsland.name,
+        comId: kind,
+        resource: cost < 0 ? "food" : "money",
+        amount: value,
+      },
       id,
       target,
     );
@@ -535,20 +613,26 @@ export function executeCommand(
   }
 
   if (kind === Commands.propaganda.id) {
-    ctx.logData.logLandSuc({ id, name, comName, turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, turn });
     memo.propaganda = 1;
     island.money -= cost;
     return 1;
   }
 
   if (kind === Commands.giveup.id) {
-    ctx.publicLog(
-      `<span class="name">${name}島</span>は放棄され、<b>無人島</b>となりました。`,
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.giveup",
+        island: name,
+      },
       id,
     );
-    ctx.pushHistory(
-      `<span class="name">${name}島</span>、放棄され<b>無人島</b>となる。`,
-    );
+    ctx.pushHistoryEvent({
+      v: 1,
+      kind: "history.giveup",
+      island: name,
+    });
     memo.dead = 1;
     return 1;
   }

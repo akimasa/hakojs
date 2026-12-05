@@ -1,7 +1,9 @@
+import type { HistoryEvent, LogEvent } from "../../i18n";
 import type Hakojima from "../Hakojima";
 import { estimateIsland } from "../hex";
+import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
-import { getIsland, pushHistory } from "../queries";
+import { getIsland, pushHistoryEvent } from "../queries";
 import settings from "../settings";
 import { executeCommand } from "./commands";
 import {
@@ -28,24 +30,42 @@ function createTurnContext(
   islandMemo: Record<number, IslandMemo>,
   random: (i: number) => number,
 ): TurnContext {
-  const publicLog = (log: string, id: number, targetId = 0): void => {
-    hako.logData.pushPublic(log, hako.islandTurn, id, targetId);
+  const logEvent = (
+    event: LogEvent,
+    id: number,
+    targetId = 0,
+    mode: LogMode = "public",
+  ): void => {
+    hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode);
   };
-  const lateLog = (log: string, id: number, targetId = 0): void => {
-    hako.logData.pushLate(log, hako.islandTurn, id, targetId);
+
+  const emitHistoryEvent = (event: HistoryEvent): void => {
+    pushHistoryEvent(hako, event);
   };
-  const privateLog = (log: string, id: number, targetId = 0): void => {
-    hako.logData.pushSecret(log, hako.islandTurn, id, targetId);
-  };
-  const logPrize = (id: number, name: string, prizeName: string): void => {
-    publicLog(
-      `<span class="name">${name}島</span>が<b>${prizeName}</b>を受賞しました。`,
+
+  const logPrize = (
+    id: number,
+    name: string,
+    prizeKind: number,
+    turnPrize?: number,
+  ): void => {
+    logEvent(
+      {
+        v: 1,
+        kind: "island.prize",
+        island: name,
+        prizeKind,
+        turnPrize,
+      },
       id,
     );
-    pushHistory(
-      hako,
-      `<span class="name">${name}島</span>、<b>${prizeName}</b>を受賞`,
-    );
+    emitHistoryEvent({
+      v: 1,
+      kind: "history.prize",
+      island: name,
+      prizeKind,
+      turnPrize,
+    });
   };
 
   return {
@@ -58,10 +78,8 @@ function createTurnContext(
     islandMemo,
     getIsland: (id) => getIsland(hako, id),
     random,
-    publicLog,
-    lateLog,
-    privateLog,
-    pushHistory: (log) => pushHistory(hako, log),
+    logEvent,
+    pushHistoryEvent: emitHistoryEvent,
     logPrize,
   };
 }
@@ -82,88 +100,94 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
   hako.logData.beginTurn();
 
-  // 順番決め
-  const order = randomArray(hako.islands.length);
-  const { rpx, rpy } = randomPointArray();
+  try {
+    // 順番決め
+    const order = randomArray(hako.islands.length);
+    const { rpx, rpy } = randomPointArray();
 
-  // islandMemoをリセットして初期化
-  const islandMemo: Record<number, IslandMemo> = {};
-  for (const island of hako.islands) {
-    islandMemo[island.id] = createIslandMemo();
-  }
-
-  const ctx = createTurnContext(
-    hako,
-    islandMemo,
-    options?.random ?? defaultRandom,
-  );
-
-  // 収入、消費フェイズ
-  for (let i = 0; i < hako.islands.length; i++) {
-    const island = hako.islands[order[i]];
-    estimateIsland(island);
-    applyIncome(island);
-    islandMemo[island.id].oldPop = island.pop;
-  }
-
-  // コマンド処理
-  for (let i = 0; i < hako.islands.length; i++) {
-    const island = hako.islands[order[i]];
-    while (executeCommand(ctx, island, rpx, rpy) === 0) {
-      // コマンドがターンを消費しない間は続けて実行する
+    // islandMemoをリセットして初期化
+    const islandMemo: Record<number, IslandMemo> = {};
+    for (const island of hako.islands) {
+      islandMemo[island.id] = createIslandMemo();
     }
-  }
 
-  // 成長および単ヘックス災害
-  for (let i = 0; i < hako.islands.length; i++) {
-    processEachHex(ctx, hako.islands[order[i]], rpx, rpy);
-  }
-
-  // 島全体処理および死滅判定
-  for (let i = 0; i < hako.islands.length; i++) {
-    const island = hako.islands[order[i]];
-    processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
-
-    const memo = islandMemo[island.id];
-    if (memo.dead === 1) {
-      island.pop = 0;
-    } else if (island.pop === 0) {
-      memo.dead = 1;
-      ctx.publicLog(
-        `<span class="name">${island.name}島</span>から人がいなくなり、<b>無人島</b>になりました。`,
-        island.id,
-      );
-      pushHistory(
-        hako,
-        `<span class="name">${island.name}島</span>、人がいなくなり<b>無人島</b>となる。`,
-      );
-    }
-  }
-
-  // 人口順に安定ソートし、消滅した島を除外
-  sortIslandsByPop(hako);
-  hako.islands = hako.islands.filter(
-    (island) => islandMemo[island.id]?.dead !== 1,
-  );
-
-  // ターン杯処理
-  if (
-    hako.islands.length > 0 &&
-    hako.islandTurn % settings.turnPrizeUnit === 0
-  ) {
-    const topIsland = hako.islands[0];
-    ctx.logPrize(
-      topIsland.id,
-      topIsland.name,
-      `${hako.islandTurn}${settings.prize[0]}`,
+    const ctx = createTurnContext(
+      hako,
+      islandMemo,
+      options?.random ?? defaultRandom,
     );
-    const parsed = parsePrize(topIsland.prize);
-    parsed.turns.push(hako.islandTurn);
-    topIsland.prize = formatPrize(parsed);
-  }
 
-  hako.logData.flushTurn();
-  hako.logData.pruneOlderThan(hako.islandTurn - settings.logMax + 1);
+    // 収入、消費フェイズ
+    for (let i = 0; i < hako.islands.length; i++) {
+      const island = hako.islands[order[i]];
+      estimateIsland(island);
+      applyIncome(island);
+      islandMemo[island.id].oldPop = island.pop;
+    }
+
+    // コマンド処理
+    for (let i = 0; i < hako.islands.length; i++) {
+      const island = hako.islands[order[i]];
+      while (executeCommand(ctx, island, rpx, rpy) === 0) {
+        // コマンドがターンを消費しない間は続けて実行する
+      }
+    }
+
+    // 成長および単ヘックス災害
+    for (let i = 0; i < hako.islands.length; i++) {
+      processEachHex(ctx, hako.islands[order[i]], rpx, rpy);
+    }
+
+    // 島全体処理および死滅判定
+    for (let i = 0; i < hako.islands.length; i++) {
+      const island = hako.islands[order[i]];
+      processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
+
+      const memo = islandMemo[island.id];
+      if (memo.dead === 1) {
+        island.pop = 0;
+      } else if (island.pop === 0) {
+        memo.dead = 1;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "island.dead",
+            island: island.name,
+          },
+          island.id,
+        );
+        ctx.pushHistoryEvent({
+          v: 1,
+          kind: "history.dead",
+          island: island.name,
+        });
+      }
+    }
+
+    // 人口順に安定ソートし、消滅した島を除外
+    sortIslandsByPop(hako);
+    hako.islands = hako.islands.filter(
+      (island) => islandMemo[island.id]?.dead !== 1,
+    );
+
+    // ターン杯処理
+    if (
+      hako.islands.length > 0 &&
+      hako.islandTurn % settings.turnPrizeUnit === 0
+    ) {
+      const topIsland = hako.islands[0];
+      ctx.logPrize(topIsland.id, topIsland.name, 0, hako.islandTurn);
+      const parsed = parsePrize(topIsland.prize);
+      parsed.turns.push(hako.islandTurn);
+      topIsland.prize = formatPrize(parsed);
+    }
+
+    hako.logData.flushTurn();
+    hako.logData.pruneOlderThan(hako.islandTurn - settings.logMax + 1);
+  } catch (err) {
+    hako.logData.resetTurn();
+    throw err;
+  }
 }
 
 export function checkAndAdvanceTurn(

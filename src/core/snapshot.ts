@@ -67,13 +67,15 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
   hako.nextId = Math.max(json.nextId ?? 1, maxId + 1);
   hako.logData = new Log();
   if (Array.isArray(json.logData)) {
-    hako.logData.logData = json.logData.map((entry) => ({
-      log: entry.log,
-      turn: entry.turn,
-      id: entry.id,
-      targetId: entry.targetId ?? 0,
-      secret: Boolean(entry.secret),
-    }));
+    hako.logData.replaceLogs(
+      json.logData.map((entry) => ({
+        log: entry.log,
+        turn: entry.turn,
+        id: entry.id,
+        targetId: entry.targetId ?? 0,
+        secret: Boolean(entry.secret),
+      })),
+    );
   }
   hako.history = Array.isArray(json.history) ? json.history : [];
 }
