@@ -1,0 +1,67 @@
+export const SCHEMA_SQL = `
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS game_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  next_id INTEGER NOT NULL,
+  island_last_time INTEGER NOT NULL,
+  island_turn INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS islands (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  prize TEXT NOT NULL DEFAULT '',
+  absent INTEGER NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  password TEXT NOT NULL,
+  money INTEGER NOT NULL,
+  food INTEGER NOT NULL,
+  pop INTEGER NOT NULL,
+  area INTEGER NOT NULL,
+  farm INTEGER NOT NULL,
+  factory INTEGER NOT NULL,
+  mountain INTEGER NOT NULL,
+  score INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS island_lands (
+  island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  kind INTEGER NOT NULL,
+  value INTEGER NOT NULL,
+  PRIMARY KEY (island_id, x, y)
+);
+
+CREATE TABLE IF NOT EXISTS island_commands (
+  island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  kind INTEGER NOT NULL,
+  target INTEGER NOT NULL,
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  arg INTEGER NOT NULL,
+  PRIMARY KEY (island_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS island_bbs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  message TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_island_bbs_island_seq ON island_bbs (island_id, seq);
+
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  turn INTEGER NOT NULL,
+  island_id INTEGER NOT NULL,
+  secret INTEGER NOT NULL DEFAULT 0,
+  log TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_logs_turn ON logs (turn);
+`;
