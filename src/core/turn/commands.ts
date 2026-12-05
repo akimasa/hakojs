@@ -66,20 +66,24 @@ export function executeCommand(
 
   if (cost > 0) {
     if (island.money < cost) {
-      ctx.publicLog(
-        `<span class="name">${name}島</span>で予定されていた` +
-          `<span class="command">${comName}</span>は、資金不足のため中止されました。`,
+      ctx.logData.logCommandCancel({
         id,
-      );
+        name,
+        comName,
+        reason: "資金不足の",
+        turn,
+      });
       return 0;
     }
   } else if (cost < 0) {
     if (island.food < -cost) {
-      ctx.publicLog(
-        `<span class="name">${name}島</span>で予定されていた` +
-          `<span class="command">${comName}</span>は、備蓄食料不足のため中止されました。`,
+      ctx.logData.logCommandCancel({
         id,
-      );
+        name,
+        comName,
+        reason: "備蓄食料不足の",
+        turn,
+      });
       return 0;
     }
   }
@@ -149,12 +153,13 @@ export function executeCommand(
       countAround(island.lands, x, y, Island.lands.Oil, 7) +
       countAround(island.lands, x, y, Island.lands.Sbase, 7);
     if (seaCount === 7) {
-      ctx.publicLog(
-        `<span class="name">${name}島</span>で予定されていた` +
-          `<span class="command">${comName}</span>は、` +
-          `予定地の<span class="point">${point}</span>の周辺に陸地がなかったため中止されました。`,
+      ctx.logData.logCommandCancel({
         id,
-      );
+        name,
+        comName,
+        reason: `予定地の<span class="point">${point}</span>の周辺に陸地がなかった`,
+        turn,
+      });
       return 0;
     }
     if (landKind === Island.lands.Sea && lv === 1) {
@@ -285,35 +290,15 @@ export function executeCommand(
     }
     if (kind === Commands.plant.id) {
       island.lands[x][y] = { kind: Island.lands.Forest, value: 1 };
-      ctx.publicLog(
-        `こころなしか、<span class="name">${name}島</span>の` +
-          `<b>森</b>が増えたようです。`,
-        id,
-      );
-      ctx.privateLog(
-        `<span class="name">${name}島${point}</span>で` +
-          `<span class="command">${comName}</span>が行われました。`,
-        id,
-      );
+      ctx.logData.logPlantPublic({ id, name, turn });
+      ctx.logData.logLandSuc({ id, name, comName, point, turn, secret: true });
     } else if (kind === Commands.base.id) {
       island.lands[x][y] = { kind: Island.lands.Base, value: 0 };
-      ctx.publicLog(
-        `こころなしか、<span class="name">${name}島</span>の` +
-          `<b>森</b>が増えたようです。`,
-        id,
-      );
-      ctx.privateLog(
-        `<span class="name">${name}島${point}</span>で` +
-          `<span class="command">${comName}</span>が行われました。`,
-        id,
-      );
+      ctx.logData.logPlantPublic({ id, name, turn });
+      ctx.logData.logLandSuc({ id, name, comName, point, turn, secret: true });
     } else if (kind === Commands.haribote.id) {
       island.lands[x][y] = { kind: Island.lands.Haribote, value: 0 };
-      ctx.privateLog(
-        `<span class="name">${name}島${point}</span>で` +
-          `<span class="command">${comName}</span>が行われました。`,
-        id,
-      );
+      ctx.logData.logLandSuc({ id, name, comName, point, turn, secret: true });
       ctx.logData.logLandSuc({
         id,
         name,
@@ -470,11 +455,13 @@ export function executeCommand(
   if (kind === Commands.sendmonster.id) {
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
-      ctx.publicLog(
-        `<span class="name">${name}島</span>で予定されていた` +
-          `<span class="command">${comName}</span>は、目標の島に人が見当たらないため中止されました。`,
+      ctx.logData.logCommandCancel({
         id,
-      );
+        name,
+        comName,
+        reason: "目標の島に人が見当たらない",
+        turn,
+      });
       return 0;
     }
 
@@ -507,11 +494,13 @@ export function executeCommand(
   if (kind === Commands.food.id || kind === Commands.money.id) {
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
-      ctx.publicLog(
-        `<span class="name">${name}島</span>で予定されていた` +
-          `<span class="command">${comName}</span>は、対象の島が見つからないため中止されました。`,
+      ctx.logData.logCommandCancel({
         id,
-      );
+        name,
+        comName,
+        reason: "対象の島が見つからない",
+        turn,
+      });
       return 0;
     }
 
@@ -546,10 +535,7 @@ export function executeCommand(
   }
 
   if (kind === Commands.propaganda.id) {
-    ctx.publicLog(
-      `<span class="name">${name}島</span>で<span class="command">${comName}</span>が行われました。`,
-      id,
-    );
+    ctx.logData.logLandSuc({ id, name, comName, turn });
     memo.propaganda = 1;
     island.money -= cost;
     return 1;

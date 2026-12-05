@@ -41,10 +41,15 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Factory
       ) {
         if (ctx.random(4) === 0) {
-          ctx.publicLog(
-            `<span class="name">${name}島(${x}, ${y})</span>の<b>${landName(landKind, lv)}</b>は<span class="disaster">地震</span>により壊滅しました。`,
+          ctx.logData.logDisasterDamage({
             id,
-          );
+            name,
+            point: `(${x}, ${y})`,
+            landName: landName(landKind, lv),
+            disaster: "地震",
+            result: "により壊滅しました。",
+            turn: ctx.turn,
+          });
           lands[x][y] = { kind: Island.lands.Waste, value: 0 };
         }
       }
@@ -105,10 +110,15 @@ export function processIslandDisastersAndPrizes(
           countAround(lands, x, y, Island.lands.Sbase, 7) +
           countAround(lands, x, y, Island.lands.Sea, 7);
         if (ctx.random(12) < seaAround - 1) {
-          ctx.publicLog(
-            `<span class="name">${name}島(${x}, ${y})</span>の<b>${landName(landKind, lv)}</b>は<span class="disaster">津波</span>により崩壊しました。`,
+          ctx.logData.logDisasterDamage({
             id,
-          );
+            name,
+            point: `(${x}, ${y})`,
+            landName: landName(landKind, lv),
+            disaster: "津波",
+            result: "により崩壊しました。",
+            turn: ctx.turn,
+          });
           lands[x][y] = { kind: Island.lands.Waste, value: 0 };
         }
       }
@@ -225,10 +235,15 @@ export function processIslandDisastersAndPrizes(
           countAround(lands, x, y, Island.lands.Forest, 7) +
           countAround(lands, x, y, Island.lands.Monument, 7);
         if (ctx.random(12) < 6 - shield) {
-          ctx.publicLog(
-            `<span class="name">${name}島(${x}, ${y})</span>の<b>${landName(landKind, lv)}</b>は<span class="disaster">台風</span>で飛ばされました。`,
+          ctx.logData.logDisasterDamage({
             id,
-          );
+            name,
+            point: `(${x}, ${y})`,
+            landName: landName(landKind, lv),
+            disaster: "台風",
+            result: "で飛ばされました。",
+            turn: ctx.turn,
+          });
           lands[x][y] = { kind: Island.lands.Plains, value: 0 };
         }
       }
@@ -333,15 +348,29 @@ export function processIslandDisastersAndPrizes(
         nKind === Island.lands.Sbase
       ) {
         if (nLv === 1) {
-          ctx.publicLog(
-            `<span class="name">${name}島${point}</span>地点の<b>${nName}</b>は、<span class="disaster">噴火</span>の影響で陸地になりました。`,
+          ctx.logData.logDisasterDamage({
             id,
-          );
+            name,
+            point,
+            pointSuffix: "地点",
+            landName: nName,
+            particle: "は、",
+            disaster: "噴火",
+            result: "の影響で陸地になりました。",
+            turn: ctx.turn,
+          });
         } else {
-          ctx.publicLog(
-            `<span class="name">${name}島${point}</span>地点の<b>${nName}</b>は、<span class="disaster">噴火</span>の影響で海底が隆起、浅瀬になりました。`,
+          ctx.logData.logDisasterDamage({
             id,
-          );
+            name,
+            point,
+            pointSuffix: "地点",
+            landName: nName,
+            particle: "は、",
+            disaster: "噴火",
+            result: "の影響で海底が隆起、浅瀬になりました。",
+            turn: ctx.turn,
+          });
           lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
           continue;
         }
@@ -352,10 +381,17 @@ export function processIslandDisastersAndPrizes(
       ) {
         continue;
       } else {
-        ctx.publicLog(
-          `<span class="name">${name}島${point}</span>地点の<b>${nName}</b>は、<span class="disaster">噴火</span>の影響で壊滅しました。`,
+        ctx.logData.logDisasterDamage({
           id,
-        );
+          name,
+          point,
+          pointSuffix: "地点",
+          landName: nName,
+          particle: "は、",
+          disaster: "噴火",
+          result: "の影響で壊滅しました。",
+          turn: ctx.turn,
+        });
       }
       lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
     }

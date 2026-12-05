@@ -196,11 +196,16 @@ export function processEachHex(
           0
         ) {
           const lName = landName(landKind, lv);
-          ctx.publicLog(
-            `<span class="name">${name}島(${x}, ${y})</span>の<B>${lName}</B>が` +
-              `<span class="disaster">火災</span>により壊滅しました。`,
+          ctx.logData.logDisasterDamage({
             id,
-          );
+            name,
+            point: `(${x}, ${y})`,
+            landName: lName,
+            particle: "が",
+            disaster: "火災",
+            result: "により壊滅しました。",
+            turn: ctx.turn,
+          });
           island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
         }
       }

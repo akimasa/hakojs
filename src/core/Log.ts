@@ -109,6 +109,23 @@ export default class Log {
     });
   }
 
+  public logCommandCancel(obj: {
+    id: number;
+    name: string;
+    comName: string;
+    reason: string;
+    turn: number;
+  }): void {
+    const { id, name, comName, reason, turn } = obj;
+    this.pushPublic(
+      `<span class="name">${name}島</span>で予定されていた` +
+        `<span class="command">${comName}</span>は、${reason}ため中止されました。`,
+      turn,
+      id,
+      0,
+    );
+  }
+
   public logLandFail(obj: {
     id: number;
     name: string;
@@ -118,28 +135,104 @@ export default class Log {
     turn: number;
   }): void {
     const { id, name, comName, landName, point, turn } = obj;
-    this.pushPublic(
-      `<span class="name">${name}島</span>で予定されていた` +
-        `<span class="command">${comName}</span>は、` +
-        `予定地の<span class="point">${point}</span>が` +
-        `<b>${landName}</b>だったため中止されました。`,
-      turn,
+    this.logCommandCancel({
       id,
-      0,
-    );
+      name,
+      comName,
+      reason: `予定地の<span class="point">${point}</span>が<b>${landName}</b>だった`,
+      turn,
+    });
   }
 
   public logLandSuc(obj: {
     id: number;
     name: string;
     comName: string;
+    point?: string;
+    turn: number;
+    secret?: boolean;
+  }): void {
+    const { id, turn, name, point = "", comName, secret = false } = obj;
+    const message =
+      `<span class="name">${name}島${point}</span>で` +
+      `<span class="command">${comName}</span>が行われました。`;
+    if (secret) {
+      this.pushSecret(message, turn, id, 0);
+    } else {
+      this.pushPublic(message, turn, id, 0);
+    }
+  }
+
+  public logPlantPublic(obj: { id: number; name: string; turn: number }): void {
+    const { id, name, turn } = obj;
+    this.pushPublic(
+      `こころなしか、<span class="name">${name}島</span>の` +
+        `<b>森</b>が増えたようです。`,
+      turn,
+      id,
+      0,
+    );
+  }
+
+  public logMissile(obj: {
+    id: number;
+    name: string;
+    targetId: number;
+    targetName: string;
     point: string;
+    comName: string;
+    result: string;
+    turn: number;
+    stealth?: boolean;
+  }): void {
+    const {
+      id,
+      name,
+      targetId,
+      targetName,
+      point,
+      comName,
+      result,
+      turn,
+      stealth = false,
+    } = obj;
+    const body =
+      `<span class="name">${targetName}島${point}</span>地点に向けて` +
+      `<span class="command">${comName}</span>を${result}`;
+    const normalMsg = `<span class="name">${name}島</span>が${body}`;
+    if (stealth) {
+      this.pushLate(`<b>何者か</b>が${body}`, turn, targetId, 0);
+      this.pushSecret(normalMsg, turn, id, targetId);
+    } else {
+      this.pushPublic(normalMsg, turn, id, targetId);
+    }
+  }
+
+  public logDisasterDamage(obj: {
+    id: number;
+    name: string;
+    point: string;
+    pointSuffix?: string;
+    landName: string;
+    particle?: string;
+    disaster: string;
+    result: string;
     turn: number;
   }): void {
-    const { id, turn, name, point, comName } = obj;
+    const {
+      id,
+      name,
+      point,
+      pointSuffix = "",
+      landName,
+      particle = "は",
+      disaster,
+      result,
+      turn,
+    } = obj;
     this.pushPublic(
-      `<span class="name">${name}島${point}</span>で` +
-        `<span class="command">${comName}</span>が行われました。`,
+      `<span class="name">${name}島${point}</span>${pointSuffix}の` +
+        `<b>${landName}</b>${particle}<span class="disaster">${disaster}</span>${result}`,
       turn,
       id,
       0,
