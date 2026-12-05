@@ -22,11 +22,13 @@ const fmtArea = (v: number): string => `${v}00万坪`;
 const fmtTree = (v: number): string => `${v}00本`;
 
 const commands: Record<number, string> = {
+  // 整地系
   1: "整地",
   2: "地ならし",
   3: "埋め立て",
   4: "掘削",
   5: "伐採",
+  // 作る系
   11: "植林",
   12: "農場整備",
   13: "工場建設",
@@ -36,24 +38,27 @@ const commands: Record<number, string> = {
   17: "海底基地建設",
   18: "記念碑建造",
   19: "ハリボテ設置",
+  // 発射系
   31: "ミサイル発射",
   32: "PPミサイル発射",
   33: "STミサイル発射",
   34: "陸地破壊弾発射",
   35: "怪獣派遣",
+  // 運営系
   41: "資金繰り",
   42: "食料輸出",
   43: "資金援助",
   44: "食糧援助",
   45: "誘致活動",
   46: "島の放棄",
+  // 自動入力系
   61: "整地自動入力",
   62: "地ならし自動入力",
   63: "全計画を白紙撤回",
 };
 
 const monsters: Record<number, string> = {
-  0: "メカいのら",
+  0: "メカいのら", // 0(人造)
   1: "いのら",
   2: "サンジラ",
   3: "レッドいのら",
@@ -92,6 +97,7 @@ function getMonsterName(kind: number): string {
   return monsters[kind] ?? "";
 }
 
+// 地形の呼び方
 function getLandName(kind: number, value: number): string {
   if (kind === lands.Sea) return value === 1 ? "浅瀬" : "海";
   if (kind === lands.Waste) return "荒地";
