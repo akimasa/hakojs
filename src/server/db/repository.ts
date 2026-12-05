@@ -8,7 +8,7 @@ import {
   type Land,
   lands as LandKind,
 } from "../../core/Island";
-import type { LogData } from "../../core/Log";
+import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
 import { SCHEMA_SQL } from "./schema";
 
@@ -65,8 +65,22 @@ interface LogRow {
   id: number;
   turn: number;
   island_id: number;
+  target_id: number;
   secret: number;
   log: string;
+}
+
+interface HistoryRow {
+  id: number;
+  turn: number;
+  log: string;
+}
+
+export interface BackupMeta {
+  slot: number;
+  turn: number;
+  islandLastTime: number;
+  createdAt: number;
 }
 
 export class GameRepository {
@@ -93,6 +107,14 @@ export class GameRepository {
 
   public initSchema(): void {
     this.db.exec(SCHEMA_SQL);
+    const cols = this.db.prepare("PRAGMA table_info(logs)").all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((col) => col.name === "target_id")) {
+      this.db.exec(
+        "ALTER TABLE logs ADD COLUMN target_id INTEGER NOT NULL DEFAULT 0;",
+      );
+    }
   }
 
   public hasState(): boolean {
@@ -197,7 +219,7 @@ export class GameRepository {
       const island = new Island();
       island.id = row.id;
       island.name = row.name;
-      island.prize = row.prize;
+      island.prize = row.prize || "0,0,";
       island.absent = row.absent;
       island.comment = row.comment;
       island.password = row.password;
@@ -217,7 +239,7 @@ export class GameRepository {
 
     const logRows = this.db
       .prepare(
-        "SELECT id, turn, island_id, secret, log FROM logs ORDER BY id ASC",
+        "SELECT id, turn, island_id, target_id, secret, log FROM logs ORDER BY id ASC",
       )
       .all() as unknown as LogRow[];
 
@@ -225,7 +247,19 @@ export class GameRepository {
       (row): LogData => ({
         turn: row.turn,
         id: row.island_id,
+        targetId: row.target_id ?? 0,
         secret: row.secret !== 0,
+        log: row.log,
+      }),
+    );
+
+    const historyRows = this.db
+      .prepare("SELECT id, turn, log FROM history ORDER BY id ASC")
+      .all() as unknown as HistoryRow[];
+
+    hako.history = historyRows.map(
+      (row): HistoryData => ({
+        turn: row.turn,
         log: row.log,
       }),
     );
@@ -255,11 +289,19 @@ export class GameRepository {
 
       this.db.exec("DELETE FROM logs;");
       const insertLog = this.db.prepare(
-        "INSERT INTO logs (turn, island_id, secret, log) VALUES (?, ?, ?, ?)",
+        "INSERT INTO logs (turn, island_id, target_id, secret, log) VALUES (?, ?, ?, ?, ?)",
       );
       for (const entry of hako.logData.getLog()) {
-        insertLog.run(entry.turn, entry.id, entry.secret ? 1 : 0, entry.log);
+        insertLog.run(
+          entry.turn,
+          entry.id,
+          entry.targetId ?? 0,
+          entry.secret ? 1 : 0,
+          entry.log,
+        );
       }
+
+      this.replaceHistory(hako.history);
     });
   }
 
@@ -274,6 +316,18 @@ export class GameRepository {
       this.replaceIslandLands(island.id, island.lands);
       this.replaceIslandCommands(island.id, island.commands);
       this.replaceIslandBbs(island.id, island.bbs);
+      this.replaceHistory(hako.history);
+    });
+  }
+
+  public saveIslandAndHistory(hako: Hakojima, island: Island): void {
+    this.withTransaction(() => {
+      const sortOrder = Math.max(
+        0,
+        hako.islands.findIndex((item) => item.id === island.id),
+      );
+      this.upsertIsland(island, sortOrder);
+      this.replaceHistory(hako.history);
     });
   }
 
@@ -281,6 +335,77 @@ export class GameRepository {
     this.withTransaction(() => {
       this.replaceIslandCommands(islandId, commands);
     });
+  }
+
+  public saveBbs(islandId: number, bbs: string[]): void {
+    this.withTransaction(() => {
+      this.replaceIslandBbs(islandId, bbs);
+    });
+  }
+
+  public saveGameState(hako: Hakojima): void {
+    this.withTransaction(() => {
+      this.upsertGameState(hako);
+    });
+  }
+
+  public createBackup(hako: Hakojima, maxBackups: number): void {
+    if (maxBackups <= 0) return;
+    const snapshot = hako.serializeSnapshot();
+    const now = Date.now();
+    this.withTransaction(() => {
+      this.db
+        .prepare("DELETE FROM backups WHERE slot >= ?")
+        .run(maxBackups - 1);
+      for (let slot = maxBackups - 2; slot >= 0; slot--) {
+        this.db
+          .prepare("UPDATE backups SET slot = slot + 1 WHERE slot = ?")
+          .run(slot);
+      }
+      this.db
+        .prepare(
+          "INSERT INTO backups (slot, turn, island_last_time, created_at, snapshot_json) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(0, hako.islandTurn, hako.islandLastTime, now, snapshot);
+    });
+  }
+
+  public listBackups(): BackupMeta[] {
+    const rows = this.db
+      .prepare(
+        "SELECT slot, turn, island_last_time, created_at FROM backups ORDER BY slot ASC",
+      )
+      .all() as Array<{
+      slot: number;
+      turn: number;
+      island_last_time: number;
+      created_at: number;
+    }>;
+    return rows.map((row) => ({
+      slot: row.slot,
+      turn: row.turn,
+      islandLastTime: row.island_last_time,
+      createdAt: row.created_at,
+    }));
+  }
+
+  public restoreBackup(slot: number, hako: Hakojima): boolean {
+    const row = this.db
+      .prepare("SELECT snapshot_json FROM backups WHERE slot = ?")
+      .get(slot) as { snapshot_json: string } | undefined;
+    if (!row) {
+      return false;
+    }
+    hako.load(row.snapshot_json);
+    this.saveAll(hako);
+    return true;
+  }
+
+  public deleteBackup(slot: number): boolean {
+    const result = this.db
+      .prepare("DELETE FROM backups WHERE slot = ?")
+      .run(slot);
+    return Number(result.changes) > 0;
   }
 
   public close(): void {
@@ -337,7 +462,7 @@ export class GameRepository {
       .run(
         island.id,
         island.name,
-        String(island.prize ?? ""),
+        String(island.prize ?? "0,0,"),
         island.absent,
         island.comment ?? "",
         island.password,
@@ -390,5 +515,15 @@ export class GameRepository {
     bbs.forEach((message, seq) => {
       insert.run(islandId, seq, message);
     });
+  }
+
+  private replaceHistory(history: HistoryData[]): void {
+    this.db.exec("DELETE FROM history;");
+    const insert = this.db.prepare(
+      "INSERT INTO history (turn, log) VALUES (?, ?)",
+    );
+    for (const item of history) {
+      insert.run(item.turn, item.log);
+    }
   }
 }

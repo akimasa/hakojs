@@ -41,14 +41,67 @@ const updateCommandsSchema = z.object({
   commands: z.array(commandSchema).max(settings.commandMax),
 });
 
-function toOwnerIsland(island: Island) {
+const commentSchema = z.object({
+  password: z.string(),
+  comment: z.string(),
+});
+
+const changeIslandSchema = z.object({
+  name: z.string(),
+  oldPassword: z.string(),
+  password: z.string(),
+  password2: z.string(),
+});
+
+const postBbsSchema = z.object({
+  mode: z.enum(["tourist", "owner"]),
+  name: z.string(),
+  message: z.string(),
+  password: z.string().optional(),
+});
+
+const deleteBbsSchema = z.object({
+  index: z.number().int().min(0),
+  password: z.string(),
+});
+
+const timeSchema = z.object({
+  password: z.string(),
+  islandLastTime: z.number().int().min(0),
+});
+
+const backupSlotSchema = z.object({
+  password: z.string(),
+  slot: z.number().int().min(0),
+});
+
+function toOwnerIsland(island: Island, rank: number) {
   const { password: _password, ...safeIsland } = island;
-  return safeIsland;
+  return { ...safeIsland, rank };
+}
+
+function maybeAdvanceTurn(hako: Hakojima, repo: GameRepository): void {
+  if (hako.checkAndAdvanceTurn()) {
+    repo.saveAll(hako);
+    if (hako.islandTurn % settings.backupTurn === 0) {
+      repo.createBackup(hako, settings.backupTimes);
+    }
+  }
 }
 
 export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
   return new Hono()
     .basePath("/api")
+    .use("*", async (c, next) => {
+      const reqPath = c.req.path;
+      if (
+        !reqPath.startsWith("/api/maintenance") &&
+        !reqPath.startsWith("/api/debug")
+      ) {
+        maybeAdvanceTurn(hako, repo);
+      }
+      await next();
+    })
     .get("/islands", (c) => {
       return c.json(hako.getSummary(), 200);
     })
@@ -59,11 +112,18 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       return c.json(coms.coms, 200);
     })
     .get("/logs", (c) => {
-      return c.json(hako.logData.getLog(), 200);
+      const minTurn = hako.islandTurn - settings.topLogTurn + 1;
+      return c.json(hako.logData.getPublicLogs(minTurn), 200);
+    })
+    .get("/history", (c) => {
+      return c.json(hako.history, 200);
     })
     .get("/debug", (c) => {
       if (hako.debugButton()) {
         repo.saveAll(hako);
+        if (hako.islandTurn % settings.backupTurn === 0) {
+          repo.createBackup(hako, settings.backupTimes);
+        }
         return c.json({ ok: true }, 200);
       }
       return c.json({ err: "Debug not activated" }, 403);
@@ -86,7 +146,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       if (!island) {
         return c.json({ err: "Island not found." }, 404);
       }
-      return c.json({ island, turn: hako.islandTurn }, 200);
+      const minTurn = hako.islandTurn - settings.logMax + 1;
+      const logs = hako.logData.getIslandLogs(id, false, minTurn);
+      return c.json({ island, turn: hako.islandTurn, logs }, 200);
     })
     .post("/island/new", zValidator("json", newIslandSchema), (c) => {
       const body = c.req.valid("json");
@@ -115,8 +177,14 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         const { password } = c.req.valid("json");
         try {
           await hako.authIsland(id, password);
+          const minTurn = hako.islandTurn - settings.logMax + 1;
+          const logs = hako.logData.getIslandLogs(id, true, minTurn);
           return c.json(
-            { island: toOwnerIsland(island), turn: hako.islandTurn },
+            {
+              island: toOwnerIsland(island, hako.getIslandRank(id)),
+              turn: hako.islandTurn,
+              logs,
+            },
             200,
           );
         } catch {
@@ -158,14 +226,201 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           return c.json({ err: "Island not found." }, 404);
         }
         const { password, commands } = c.req.valid("json");
+        for (const cmd of commands) {
+          if (!coms.isExecutableCommand(cmd.kind)) {
+            return c.json({ err: "Invalid command kind" }, 400);
+          }
+        }
         try {
           await hako.authIsland(id, password);
-          island.commands = commands;
-          repo.saveCommands(id, commands);
+          const normalized = [...commands];
+          while (normalized.length < settings.commandMax) {
+            normalized.push({
+              kind: coms.coms.donothing.id,
+              target: 0,
+              x: 0,
+              y: 0,
+              arg: 0,
+            });
+          }
+          island.commands = normalized;
+          repo.saveCommands(id, normalized);
           return c.json({ ok: true }, 200);
         } catch {
           return c.json({ err: "Island Forbidden" }, 403);
         }
+      },
+    )
+    .post(
+      "/island/:id/comment",
+      zValidator("json", commentSchema),
+      async (c) => {
+        const id = Number.parseInt(c.req.param("id"), 10);
+        if (Number.isNaN(id)) {
+          return c.json({ err: "Island not found." }, 404);
+        }
+        const island = hako.getIsland(id);
+        if (!island) {
+          return c.json({ err: "Island not found." }, 404);
+        }
+        const { password, comment } = c.req.valid("json");
+        const res = await hako.updateComment(id, password, comment);
+        if ("err" in res) {
+          return c.json({ err: res.err }, 403);
+        }
+        repo.saveIslandAndHistory(hako, island);
+        return c.json({ ok: true, comment: island.comment }, 200);
+      },
+    )
+    .post(
+      "/island/:id/change",
+      zValidator("json", changeIslandSchema),
+      async (c) => {
+        const id = Number.parseInt(c.req.param("id"), 10);
+        if (Number.isNaN(id)) {
+          return c.json({ err: "Island not found." }, 404);
+        }
+        const island = hako.getIsland(id);
+        if (!island) {
+          return c.json({ err: "Island not found." }, 404);
+        }
+        const body = c.req.valid("json");
+        const res = await hako.changeIslandInfo({ id, ...body });
+        if ("err" in res) {
+          const status = res.err === "パスワードが違います。" ? 403 : 400;
+          return c.json({ err: res.err }, status);
+        }
+        repo.saveIslandAndHistory(hako, island);
+        return c.json({ ok: true }, 200);
+      },
+    )
+    .post("/island/:id/bbs", zValidator("json", postBbsSchema), async (c) => {
+      const id = Number.parseInt(c.req.param("id"), 10);
+      if (Number.isNaN(id)) {
+        return c.json({ err: "Island not found." }, 404);
+      }
+      if (settings.useLbbs === 0) {
+        return c.json({ err: "Local BBS is disabled." }, 403);
+      }
+      const island = hako.getIsland(id);
+      if (!island) {
+        return c.json({ err: "Island not found." }, 404);
+      }
+      const body = c.req.valid("json");
+      const res = await hako.postBbs(id, body);
+      if ("err" in res) {
+        const status = res.err === "パスワードが違います。" ? 403 : 400;
+        return c.json({ err: res.err }, status);
+      }
+      repo.saveBbs(id, res.bbs);
+      return c.json({ ok: true, bbs: res.bbs }, 200);
+    })
+    .post(
+      "/island/:id/bbs/delete",
+      zValidator("json", deleteBbsSchema),
+      async (c) => {
+        const id = Number.parseInt(c.req.param("id"), 10);
+        if (Number.isNaN(id)) {
+          return c.json({ err: "Island not found." }, 404);
+        }
+        const island = hako.getIsland(id);
+        if (!island) {
+          return c.json({ err: "Island not found." }, 404);
+        }
+        const body = c.req.valid("json");
+        const res = await hako.deleteBbs(id, body);
+        if ("err" in res) {
+          return c.json({ err: res.err }, 403);
+        }
+        repo.saveBbs(id, res.bbs);
+        return c.json({ ok: true, bbs: res.bbs }, 200);
+      },
+    )
+    .post("/maintenance/status", zValidator("json", passwordSchema), (c) => {
+      const { password } = c.req.valid("json");
+      if (password !== settings.masterPassword) {
+        return c.json({ err: "Master password invalid" }, 403);
+      }
+      return c.json(
+        {
+          islandTurn: hako.islandTurn,
+          islandLastTime: hako.islandLastTime,
+          islandCount: hako.islands.length,
+          backups: repo.listBackups(),
+        },
+        200,
+      );
+    })
+    .post("/maintenance/reset", zValidator("json", passwordSchema), (c) => {
+      const { password } = c.req.valid("json");
+      if (password !== settings.masterPassword) {
+        return c.json({ err: "Master password invalid" }, 403);
+      }
+      hako.reset();
+      repo.saveAll(hako);
+      return c.json(
+        {
+          ok: true,
+          islandTurn: hako.islandTurn,
+          islandLastTime: hako.islandLastTime,
+        },
+        200,
+      );
+    })
+    .post("/maintenance/time", zValidator("json", timeSchema), (c) => {
+      const { password, islandLastTime } = c.req.valid("json");
+      if (password !== settings.masterPassword) {
+        return c.json({ err: "Master password invalid" }, 403);
+      }
+      hako.islandLastTime = islandLastTime;
+      repo.saveGameState(hako);
+      return c.json({ ok: true, islandLastTime: hako.islandLastTime }, 200);
+    })
+    .post(
+      "/maintenance/backup/create",
+      zValidator("json", passwordSchema),
+      (c) => {
+        const { password } = c.req.valid("json");
+        if (password !== settings.masterPassword) {
+          return c.json({ err: "Master password invalid" }, 403);
+        }
+        repo.createBackup(hako, settings.backupTimes);
+        return c.json({ ok: true, backups: repo.listBackups() }, 200);
+      },
+    )
+    .post(
+      "/maintenance/backup/restore",
+      zValidator("json", backupSlotSchema),
+      (c) => {
+        const { password, slot } = c.req.valid("json");
+        if (password !== settings.masterPassword) {
+          return c.json({ err: "Master password invalid" }, 403);
+        }
+        if (!repo.restoreBackup(slot, hako)) {
+          return c.json({ err: "Backup not found" }, 404);
+        }
+        return c.json(
+          {
+            ok: true,
+            islandTurn: hako.islandTurn,
+            islandLastTime: hako.islandLastTime,
+          },
+          200,
+        );
+      },
+    )
+    .post(
+      "/maintenance/backup/delete",
+      zValidator("json", backupSlotSchema),
+      (c) => {
+        const { password, slot } = c.req.valid("json");
+        if (password !== settings.masterPassword) {
+          return c.json({ err: "Master password invalid" }, 403);
+        }
+        if (!repo.deleteBackup(slot)) {
+          return c.json({ err: "Backup not found" }, 404);
+        }
+        return c.json({ ok: true, backups: repo.listBackups() }, 200);
       },
     );
 }

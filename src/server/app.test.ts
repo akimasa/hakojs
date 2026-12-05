@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import coms from "../core/coms";
 import Hakojima from "../core/Hakojima";
+import settings from "../core/settings";
 import { createApp } from "./app";
 import { GameRepository } from "./db/repository";
 
 describe("Hono API routes", () => {
   const repos: GameRepository[] = [];
+  const origDebug = settings.debug;
 
   function setupServer() {
     const repo = GameRepository.open(":memory:");
@@ -17,6 +19,7 @@ describe("Hono API routes", () => {
   }
 
   afterEach(() => {
+    settings.debug = origDebug;
     while (repos.length > 0) {
       repos.pop()?.close();
     }
@@ -25,13 +28,11 @@ describe("Hono API routes", () => {
   it("handles full island lifecycle: create, summary, tourism, login, command update, and debug turn", async () => {
     const { app, repo } = setupServer();
 
-    // Initial summary
     const initRes = await app.request("/api/islands");
     expect(initRes.status).toBe(200);
     const initBody = await initRes.json();
     expect(initBody.islands).toEqual([]);
 
-    // Invalid island creation -> 400
     const badCreateRes = await app.request("/api/island/new", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -39,7 +40,6 @@ describe("Hono API routes", () => {
     });
     expect(badCreateRes.status).toBe(400);
 
-    // Valid island creation -> 200
     const createRes = await app.request("/api/island/new", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -53,18 +53,17 @@ describe("Hono API routes", () => {
     const created = (await createRes.json()) as { id: number };
     expect(created.id).toBe(1);
 
-    // Tourism view -> 200 (without password)
     const viewRes = await app.request(`/api/island/${created.id}`);
     expect(viewRes.status).toBe(200);
     const viewBody = await viewRes.json();
     expect(viewBody.island.name).toBe("TestIsland");
     expect(viewBody.island.password).toBeUndefined();
+    expect(viewBody.island.rank).toBe(1);
+    expect(typeof viewBody.island.money).toBe("string");
 
-    // Missing island -> 404
     const notFoundRes = await app.request("/api/island/999");
     expect(notFoundRes.status).toBe(404);
 
-    // Wrong password login -> 403
     const badLoginRes = await app.request(`/api/island/${created.id}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -72,7 +71,6 @@ describe("Hono API routes", () => {
     });
     expect(badLoginRes.status).toBe(403);
 
-    // Correct login -> 200
     const loginRes = await app.request(`/api/island/${created.id}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,6 +79,22 @@ describe("Hono API routes", () => {
     expect(loginRes.status).toBe(200);
     const loginBody = await loginRes.json();
     expect(loginBody.island.commands.length).toBeGreaterThan(0);
+    expect(typeof loginBody.island.money).toBe("number");
+    expect(loginBody.island.rank).toBe(1);
+
+    // Reject auto / invalid command kinds
+    const invalidCmdRes = await app.request(
+      `/api/island/${created.id}/command/update`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: "mypassword",
+          commands: [{ kind: 61, target: 0, x: 0, y: 0, arg: 0 }],
+        }),
+      },
+    );
+    expect(invalidCmdRes.status).toBe(400);
 
     // Update commands -> 200 and persisted in SQLite
     const nextCommands = [...loginBody.island.commands];
@@ -110,12 +124,170 @@ describe("Hono API routes", () => {
       nextCommands[0],
     );
 
-    // Advance turn via debug endpoint
+    settings.debug = 1;
     const debugRes = await app.request("/api/debug");
     expect(debugRes.status).toBe(200);
+
+    settings.debug = 0;
+    const debugOffRes = await app.request("/api/debug");
+    expect(debugOffRes.status).toBe(403);
 
     const afterTurn = new Hakojima();
     repo.loadInto(afterTurn);
     expect(afterTurn.islandTurn).toBe(2);
+  });
+
+  it("filters secret logs from public endpoints and exposes them only to authenticated owner", async () => {
+    const { app, hako } = setupServer();
+    const id = hako.newIslandMain({
+      name: "SecretIsl",
+      password: "pw",
+      password2: "pw",
+    }) as number;
+    const isl = hako.getIsland(id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+    isl.lands[5][5] = { kind: 2, value: 0 };
+    isl.commands[0] = {
+      kind: coms.coms.haribote.id,
+      target: id,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    hako.turnMain();
+
+    const logsRes = await app.request("/api/logs");
+    const pubLogs = (await logsRes.json()) as Array<{
+      secret: boolean;
+      log: string;
+    }>;
+    expect(pubLogs.every((l) => !l.secret)).toBe(true);
+    expect(pubLogs.some((l) => l.log.includes("ハリボテ設置"))).toBe(false);
+
+    const tourRes = await app.request(`/api/island/${id}`);
+    const tourBody = (await tourRes.json()) as {
+      logs: Array<{ secret: boolean; log: string }>;
+    };
+    expect(tourBody.logs.every((l) => !l.secret)).toBe(true);
+
+    const ownerRes = await app.request(`/api/island/${id}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw" }),
+    });
+    const ownerBody = (await ownerRes.json()) as {
+      logs: Array<{ secret: boolean; log: string }>;
+    };
+    expect(
+      ownerBody.logs.some((l) => l.secret && l.log.includes("ハリボテ設置")),
+    ).toBe(true);
+  });
+
+  it("supports comment, change info, BBS, history, auto-turn, and maintenance routes", async () => {
+    const { app, hako } = setupServer();
+    const id = hako.newIslandMain({
+      name: "OwnerIsl",
+      password: "pw1",
+      password2: "pw1",
+    }) as number;
+
+    // History check
+    const histRes = await app.request("/api/history");
+    expect(histRes.status).toBe(200);
+    const histBody = (await histRes.json()) as Array<{
+      turn: number;
+      log: string;
+    }>;
+    expect(histBody.some((h) => h.log.includes("OwnerIsl島"))).toBe(true);
+
+    // Comment update
+    const commentRes = await app.request(`/api/island/${id}/comment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw1", comment: "ようこそ" }),
+    });
+    expect(commentRes.status).toBe(200);
+
+    // Change info using specialPassword
+    const changeRes = await app.request(`/api/island/${id}/change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "RenamedIsl",
+        oldPassword: settings.specialPassword,
+        password: "pw2",
+        password2: "pw2",
+      }),
+    });
+    expect(changeRes.status).toBe(200);
+    expect(hako.getIsland(id)?.name).toBe("RenamedIsl");
+
+    // BBS post & delete
+    const bbsRes = await app.request(`/api/island/${id}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "tourist",
+        name: "Visitor",
+        message: "Hi!",
+      }),
+    });
+    expect(bbsRes.status).toBe(200);
+    const delBbsRes = await app.request(`/api/island/${id}/bbs/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 0, password: "pw2" }),
+    });
+    expect(delBbsRes.status).toBe(200);
+
+    // Maintenance auth check
+    const badMente = await app.request("/api/maintenance/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "wrong" }),
+    });
+    expect(badMente.status).toBe(403);
+
+    // Maintenance backup + time backdate -> auto-turn on /api/islands
+    const bkRes = await app.request("/api/maintenance/backup/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(bkRes.status).toBe(200);
+
+    const oldTime = Date.now() - settings.unitTime * 1000 - 1000;
+    const timeRes = await app.request("/api/maintenance/time", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandLastTime: oldTime,
+      }),
+    });
+    expect(timeRes.status).toBe(200);
+
+    const summaryRes = await app.request("/api/islands");
+    const summaryBody = (await summaryRes.json()) as { islandTurn: number };
+    expect(summaryBody.islandTurn).toBe(2);
+
+    // Restore backup -> back to turn 1
+    const restoreRes = await app.request("/api/maintenance/backup/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword, slot: 0 }),
+    });
+    expect(restoreRes.status).toBe(200);
+    expect(hako.islandTurn).toBe(1);
+
+    // Reset
+    const resetRes = await app.request("/api/maintenance/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(resetRes.status).toBe(200);
+    expect(hako.islands).toHaveLength(0);
   });
 });
