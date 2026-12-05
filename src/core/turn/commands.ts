@@ -5,6 +5,7 @@ import settings from "../settings";
 import type { TurnContext } from "./context";
 import { executeMissileCommand } from "./missile";
 
+// コマンドフェイズ
 export function executeCommand(
   ctx: TurnContext,
   island: Island.Island,
@@ -12,6 +13,7 @@ export function executeCommand(
   rpy: number[],
 ): number {
   const Commands = coms.coms;
+  // コマンド取り出し（最初のを取り出し、以降を詰めて最後に資金繰り）
   const command = island.commands.shift();
   if (!command) {
     return 1;
@@ -24,6 +26,7 @@ export function executeCommand(
     target: 0,
   });
 
+  // 各要素の取り出し
   const [kind, target, x, y] = [
     command.kind,
     command.target,
@@ -31,6 +34,7 @@ export function executeCommand(
     command.y,
   ];
   let arg = command.arg;
+  // 導出値
   const [name, id, landKind, lv] = [
     island.name,
     island.id,
@@ -47,9 +51,11 @@ export function executeCommand(
   const memo = ctx.islandMemo[island.id];
 
   if (command.kind === Commands.donothing.id) {
+    // 資金繰り
     island.money += 10;
     island.absent++;
 
+    // 自動放棄
     if (island.absent >= settings.giveupTurn) {
       island.commands[0] = {
         kind: Commands.giveup.id,
@@ -64,7 +70,9 @@ export function executeCommand(
 
   island.absent = 0;
 
+  // コストチェック
   if (cost > 0) {
+    // 金の場合
     if (island.money < cost) {
       ctx.logEvent(
         {
@@ -78,6 +86,7 @@ export function executeCommand(
       return 0;
     }
   } else if (cost < 0) {
+    // 食料の場合
     if (island.food < -cost) {
       ctx.logEvent(
         {
@@ -92,7 +101,9 @@ export function executeCommand(
     }
   }
 
+  // コマンドで分岐
   if (kind === Commands.prepare.id || kind === Commands.prepare2.id) {
+    // 整地、地ならし
     if (
       landKind === Island.lands.Sea ||
       landKind === Island.lands.Sbase ||
@@ -100,6 +111,7 @@ export function executeCommand(
       landKind === Island.lands.Mountain ||
       landKind === Island.lands.Monster
     ) {
+      // 海、海底基地、油田、山、怪獣は整地できない
       ctx.logData.logLandFail({
         id,
         name,
@@ -111,6 +123,7 @@ export function executeCommand(
       });
       return 0;
     }
+    // 目的の場所を平地にする
     island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
     ctx.logData.logLandSuc({
       id,
@@ -119,12 +132,16 @@ export function executeCommand(
       point,
       turn,
     });
+    // 金を差し引く
     island.money -= cost;
 
     if (kind === Commands.prepare2.id) {
+      // 地ならし
       memo.prepare2++;
+      // ターン消費せず
       return 0;
     }
+    // 整地なら、埋蔵金の可能性あり
     if (ctx.random(1000) < settings.disMaizo) {
       const v = 100 + ctx.random(901);
       island.money += v;
@@ -143,11 +160,13 @@ export function executeCommand(
   }
 
   if (kind === Commands.reclaim.id) {
+    // 埋め立て
     if (
       landKind !== Island.lands.Sea &&
       landKind !== Island.lands.Oil &&
       landKind !== Island.lands.Sbase
     ) {
+      // 海、海底基地、油田しか埋め立てできない
       ctx.logData.logLandFail({
         id,
         name,
@@ -159,11 +178,13 @@ export function executeCommand(
       });
       return 0;
     }
+    // 周りに陸があるかチェック
     const seaCount =
       countAround(island.lands, x, y, Island.lands.Sea, 7) +
       countAround(island.lands, x, y, Island.lands.Oil, 7) +
       countAround(island.lands, x, y, Island.lands.Sbase, 7);
     if (seaCount === 7) {
+      // 全部海だから埋め立て不能
       ctx.logEvent(
         {
           v: 1,
@@ -177,36 +198,44 @@ export function executeCommand(
       return 0;
     }
     if (landKind === Island.lands.Sea && lv === 1) {
+      // 浅瀬の場合
+      // 目的の場所を荒地にする
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       island.area++;
 
       if (seaCount <= 4) {
+        // 周りの海が3ヘックス以内なので、浅瀬にする
         for (let i = 1; i < 7; i++) {
           const { sx, sy } = stepHex(x, y, i);
           if (
             inBounds(sx, sy) &&
             island.lands[sx][sy].kind === Island.lands.Sea
           ) {
+            // 範囲内の場合
             island.lands[sx][sy].value = 1;
           }
         }
       }
     } else {
+      // 海なら、目的の場所を浅瀬にする
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     }
 
+    // 金を差し引く
     island.money -= cost;
     return 1;
   }
 
   if (kind === Commands.destroy.id) {
+    // 掘削
     if (
       landKind === Island.lands.Sbase ||
       landKind === Island.lands.Oil ||
       landKind === Island.lands.Monster
     ) {
+      // 海底基地、油田、怪獣は掘削できない
       ctx.logData.logLandFail({
         id,
         name,
@@ -219,6 +248,8 @@ export function executeCommand(
       return 0;
     }
     if (landKind === Island.lands.Sea && lv === 0) {
+      // 海なら、油田探し
+      // 投資額決定
       if (arg === 0) {
         arg = 1;
       }
@@ -226,7 +257,9 @@ export function executeCommand(
       const p = Math.floor(value / cost);
       island.money -= value;
 
+      // 見つかるか判定
       if (p > ctx.random(100)) {
+        // 油田見つかる
         ctx.logEvent(
           {
             v: 1,
@@ -240,6 +273,7 @@ export function executeCommand(
         );
         island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
       } else {
+        // 無駄撃ちに終わる
         ctx.logEvent(
           {
             v: 1,
@@ -254,6 +288,7 @@ export function executeCommand(
       }
       return 1;
     }
+    // 目的の場所を海にする。山なら荒地に。浅瀬なら海に。
     if (landKind === Island.lands.Mountain) {
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
     } else if (landKind === Island.lands.Sea) {
@@ -263,12 +298,15 @@ export function executeCommand(
       island.area--;
     }
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    // 金を差し引く
     island.money -= cost;
     return 1;
   }
 
   if (kind === Commands.selltree.id) {
+    // 伐採
     if (landKind !== Island.lands.Forest) {
+      // 森以外は伐採できない
       ctx.logData.logLandFail({
         id,
         name,
@@ -280,8 +318,10 @@ export function executeCommand(
       });
       return 0;
     }
+    // 目的の場所を平地にする
     island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    // 売却金を得る
     island.money += settings.treeValue * lv;
     return 1;
   }
@@ -295,6 +335,7 @@ export function executeCommand(
     kind === Commands.haribote.id ||
     kind === Commands.dbase.id
   ) {
+    // 地上建設系
     if (
       !(
         landKind === Island.lands.Plains ||
@@ -305,6 +346,7 @@ export function executeCommand(
         (landKind === Island.lands.Defence && kind === Commands.dbase.id)
       )
     ) {
+      // 不適当な地形
       ctx.logData.logLandFail({
         id,
         name,
@@ -316,8 +358,10 @@ export function executeCommand(
       });
       return 0;
     }
+    // 種類で分岐
     if (kind === Commands.plant.id) {
-      island.lands[x][y] = { kind: Island.lands.Forest, value: 1 };
+      // 目的の場所を森にする
+      island.lands[x][y] = { kind: Island.lands.Forest, value: 1 }; // 木は最低単位
       ctx.logData.logPlantPublic({ id, name, turn });
       ctx.logData.logLandSuc({
         id,
@@ -328,7 +372,8 @@ export function executeCommand(
         secret: true,
       });
     } else if (kind === Commands.base.id) {
-      island.lands[x][y] = { kind: Island.lands.Base, value: 0 };
+      // 目的の場所をミサイル基地にする
+      island.lands[x][y] = { kind: Island.lands.Base, value: 0 }; // 経験値0
       ctx.logData.logPlantPublic({ id, name, turn });
       ctx.logData.logLandSuc({
         id,
@@ -339,6 +384,7 @@ export function executeCommand(
         secret: true,
       });
     } else if (kind === Commands.haribote.id) {
+      // 目的の場所をハリボテにする
       island.lands[x][y] = { kind: Island.lands.Haribote, value: 0 };
       ctx.logData.logLandSuc({
         id,
@@ -356,28 +402,36 @@ export function executeCommand(
         turn,
       });
     } else if (kind === Commands.farm.id) {
+      // 農場
       if (landKind === Island.lands.Farm) {
-        island.lands[x][y].value += 2;
+        // すでに農場の場合
+        island.lands[x][y].value += 2; // 規模 + 2000人
         if (island.lands[x][y].value > 50) {
-          island.lands[x][y].value = 50;
+          island.lands[x][y].value = 50; // 最大 50000人
         }
       } else {
-        island.lands[x][y] = { kind: Island.lands.Farm, value: 10 };
+        // 目的の場所を農場に
+        island.lands[x][y] = { kind: Island.lands.Farm, value: 10 }; // 規模 = 10000人
       }
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.factory.id) {
+      // 工場
       if (landKind === Island.lands.Factory) {
-        island.lands[x][y].value += 10;
+        // すでに工場の場合
+        island.lands[x][y].value += 10; // 規模 + 10000人
         if (island.lands[x][y].value > 100) {
-          island.lands[x][y].value = 100;
+          island.lands[x][y].value = 100; // 最大 100000人
         }
       } else {
-        island.lands[x][y] = { kind: Island.lands.Factory, value: 30 };
+        // 目的の場所を工場に
+        island.lands[x][y] = { kind: Island.lands.Factory, value: 30 }; // 規模 = 30000人
       }
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.dbase.id) {
+      // 防衛施設
       if (landKind === Island.lands.Defence) {
-        island.lands[x][y].value = 1;
+        // すでに防衛施設の場合
+        island.lands[x][y].value = 1; // 自爆装置セット
         ctx.logEvent(
           {
             v: 1,
@@ -390,16 +444,21 @@ export function executeCommand(
           id,
         );
       } else {
+        // 目的の場所を防衛施設に
         island.lands[x][y] = { kind: Island.lands.Defence, value: 0 };
         ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       }
     } else if (kind === Commands.monument.id) {
+      // 記念碑
       if (landKind === Island.lands.Monument) {
+        // すでに記念碑の場合：ターゲット取得
         const tIsland = ctx.getIsland(target);
         if (tIsland === undefined) {
+          // ターゲットがすでにない場合は何も言わずに中止
           return 0;
         }
         ctx.islandMemo[tIsland.id].bigmissile++;
+        // その場所は荒地に
         island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
         ctx.logEvent(
           {
@@ -413,6 +472,7 @@ export function executeCommand(
           id,
         );
       } else {
+        // 目的の場所を記念碑に
         island.lands[x][y].kind = Island.lands.Monument;
         if (arg >= settings.monumentName.length) {
           arg = 0;
@@ -422,8 +482,10 @@ export function executeCommand(
       }
     }
 
+    // 金を差し引く
     island.money -= cost;
 
+    // 回数付きなら、コマンドを戻す
     if (kind === Commands.farm.id || kind === Commands.factory.id) {
       if (arg > 1) {
         arg--;
@@ -441,7 +503,9 @@ export function executeCommand(
   }
 
   if (kind === Commands.mountain.id) {
+    // 採掘場
     if (landKind !== Island.lands.Mountain) {
+      // 山以外には作れない
       ctx.logData.logLandFail({
         id,
         name,
@@ -453,12 +517,13 @@ export function executeCommand(
       });
       return 0;
     }
-    island.lands[x][y].value += 5;
+    island.lands[x][y].value += 5; // 規模 + 5000人
     if (island.lands[x][y].value > 200) {
-      island.lands[x][y].value = 200;
+      island.lands[x][y].value = 200; // 最大 200000人
     }
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
 
+    // 金を差し引く
     island.money -= cost;
     if (arg > 1) {
       arg--;
@@ -475,7 +540,9 @@ export function executeCommand(
   }
 
   if (kind === Commands.sbase.id) {
+    // 海底基地
     if (landKind !== Island.lands.Sea || lv !== 0) {
+      // 海以外には作れない
       ctx.logData.logLandFail({
         id,
         name,
@@ -487,8 +554,9 @@ export function executeCommand(
       });
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Sbase, value: 0 };
+    island.lands[x][y] = { kind: Island.lands.Sbase, value: 0 }; // 経験値0
     ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    // 金を差し引く
     island.money -= cost;
     return 1;
   }
@@ -499,6 +567,7 @@ export function executeCommand(
     kind === Commands.missileST.id ||
     kind === Commands.missileLD.id
   ) {
+    // ミサイル系
     return executeMissileCommand(
       ctx,
       island,
@@ -514,8 +583,10 @@ export function executeCommand(
   }
 
   if (kind === Commands.sendmonster.id) {
+    // 怪獣派遣：ターゲット取得
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
+      // ターゲットがすでにない
       ctx.logEvent(
         {
           v: 1,
@@ -528,6 +599,7 @@ export function executeCommand(
       return 0;
     }
 
+    // メッセージ
     ctx.logEvent(
       {
         v: 1,
@@ -544,10 +616,12 @@ export function executeCommand(
   }
 
   if (kind === Commands.sell.id) {
+    // 輸出量決定
     if (arg === 0) {
       arg = 1;
     }
     const value = Math.min(arg * -cost, island.food);
+    // 輸出ログ
     ctx.logEvent(
       {
         v: 1,
@@ -564,6 +638,7 @@ export function executeCommand(
   }
 
   if (kind === Commands.food.id || kind === Commands.money.id) {
+    // 援助系：ターゲット取得
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
       ctx.logEvent(
@@ -578,6 +653,7 @@ export function executeCommand(
       return 0;
     }
 
+    // 援助量決定
     if (arg === 0) {
       arg = 1;
     }
@@ -588,6 +664,7 @@ export function executeCommand(
       value = Math.min(arg * cost, island.money);
     }
 
+    // 援助ログ
     ctx.logEvent(
       {
         v: 1,
@@ -613,6 +690,7 @@ export function executeCommand(
   }
 
   if (kind === Commands.propaganda.id) {
+    // 誘致活動
     ctx.logData.logLandSuc({ id, name, comId: kind, turn });
     memo.propaganda = 1;
     island.money -= cost;
@@ -620,6 +698,7 @@ export function executeCommand(
   }
 
   if (kind === Commands.giveup.id) {
+    // 放棄
     ctx.logEvent(
       {
         v: 1,

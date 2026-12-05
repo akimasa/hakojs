@@ -1,81 +1,115 @@
 import rawSettings from "../../settings.json";
 
 export interface Settings {
+  // パスワード設定
+  /** マスターパスワード（すべての島のパスワードを代用可能。例: 他の島のパスワード変更等） */
   masterPassword: string;
+  /** 特殊パスワード（名前変更を行うと、その島の資金・食料が最大値になる。実際に名前を変える必要はない） */
   specialPassword: string;
   passwordIterations: number;
-  unitTime: number;
-  maxIsland: number;
-  topLogTurn: number;
-  logMax: number;
-  historyMax: number;
-  useLbbs: number;
-  lbbsMax: number;
-  backupTurn: number;
-  backupTimes: number;
-  giveupTurn: number;
-  commandMax: number;
-  islandSize: number;
+
+  // ゲームの進行やファイルなど
+  unitTime: number; // 1ターンが何秒か
+  maxIsland: number; // 島の最大数
+  topLogTurn: number; // トップページに表示するログのターン数
+  logMax: number; // ログ保持ターン数
+  historyMax: number; // 発見ログ保持行数
+  useLbbs: number; // ローカル掲示板を使用するかどうか（0:使用しない、1:使用する）
+  lbbsMax: number; // ローカル掲示板行数
+  backupTurn: number; // バックアップを何ターンおきに取るか
+  backupTimes: number; // バックアップを何回分残すか
+  giveupTurn: number; // 放棄コマンド自動入力ターン数
+  commandMax: number; // コマンド入力限界数
+  islandSize: number; // 島の大きさ
+  /** 他人から資金を見えなくするか（0: 見えない / 1: 見える / 2: 100の位で四捨五入） */
   hideMoneyMode: number;
-  debug: number;
-  initialMoney: number;
-  initialFood: number;
-  unitMoney: string;
-  unitFood: string;
-  unitPop: string;
-  unitArea: string;
-  unitTree: string;
-  treeValue: number;
-  costChangeName: number;
-  eatenFood: number;
-  maxExpPoint: number;
-  baseLevelUp: number[];
-  sBaseLevelUp: number[];
-  dBaseAuto: number;
-  disEarthquake: number;
-  disTsunami: number;
-  disTyphoon: number;
-  disMeteo: number;
-  disHugeMeteo: number;
-  disEruption: number;
-  disFire: number;
-  disMaizo: number;
-  disFallBorder: number;
-  disFalldown: number;
-  disMonsBorder1: number;
-  disMonsBorder2: number;
-  disMonsBorder3: number;
-  disMonster: number;
-  monsterLevel: number[];
-  monsterName: string[];
-  monsterBHP: number[];
-  monsterDHP: number[];
+  debug: number; // デバッグモード（1だと「ターンを進める」ボタンが使用できる）
+
+  // 資金、食料などの設定値と単位
+  initialMoney: number; // 初期資金
+  initialFood: number; // 初期食料
+  unitMoney: string; // お金の単位
+  unitFood: string; // 食料の単位
+  unitPop: string; // 人口の単位
+  unitArea: string; // 広さの単位
+  unitTree: string; // 木の数の単位
+  treeValue: number; // 木の単位当たりの売値
+  costChangeName: number; // 名前変更のコスト
+  eatenFood: number; // 人口1単位あたりの食料消費量
+
+  // 基地の経験値
+  maxExpPoint: number; // 経験値の最大値（ただし、最大でも255まで）
+  baseLevelUp: number[]; // ミサイル基地（経験値がいくつでレベルアップか）
+  sBaseLevelUp: number[]; // 海底基地（経験値がいくつでレベルアップか）
+
+  // 防衛施設の自爆
+  dBaseAuto: number; // 怪獣に踏まれた時自爆するなら1、しないなら0
+
+  // 災害（通常災害発生率、確率は0.1%単位）
+  disEarthquake: number; // 地震
+  disTsunami: number; // 津波
+  disTyphoon: number; // 台風
+  disMeteo: number; // 隕石
+  disHugeMeteo: number; // 巨大隕石
+  disEruption: number; // 噴火
+  disFire: number; // 火災
+  disMaizo: number; // 埋蔵金
+
+  // 地盤沈下
+  disFallBorder: number; // 安全限界の広さ(Hex数)
+  disFalldown: number; // その広さを超えた場合の確率
+
+  // 怪獣
+  disMonsBorder1: number; // 人口基準1(怪獣レベル1)
+  disMonsBorder2: number; // 人口基準2(怪獣レベル2)
+  disMonsBorder3: number; // 人口基準3(怪獣レベル3)
+  disMonster: number; // 単位面積あたりの出現率(0.01%単位)
+  monsterLevel: number[]; // 各基準において出てくる怪獣の番号の最大値
+  monsterName: string[]; // 怪獣の名前（0は人造）
+  monsterBHP: number[]; // 最低体力
+  monsterDHP: number[]; // 体力の幅
+  /**
+   * 特殊能力の内容:
+   * 0: 特になし
+   * 1: 足が速い（最大2歩あるく）
+   * 2: 足がとても速い（最大何歩あるくか不明）
+   * 3: 奇数ターンは硬化
+   * 4: 偶数ターンは硬化
+   */
   monsterSpecial: number[];
-  monsterExp: number[];
-  monsterValue: number[];
-  monsterImage: string[];
-  monsterImage2: string[];
-  oilMoney: number;
-  oilRatio: number;
-  monumentName: string[];
-  monumentImage: string[];
-  turnPrizeUnit: number;
-  prize: string[];
-  landSea: number;
-  landWaste: number;
-  landPlains: number;
-  landTown: number;
-  landForest: number;
-  landFarm: number;
-  landFactory: number;
-  landBase: number;
-  landDefence: number;
-  landMountain: number;
-  landMonster: number;
-  landSbase: number;
-  landOil: number;
-  landMonument: number;
-  landHaribote: number;
+  monsterExp: number[]; // 経験値
+  monsterValue: number[]; // 死体の値段
+  monsterImage: string[]; // 画像ファイル
+  monsterImage2: string[]; // 画像ファイルその2(硬化中)
+
+  // 油田
+  oilMoney: number; // 油田の収入
+  oilRatio: number; // 油田の枯渇確率
+
+  // 記念碑
+  monumentName: string[]; // 記念碑の名前
+  monumentImage: string[]; // 画像ファイル
+
+  // 賞関係
+  turnPrizeUnit: number; // ターン杯を何ターン毎に出すか
+  prize: string[]; // 賞の名前
+
+  // 地形番号
+  landSea: number; // 海
+  landWaste: number; // 荒地
+  landPlains: number; // 平地
+  landTown: number; // 町系
+  landForest: number; // 森
+  landFarm: number; // 農場
+  landFactory: number; // 工場
+  landBase: number; // ミサイル基地
+  landDefence: number; // 防衛施設
+  landMountain: number; // 山
+  landMonster: number; // 怪獣
+  landSbase: number; // 海底基地
+  landOil: number; // 海底油田
+  landMonument: number; // 記念碑
+  landHaribote: number; // ハリボテ
 }
 
 const settings: Settings = structuredClone(rawSettings) as Settings;

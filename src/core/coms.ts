@@ -4,7 +4,9 @@ export interface CommandDef {
   id: number;
 }
 
+// 計画番号と名前・値段の設定
 const commandDefs = {
+  // 整地系
   prepare: {
     name: "整地",
     cost: 5,
@@ -30,6 +32,7 @@ const commandDefs = {
     cost: 0,
     id: 5,
   },
+  // 作る系
   plant: {
     name: "植林",
     cost: 50,
@@ -75,6 +78,7 @@ const commandDefs = {
     cost: 1,
     id: 19,
   },
+  // 発射系
   missileNM: {
     name: "ミサイル発射",
     cost: 20,
@@ -100,6 +104,7 @@ const commandDefs = {
     cost: 3000,
     id: 35,
   },
+  // 運営系
   donothing: {
     name: "資金繰り",
     cost: 0,
@@ -130,6 +135,7 @@ const commandDefs = {
     cost: 0,
     id: 46,
   },
+  // 自動入力系
   autoPrepare: {
     name: "整地自動入力",
     cost: 0,

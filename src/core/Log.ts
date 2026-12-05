@@ -56,9 +56,9 @@ function isLandDestroyerEvent(
 
 export default class Log {
   private logData: LogData[];
-  private logPool: LogData[] = [];
-  private lateLogPool: LogData[] = [];
-  private secretLogPool: LogData[] = [];
+  private logPool: LogData[] = []; // 通常ログ
+  private lateLogPool: LogData[] = []; // 遅延ログ
+  private secretLogPool: LogData[] = []; // 機密ログ
   private inTurn = false;
 
   constructor() {
@@ -87,6 +87,7 @@ export default class Log {
     this.inTurn = false;
   }
 
+  // 通常ログ
   public pushPublic(log: string, turn: number, id: number, targetId = 0): void {
     const entry: LogData = { log, turn, id, targetId, secret: false };
     if (this.inTurn) {
@@ -96,6 +97,7 @@ export default class Log {
     }
   }
 
+  // 遅延ログ
   public pushLate(log: string, turn: number, id: number, targetId = 0): void {
     const entry: LogData = { log, turn, id, targetId, secret: false };
     if (this.inTurn) {
@@ -105,6 +107,7 @@ export default class Log {
     }
   }
 
+  // 機密ログ
   public pushSecret(log: string, turn: number, id: number, targetId = 0): void {
     const entry: LogData = { log, turn, id, targetId, secret: true };
     if (this.inTurn) {
@@ -164,13 +167,17 @@ export default class Log {
   ): LogData[] {
     return this.logData.filter((entry) => {
       if (entry.turn < minTurn) return false;
+      // 機密関係
       if (entry.secret) {
+        // 機密表示権利チェック
         return ownerMode && entry.id === islandId;
       }
+      // 表示対象チェック
       return entry.id === islandId || entry.targetId === islandId;
     });
   }
 
+  // 対象地形の種類による失敗
   public logLandFail(obj: {
     id: number;
     name: string;
@@ -196,6 +203,7 @@ export default class Log {
     );
   }
 
+  // 整地系成功
   public logLandSuc(obj: {
     id: number;
     name: string;
@@ -219,6 +227,7 @@ export default class Log {
     );
   }
 
+  // 植林orミサイル基地の公開偽装ログ
   public logPlantPublic(obj: { id: number; name: string; turn: number }): void {
     this.pushEvent(
       {
@@ -242,6 +251,7 @@ export default class Log {
   }): void {
     const { id, name, targetId, turn, stealth = false, event } = obj;
     if (stealth && !isLandDestroyerEvent(event)) {
+      // ステルスミサイルは発信元を伏せた遅延ログと発信元付きの機密ログへ分離
       const publicEvent: StealthMissileEvent = { ...event, island: undefined };
       const secretEvent: StealthMissileEvent = { ...event, island: name };
       this.pushEvent(publicEvent, turn, targetId, 0, "late");

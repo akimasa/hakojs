@@ -25,6 +25,7 @@ export function processIslandDisastersAndPrizes(
 
   // 1. 地震判定
   if (ctx.random(1000) < (memo.prepare2 + 1) * settings.disEarthquake) {
+    // 地震発生
     ctx.logEvent({ v: 1, kind: "disaster.earthquakeStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
       const x = rpx[i];
@@ -36,6 +37,7 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Haribote ||
         landKind === Island.lands.Factory
       ) {
+        // 1/4で壊滅
         if (ctx.random(4) === 0) {
           ctx.logEvent(
             {
@@ -56,6 +58,7 @@ export function processIslandDisastersAndPrizes(
 
   // 2. 食料不足（飢餓）
   if (island.food <= 0) {
+    // 不足メッセージ
     ctx.logEvent({ v: 1, kind: "disaster.starvationStart", island: name }, id);
     island.food = 0;
     for (let i = 0; i < totalPoints; i++) {
@@ -69,6 +72,7 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Base ||
         landKind === Island.lands.Defence
       ) {
+        // 1/4で壊滅
         if (ctx.random(4) === 0) {
           ctx.logEvent(
             {
@@ -89,6 +93,7 @@ export function processIslandDisastersAndPrizes(
 
   // 3. 津波判定
   if (ctx.random(1000) < settings.disTsunami) {
+    // 津波発生
     ctx.logEvent({ v: 1, kind: "disaster.tsunamiStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
       const x = rpx[i];
@@ -103,6 +108,7 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Defence ||
         landKind === Island.lands.Haribote
       ) {
+        // 1d12 <= (周囲の海 - 1) で崩壊
         const seaAround =
           countAround(lands, x, y, Island.lands.Oil, 7) +
           countAround(lands, x, y, Island.lands.Sbase, 7) +
@@ -134,27 +140,35 @@ export function processIslandDisastersAndPrizes(
         pop >= settings.disMonsBorder1) ||
       memo.monstersend > 0
     ) {
+      // 怪獣出現：種類を決める
       let kind: number;
       if (memo.monstersend > 0) {
+        // 人造
         kind = 0;
         memo.monstersend--;
       } else if (pop >= settings.disMonsBorder3) {
+        // level3まで
         kind = ctx.random(settings.monsterLevel[2]) + 1;
       } else if (pop >= settings.disMonsBorder2) {
+        // level2まで
         kind = ctx.random(settings.monsterLevel[1]) + 1;
       } else {
+        // level1のみ
         kind = ctx.random(settings.monsterLevel[0]) + 1;
       }
 
+      // lvの値を決める
       const monLv =
         kind * 10 +
         settings.monsterBHP[kind] +
         ctx.random(settings.monsterDHP[kind]);
 
+      // どこに現れるか決める
       for (let i = 0; i < totalPoints; i++) {
         const bx = rpx[i];
         const by = rpy[i];
         if (lands[bx][by].kind === Island.lands.Town) {
+          // そのヘックスを怪獣に
           const townVal = lands[bx][by].value;
           lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
           const mSpec = monsterSpec(monLv);
@@ -181,6 +195,7 @@ export function processIslandDisastersAndPrizes(
     island.area > settings.disFallBorder &&
     ctx.random(1000) < settings.disFalldown
   ) {
+    // 地盤沈下発生
     ctx.logEvent({ v: 1, kind: "disaster.falldownStart", island: name }, id);
     const sinking: boolean[][] = Array.from(
       { length: settings.islandSize },
@@ -197,6 +212,7 @@ export function processIslandDisastersAndPrizes(
         landKind !== Island.lands.Oil &&
         landKind !== Island.lands.Mountain
       ) {
+        // 周囲に海があれば沈下対象にマーク
         if (
           countAround(lands, x, y, Island.lands.Sea, 7) +
             countAround(lands, x, y, Island.lands.Sbase, 7) >
@@ -221,8 +237,10 @@ export function processIslandDisastersAndPrizes(
       const x = rpx[i];
       const y = rpy[i];
       if (sinking[x][y]) {
+        // 沈下対象の所を浅瀬に
         lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       } else if (lands[x][y].kind === Island.lands.Sea) {
+        // 浅瀬は海に
         lands[x][y].value = 0;
       }
     }
@@ -230,6 +248,7 @@ export function processIslandDisastersAndPrizes(
 
   // 6. 台風判定
   if (ctx.random(1000) < settings.disTyphoon) {
+    // 台風発生
     ctx.logEvent({ v: 1, kind: "disaster.typhoonStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
       const x = rpx[i];
@@ -240,6 +259,7 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Farm ||
         landKind === Island.lands.Haribote
       ) {
+        // 1d12 <= (6 - 周囲の森・記念碑) で崩壊
         const shield =
           countAround(lands, x, y, Island.lands.Forest, 7) +
           countAround(lands, x, y, Island.lands.Monument, 7);
@@ -263,6 +283,7 @@ export function processIslandDisastersAndPrizes(
 
   // 7. 巨大隕石判定
   if (ctx.random(1000) < settings.disHugeMeteo) {
+    // 落下
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
     ctx.logEvent(
@@ -274,6 +295,7 @@ export function processIslandDisastersAndPrizes(
       },
       id,
     );
+    // 広域被害ルーチン
     wideDamage({
       id,
       name,
@@ -287,6 +309,7 @@ export function processIslandDisastersAndPrizes(
   // 8. 巨大ミサイル（記念碑落下）判定
   while (memo.bigmissile > 0) {
     memo.bigmissile--;
+    // 落下
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
     ctx.logEvent(
@@ -298,6 +321,7 @@ export function processIslandDisastersAndPrizes(
       },
       id,
     );
+    // 広域被害ルーチン
     wideDamage({
       id,
       name,
@@ -313,6 +337,7 @@ export function processIslandDisastersAndPrizes(
     let first = true;
     while (first || ctx.random(2) === 0) {
       first = false;
+      // 落下
       const x = ctx.random(settings.islandSize);
       const y = ctx.random(settings.islandSize);
       const landKind = lands[x][y].kind;
@@ -320,6 +345,7 @@ export function processIslandDisastersAndPrizes(
       const point: [number, number] = [x, y];
 
       if (landKind === Island.lands.Sea && lv === 0) {
+        // 海ポチャ
         ctx.logEvent(
           {
             v: 1,
@@ -332,6 +358,7 @@ export function processIslandDisastersAndPrizes(
           id,
         );
       } else if (landKind === Island.lands.Mountain) {
+        // 山破壊
         ctx.logEvent(
           {
             v: 1,
@@ -369,6 +396,7 @@ export function processIslandDisastersAndPrizes(
           id,
         );
       } else if (landKind === Island.lands.Sea) {
+        // 浅瀬
         ctx.logEvent(
           {
             v: 1,
@@ -424,7 +452,9 @@ export function processIslandDisastersAndPrizes(
         nKind === Island.lands.Oil ||
         nKind === Island.lands.Sbase
       ) {
+        // 海の場合
         if (nLv === 1) {
+          // 浅瀬
           ctx.logEvent(
             {
               v: 1,
@@ -458,6 +488,7 @@ export function processIslandDisastersAndPrizes(
       ) {
         continue;
       } else {
+        // それ以外の場合
         ctx.logEvent(
           {
             v: 1,
@@ -475,10 +506,12 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 11. 食料・資金の上限処理
+  // 食料があふれてたら換金
   if (island.food > 9999) {
     island.money += Math.trunc((island.food - 9999) / 10);
     island.food = 9999;
   }
+  // 金があふれてたら切り捨て
   if (island.money > 9999) {
     island.money = 9999;
   }
@@ -491,6 +524,7 @@ export function processIslandDisastersAndPrizes(
   const damage = memo.oldPop - pop;
   const parsed = parsePrize(island.prize);
 
+  // 繁栄賞
   if (!(parsed.flags & 1) && pop >= 3000) {
     parsed.flags |= 1;
     ctx.logPrize(id, name, 1);
@@ -502,6 +536,7 @@ export function processIslandDisastersAndPrizes(
     ctx.logPrize(id, name, 3);
   }
 
+  // 災難賞
   if (!(parsed.flags & 64) && damage >= 500) {
     parsed.flags |= 64;
     ctx.logPrize(id, name, 7);

@@ -1,21 +1,22 @@
 import type { PublicMoney } from "../i18n";
 
+// 地形番号
 export enum lands {
-  Sea,
-  Waste,
-  Plains,
-  Town,
-  Forest,
-  Farm,
-  Factory,
-  Base,
-  Defence,
-  Mountain,
-  Monster,
-  Sbase,
-  Oil,
-  Monument,
-  Haribote,
+  Sea, // 海
+  Waste, // 荒地
+  Plains, // 平地
+  Town, // 町系
+  Forest, // 森
+  Farm, // 農場
+  Factory, // 工場
+  Base, // ミサイル基地
+  Defence, // 防衛施設
+  Mountain, // 山
+  Monster, // 怪獣
+  Sbase, // 海底基地
+  Oil, // 海底油田
+  Monument, // 記念碑
+  Haribote, // ハリボテ
 }
 
 export interface Land {
@@ -32,23 +33,23 @@ export interface Command {
 }
 
 export class Island {
-  public name: string;
-  public id: number;
-  public prize: string;
-  public absent: number;
-  public comment: string;
-  public password: string;
-  public money: number;
-  public food: number;
-  public pop: number;
-  public area: number;
-  public farm: number;
-  public factory: number;
-  public mountain: number;
+  public name: string; // 島の名前
+  public id: number; // ID番号
+  public prize: string; // 受賞
+  public absent: number; // 連続資金繰り数
+  public comment: string; // コメント
+  public password: string; // 暗号化パスワード
+  public money: number; // 資金
+  public food: number; // 食料
+  public pop: number; // 人口
+  public area: number; // 広さ
+  public farm: number; // 農場
+  public factory: number; // 工場
+  public mountain: number; // 採掘場
   public score: number;
-  public lands: Land[][];
-  public commands: Command[];
-  public bbs: string[];
+  public lands: Land[][]; // 地形
+  public commands: Command[]; // コマンド
+  public bbs: string[]; // ローカル掲示板
 
   constructor() {
     this.name = "";

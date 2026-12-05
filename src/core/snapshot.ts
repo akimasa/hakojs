@@ -9,10 +9,10 @@ export function alignedTimestamp(now = Date.now()): number {
 }
 
 export function resetWorld(hako: Hakojima, now = Date.now()): void {
-  hako.nextId = 1;
-  hako.islandLastTime = alignedTimestamp(now);
-  hako.islandTurn = 1;
-  hako.islands = [];
+  hako.nextId = 1; // 次に割り当てるID
+  hako.islandLastTime = alignedTimestamp(now); // 開始時間
+  hako.islandTurn = 1; // ターン数1
+  hako.islands = []; // 島の数0
   hako.logData = new Log();
   hako.history = [];
 }

@@ -45,11 +45,13 @@ export function createIslandMemo(): IslandMemo {
   };
 }
 
+// 0から(n - 1)までの数字が一回づつ出てくる数列を作る
 export function randomArray(num: number): number[] {
   const arr: number[] = [];
   for (let i = 0; i < num; i++) {
     arr[i] = i;
   }
+  // シャッフル
   let m = arr.length;
   while (m) {
     const i = Math.floor(Math.random() * m--);
@@ -60,7 +62,9 @@ export function randomArray(num: number): number[] {
   return arr;
 }
 
+// (0,0)から(size - 1, size - 1)までの座標が一回づつ出てくる配列を作る
 export function randomPointArray(): { rpx: number[]; rpy: number[] } {
+  // 元の箱庭諸島と厳密には非互換
   const rpx: number[] = [];
   const rpy: number[] = [];
   for (let j = 0; j < settings.islandSize; j++) {
@@ -69,6 +73,7 @@ export function randomPointArray(): { rpx: number[]; rpy: number[] } {
       rpy[i + j * settings.islandSize] = j;
     }
   }
+  // シャッフル
   let m = rpx.length;
   while (m) {
     const i = Math.floor(Math.random() * m--);
@@ -83,6 +88,7 @@ export function randomPointArray(): { rpx: number[]; rpy: number[] } {
   return { rpx, rpy };
 }
 
+// 収入、消費フェイズ
 export function applyIncome(island: Island.Island): void {
   const [pop, farm, factory, mountain] = [
     island.pop,
@@ -91,12 +97,16 @@ export function applyIncome(island: Island.Island): void {
     island.mountain,
   ];
 
+  // 収入
   if (pop > farm) {
-    island.food += farm;
+    // 農業だけじゃ手が余る場合
+    island.food += farm; // 農場フル稼働
     island.money += Math.min(Math.floor((pop - farm) / 10), factory + mountain);
   } else {
-    island.food += pop;
+    // 農業だけで手一杯の場合
+    island.food += pop; // 全員野良仕事
   }
 
+  // 食料消費
   island.food = Math.trunc(island.food - pop * settings.eatenFood);
 }

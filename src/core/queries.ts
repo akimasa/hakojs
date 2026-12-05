@@ -28,6 +28,7 @@ export function getIslandNames(
   return hako.islands.map((island) => ({ id: island.id, name: island.name }));
 }
 
+// 1000億単位丸めルーチン（hideMoneyMode: 0=非表示, 1=厳密値, 2=100の位で四捨五入）
 export function toPublicMoney(money: number): PublicMoney | null {
   if (settings.hideMoneyMode === 0) {
     return null;
@@ -144,6 +145,7 @@ export function authIsland(
   return lib.checkPassword(island.password, input);
 }
 
+// 記録ログの追加と保持行数調整
 export function pushHistory(hako: Hakojima, log: string): void {
   hako.history.push({ turn: hako.islandTurn, log });
   if (hako.history.length > settings.historyMax) {

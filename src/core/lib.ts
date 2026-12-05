@@ -43,22 +43,27 @@ async function derivePbkdf2(
   return new Uint8Array(bits);
 }
 
+// パスワードエンコード
 export async function encodepass(pass: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
   const key = await derivePbkdf2(pass, salt);
   return `${bytesToBase64(salt)}:${bytesToBase64(key)}`;
 }
 
+// パスワードチェック
 export async function checkPassword(
   saved: string,
   input: string,
 ): Promise<void> {
+  // nullチェック
   if (!input) {
     throw new Error("blank password input");
   }
+  // マスターパスワードチェック
   if (input === settings.masterPassword) {
     return;
   }
+  // 本来のチェック
   const parts = saved.split(":");
   if (parts.length !== 2) {
     throw new Error("invalid password format");

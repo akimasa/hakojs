@@ -84,6 +84,7 @@ function createTurnContext(
   };
 }
 
+// 人口順にソート（人口が同じときは直前のターンの順番のまま）
 function sortIslandsByPop(hako: Hakojima): void {
   hako.islands = hako.islands
     .map((island, idx) => ({ island, idx }))
@@ -101,7 +102,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   hako.logData.beginTurn();
 
   try {
-    // 順番決め
+    // 順番決めと座標配列を作る
     const order = randomArray(hako.islands.length);
     const { rpx, rpy } = randomPointArray();
 
@@ -122,6 +123,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       const island = hako.islands[order[i]];
       estimateIsland(island);
       applyIncome(island);
+      // ターン開始前の人口をメモる
       islandMemo[island.id].oldPop = island.pop;
     }
 
@@ -143,11 +145,13 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       const island = hako.islands[order[i]];
       processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
 
+      // 死滅判定
       const memo = islandMemo[island.id];
       if (memo.dead === 1) {
         island.pop = 0;
       } else if (island.pop === 0) {
         memo.dead = 1;
+        // 死滅メッセージ
         ctx.logEvent(
           {
             v: 1,
@@ -182,6 +186,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       topIsland.prize = formatPrize(parsed);
     }
 
+    // ログ書き出し・保持ターン超過分を削除
     hako.logData.flushTurn();
     hako.logData.pruneOlderThan(hako.islandTurn - settings.logMax + 1);
   } catch (err) {
@@ -190,6 +195,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   }
 }
 
+// ターン処理判定
 export function checkAndAdvanceTurn(
   hako: Hakojima,
   now = Date.now(),

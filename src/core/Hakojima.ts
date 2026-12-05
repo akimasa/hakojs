@@ -21,12 +21,12 @@ export interface HakojimaSnapshotInput {
 }
 
 export class Hakojima {
-  public nextId: number;
-  public islandLastTime: number;
-  public islandTurn: number;
-  public islands: Island.Island[];
-  public logData: Log;
-  public history: HistoryData[];
+  public nextId: number; // 次に割り当てる島ID
+  public islandLastTime: number; // 最終ターン経過時刻
+  public islandTurn: number; // ターン数
+  public islands: Island.Island[]; // 島データのリスト
+  public logData: Log; // ログデータ
+  public history: HistoryData[]; // 発見の記録
 
   constructor() {
     const unitMs = settings.unitTime * 1000;

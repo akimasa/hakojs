@@ -33,6 +33,7 @@ type MissileEventPayload = Extract<
   }
 >;
 
+// ミサイル系
 export function executeMissileCommand(
   ctx: TurnContext,
   island: Island.Island,
@@ -50,8 +51,10 @@ export function executeMissileCommand(
   const name = island.name;
   const turn = ctx.turn;
   const point: [number, number] = [x, y];
+  // ターゲット取得
   const tIsland = ctx.getIsland(target);
   if (tIsland === undefined) {
+    // ターゲットがすでにない
     ctx.logEvent(
       {
         v: 1,
@@ -79,15 +82,21 @@ export function executeMissileCommand(
     });
   };
 
+  // 0の場合は撃てるだけ
   let arg = initialArg === 0 ? 10000 : initialArg;
+  // 事前準備
   let flag = 0;
   const tLand = tIsland.lands;
+  // 誤差
   const err = kind === Commands.missilePP.id ? 7 : 19;
+  // 難民の数
   let boat = 0;
   let [bx, by, count] = [0, 0, 0];
   const totalPoints = settings.islandSize * settings.islandSize;
 
+  // 金が尽きるか指定数に足りるか基地全部が撃つまでループ
   while (arg > 0 && island.money >= cost) {
+    // 基地を見つけるまでループ
     while (count < totalPoints) {
       bx = rpx[count];
       by = rpy[count];
@@ -100,21 +109,29 @@ export function executeMissileCommand(
       count++;
     }
     if (count >= totalPoints) {
+      // 見つからなかったらそこまで
       break;
     }
 
+    // 最低一つ基地があったので、flagを立てる
     flag = 1;
+    // 基地のレベルを算出
     let level = expToLevel(island.lands[bx][by]);
 
+    // 基地内でループ
     while (level > 0 && arg > 0 && island.money > cost) {
+      // 撃ったのが確定なので、各値を消耗させる
       level--;
       arg--;
       island.money -= cost;
 
+      // 着弾点算出
       const r = ctx.random(err);
       const { sx: tx, sy: ty } = stepHex(x, y, r);
 
+      // 着弾点範囲内外チェック
       if (!inBounds(tx, ty)) {
+        // 範囲外
         logMissileResult({
           v: 1,
           kind: "missile.outOfBounds",
@@ -125,10 +142,12 @@ export function executeMissileCommand(
         continue;
       }
 
+      // 着弾点の地形等算出
       let tL = tLand[tx][ty].kind;
       const tLv = tLand[tx][ty].value;
       const targetPoint: [number, number] = [tx, ty];
 
+      // 防衛施設判定（防衛施設自身への命中時は無効化しない）
       let defence = 0;
       if (
         tL !== Island.lands.Defence &&
@@ -138,6 +157,7 @@ export function executeMissileCommand(
       }
 
       if (defence === 1) {
+        // 空中爆破
         logMissileResult({
           v: 1,
           kind: "missile.caught",
@@ -149,16 +169,19 @@ export function executeMissileCommand(
         continue;
       }
 
+      // 「効果なし」hexを最初に判定
       if (
-        (tL === Island.lands.Sea && tLv === 0) ||
-        ((tL === Island.lands.Sea ||
-          tL === Island.lands.Sbase ||
-          tL === Island.lands.Mountain) &&
-          kind !== Commands.missileLD.id)
+        (tL === Island.lands.Sea && tLv === 0) || // 深い海
+        ((tL === Island.lands.Sea || // 海または・・・
+          tL === Island.lands.Sbase || // 海底基地または・・・
+          tL === Island.lands.Mountain) && // 山で・・・
+          kind !== Commands.missileLD.id) // 陸地破壊弾以外
       ) {
+        // 海底基地の場合、海のフリ
         if (tL === Island.lands.Sbase) {
           tL = Island.lands.Sea;
         }
+        // 無効化
         logMissileResult({
           v: 1,
           kind: "missile.noDamage",
@@ -172,8 +195,11 @@ export function executeMissileCommand(
         continue;
       }
 
+      // 弾の種類で分岐
       if (kind === Commands.missileLD.id) {
+        // 陸地破壊弾
         if (tL === Island.lands.Mountain) {
+          // 山(荒地になる)
           logMissileResult(
             {
               v: 1,
@@ -192,6 +218,7 @@ export function executeMissileCommand(
           continue;
         }
         if (tL === Island.lands.Sbase) {
+          // 海底基地
           logMissileResult(
             {
               v: 1,
@@ -207,6 +234,7 @@ export function executeMissileCommand(
             false,
           );
         } else if (tL === Island.lands.Monster) {
+          // 怪獣
           logMissileResult(
             {
               v: 1,
@@ -221,6 +249,7 @@ export function executeMissileCommand(
             false,
           );
         } else if (tL === Island.lands.Sea) {
+          // 浅瀬
           logMissileResult(
             {
               v: 1,
@@ -236,6 +265,7 @@ export function executeMissileCommand(
             false,
           );
         } else {
+          // その他
           logMissileResult(
             {
               v: 1,
@@ -252,13 +282,16 @@ export function executeMissileCommand(
           );
         }
 
+        // 経験値（まだ基地の場合のみ）
         if (tL === Island.lands.Town) {
           addBaseExp(island, bx, by, Math.floor(tLv / 20));
         }
 
+        // 浅瀬になる
         tLand[tx][ty] = { kind: Island.lands.Sea, value: 1 };
         tIsland.area--;
 
+        // でも油田、浅瀬、海底基地だったら海
         if (
           tL === Island.lands.Oil ||
           tL === Island.lands.Sea ||
@@ -267,7 +300,9 @@ export function executeMissileCommand(
           tLand[tx][ty].value = 0;
         }
       } else {
+        // その他ミサイル
         if (tL === Island.lands.Waste) {
+          // 荒地(被害なし)
           logMissileResult({
             v: 1,
             kind: "missile.waste",
@@ -279,13 +314,16 @@ export function executeMissileCommand(
             landValue: tLv,
           });
         } else if (tL === Island.lands.Monster) {
+          // 怪獣
           const mSpec = monsterSpec(tLv);
           const special = settings.monsterSpecial[mSpec.kind];
 
+          // 硬化中?
           if (
             (special === 3 && ctx.turn % 2 === 1) ||
             (special === 4 && ctx.turn % 2 === 0)
           ) {
+            // 硬化中
             logMissileResult({
               v: 1,
               kind: "missile.monsterHard",
@@ -297,7 +335,9 @@ export function executeMissileCommand(
             });
             continue;
           }
+          // 硬化中じゃない
           if (mSpec.hp <= 1) {
+            // 怪獣しとめた（経験値）
             addBaseExp(island, bx, by, settings.monsterExp[mSpec.kind] ?? 0);
             logMissileResult({
               v: 1,
@@ -309,6 +349,7 @@ export function executeMissileCommand(
               monsterKind: mSpec.kind,
             });
 
+            // 収入
             const value = settings.monsterValue[mSpec.kind] ?? 0;
             if (value > 0) {
               tIsland.money += value;
@@ -323,10 +364,12 @@ export function executeMissileCommand(
               );
             }
 
+            // 賞関係
             const parsed = parsePrize(island.prize);
             parsed.monsters |= 1 << mSpec.kind;
             island.prize = formatPrize(parsed);
           } else {
+            // 怪獣生きてる
             logMissileResult({
               v: 1,
               kind: "missile.monsterDamage",
@@ -336,10 +379,12 @@ export function executeMissileCommand(
               comId: kind,
               monsterKind: mSpec.kind,
             });
+            // HPが1減る
             tLand[tx][ty].value--;
             continue;
           }
         } else {
+          // 通常地形
           logMissileResult({
             v: 1,
             kind: "missile.hit",
@@ -352,26 +397,31 @@ export function executeMissileCommand(
           });
         }
 
+        // 経験値
         if (tL === Island.lands.Town) {
           if (
             island.lands[bx][by].kind === Island.lands.Base ||
             island.lands[bx][by].kind === Island.lands.Sbase
           ) {
             addBaseExp(island, bx, by, Math.floor(tLv / 20));
-            boat += tLv;
+            boat += tLv; // 通常ミサイルなので難民にプラス
           }
         }
 
-        tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+        // 荒地になる
+        tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 }; // 着弾点
+        // でも油田だったら海
         if (tL === Island.lands.Oil) {
           tLand[tx][ty] = { kind: Island.lands.Sea, value: 0 };
         }
       }
     }
+    // カウント増やしとく
     count++;
   }
 
   if (flag === 0) {
+    // 基地が一つも無かった場合
     ctx.logEvent(
       {
         v: 1,
@@ -384,13 +434,16 @@ export function executeMissileCommand(
     return 0;
   }
 
+  // 難民判定
   boat = Math.floor(boat / 2);
   if (boat > 0 && id !== target && kind !== Commands.missileST.id) {
-    let achive = 0;
+    // 難民漂着
+    let achive = 0; // 到達難民
     for (let i = 0; i < totalPoints && boat > 0; i++) {
       bx = rpx[i];
       by = rpy[i];
       if (island.lands[bx][by].kind === Island.lands.Town) {
+        // 町の場合
         let bLv = island.lands[bx][by].value;
         if (boat > 50) {
           bLv += 50;
@@ -408,6 +461,7 @@ export function executeMissileCommand(
         }
         island.lands[bx][by].value = bLv;
       } else if (island.lands[bx][by].kind === Island.lands.Plains) {
+        // 平地の場合
         island.lands[bx][by].kind = Island.lands.Town;
         if (boat > 10) {
           island.lands[bx][by].value = 5;
@@ -424,6 +478,7 @@ export function executeMissileCommand(
       }
     }
     if (achive > 0) {
+      // 少しでも到着した場合、ログを吐く
       ctx.logEvent(
         {
           v: 1,
@@ -434,6 +489,7 @@ export function executeMissileCommand(
         id,
       );
 
+      // 難民の数が一定数以上なら、平和賞の可能性あり
       if (achive >= 200) {
         const parsed = parsePrize(island.prize);
         if (!(parsed.flags & 8) && achive >= 200) {
