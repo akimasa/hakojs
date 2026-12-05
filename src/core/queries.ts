@@ -1,0 +1,141 @@
+import type Hakojima from "./Hakojima";
+import { camouflageLands } from "./hex";
+import type * as Island from "./Island";
+import * as lib from "./lib";
+import settings from "./settings";
+
+export function getIsland(
+  hako: Hakojima,
+  id: number,
+): Island.Island | undefined {
+  return hako.islands.find((ele) => ele.id === id);
+}
+
+export function getIslandRank(hako: Hakojima, id: number): number {
+  const idx = hako.islands.findIndex((ele) => ele.id === id);
+  return idx >= 0 ? idx + 1 : 0;
+}
+
+export function getIslandNames(
+  hako: Hakojima,
+): Array<{ id: number; name: string }> {
+  return hako.islands.map((island) => ({ id: island.id, name: island.name }));
+}
+
+export function formatPublicMoney(money: number): string | null {
+  if (settings.hideMoneyMode === 0) {
+    return null;
+  }
+  if (settings.hideMoneyMode === 1) {
+    return `${money}${settings.unitMoney}`;
+  }
+  if (money < 500) {
+    return `推定500${settings.unitMoney}未満`;
+  }
+  const rounded = Math.trunc((money + 500) / 1000);
+  return `推定${rounded}000${settings.unitMoney}`;
+}
+
+export function getCamouflagedIsland(
+  hako: Hakojima,
+  id: number,
+): Island.CamouflagedIsland | undefined {
+  const idx = hako.islands.findIndex((ele) => ele.id === id);
+  if (idx < 0) {
+    return undefined;
+  }
+  const island = hako.islands[idx];
+  return {
+    rank: idx + 1,
+    name: island.name,
+    id: island.id,
+    prize: island.prize,
+    absent: island.absent,
+    comment: island.comment,
+    money: formatPublicMoney(island.money),
+    pop: island.pop,
+    food: island.food,
+    area: island.area,
+    farm: island.farm,
+    factory: island.factory,
+    mountain: island.mountain,
+    score: island.score,
+    lands: camouflageLands(island.lands),
+    bbs: island.bbs,
+  };
+}
+
+export function getIslandsCamouflagedSummary(
+  hako: Hakojima,
+): Island.IslandSummary[] {
+  return hako.islands.map((island, idx) => ({
+    rank: idx + 1,
+    name: island.name,
+    id: island.id,
+    prize: island.prize,
+    absent: island.absent,
+    comment: island.comment,
+    money: formatPublicMoney(island.money),
+    food: island.food,
+    pop: island.pop,
+    area: island.area,
+    farm: island.farm,
+    factory: island.factory,
+    mountain: island.mountain,
+  }));
+}
+
+export function getSummary(hako: Hakojima) {
+  return {
+    nextId: hako.nextId,
+    islandLastTime: hako.islandLastTime,
+    islandTurn: hako.islandTurn,
+    islands: getIslandsCamouflagedSummary(hako),
+    settings: {
+      unitArea: settings.unitArea,
+      unitFood: settings.unitFood,
+      unitMoney: settings.unitMoney,
+      unitPop: settings.unitPop,
+      unitTime: settings.unitTime,
+      unitTree: settings.unitTree,
+      costChangeName: settings.costChangeName,
+      baseLevelUp: settings.baseLevelUp,
+      sBaseLevelUp: settings.sBaseLevelUp,
+      maxIsland: settings.maxIsland,
+      hideMoneyMode: settings.hideMoneyMode,
+      useLbbs: settings.useLbbs,
+      lbbsMax: settings.lbbsMax,
+      monsterImage: settings.monsterImage,
+      monsterImage2: settings.monsterImage2,
+      monsterName: settings.monsterName,
+      monsterSpecial: settings.monsterSpecial,
+      monumentImage: settings.monumentImage,
+      monumentName: settings.monumentName,
+      prize: settings.prize,
+      islandSize: settings.islandSize,
+      commandMax: settings.commandMax,
+      debug: settings.debug,
+    },
+  };
+}
+
+export function authIsland(
+  hako: Hakojima,
+  id: number,
+  input: string,
+): Promise<void> {
+  const island = getIsland(hako, id);
+  if (island === undefined) {
+    return Promise.reject(new Error("Island not found"));
+  }
+  return lib.checkPassword(island.password, input);
+}
+
+export function pushHistory(hako: Hakojima, log: string): void {
+  hako.history.push({ turn: hako.islandTurn, log });
+  if (hako.history.length > settings.historyMax) {
+    hako.history = hako.history.slice(
+      hako.history.length - settings.historyMax,
+    );
+  }
+}
