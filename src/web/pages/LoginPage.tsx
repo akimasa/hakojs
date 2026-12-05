@@ -195,6 +195,7 @@ export function LoginPage() {
       kind === commandsMap.autoPrepare.id ||
       kind === commandsMap.autoPrepare2.id
     ) {
+      // フル整地、フル地ならし
       const targetKind =
         kind === commandsMap.autoPrepare.id
           ? commandsMap.prepare.id
@@ -231,6 +232,7 @@ export function LoginPage() {
     }
 
     if (kind === commandsMap.autoDelete.id) {
+      // 全消し
       const head = cmds.slice(0, insertIdx);
       const clearedCount = cmds.length - insertIdx;
       const fillers: CommandItem[] = Array.from(
@@ -249,6 +251,7 @@ export function LoginPage() {
       return;
     }
 
+    // 挿入・上書き（コマンドを登録）
     const nextCmd: CommandItem = { kind, x, y, target, arg };
     if (mode === "insert") {
       const head = cmds.slice(0, insertIdx);
@@ -273,6 +276,7 @@ export function LoginPage() {
     applyCommandEdit("overwrite");
   }
 
+  // コマンドを前にずらし、最後に資金繰り
   function handleDeleteCommand() {
     if (!islandData || !commandsMap) return;
     const cmds = islandData.commands;

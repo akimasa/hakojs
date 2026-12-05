@@ -343,6 +343,7 @@ export function HomePage() {
                       {island.absent > 0 && `(${island.absent})`}
                     </Link>
                     <br />
+                    {/* ターン杯の表示 */}
                     {parsedPrize.turns.map((turnNum, tIdx) => (
                       <img
                         key={`turn-prize-${island.id}-${tIdx}`}
@@ -354,6 +355,7 @@ export function HomePage() {
                         className="prize-icon"
                       />
                     ))}
+                    {/* 賞アイコンの表示 */}
                     {Array.from({ length: 9 }, (_, idx) => idx + 1).map((p) => {
                       const bit = 1 << (p - 1);
                       if (!(parsedPrize.flags & bit)) return null;
@@ -371,6 +373,7 @@ export function HomePage() {
                         />
                       );
                     })}
+                    {/* 倒した怪獣リスト */}
                     {maxMonster !== -1 && (
                       <img
                         src={`/img/${summary.settings.monsterImage[maxMonster]}`}

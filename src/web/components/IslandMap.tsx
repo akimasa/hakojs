@@ -32,6 +32,7 @@ export function IslandMap({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const size = settings.islandSize;
 
+  // 開発画面：座標付きコマンド(kind < 20)をマップへ表示
   const commandHints = useMemo(() => {
     const map = new Map<string, string>();
     if (!commands || !commandsMap) return map;
@@ -57,6 +58,7 @@ export function IslandMap({
 
   return (
     <div className="island-map select-none">
+      {/* 座標(上)を出力 */}
       <div className="leading-none">
         {!failedImages[xbarSrc] ? (
           <img
@@ -109,6 +111,7 @@ export function IslandMap({
             key={`row-${y}`}
             className="flex items-end whitespace-nowrap leading-none"
           >
+            {/* 偶数行目なら番号を出力 */}
             {isEvenRow && spaceElem}
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
@@ -158,6 +161,7 @@ export function IslandMap({
                 </button>
               );
             })}
+            {/* 奇数行目なら番号を出力 */}
             {!isEvenRow && spaceElem}
           </div>
         );

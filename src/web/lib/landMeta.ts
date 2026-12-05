@@ -20,6 +20,7 @@ export function getLandMeta(
 
   if (kind === Lands.Sea) {
     if (value === 1) {
+      // 浅瀬
       return {
         image: "/img/land14.gif",
         alt: locale.lands.seaShallowAlt,
@@ -27,6 +28,7 @@ export function getLandMeta(
         tileClass: "bg-[#66cccc] text-[#004466] border-[#44aaaa]",
       };
     }
+    // 海
     return {
       image: "/img/land0.gif",
       alt: locale.lands.name(kind, value),
@@ -36,6 +38,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Waste) {
+    // 荒地（value === 1 は着弾点）
     return {
       image: value === 1 ? "/img/land13.gif" : "/img/land1.gif",
       alt: locale.lands.name(kind, value),
@@ -45,6 +48,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Plains) {
+    // 平地
     return {
       image: "/img/land2.gif",
       alt: locale.lands.name(kind, value),
@@ -54,6 +58,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Forest) {
+    // 森
     return {
       image: "/img/land6.gif",
       alt: locale.format.forestAlt(value),
@@ -63,6 +68,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Town) {
+    // 町系（村 / 町 / 都市）
     let image = "/img/land3.gif";
     if (value >= 100) {
       image = "/img/land5.gif";
@@ -79,6 +85,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Base) {
+    // ミサイル基地
     const level = expToLevel(
       Lands.Base,
       value,
@@ -94,6 +101,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Mountain) {
+    // 山（採掘場あり / なし）
     if (value > 0) {
       return {
         image: "/img/land15.gif",
@@ -111,6 +119,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Farm) {
+    // 農場
     return {
       image: "/img/land7.gif",
       alt: locale.format.facilityAlt(locale.lands.name(kind, value), value),
@@ -120,6 +129,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Factory) {
+    // 工場
     return {
       image: "/img/land8.gif",
       alt: locale.format.facilityAlt(locale.lands.name(kind, value), value),
@@ -129,6 +139,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Sbase) {
+    // 海底基地
     const level = expToLevel(
       Lands.Sbase,
       value,
@@ -144,6 +155,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Defence || kind === Lands.Haribote) {
+    // 防衛施設 / ハリボテ
     return {
       image: "/img/land10.gif",
       alt: locale.lands.name(kind, value),
@@ -153,6 +165,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Oil) {
+    // 海底油田
     return {
       image: "/img/land16.gif",
       alt: locale.lands.name(kind, value),
@@ -162,6 +175,7 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Monument) {
+    // 記念碑
     return {
       image: `/img/${settings.monumentImage[value] ?? "monument0.gif"}`,
       alt: locale.monuments[value] ?? locale.monumentFallback,
@@ -171,14 +185,17 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Monster) {
+    // 怪獣
     const monsterKind = Math.floor(value / 10);
     const hp = value - monsterKind * 10;
     const special = settings.monsterSpecial[monsterKind];
     let imgFile = settings.monsterImage[monsterKind] ?? "monster0.gif";
+    // 硬化中?
     if (
       turn !== undefined &&
       ((special === 3 && turn % 2 === 1) || (special === 4 && turn % 2 === 0))
     ) {
+      // 硬化中
       imgFile = settings.monsterImage2[monsterKind] || imgFile;
     }
     const name =

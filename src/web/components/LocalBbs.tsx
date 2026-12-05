@@ -214,6 +214,7 @@ export function LocalBbs({
                   <td className="center number">{idx + 1}</td>
                   <td>
                     {parsed ? (
+                      // mode === 0: 観光者 / mode !== 0: 島主
                       <span
                         className={
                           parsed.mode === 0 ? "lbbs-tourist" : "lbbs-owner"
