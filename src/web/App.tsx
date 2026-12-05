@@ -3,6 +3,7 @@ import { Layout } from "./components/Layout";
 import { HomePage } from "./pages/HomePage";
 import { IslandPage } from "./pages/IslandPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MaintenancePage } from "./pages/MaintenancePage";
 import { NewIslandPage } from "./pages/NewIslandPage";
 
 export function App() {
@@ -14,6 +15,7 @@ export function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/island/new" element={<NewIslandPage />} />
           <Route path="/island/:id" element={<IslandPage />} />
+          <Route path="/maintenance" element={<MaintenancePage />} />
         </Routes>
       </Layout>
     </BrowserRouter>

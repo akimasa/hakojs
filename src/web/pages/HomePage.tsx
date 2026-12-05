@@ -1,15 +1,17 @@
 import {
   type FormEvent,
   Fragment,
-  type ReactNode,
   useCallback,
   useEffect,
   useState,
 } from "react";
 import { Link, useNavigate } from "react-router";
+import { parsePrize } from "../../core/prize";
+import { LogList, renderLogHtml } from "../components/LogList";
 import {
   apiClient,
   formatIslandScale,
+  type HistoryEntryDto,
   type LogEntryDto,
   type SummaryResponse,
   saveCachedSettings,
@@ -27,59 +29,11 @@ function formatRemainingTime(nextTimeMs: number): string {
   return `(残り ${days}日${hours}時間${minutes}分${seconds}秒)`;
 }
 
-function renderLogHtml(html: string): ReactNode {
-  const tokenRegex = /(<span class="([^"]*)">|<\/span>|<b>|<\/b>|<B>|<\/B>)/g;
-  const nodes: ReactNode[] = [];
-  let lastIndex = 0;
-  let currentClass: string | null = null;
-  let isBold = false;
-  let keyCounter = 0;
-
-  for (const match of html.matchAll(tokenRegex)) {
-    const idx = match.index ?? 0;
-    if (idx > lastIndex) {
-      const text = html.slice(lastIndex, idx);
-      const className = currentClass ?? undefined;
-      nodes.push(
-        isBold ? (
-          <b key={`t-${keyCounter++}`} className={className}>
-            {text}
-          </b>
-        ) : (
-          <span key={`t-${keyCounter++}`} className={className}>
-            {text}
-          </span>
-        ),
-      );
-    }
-
-    const token = match[1];
-    if (token.startsWith("<span")) {
-      currentClass = match[2] ?? null;
-    } else if (token === "</span>") {
-      currentClass = null;
-    } else if (token === "<b>" || token === "<B>") {
-      isBold = true;
-    } else if (token === "</b>" || token === "</B>") {
-      isBold = false;
-    }
-
-    lastIndex = idx + token.length;
-  }
-
-  if (lastIndex < html.length) {
-    nodes.push(
-      <Fragment key={`t-${keyCounter++}`}>{html.slice(lastIndex)}</Fragment>,
-    );
-  }
-
-  return nodes;
-}
-
 export function HomePage() {
   const navigate = useNavigate();
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [logs, setLogs] = useState<LogEntryDto[]>([]);
+  const [history, setHistory] = useState<HistoryEntryDto[]>([]);
   const [remainingText, setRemainingText] = useState("");
   const [selectedIslandId, setSelectedIslandId] = useState<string>(
     () => localStorage.getItem("islandid") ?? "",
@@ -91,23 +45,47 @@ export function HomePage() {
   const [newPassword, setNewPassword] = useState("");
   const [newPassword2, setNewPassword2] = useState("");
   const [submittingNew, setSubmittingNew] = useState(false);
+
+  const [changeIslandId, setChangeIslandId] = useState<string>(
+    () => localStorage.getItem("islandid") ?? "",
+  );
+  const [changeName, setChangeName] = useState("");
+  const [changeOldPassword, setChangeOldPassword] = useState("");
+  const [changePassword, setChangePassword] = useState("");
+  const [changePassword2, setChangePassword2] = useState("");
+  const [changeMessage, setChangeMessage] = useState<string | null>(null);
+  const [changeError, setChangeError] = useState(false);
+  const [submittingChange, setSubmittingChange] = useState(false);
+
   const [advancingTurn, setAdvancingTurn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
-      const [islandsRes, logsRes] = await Promise.all([
+      const [islandsRes, logsRes, historyRes] = await Promise.all([
         apiClient.api.islands.$get(),
         apiClient.api.logs.$get(),
+        apiClient.api.history.$get(),
       ]);
       const islandsData = await islandsRes.json();
       const logsData = await logsRes.json();
+      const historyData = await historyRes.json();
 
       setSummary(islandsData);
       setLogs(logsData);
+      setHistory(historyData);
       saveCachedSettings(islandsData.settings);
 
       setSelectedIslandId((prev) => {
+        if (
+          prev &&
+          islandsData.islands.some((item) => String(item.id) === prev)
+        ) {
+          return prev;
+        }
+        return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
+      });
+      setChangeIslandId((prev) => {
         if (
           prev &&
           islandsData.islands.some((item) => String(item.id) === prev)
@@ -185,6 +163,39 @@ export function HomePage() {
     }
   }
 
+  async function handleChangeInfoSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!changeIslandId) return;
+    setSubmittingChange(true);
+    setChangeMessage(null);
+    setChangeError(false);
+    try {
+      const res = await apiClient.api.island[":id"].change.$post({
+        param: { id: changeIslandId },
+        json: {
+          name: changeName,
+          oldPassword: changeOldPassword,
+          password: changePassword,
+          password2: changePassword2,
+        },
+      });
+      const body = (await res.json()) as { ok?: boolean; err?: string };
+      if (res.ok) {
+        setChangeName("");
+        setChangeOldPassword("");
+        setChangePassword("");
+        setChangePassword2("");
+        setChangeMessage("変更完了しました");
+        await fetchData();
+      } else {
+        setChangeError(true);
+        setChangeMessage(body.err ?? "変更に失敗しました。");
+      }
+    } finally {
+      setSubmittingChange(false);
+    }
+  }
+
   async function handleAdvanceTurn() {
     setAdvancingTurn(true);
     try {
@@ -202,6 +213,7 @@ export function HomePage() {
   const nextTime = new Date(
     summary.islandLastTime + summary.settings.unitTime * 1000,
   );
+  const showMoneyCol = summary.settings.hideMoneyMode !== 0;
 
   return (
     <div className="home">
@@ -272,7 +284,7 @@ export function HomePage() {
             <th>島</th>
             <th>人口</th>
             <th>面積</th>
-            <th>資金</th>
+            {showMoneyCol && <th>資金</th>}
             <th>食料</th>
             <th>農場規模</th>
             <th>工場規模</th>
@@ -280,35 +292,98 @@ export function HomePage() {
           </tr>
         </thead>
         <tbody>
-          {summary.islands.map((island, idx) => {
+          {summary.islands.map((island) => {
             const scale = formatIslandScale(island, summary.settings);
+            const parsedPrize = parsePrize(island.prize);
+            const monsterIcons: number[] = [];
+            let monsterTitle = "";
+            summary.settings.monsterName.forEach((mName, mIdx) => {
+              if (parsedPrize.monsters & (1 << mIdx)) {
+                monsterTitle += `[${mName}] `;
+                monsterIcons.push(mIdx);
+              }
+            });
+            const maxMonster =
+              monsterIcons.length > 0
+                ? monsterIcons[monsterIcons.length - 1]
+                : -1;
+
             return (
-              <tr key={island.id}>
-                <td className="rank">{idx + 1}</td>
-                <td>
-                  <Link to={`/island/${island.id}`}>{island.name}</Link>
-                  {island.absent > 0 && `(${island.absent})`}
-                </td>
-                <td>
-                  {island.pop}
-                  {summary.settings.unitPop}
-                </td>
-                <td>
-                  {island.area}
-                  {summary.settings.unitArea}
-                </td>
-                <td>
-                  {island.money}
-                  {summary.settings.unitMoney}
-                </td>
-                <td>
-                  {island.food}
-                  {summary.settings.unitFood}
-                </td>
-                <td>{scale.farm}</td>
-                <td>{scale.factory}</td>
-                <td>{scale.mountain}</td>
-              </tr>
+              <Fragment key={`island-${island.id}`}>
+                <tr>
+                  <td className="rank center" rowSpan={2}>
+                    {island.rank}
+                  </td>
+                  <td rowSpan={2}>
+                    <Link
+                      to={`/island/${island.id}`}
+                      className={island.absent > 0 ? "name-absent" : "name"}
+                    >
+                      {island.name}島{island.absent > 0 && `(${island.absent})`}
+                    </Link>
+                    <br />
+                    {parsedPrize.turns.map((turnNum, tIdx) => (
+                      <img
+                        key={`turn-prize-${island.id}-${tIdx}`}
+                        src="/img/prize0.gif"
+                        alt={`${turnNum}${summary.settings.prize[0]}`}
+                        title={`${turnNum}${summary.settings.prize[0]}`}
+                        width={16}
+                        height={16}
+                        className="prize-icon"
+                      />
+                    ))}
+                    {Array.from({ length: 9 }, (_, idx) => idx + 1).map((p) => {
+                      const bit = 1 << (p - 1);
+                      if (!(parsedPrize.flags & bit)) return null;
+                      const label = summary.settings.prize[p] ?? "";
+                      return (
+                        <img
+                          key={`flag-prize-${island.id}-${p}`}
+                          src={`/img/prize${p}.gif`}
+                          alt={label}
+                          title={label}
+                          width={16}
+                          height={16}
+                          className="prize-icon"
+                        />
+                      );
+                    })}
+                    {maxMonster !== -1 && (
+                      <img
+                        src={`/img/${summary.settings.monsterImage[maxMonster]}`}
+                        alt={monsterTitle.trim()}
+                        title={monsterTitle.trim()}
+                        width={16}
+                        height={16}
+                        className="prize-icon"
+                      />
+                    )}
+                  </td>
+                  <td>
+                    {island.pop}
+                    {summary.settings.unitPop}
+                  </td>
+                  <td>
+                    {island.area}
+                    {summary.settings.unitArea}
+                  </td>
+                  {showMoneyCol && <td>{island.money ?? ""}</td>}
+                  <td>
+                    {island.food}
+                    {summary.settings.unitFood}
+                  </td>
+                  <td>{scale.farm}</td>
+                  <td>{scale.factory}</td>
+                  <td>{scale.mountain}</td>
+                </tr>
+                <tr>
+                  <td colSpan={showMoneyCol ? 7 : 6} className="comment-cell">
+                    <span className="comment-label">コメント：</span>
+                    {island.comment}
+                  </td>
+                </tr>
+              </Fragment>
             );
           })}
         </tbody>
@@ -317,30 +392,34 @@ export function HomePage() {
       <hr />
 
       <h1>新しい島を探す</h1>
-      <form onSubmit={handleNewIslandSubmit}>
-        <div>どんな名前をつける予定？</div>
-        <input
-          type="text"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-        />
-        島<div>パスワードは？</div>
-        <input
-          type="password"
-          name="password"
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-        />
-        <div>念のためパスワードをもう一回</div>
-        <input
-          type="password"
-          name="password2"
-          value={newPassword2}
-          onChange={(e) => setNewPassword2(e.target.value)}
-        />
-        <br />
-        <input type="submit" value="探しに行く" disabled={submittingNew} />
-      </form>
+      {summary.islands.length < summary.settings.maxIsland ? (
+        <form onSubmit={handleNewIslandSubmit}>
+          <div>どんな名前をつける予定？</div>
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+          島<div>パスワードは？</div>
+          <input
+            type="password"
+            name="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+          />
+          <div>念のためパスワードをもう一回</div>
+          <input
+            type="password"
+            name="password2"
+            value={newPassword2}
+            onChange={(e) => setNewPassword2(e.target.value)}
+          />
+          <br />
+          <input type="submit" value="探しに行く" disabled={submittingNew} />
+        </form>
+      ) : (
+        <p>島の数が最大数です・・・現在登録できません。</p>
+      )}
 
       <hr />
 
@@ -350,39 +429,82 @@ export function HomePage() {
         {summary.settings.costChangeName}
         {summary.settings.unitMoney}かかります。
       </p>
-      <form onSubmit={(e) => e.preventDefault()}>
+      {changeMessage && (
+        <p className={changeError ? "err" : ""}>{changeMessage}</p>
+      )}
+      <form onSubmit={handleChangeInfoSubmit}>
         <div>どの島ですか？</div>
-        <select name="islandid">
+        <select
+          name="islandid"
+          value={changeIslandId}
+          onChange={(e) => setChangeIslandId(e.target.value)}
+          disabled={summary.islands.length === 0}
+        >
           {summary.islands.map((island) => (
-            <option key={island.id} value={island.id}>
+            <option key={island.id} value={String(island.id)}>
               {island.name}島
             </option>
           ))}
         </select>
         <div>どんな名前に変えますか？(変更する場合のみ)</div>
-        <input type="text" name="islandname" />島<div>パスワードは？(必須)</div>
-        <input type="password" name="oldpass" />
+        <input
+          type="text"
+          name="islandname"
+          value={changeName}
+          onChange={(e) => setChangeName(e.target.value)}
+        />
+        島<div>パスワードは？(必須)</div>
+        <input
+          type="password"
+          name="oldpass"
+          value={changeOldPassword}
+          onChange={(e) => setChangeOldPassword(e.target.value)}
+        />
         <div>新しいパスワードは？(変更する時のみ)</div>
-        <input type="password" name="password" />
+        <input
+          type="password"
+          name="password"
+          value={changePassword}
+          onChange={(e) => setChangePassword(e.target.value)}
+        />
         <div>念のためパスワードをもう一回(変更する時のみ)</div>
-        <input type="password" name="password2" />
+        <input
+          type="password"
+          name="password2"
+          value={changePassword2}
+          onChange={(e) => setChangePassword2(e.target.value)}
+        />
         <br />
-        <input type="submit" value="変更する" name="ChangeInfoButton" />
+        <input
+          type="submit"
+          value={submittingChange ? "変更中..." : "変更する"}
+          name="ChangeInfoButton"
+          disabled={!changeIslandId || submittingChange}
+        />
       </form>
 
       <hr />
 
       <h1>最近の出来事</h1>
+      <LogList logs={logs} />
+
+      <hr />
+
+      <h1>発見の記録</h1>
       <div>
-        {logs
-          .filter((item) => !item.secret)
-          .slice()
-          .reverse()
-          .map((item, idx) => (
-            <div key={`${item.turn}-${item.id}-${idx}`}>
-              {renderLogHtml(item.log)}
-            </div>
-          ))}
+        {history.length === 0 ? (
+          <div>記録はありません。</div>
+        ) : (
+          history
+            .slice()
+            .reverse()
+            .map((item, idx) => (
+              <div key={`his-${item.turn}-${idx}`}>
+                <span className="number">ターン{item.turn}</span>：
+                {renderLogHtml(item.log)}
+              </div>
+            ))
+        )}
       </div>
     </div>
   );

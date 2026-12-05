@@ -4,7 +4,7 @@ interface IslandHeaderProps {
   island: {
     name: string;
     pop: number;
-    money: number;
+    money: number | string | null;
     food: number;
     area: number;
     farm: number;
@@ -17,6 +17,10 @@ interface IslandHeaderProps {
 
 export function IslandHeader({ island, settings }: IslandHeaderProps) {
   const scale = formatIslandScale(island, settings);
+  const moneyText =
+    typeof island.money === "number"
+      ? `${island.money}${settings.unitMoney}`
+      : island.money;
 
   return (
     <div className="island-header">
@@ -25,7 +29,7 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
           <tr>
             <th>順位</th>
             <th>人口</th>
-            <th>資金</th>
+            {moneyText !== null && <th>資金</th>}
             <th>食料</th>
             <th>面積</th>
             <th>農場規模</th>
@@ -35,15 +39,12 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
         </thead>
         <tbody>
           <tr>
-            <td>{island.rank ?? "-"}</td>
+            <td>{island.rank && island.rank > 0 ? island.rank : "-"}</td>
             <td>
               {island.pop}
               {settings.unitPop}
             </td>
-            <td>
-              {island.money}
-              {settings.unitMoney}
-            </td>
+            {moneyText !== null && <td>{moneyText}</td>}
             <td>
               {island.food}
               {settings.unitFood}

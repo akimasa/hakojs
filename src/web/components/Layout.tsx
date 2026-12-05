@@ -8,8 +8,9 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
   return (
     <div>
-      <div>
+      <div className="space-x-4">
         <Link to="/">トップへ戻る</Link>
+        <Link to="/maintenance">メンテナンス</Link>
       </div>
       {children}
     </div>

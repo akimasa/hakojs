@@ -6,14 +6,18 @@ import {
   useState,
 } from "react";
 import { useLocation } from "react-router";
+import { lands as Lands } from "../../core/lands";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
+import { LocalBbs } from "../components/LocalBbs";
+import { LogList } from "../components/LogList";
 import {
   apiClient,
   type CommandDefMap,
   type CommandItem,
   ensureSettings,
   type IslandNameItem,
+  type LogEntryDto,
   type OwnerLoginResponse,
   type SummarySettings,
 } from "../lib/api";
@@ -23,7 +27,7 @@ interface LoginLocationState {
   password?: string;
 }
 
-const MISSILE_KINDS = new Set([31, 32, 33, 34, 35]);
+const MISSILE_KINDS = new Set([31, 32, 33, 34]);
 
 export function LoginPage() {
   const location = useLocation();
@@ -45,6 +49,7 @@ export function LoginPage() {
     OwnerLoginResponse["island"] | null
   >(null);
   const [turn, setTurn] = useState<number>(1);
+  const [ownerLogs, setOwnerLogs] = useState<LogEntryDto[]>([]);
   const [commandsMap, setCommandsMap] = useState<CommandDefMap | null>(null);
   const [islandsNames, setIslandsNames] = useState<IslandNameItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +66,10 @@ export function LoginPage() {
   const [commandsDirty, setCommandsDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+
+  const [commentInput, setCommentInput] = useState("");
+  const [commentMsg, setCommentMsg] = useState<string | null>(null);
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   const loadOwnerSession = useCallback(
     async (idToLoad: string, pwToUse: string) => {
@@ -102,7 +111,9 @@ export function LoginPage() {
         localStorage.setItem("islandid", idToLoad);
         localStorage.setItem("password", pwToUse);
         setIslandData(payload.island);
+        setCommentInput(payload.island.comment);
         setTurn(payload.turn);
+        setOwnerLogs(payload.logs);
         setTarget(payload.island.id);
         setCommandsDirty(false);
       } catch {
@@ -131,36 +142,98 @@ export function LoginPage() {
   }
 
   function getIslandNameFromId(id: number): string {
-    return islandsNames.find((item) => item.id === id)?.name ?? String(id);
+    return islandsNames.find((item) => item.id === id)?.name ?? "無人";
   }
 
-  function getCommandName(cmdId: number): string {
-    return (
-      commandList.find((item) => item.id === cmdId)?.name ?? `コマンド#${cmdId}`
-    );
+  function getCommandDef(cmdId: number) {
+    return commandList.find((item) => item.id === cmdId);
+  }
+
+  function applyCommandEdit(mode: "insert" | "overwrite") {
+    if (!islandData || !commandsMap || !settings) return;
+    const cmds = islandData.commands;
+    const insertIdx = slotNumber - 1;
+
+    if (
+      kind === commandsMap.autoPrepare.id ||
+      kind === commandsMap.autoPrepare2.id
+    ) {
+      const targetKind =
+        kind === commandsMap.autoPrepare.id
+          ? commandsMap.prepare.id
+          : commandsMap.prepare2.id;
+      const wastePoints: Array<{ x: number; y: number }> = [];
+      for (let px = 0; px < settings.islandSize; px++) {
+        for (let py = 0; py < settings.islandSize; py++) {
+          if (islandData.lands[px]?.[py]?.kind === Lands.Waste) {
+            wastePoints.push({ x: px, y: py });
+          }
+        }
+      }
+      for (let i = wastePoints.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = wastePoints[i];
+        wastePoints[i] = wastePoints[j];
+        wastePoints[j] = tmp;
+      }
+
+      const generated: CommandItem[] = wastePoints.map((pt) => ({
+        kind: targetKind,
+        target: 0,
+        x: pt.x,
+        y: pt.y,
+        arg: 0,
+      }));
+      const head = cmds.slice(0, insertIdx);
+      const tail = cmds.slice(insertIdx);
+      const updated = [...head, ...generated, ...tail].slice(0, cmds.length);
+      setIslandData({ ...islandData, commands: updated });
+      setCommandsDirty(true);
+      setSubmitMessage(null);
+      return;
+    }
+
+    if (kind === commandsMap.autoDelete.id) {
+      const head = cmds.slice(0, insertIdx);
+      const clearedCount = cmds.length - insertIdx;
+      const fillers: CommandItem[] = Array.from(
+        { length: clearedCount },
+        () => ({
+          kind: commandsMap.donothing.id,
+          x: 0,
+          y: 0,
+          target: 0,
+          arg: 0,
+        }),
+      );
+      setIslandData({ ...islandData, commands: [...head, ...fillers] });
+      setCommandsDirty(true);
+      setSubmitMessage(null);
+      return;
+    }
+
+    const nextCmd: CommandItem = { kind, x, y, target, arg };
+    if (mode === "insert") {
+      const head = cmds.slice(0, insertIdx);
+      const tail = cmds.slice(insertIdx, cmds.length - 1);
+      setIslandData({ ...islandData, commands: [...head, nextCmd, ...tail] });
+      setSlotNumber((prev) => Math.min(prev + 1, cmds.length));
+    } else {
+      const updated = cmds.map((cmd, idx) =>
+        idx === insertIdx ? nextCmd : cmd,
+      );
+      setIslandData({ ...islandData, commands: updated });
+    }
+    setCommandsDirty(true);
+    setSubmitMessage(null);
   }
 
   function handleAddCommand() {
-    if (!islandData) return;
-    const cmds = islandData.commands;
-    const head = cmds.slice(0, slotNumber - 1);
-    const tail = cmds.slice(slotNumber - 1, cmds.length - 1);
-    const nextCmd: CommandItem = { kind, x, y, target, arg };
-    const updated = [...head, nextCmd, ...tail];
-    setIslandData({ ...islandData, commands: updated });
-    setCommandsDirty(true);
-    setSubmitMessage(null);
-    setSlotNumber((prev) => Math.min(prev + 1, cmds.length));
+    applyCommandEdit("insert");
   }
 
   function handleOverwriteCommand() {
-    if (!islandData) return;
-    const updated = islandData.commands.map((cmd, idx) =>
-      idx === slotNumber - 1 ? { kind, x, y, target, arg } : cmd,
-    );
-    setIslandData({ ...islandData, commands: updated });
-    setCommandsDirty(true);
-    setSubmitMessage(null);
+    applyCommandEdit("overwrite");
   }
 
   function handleDeleteCommand() {
@@ -202,6 +275,35 @@ export function LoginPage() {
       }
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleUpdateComment(e: FormEvent) {
+    e.preventDefault();
+    if (!islandData) return;
+    setSubmittingComment(true);
+    setCommentMsg(null);
+    try {
+      const res = await apiClient.api.island[":id"].comment.$post({
+        param: { id: String(islandData.id) },
+        json: {
+          password,
+          comment: commentInput,
+        },
+      });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        comment?: string;
+        err?: string;
+      };
+      if (res.ok) {
+        setIslandData({ ...islandData, comment: body.comment ?? commentInput });
+        setCommentMsg("コメントを更新しました");
+      } else {
+        setCommentMsg(body.err ?? "コメント更新に失敗しました。");
+      }
+    } finally {
+      setSubmittingComment(false);
     }
   }
 
@@ -383,6 +485,8 @@ export function LoginPage() {
             settings={settings}
             turn={turn}
             selectedPoint={{ x, y }}
+            commands={islandData.commands}
+            commandsMap={commandsMap}
             onSelectPoint={(nx, ny) => {
               setX(nx);
               setY(ny);
@@ -400,7 +504,10 @@ export function LoginPage() {
           {islandData.commands.map((c, idx) => {
             const isSelected = slotNumber === idx + 1;
             const isMissile = MISSILE_KINDS.has(c.kind);
-            const cmdName = getCommandName(c.kind);
+            const cmdDef = getCommandDef(c.kind);
+            const cmdName = cmdDef?.name ?? `コマンド#${c.kind}`;
+            const rawCost = cmdDef?.cost ?? 0;
+            const totalAmount = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
 
             return (
               <div key={`slot-${idx + 1}`}>
@@ -420,7 +527,12 @@ export function LoginPage() {
                       </span>
                       へ{cmdName}
                     </>
+                  ) : c.kind === commandsMap.sendmonster.id ? (
+                    <>
+                      {getIslandNameFromId(c.target)}島へ{cmdName}
+                    </>
                   ) : c.kind === commandsMap.donothing.id ||
+                    c.kind === commandsMap.giveup.id ||
                     c.kind === commandsMap.propaganda.id ||
                     c.kind === commandsMap.sell.id ? (
                     cmdName
@@ -439,21 +551,27 @@ export function LoginPage() {
                   )}
                   {isMissile ? (
                     <> ({c.arg > 0 ? `${c.arg}発` : "無制限"})</>
-                  ) : c.arg > 0 ? (
-                    c.kind === commandsMap.sell.id ||
+                  ) : c.kind === commandsMap.sell.id ||
                     c.kind === commandsMap.food.id ? (
-                      <>
-                        ({c.arg}
-                        {settings.unitFood})
-                      </>
-                    ) : c.kind === commandsMap.money.id ? (
-                      <>
-                        ({c.arg}
-                        {settings.unitMoney})
-                      </>
-                    ) : (
-                      <>({c.arg}回)</>
-                    )
+                    <>
+                      ({totalAmount}
+                      {settings.unitFood})
+                    </>
+                  ) : c.kind === commandsMap.money.id ? (
+                    <>
+                      ({totalAmount}
+                      {settings.unitMoney})
+                    </>
+                  ) : c.kind === commandsMap.destroy.id && c.arg > 0 ? (
+                    <>
+                      (予算{c.arg * rawCost}
+                      {settings.unitMoney})
+                    </>
+                  ) : (c.kind === commandsMap.farm.id ||
+                      c.kind === commandsMap.factory.id ||
+                      c.kind === commandsMap.mountain.id) &&
+                    c.arg > 0 ? (
+                    <>({c.arg}回)</>
                   ) : null}
                 </button>
               </div>
@@ -467,6 +585,45 @@ export function LoginPage() {
           )}
         </div>
       </div>
+
+      <hr />
+      <div className="center">
+        <div className="big">コメント更新</div>
+        {commentMsg && <p>{commentMsg}</p>}
+        <form onSubmit={handleUpdateComment}>
+          コメント{" "}
+          <input
+            type="text"
+            size={60}
+            maxLength={80}
+            value={commentInput}
+            onChange={(e) => setCommentInput(e.target.value)}
+          />{" "}
+          <input
+            type="submit"
+            value={submittingComment ? "更新中..." : "コメント更新"}
+            disabled={submittingComment}
+          />
+        </form>
+      </div>
+
+      <LocalBbs
+        islandId={islandData.id}
+        islandName={islandData.name}
+        bbs={islandData.bbs}
+        settings={settings}
+        mode="owner"
+        ownerPassword={password}
+        onUpdateBbs={(nextBbs) =>
+          setIslandData((prev) => (prev ? { ...prev, bbs: nextBbs } : prev))
+        }
+      />
+
+      <hr />
+      <div className="big">
+        <span className="name">{islandData.name}島</span>の近況
+      </div>
+      <LogList logs={ownerLogs} />
     </div>
   );
 }

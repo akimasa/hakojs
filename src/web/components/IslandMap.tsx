@@ -1,5 +1,10 @@
-import { useState } from "react";
-import type { LandCell, SummarySettings } from "../lib/api";
+import { useMemo, useState } from "react";
+import type {
+  CommandDefMap,
+  CommandItem,
+  LandCell,
+  SummarySettings,
+} from "../lib/api";
 import { getLandMeta } from "../lib/landMeta";
 
 interface IslandMapProps {
@@ -8,6 +13,8 @@ interface IslandMapProps {
   turn?: number;
   selectedPoint?: { x: number; y: number };
   onSelectPoint?: (x: number, y: number) => void;
+  commands?: CommandItem[];
+  commandsMap?: CommandDefMap | null;
 }
 
 export function IslandMap({
@@ -16,16 +23,34 @@ export function IslandMap({
   turn,
   selectedPoint,
   onSelectPoint,
+  commands,
+  commandsMap,
 }: IslandMapProps) {
   const [naviText, setNaviText] = useState("");
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const size = settings.islandSize;
 
+  const commandHints = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!commands || !commandsMap) return map;
+    const defs = Object.values(commandsMap);
+    commands.forEach((cmd, idx) => {
+      if (cmd.kind < 20) {
+        const def = defs.find((item) => item.id === cmd.kind);
+        if (!def) return;
+        const key = `${cmd.x},${cmd.y}`;
+        const prev = map.get(key) ?? "";
+        map.set(key, `${prev} [${idx + 1}]${def.name}`);
+      }
+    });
+    return map;
+  }, [commands, commandsMap]);
+
   if (!lands || lands.length !== size) {
     return <div>マップを読み込み中...</div>;
   }
 
-  const xbarSrc = `/img/xbar${size}.gif`;
+  const xbarSrc = "/img/xbar.gif";
 
   return (
     <div className="island-map select-none">
@@ -85,6 +110,8 @@ export function IslandMap({
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
               const meta = getLandMeta(cell, settings, turn);
+              const cmdHint = commandHints.get(`${x},${y}`) ?? "";
+              const tooltip = `(${x}, ${y}) ${meta.alt}${cmdHint}`;
               const isSelected =
                 selectedPoint !== undefined &&
                 selectedPoint.x === x &&
@@ -95,9 +122,9 @@ export function IslandMap({
                 <button
                   key={`cell-${x}-${y}`}
                   type="button"
-                  title={`(${x}, ${y}) ${meta.alt}`}
+                  title={tooltip}
                   onClick={() => onSelectPoint?.(x, y)}
-                  onMouseEnter={() => setNaviText(`(${x}, ${y}) ${meta.alt}`)}
+                  onMouseEnter={() => setNaviText(tooltip)}
                   onMouseLeave={() => setNaviText("")}
                   className={`p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
                     onSelectPoint ? "cursor-pointer" : "cursor-default"

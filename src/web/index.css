@@ -189,3 +189,38 @@
 .center {
   text-align: center;
 }
+
+.number {
+  color: #800000;
+  font-weight: bold;
+}
+
+.name-absent {
+  color: #808080;
+  font-weight: bold;
+}
+
+.home table td.comment-cell {
+  background-color: #ccffcc;
+}
+
+.comment-label {
+  color: #c00000;
+  font-weight: bold;
+}
+
+.lbbs-tourist {
+  color: #0000ff;
+  font-weight: bold;
+}
+
+.lbbs-owner {
+  color: #ff0000;
+  font-weight: bold;
+}
+
+.prize-icon {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 2px;
+}

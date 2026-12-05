@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
+import { LocalBbs } from "../components/LocalBbs";
+import { LogList } from "../components/LogList";
 import {
   apiClient,
   type CamouflagedIslandResponse,
@@ -56,12 +58,38 @@ export function IslandPage() {
 
   return (
     <div>
-      <IslandHeader island={data.island} settings={settings} />
-      <IslandMap
-        lands={data.island.lands}
+      <div className="big center mb-2">
+        <span className="name">「{data.island.name}島」</span>へようこそ！！
+      </div>
+      <div className="mb-2 flex justify-center">
+        <IslandHeader island={data.island} settings={settings} />
+      </div>
+      <div className="flex justify-center">
+        <IslandMap
+          lands={data.island.lands}
+          settings={settings}
+          turn={data.turn}
+        />
+      </div>
+
+      <LocalBbs
+        islandId={data.island.id}
+        islandName={data.island.name}
+        bbs={data.island.bbs}
         settings={settings}
-        turn={data.turn}
+        mode="tourist"
+        onUpdateBbs={(nextBbs) =>
+          setData((prev) =>
+            prev ? { ...prev, island: { ...prev.island, bbs: nextBbs } } : prev,
+          )
+        }
       />
+
+      <hr />
+      <div className="big">
+        <span className="name">{data.island.name}島</span>の近況
+      </div>
+      <LogList logs={data.logs} />
     </div>
   );
 }

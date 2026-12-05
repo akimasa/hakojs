@@ -21,6 +21,10 @@ export type LogEntryDto = InferResponseType<
   typeof apiClient.api.logs.$get,
   200
 >[number];
+export type HistoryEntryDto = InferResponseType<
+  typeof apiClient.api.history.$get,
+  200
+>[number];
 export type CamouflagedIslandResponse = InferResponseType<
   (typeof apiClient.api.island)[":id"]["$get"],
   200
@@ -29,12 +33,16 @@ export type OwnerLoginResponse = InferResponseType<
   (typeof apiClient.api.island)[":id"]["login"]["$post"],
   200
 >;
+export type MaintenanceStatusResponse = InferResponseType<
+  typeof apiClient.api.maintenance.status.$post,
+  200
+>;
 
 export type CommandItem = OwnerLoginResponse["island"]["commands"][number];
 export type LandCell =
   CamouflagedIslandResponse["island"]["lands"][number][number];
 
-const SETTINGS_STORAGE_KEY = "hakojs_settings";
+const SETTINGS_STORAGE_KEY = "hakojs_settings_v2";
 
 export function saveCachedSettings(settings: SummarySettings): void {
   localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));

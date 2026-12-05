@@ -1,4 +1,4 @@
-import { lands as Lands } from "../../core/lands";
+import { expToLevel, lands as Lands } from "../../core/lands";
 import type { LandCell, SummarySettings } from "./api";
 
 export interface LandMeta {
@@ -65,7 +65,7 @@ export function getLandMeta(
     if (value >= 100) {
       image = "/img/land5.gif";
       label = "都市";
-    } else if (value >= 3) {
+    } else if (value >= 30) {
       image = "/img/land4.gif";
       label = "町";
     }
@@ -78,9 +78,15 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Base) {
+    const level = expToLevel(
+      Lands.Base,
+      value,
+      settings.baseLevelUp,
+      settings.sBaseLevelUp,
+    );
     return {
       image: "/img/land9.gif",
-      alt: `ミサイル基地 (レベル /経験値 ${value})`,
+      alt: `ミサイル基地 (レベル ${level}/経験値 ${value})`,
       symbol: "基",
       tileClass: "bg-[#dd6666] text-[#ffffff] border-[#bb4444]",
     };
@@ -122,9 +128,15 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Sbase) {
+    const level = expToLevel(
+      Lands.Sbase,
+      value,
+      settings.baseLevelUp,
+      settings.sBaseLevelUp,
+    );
     return {
       image: "/img/land12.gif",
-      alt: `海底基地 (レベル /経験値 ${value})`,
+      alt: `海底基地 (レベル ${level}/経験値 ${value})`,
       symbol: "潜",
       tileClass: "bg-[#336699] text-[#ffffff] border-[#224477]",
     };
@@ -159,6 +171,7 @@ export function getLandMeta(
 
   if (kind === Lands.Monster) {
     const monsterKind = Math.floor(value / 10);
+    const hp = value - monsterKind * 10;
     const special = settings.monsterSpecial[monsterKind];
     let imgFile = settings.monsterImage[monsterKind] ?? "monster0.gif";
     if (
@@ -167,9 +180,10 @@ export function getLandMeta(
     ) {
       imgFile = settings.monsterImage2[monsterKind] || imgFile;
     }
+    const name = settings.monsterName[monsterKind] ?? "";
     return {
       image: `/img/${imgFile}`,
-      alt: settings.monsterName[monsterKind] ?? "怪獣",
+      alt: `怪獣${name}(体力${hp})`,
       symbol: "獣",
       tileClass: "bg-[#cc2222] text-[#ffffff] border-[#991111]",
     };
