@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient } from "../lib/api";
+import { apiClient, type CommandItem, type IslandNameItem } from "../lib/api";
 
 interface CampSummary {
   ally: number;
@@ -10,9 +11,17 @@ interface CampSummary {
   islands: Array<{ id: number; name: string; pop: number; area: number }>;
 }
 
+interface ShareRecord {
+  turn: number;
+  shares: Record<number, number>;
+}
+
 export function CampPage() {
-  const { locale } = useI18n();
+  const { locale, localeCode } = useI18n();
+  const isJa = localeCode === "ja";
   const [camps, setCamps] = useState<CampSummary[]>([]);
+  const [shareHistory, setShareHistory] = useState<ShareRecord[]>([]);
+  const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [islandId, setIslandId] = useState(
     () => localStorage.getItem("islandid") ?? "1",
   );
@@ -29,6 +38,7 @@ export function CampPage() {
       ore: number;
       oil: number;
       weapon: number;
+      commands?: CommandItem[];
     }>;
     bbs: Array<{ turn: number; author: string; message: string }>;
   } | null>(null);
@@ -36,10 +46,20 @@ export function CampPage() {
   const [bbsMessage, setBbsMessage] = useState("");
 
   const load = useCallback(async () => {
-    const res = await apiClient.api.camp.$get();
+    const [res, namesRes] = await Promise.all([
+      apiClient.api.camp.$get(),
+      apiClient.api.islands.names.$get(),
+    ]);
     if (res.ok) {
-      const json = (await res.json()) as { camps: CampSummary[] };
+      const json = (await res.json()) as {
+        camps: CampSummary[];
+        shareHistory?: ShareRecord[];
+      };
       setCamps(json.camps);
+      setShareHistory(json.shareHistory ?? []);
+    }
+    if (namesRes.ok) {
+      setIslands((await namesRes.json()) as IslandNameItem[]);
     }
   }, []);
 
@@ -76,78 +96,185 @@ export function CampPage() {
     }
   }
 
+  const grandTotalPop = camps.reduce((acc, c) => acc + c.totalPop, 0);
+
   return (
-    <div className="p-2">
+    <div className="p-2 space-y-4">
       <h1>{locale.ui.layout.camp}</h1>
       <table>
         <thead>
           <tr>
-            <th>Camp</th>
-            <th>Count</th>
-            <th>Total Pop</th>
-            <th>Total Area</th>
+            <th>{isJa ? "陣営" : "Camp"}</th>
+            <th>{isJa ? "島数" : "Count"}</th>
+            <th>{isJa ? "総人口" : "Total Pop"}</th>
+            <th>{isJa ? "占有率" : "Share"}</th>
+            <th>{isJa ? "総面積" : "Total Area"}</th>
+            <th>{isJa ? "所属島" : "Islands"}</th>
           </tr>
         </thead>
         <tbody>
-          {camps.map((c) => (
-            <tr key={c.ally}>
-              <td>#{c.ally}</td>
-              <td>{c.count}</td>
-              <td>{c.totalPop}</td>
-              <td>{c.totalArea}</td>
-            </tr>
-          ))}
+          {camps.map((c) => {
+            const share =
+              grandTotalPop > 0
+                ? ((c.totalPop / grandTotalPop) * 100).toFixed(1)
+                : "0.0";
+            return (
+              <tr key={c.ally}>
+                <td>#{c.ally}</td>
+                <td>{c.count}</td>
+                <td>{locale.format.popWithUnit(c.totalPop)}</td>
+                <td>{share}%</td>
+                <td>{locale.format.area(c.totalArea)}</td>
+                <td>
+                  <div className="flex flex-wrap gap-2">
+                    {c.islands.map((isl) => (
+                      <Link key={isl.id} to={`/island/${isl.id}`}>
+                        {locale.format.islandName(isl.name)}
+                      </Link>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
 
-      <hr className="my-3" />
-      <form onSubmit={handleHqAuth} className="space-x-2">
-        <input
-          type="number"
-          value={islandId}
-          onChange={(e) => setIslandId(e.target.value)}
-          className="w-20"
-        />
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password"
-        />
-        <button type="submit">HQ</button>
-      </form>
-
-      {hqData && (
-        <div className="mt-3">
-          <h2>HQ (Camp #{hqData.ally})</h2>
-          {hqData.allies.map((a) => (
-            <div key={a.id}>
-              {a.name}: Money {a.money} / Food {a.food} / Ore {a.ore} / Oil{" "}
-              {a.oil} / Weapon {a.weapon}
-            </div>
-          ))}
-          <form onSubmit={handleBbsPost} className="space-x-2 my-2">
-            <input
-              type="text"
-              placeholder="Author"
-              value={bbsAuthor}
-              onChange={(e) => setBbsAuthor(e.target.value)}
-            />
-            <input
-              type="text"
-              placeholder="Secret message"
-              value={bbsMessage}
-              onChange={(e) => setBbsMessage(e.target.value)}
-            />
-            <button type="submit">Post</button>
-          </form>
-          {hqData.bbs.map((b, idx) => (
-            <div key={`camp-bbs-${idx}`}>
-              T{b.turn} {b.author}: {b.message}
-            </div>
-          ))}
+      {shareHistory.length > 0 && (
+        <div>
+          <h2>{isJa ? "陣営占有率推移" : "Camp Share History"}</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Turn</th>
+                {camps.map((c) => (
+                  <th key={`sh-h-${c.ally}`}>#{c.ally}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shareHistory.slice(-10).map((rec) => (
+                <tr key={`sh-${rec.turn}`}>
+                  <td>T{rec.turn}</td>
+                  {camps.map((c) => (
+                    <td key={`sh-${rec.turn}-${c.ally}`}>
+                      {(rec.shares[c.ally] ?? 0).toFixed(1)}%
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
+
+      <hr />
+      <div>
+        <h2>{isJa ? "陣営作戦本部" : "Camp Headquarters"}</h2>
+        <form onSubmit={handleHqAuth} className="flex flex-wrap gap-2 my-2">
+          {islands.length > 0 ? (
+            <select
+              value={islandId}
+              onChange={(e) => setIslandId(e.target.value)}
+            >
+              {islands.map((item) => (
+                <option key={item.id} value={String(item.id)}>
+                  {locale.format.islandName(item.name)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="number"
+              value={islandId}
+              onChange={(e) => setIslandId(e.target.value)}
+              className="w-20"
+            />
+          )}
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={locale.ui.loginPage.passwordField}
+          />
+          <button type="submit" className="classic-btn">
+            {isJa ? "作戦本部を開く" : "Open HQ"}
+          </button>
+        </form>
+
+        {hqData && (
+          <div className="mt-3 space-y-3">
+            <h3>
+              {isJa
+                ? `作戦本部 (陣営 #${hqData.ally})`
+                : `HQ (Camp #${hqData.ally})`}
+            </h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>{locale.ui.home.colIsland}</th>
+                  <th>{locale.ui.header.money}</th>
+                  <th>{locale.ui.header.food}</th>
+                  <th>{locale.ui.header.ore}</th>
+                  <th>{locale.ui.header.oil}</th>
+                  <th>{locale.ui.header.weapon}</th>
+                  <th>{isJa ? "先頭コマンド (最大15件)" : "Top 15 Plans"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hqData.allies.map((a) => (
+                  <tr key={a.id}>
+                    <td>{locale.format.islandName(a.name)}</td>
+                    <td>{a.money}</td>
+                    <td>{a.food}</td>
+                    <td>{a.ore}</td>
+                    <td>{a.oil}</td>
+                    <td>{a.weapon}</td>
+                    <td className="text-xs">
+                      {(a.commands ?? [])
+                        .slice(0, 15)
+                        .map(
+                          (cmd, idx) =>
+                            `${idx + 1}:${locale.commands[cmd.kind] ?? `#${cmd.kind}`}(${cmd.x},${cmd.y})`,
+                        )
+                        .join(" / ")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <form
+              onSubmit={handleBbsPost}
+              className="flex flex-wrap gap-2 my-2"
+            >
+              <input
+                type="text"
+                placeholder={locale.ui.bbs.nameCol}
+                value={bbsAuthor}
+                onChange={(e) => setBbsAuthor(e.target.value)}
+              />
+              <input
+                type="text"
+                placeholder={isJa ? "陣営極秘メッセージ" : "Secret message"}
+                size={40}
+                value={bbsMessage}
+                onChange={(e) => setBbsMessage(e.target.value)}
+              />
+              <button type="submit" className="classic-btn">
+                {locale.ui.bbs.postButton}
+              </button>
+            </form>
+            <div>
+              {hqData.bbs.map((b, idx) => (
+                <div key={`camp-bbs-${idx}`}>
+                  <b>T{b.turn}</b> {b.author} &gt; {b.message}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

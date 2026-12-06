@@ -1,19 +1,38 @@
 import { type FormEvent, useState } from "react";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type MaintenanceStatusResponse } from "../lib/api";
+import {
+  apiClient,
+  type IslandNameItem,
+  type MaintenanceStatusResponse,
+} from "../lib/api";
 
 export function MaintenancePage() {
-  const { locale, resolveApiError } = useI18n();
+  const { locale, localeCode, resolveApiError } = useI18n();
+  const isJa = localeCode === "ja";
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState<MaintenanceStatusResponse | null>(null);
   const [epochSecInput, setEpochSecInput] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [targetId, setTargetId] = useState("1");
+  const [presentSlot, setPresentSlot] = useState("0");
+  const [presentCount, setPresentCount] = useState("1");
   const [punishKind, setPunishKind] = useState("0");
   const [bfName, setBfName] = useState("BF1");
   const [lockOn, setLockOn] = useState(false);
+  const [adminOnlyCreate, setAdminOnlyCreate] = useState(false);
+  const [editX, setEditX] = useState("0");
+  const [editY, setEditY] = useState("0");
+  const [editKind, setEditKind] = useState("2");
+  const [editValue, setEditValue] = useState("0");
+  const [editMoney, setEditMoney] = useState("");
+  const [editFood, setEditFood] = useState("");
+  const [editOre, setEditOre] = useState("");
+  const [editOil, setEditOil] = useState("");
+  const [editWeapon, setEditWeapon] = useState("");
+  const [editAlly, setEditAlly] = useState("");
 
   async function refreshStatus(pw: string) {
     const res = await apiClient.api.maintenance.status.$post({
@@ -29,6 +48,14 @@ export function MaintenancePage() {
     setStatus(body);
     setEpochSecInput(String(Math.floor(body.islandLastTime / 1000)));
     setErrorMsg(null);
+    const namesRes = await apiClient.api.islands.names.$get();
+    if (namesRes.ok) {
+      const list = (await namesRes.json()) as IslandNameItem[];
+      setIslands(list);
+      if (list.length > 0 && !list.some((i) => String(i.id) === targetId)) {
+        setTargetId(String(list[0].id));
+      }
+    }
   }
 
   async function handleLogin(e: FormEvent) {
@@ -287,18 +314,33 @@ export function MaintenancePage() {
           )}
 
           <hr className="my-3" />
-          <h2>Admin Controls (Phase 5)</h2>
-          <div className="space-y-2 my-2">
-            <div className="space-x-2">
-              <label>
-                Target Island ID:{" "}
+          <h2>{isJa ? "管理人室（qhako拡張）" : "Admin Controls (qhako)"}</h2>
+          <div className="space-y-3 my-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="maint-target-island">
+                {isJa ? "対象島:" : "Target Island:"}
+              </label>
+              {islands.length > 0 ? (
+                <select
+                  id="maint-target-island"
+                  value={targetId}
+                  onChange={(e) => setTargetId(e.target.value)}
+                >
+                  {islands.map((item) => (
+                    <option key={item.id} value={String(item.id)}>
+                      {locale.format.islandName(item.name)} (#{item.id})
+                    </option>
+                  ))}
+                </select>
+              ) : (
                 <input
+                  id="maint-target-island"
                   type="number"
                   value={targetId}
                   onChange={(e) => setTargetId(e.target.value)}
                   className="w-20"
                 />
-              </label>
+              )}
               <button
                 type="button"
                 className="classic-btn"
@@ -307,23 +349,16 @@ export function MaintenancePage() {
                   const res = await apiClient.api.maintenance.freeze.$post({
                     json: { password, islandId: Number(targetId) },
                   });
-                  setMessage(res.ok ? "Freeze toggled" : "Freeze failed");
+                  setMessage(
+                    res.ok
+                      ? isJa
+                        ? "管理人あずかり状態を切り替えました。"
+                        : "Freeze toggled."
+                      : "Freeze failed",
+                  );
                 }}
               >
-                Freeze / Unfreeze
-              </button>
-              <button
-                type="button"
-                className="classic-btn"
-                disabled={busy}
-                onClick={async () => {
-                  const res = await apiClient.api.maintenance.present.$post({
-                    json: { password, islandId: Number(targetId), slot: 0 },
-                  });
-                  setMessage(res.ok ? "Present sent" : "Present failed");
-                }}
-              >
-                Send Present
+                {isJa ? "管理人あずかり(凍結切替)" : "Freeze / Unfreeze"}
               </button>
               <button
                 type="button"
@@ -335,22 +370,74 @@ export function MaintenancePage() {
                   ].$post({
                     json: { password, islandId: Number(targetId) },
                   });
-                  setMessage(res.ok ? "Force deleted" : "Delete failed");
+                  setMessage(
+                    res.ok
+                      ? isJa
+                        ? "島を強制削除しました。"
+                        : "Force deleted."
+                      : "Delete failed",
+                  );
                   await refreshStatus(password);
                 }}
               >
-                Force Delete
+                {isJa ? "強制削除" : "Force Delete"}
               </button>
             </div>
-            <div className="space-x-2">
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={presentSlot}
+                onChange={(e) => setPresentSlot(e.target.value)}
+              >
+                {locale.ui.loginPage.presentNames.map((pName, idx) => (
+                  <option key={`mp-${idx}`} value={String(idx)}>
+                    {idx}: {pName}
+                  </option>
+                ))}
+              </select>
               <input
                 type="number"
-                value={punishKind}
-                onChange={(e) => setPunishKind(e.target.value)}
-                min={0}
-                max={10}
+                min={1}
+                max={99}
+                value={presentCount}
+                onChange={(e) => setPresentCount(e.target.value)}
                 className="w-16"
               />
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const res = await apiClient.api.maintenance.present.$post({
+                    json: {
+                      password,
+                      islandId: Number(targetId),
+                      slot: Number(presentSlot),
+                      count: Number(presentCount) || 1,
+                    },
+                  });
+                  setMessage(
+                    res.ok
+                      ? isJa
+                        ? "プレゼントを贈呈しました。"
+                        : "Present sent."
+                      : "Present failed",
+                  );
+                }}
+              >
+                {isJa ? "プレゼント贈呈" : "Send Present"}
+              </button>
+
+              <select
+                value={punishKind}
+                onChange={(e) => setPunishKind(e.target.value)}
+              >
+                {locale.ui.loginPage.punishNames.map((pName, idx) => (
+                  <option key={`pun-${idx}`} value={String(idx)}>
+                    {idx}: {pName}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 className="classic-btn"
@@ -363,16 +450,25 @@ export function MaintenancePage() {
                       kind: Number(punishKind),
                     },
                   });
-                  setMessage(res.ok ? "Punished" : "Punish failed");
+                  setMessage(
+                    res.ok
+                      ? isJa
+                        ? "管理人制裁を実行しました。"
+                        : "Sanction executed."
+                      : "Punish failed",
+                  );
                 }}
               >
-                Punish (0..10)
+                {isJa ? "管理人制裁" : "Punish"}
               </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 value={bfName}
                 onChange={(e) => setBfName(e.target.value)}
-                className="w-24"
+                className="w-28"
               />
               <button
                 type="button"
@@ -382,12 +478,26 @@ export function MaintenancePage() {
                   const res = await apiClient.api.maintenance.bf.$post({
                     json: { password, name: bfName },
                   });
-                  setMessage(res.ok ? "BF created" : "BF failed");
+                  setMessage(
+                    res.ok
+                      ? isJa
+                        ? "Battle Fieldを作成しました。"
+                        : "BF created."
+                      : "BF failed",
+                  );
                   await refreshStatus(password);
                 }}
               >
-                Create BF
+                {isJa ? "Battle Field作成" : "Create BF"}
               </button>
+              <label className="inline-flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={adminOnlyCreate}
+                  onChange={(e) => setAdminOnlyCreate(e.target.checked)}
+                />
+                {isJa ? "管理者限定島作成" : "Admin-only create"}
+              </label>
               <button
                 type="button"
                 className="classic-btn"
@@ -395,18 +505,198 @@ export function MaintenancePage() {
                 onClick={async () => {
                   const nextLock = !lockOn;
                   const res = await apiClient.api.maintenance.lock.$post({
-                    json: { password, maintenanceLock: nextLock },
+                    json: {
+                      password,
+                      maintenanceLock: nextLock,
+                      adminOnlyCreate,
+                    },
                   });
                   if (res.ok) {
                     setLockOn(nextLock);
                     setMessage(
-                      nextLock ? "Maintenance Locked" : "Maintenance Unlocked",
+                      nextLock
+                        ? isJa
+                          ? "メンテロックを有効にしました。"
+                          : "Maintenance Locked"
+                        : isJa
+                          ? "メンテロックを解除しました。"
+                          : "Maintenance Unlocked",
                     );
                   }
                 }}
               >
-                {lockOn ? "Unlock Maintenance" : "Lock Maintenance"}
+                {lockOn
+                  ? isJa
+                    ? "メンテロック解除"
+                    : "Unlock Maintenance"
+                  : isJa
+                    ? "メンテロック有効"
+                    : "Lock Maintenance"}
               </button>
+            </div>
+
+            <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">
+              <div className="font-bold">
+                {isJa ? "地形直接編集" : "Direct Terrain Edit"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label>
+                  X:{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    max={15}
+                    value={editX}
+                    onChange={(e) => setEditX(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
+                  Y:{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    max={15}
+                    value={editY}
+                    onChange={(e) => setEditY(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
+                  Kind:{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    value={editKind}
+                    onChange={(e) => setEditKind(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
+                  Value:{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    className="w-20"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const res = await apiClient.api.maintenance[
+                      "edit-land"
+                    ].$post({
+                      json: {
+                        password,
+                        islandId: Number(targetId),
+                        x: Number(editX),
+                        y: Number(editY),
+                        kind: Number(editKind),
+                        value: Number(editValue),
+                      },
+                    });
+                    setMessage(
+                      res.ok
+                        ? isJa
+                          ? "地形を更新しました。"
+                          : "Terrain updated."
+                        : "Terrain update failed",
+                    );
+                  }}
+                >
+                  {isJa ? "地形反映" : "Apply Terrain"}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">
+              <div className="font-bold">
+                {isJa
+                  ? "島データ強制変更（空欄は変更なし）"
+                  : "Force Edit Island Data"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  placeholder={locale.ui.header.money}
+                  value={editMoney}
+                  onChange={(e) => setEditMoney(e.target.value)}
+                  className="w-24"
+                />
+                <input
+                  type="number"
+                  placeholder={locale.ui.header.food}
+                  value={editFood}
+                  onChange={(e) => setEditFood(e.target.value)}
+                  className="w-24"
+                />
+                <input
+                  type="number"
+                  placeholder={locale.ui.header.ore}
+                  value={editOre}
+                  onChange={(e) => setEditOre(e.target.value)}
+                  className="w-20"
+                />
+                <input
+                  type="number"
+                  placeholder={locale.ui.header.oil}
+                  value={editOil}
+                  onChange={(e) => setEditOil(e.target.value)}
+                  className="w-20"
+                />
+                <input
+                  type="number"
+                  placeholder={locale.ui.header.weapon}
+                  value={editWeapon}
+                  onChange={(e) => setEditWeapon(e.target.value)}
+                  className="w-20"
+                />
+                <input
+                  type="number"
+                  placeholder={isJa ? "陣営" : "Ally"}
+                  value={editAlly}
+                  onChange={(e) => setEditAlly(e.target.value)}
+                  className="w-16"
+                />
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const res = await apiClient.api.maintenance[
+                      "edit-island"
+                    ].$post({
+                      json: {
+                        password,
+                        islandId: Number(targetId),
+                        ...(editMoney !== ""
+                          ? { money: Number(editMoney) }
+                          : {}),
+                        ...(editFood !== "" ? { food: Number(editFood) } : {}),
+                        ...(editOre !== "" ? { ore: Number(editOre) } : {}),
+                        ...(editOil !== "" ? { oil: Number(editOil) } : {}),
+                        ...(editWeapon !== ""
+                          ? { weapon: Number(editWeapon) }
+                          : {}),
+                        ...(editAlly !== "" ? { ally: Number(editAlly) } : {}),
+                      },
+                    });
+                    setMessage(
+                      res.ok
+                        ? isJa
+                          ? "島データを更新しました。"
+                          : "Island data updated."
+                        : "Island update failed",
+                    );
+                  }}
+                >
+                  {isJa ? "島データ反映" : "Apply Data"}
+                </button>
+              </div>
             </div>
           </div>
         </div>

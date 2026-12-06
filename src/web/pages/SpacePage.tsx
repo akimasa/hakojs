@@ -96,6 +96,34 @@ export function SpacePage() {
         ))}
       </div>
 
+      {data.islands.length > 0 && (
+        <div className="my-3">
+          <table>
+            <thead>
+              <tr>
+                <th>{locale.ui.home.colIsland}</th>
+                <th>Satellites (5)</th>
+                <th>Dissatisfaction</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.islands.map((isl) => (
+                <tr key={`sp-isl-${isl.id}`}>
+                  <td>
+                    {topSet.has(isl.id) ? "★ " : ""}
+                    {locale.format.islandName(isl.name)}
+                  </td>
+                  <td className="font-mono text-xs">
+                    {isl.satellites.join(" / ")}
+                  </td>
+                  <td>{isl.spaceDissatisfaction}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <hr className="my-3" />
       <form onSubmit={handlePostBbs} className="space-x-2 mb-2">
         <input
