@@ -764,6 +764,17 @@ export interface LocaleBundle {
       profiles: string;
       lbbs: string;
       analyzer: string;
+      help: string;
+      rules: string;
+      skinLabel: string;
+      skins: {
+        standard: string;
+        khako: string;
+        khako2: string;
+        ra: string;
+        space: string;
+        ocean: string;
+      };
       languageLabel: string;
     };
     header: {
@@ -863,6 +874,18 @@ export interface LocaleBundle {
       changeFailed: string;
       recentLogsHeading: string;
       historyHeading: string;
+      modeSimple: string;
+      modeDetail: string;
+      modeSettings: string;
+      bfHeading: string;
+      gameEndedBanner: (winner: string) => string;
+      tournamentBanner: (phase: string, round: number) => string;
+      colProtection: string;
+      colOwner: string;
+      colWeather: string;
+      colMonsters: string;
+      colWarExp: string;
+      colOpponent: string;
     };
     islandPage: {
       notFound: string;
@@ -997,6 +1020,22 @@ export interface LocaleBundle {
       unsavedLeaveWarning: string;
       shortcutHeading: string;
       shortcutLines: string[];
+      commandHelpHeading: string;
+      navHeading: string;
+      islandSettingsHeading: string;
+      islandSettingsSave: string;
+      islandSettingsSaved: string;
+      ownerNameLabel: string;
+      commentLabelsLabel: string;
+      orderFlagLabels: readonly string[];
+    };
+    helpPage: {
+      title: string;
+      subtitle: string;
+    };
+    rulesPage: {
+      title: string;
+      loading: string;
     };
     maintenancePage: {
       title: string;

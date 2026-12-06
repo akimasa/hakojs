@@ -622,4 +622,33 @@ describe("Log class turn pooling and visibility", () => {
     expect(log.getLog()).toHaveLength(1);
     expect(log.getLog()[0]?.log).toBe("replaced");
   });
+
+  it("provides Phase 6 UI keys and qhako.event labels in ja and en", () => {
+    const jaEvent = formatLogText(
+      encodeLogEvent({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "survival_win",
+        island: "Alpha",
+        amount: 20000,
+      }),
+      ja,
+    );
+    const enEvent = formatLogText(
+      encodeLogEvent({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "survival_win",
+        island: "Alpha",
+        amount: 20000,
+      }),
+      en,
+    );
+    expect(jaEvent).toContain("サバイバル優勝");
+    expect(enEvent).toContain("Survival Victory");
+    expect(ja.ui.layout.skins.khako).toBeTruthy();
+    expect(en.ui.layout.skins.space).toBe("Space");
+    expect(ja.ui.helpPage.title).toBeTruthy();
+    expect(en.ui.rulesPage.title).toBeTruthy();
+  });
 });

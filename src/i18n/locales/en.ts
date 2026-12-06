@@ -1017,13 +1017,36 @@ export const en = {
       pBold("uninhabited"),
       ".",
     ],
-    "qhako.event": (e) => [
-      pBold(e.eventKey),
-      " occurred on ",
-      pName(fmtIsland(e.island)),
-      ...(e.amount !== undefined ? [` (${e.amount})`] : []),
-      ".",
-    ],
+    "qhako.event": (e) => {
+      const labels: Record<string, string> = {
+        game_end: "Game Ended (Champion Decided)",
+        survival_sink: "Survival Sinking",
+        survival_win: "Survival Victory",
+        tournament_win: "Tournament Victory",
+        greatHarvest: "Bumper Harvest",
+        goodHarvest: "Good Harvest",
+        badHarvest: "Poor Harvest",
+        flood: "Flood",
+        drought: "Drought",
+        pollution: "Industrial Pollution",
+        crime: "Crime Wave",
+        redTide: "Red Tide",
+        quake4hex: "Wide-Area Earthquake",
+        giftFound: "Gift Discovered",
+      };
+      const label =
+        labels[e.eventKey] ??
+        (e.eventKey.startsWith("punish_")
+          ? `Admin Sanction (${e.eventKey.slice(7)})`
+          : e.eventKey);
+      return [
+        pBold(label),
+        " occurred on ",
+        pName(fmtIsland(e.island)),
+        ...(e.amount !== undefined ? [` (${e.amount})`] : []),
+        ".",
+      ];
+    },
     "qhako.opinion": (e) => [
       "Citizens of ",
       pName(fmtIsland(e.island)),
@@ -1145,6 +1168,17 @@ export const en = {
       profiles: "Profiles",
       lbbs: "All BBS",
       analyzer: "Analyzer",
+      help: "Help",
+      rules: "Server Rules",
+      skinLabel: "Skin",
+      skins: {
+        standard: "Standard",
+        khako: "khako",
+        khako2: "khako2",
+        ra: "ra",
+        space: "Space",
+        ocean: "Ocean",
+      },
       languageLabel: "Language",
     },
     header: {
@@ -1245,6 +1279,20 @@ export const en = {
       changeFailed: "Update failed.",
       recentLogsHeading: "Recent Events",
       historyHeading: "World History",
+      modeSimple: "Simple",
+      modeDetail: "Detailed",
+      modeSettings: "Settings/Register",
+      bfHeading: "Battle Fields",
+      gameEndedBanner: (winner) =>
+        winner ? `Game Over! Winner: ${winner}` : "Game Over!",
+      tournamentBanner: (phase, round) =>
+        `Tournament Active: Phase ${phase} / Round ${round}`,
+      colProtection: "Prot",
+      colOwner: "Owner",
+      colWeather: "Weather",
+      colMonsters: "Monsters",
+      colWarExp: "WarExp",
+      colOpponent: "Opponent",
     },
     islandPage: {
       notFound: "Island not found.",
@@ -1292,8 +1340,8 @@ export const en = {
         "You have unsaved development plans. Leave this page?",
       shortcutHeading: "Keyboard Shortcuts",
       shortcutLines: [
-        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing",
-        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim",
+        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing  -=Delete Row  .=Insert Row",
+        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim  P=Aid  Y=Prepare/Extra",
         "K=Excavate  N=Farm  F=Factory  B=Missile Base",
         "D=Defense  M=PP Missile  A=Propaganda  Esc=Close",
       ],
@@ -1382,11 +1430,38 @@ export const en = {
         "You have unsaved development plans. Leave this page?",
       shortcutHeading: "Keyboard Shortcuts",
       shortcutLines: [
-        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing",
-        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim",
+        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing  -=Delete Row  .=Insert Row",
+        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim  P=Aid  Y=Prepare/Extra",
         "K=Excavate  N=Farm  F=Factory  B=Missile Base",
         "D=Defense  M=PP Missile  A=Propaganda  Esc=Close",
       ],
+      commandHelpHeading: "Command Help",
+      navHeading: "Quick Jump",
+      islandSettingsHeading: "Island Settings (9 Flags & Owner Info)",
+      islandSettingsSave: "Save Island Settings",
+      islandSettingsSaved: "Island settings saved",
+      ownerNameLabel: "Owner Name",
+      commentLabelsLabel: "Labels (comma-separated)",
+      orderFlagLabels: [
+        "Auto Do-Nothing Notice",
+        "Disable Tourist BBS",
+        "Reject Foreign Aid",
+        "Share HQ with Camp",
+        "Auto Exchange Notice",
+        "Prioritize Monster Defense",
+        "Auto Deploy Defense",
+        "Prioritize Space Program",
+        "Allow Anonymous BBS",
+      ],
+    },
+    helpPage: {
+      title: "Hakoniwa Shoto (qhako) Help",
+      subtitle:
+        "Rules, Game Modes, Terrain, Monsters, Ships & Shortcuts Reference",
+    },
+    rulesPage: {
+      title: "Current Server Rules & Settings",
+      loading: "Loading server rules...",
     },
     maintenancePage: {
       title: "Hakoniwa Shoto Maintenance",

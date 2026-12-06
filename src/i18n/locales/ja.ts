@@ -1002,13 +1002,36 @@ export const ja = {
       pBold("無人島"),
       "になりました。",
     ],
-    "qhako.event": (e) => [
-      pName(fmtIsland(e.island)),
-      "で",
-      pBold(e.eventKey),
-      ...(e.amount !== undefined ? [`（${e.amount}）`] : []),
-      "が発生しました。",
-    ],
+    "qhako.event": (e) => {
+      const labels: Record<string, string> = {
+        game_end: "ゲーム終了・優勝決定",
+        survival_sink: "サバイバル沈没",
+        survival_win: "サバイバル優勝",
+        tournament_win: "トーナメント優勝",
+        greatHarvest: "大豊作",
+        goodHarvest: "豊作",
+        badHarvest: "凶作",
+        flood: "洪水",
+        drought: "日照り",
+        pollution: "公害",
+        crime: "犯罪",
+        redTide: "赤潮",
+        quake4hex: "広域地震",
+        giftFound: "プレゼント発見",
+      };
+      const label =
+        labels[e.eventKey] ??
+        (e.eventKey.startsWith("punish_")
+          ? `管理人制裁(${e.eventKey.slice(7)})`
+          : e.eventKey);
+      return [
+        pName(fmtIsland(e.island)),
+        "で",
+        pBold(label),
+        ...(e.amount !== undefined ? [`（${e.amount}）`] : []),
+        "が発生しました。",
+      ];
+    },
     "qhako.opinion": (e) => [
       pName(fmtIsland(e.island)),
       "の住民から意見：",
@@ -1124,6 +1147,17 @@ export const ja = {
       profiles: "プロフィール",
       lbbs: "横断BBS",
       analyzer: "解析",
+      help: "ヘルプ",
+      rules: "設定値",
+      skinLabel: "スキン",
+      skins: {
+        standard: "標準",
+        khako: "khako風",
+        khako2: "khako2風",
+        ra: "ra風",
+        space: "宇宙",
+        ocean: "海域",
+      },
       languageLabel: "言語",
     },
     header: {
@@ -1225,6 +1259,22 @@ export const ja = {
       changeFailed: "変更に失敗しました。",
       recentLogsHeading: "最近の出来事",
       historyHeading: "発見の記録",
+      modeSimple: "簡易表示",
+      modeDetail: "詳細表示",
+      modeSettings: "設定・登録",
+      bfHeading: "Battle Field 一覧",
+      gameEndedBanner: (winner) =>
+        winner
+          ? `ゲーム終了！優勝は「${winner}」です。`
+          : "ゲームは終了しました。",
+      tournamentBanner: (phase, round) =>
+        `トーナメント進行中: フェーズ ${phase} / ラウンド ${round}`,
+      colProtection: "保護",
+      colOwner: "オーナー",
+      colWeather: "天気",
+      colMonsters: "怪獣",
+      colWarExp: "戦経",
+      colOpponent: "対戦相手",
     },
     islandPage: {
       notFound: "島が見つかりませんでした。",
@@ -1275,8 +1325,8 @@ export const ja = {
         "未送信の開発計画があります。このままページを離れますか？",
       shortcutHeading: "キー入力簡易説明",
       shortcutLines: [
-        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り",
-        "Z=地ならし  E=整地  S=植林  U=埋め立て",
+        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り  -=行削除  .=行挿入",
+        "Z=地ならし  E=整地  S=植林  U=埋め立て  P=資金援助  Y=整地/予備",
         "K=掘削  N=農場  F=工場  B=ミサイル基地",
         "D=防衛施設  M=PPミサイル  A=誘致  Esc=閉じる",
       ],
@@ -1366,11 +1416,38 @@ export const ja = {
         "未送信の開発計画があります。このままページを離れますか？",
       shortcutHeading: "キー入力簡易説明",
       shortcutLines: [
-        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り",
-        "Z=地ならし  E=整地  S=植林  U=埋め立て",
+        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り  -=行削除  .=行挿入",
+        "Z=地ならし  E=整地  S=植林  U=埋め立て  P=資金援助  Y=整地/予備",
         "K=掘削  N=農場  F=工場  B=ミサイル基地",
         "D=防衛施設  M=PPミサイル  A=誘致  Esc=閉じる",
       ],
+      commandHelpHeading: "コマンド解説",
+      navHeading: "クイック移動",
+      islandSettingsHeading: "島固有設定（9項目・オーナー情報）",
+      islandSettingsSave: "島設定を保存",
+      islandSettingsSaved: "島設定を保存しました",
+      ownerNameLabel: "オーナー名",
+      commentLabelsLabel: "ラベル（カンマ区切り）",
+      orderFlagLabels: [
+        "自動資金繰り通知",
+        "観光者BBS禁止",
+        "他島からの援助拒否",
+        "陣営作戦本部公開",
+        "資源取引自動通知",
+        "怪獣自動迎撃優先",
+        "防衛施設自動展開",
+        "宇宙開発優先",
+        "匿名観光投稿許可",
+      ],
+    },
+    helpPage: {
+      title: "箱庭諸島 (qhako) ヘルプ",
+      subtitle:
+        "基本ルール・特殊ゲームモード・地形・怪獣・艦船・ショートカット一覧",
+    },
+    rulesPage: {
+      title: "現在のサーバー設定値",
+      loading: "設定値を読み込み中...",
     },
     maintenancePage: {
       title: "箱庭諸島 メンテナンスツール",
