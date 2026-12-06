@@ -95,6 +95,9 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       rankPoint: raw.rankPoint ?? 0,
       rocketLevel: raw.rocketLevel ?? 0,
       disasterCount: raw.disasterCount ?? 0,
+      foilTurns: raw.foilTurns ?? 0,
+      antiNuke: raw.antiNuke ?? 0,
+      isBattleField: Boolean(raw.isBattleField),
     };
   });
 

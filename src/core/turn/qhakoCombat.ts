@@ -1,0 +1,637 @@
+import coms from "../coms";
+import type Hakojima from "../Hakojima";
+import {
+  addBaseExp,
+  encodeMonsterValue,
+  expToLevel,
+  HEX_RANGE_2,
+  HEX_RANGE_3,
+  inBounds,
+  isSeaKind,
+  monsterSpec,
+  stepHex,
+} from "../hex";
+import * as Island from "../Island";
+import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
+import settings from "../settings";
+import { parseWeather, WEATHER_FOG, WEATHER_HEAVY_RAIN } from "../weather";
+import type { TurnContext } from "./context";
+
+function isQhakoMissileId(kind: number): boolean {
+  return kind >= 50 && kind <= 59;
+}
+
+function findWarpReceiver(
+  lands: Island.Land[][],
+): { wx: number; wy: number } | null {
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      if (lands[x][y].kind === Island.lands.WarpR) {
+        return { wx: x, wy: y };
+      }
+    }
+  }
+  return null;
+}
+
+function findMonsterOnIsland(
+  lands: Island.Land[][],
+): { mx: number; my: number } | null {
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      if (
+        lands[x][y].kind === Island.lands.Monster ||
+        lands[x][y].kind === Island.lands.KInora
+      ) {
+        return { mx: x, my: y };
+      }
+    }
+  }
+  return null;
+}
+
+function hasAegisNearby(
+  lands: Island.Land[][],
+  tx: number,
+  ty: number,
+): boolean {
+  for (let i = 0; i < HEX_RANGE_2; i++) {
+    const { sx, sy } = stepHex(tx, ty, i);
+    if (!inBounds(sx, sy)) continue;
+    if (lands[sx][sy].kind === Island.lands.AegisShip) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function applyMissileImpact(
+  ctx: TurnContext,
+  attacker: Island.Island,
+  defender: Island.Island,
+  kind: number,
+  tx: number,
+  ty: number,
+  stealth: boolean,
+): "hit" | "intercepted" | "miss" {
+  const Commands = coms.coms;
+  const tLands = defender.lands;
+  if (!inBounds(tx, ty)) return "miss";
+
+  // 転移装置ワープ
+  if (tLands[tx][ty].kind === Island.lands.Warp) {
+    const dest = findWarpReceiver(tLands);
+    if (dest) {
+      tx = dest.wx;
+      ty = dest.wy;
+    }
+  }
+
+  // 防衛施設／海底防施／イージス艦迎撃（アルミ箔有効中は無効）
+  const allowIntercept =
+    defender.foilTurns <= 0 &&
+    kind !== Commands.missileSPP.id &&
+    kind !== Commands.missileNCM.id;
+  if (allowIntercept) {
+    let intercepted = false;
+    if (hasAegisNearby(tLands, tx, ty)) {
+      intercepted = true;
+    } else {
+      for (let i = 0; i < HEX_RANGE_2; i++) {
+        const { sx, sy } = stepHex(tx, ty, i);
+        if (!inBounds(sx, sy)) continue;
+        const cell = tLands[sx][sy];
+        if (cell.kind === Island.lands.Defence) {
+          // 防衛施設レベル降格 (SS=3 -> S=2 -> 通常=0、1はclassic自爆フラグのためスキップ)
+          if (cell.value > 2) {
+            cell.value--;
+          } else if (cell.value === 2) {
+            cell.value = 0;
+          }
+          intercepted = true;
+          break;
+        }
+        if (
+          cell.kind === Island.lands.Sea &&
+          cell.kind2 === Island.lands.Defence
+        ) {
+          intercepted = true;
+          break;
+        }
+      }
+    }
+    if (intercepted) {
+      return "intercepted";
+    }
+  }
+
+  const cell = tLands[tx][ty];
+
+  // トランプめくり
+  if (cell.kind === Island.lands.Trump) {
+    tLands[tx][ty] = { kind: Island.lands.Plains, value: 0 };
+    attacker.money = Math.min(settings.maxMoney, attacker.money + 200);
+    return "hit";
+  }
+
+  // 銀行強奪
+  if (cell.kind === Island.lands.Bank) {
+    const stolen = Math.min(defender.money, 500);
+    defender.money -= stolen;
+    attacker.money = Math.min(settings.maxMoney, attacker.money + stolen);
+    tLands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+    return "hit";
+  }
+
+  // 埋立弾・S埋立弾
+  if (kind === Commands.missileRM.id || kind === Commands.missileSRM.id) {
+    if (isSeaKind(cell.kind, true)) {
+      tLands[tx][ty] = {
+        kind: Island.lands.Waste,
+        value: 0,
+        nation: attacker.id,
+      };
+      return "hit";
+    }
+    return "miss";
+  }
+
+  // バイオミサイル
+  if (kind === Commands.bioMissile.id) {
+    if (!isSeaKind(cell.kind)) {
+      tLands[tx][ty] = {
+        kind: Island.lands.Osen,
+        value: 0,
+        nation: attacker.id,
+      };
+      return "hit";
+    }
+    return "miss";
+  }
+
+  // 核ミサイル（広域破壊＋汚染＋反核運動）
+  if (kind === Commands.missileNCM.id) {
+    for (let i = 0; i < HEX_RANGE_2; i++) {
+      const { sx, sy } = stepHex(tx, ty, i);
+      if (!inBounds(sx, sy)) continue;
+      if (!isSeaKind(tLands[sx][sy].kind)) {
+        tLands[sx][sy] = {
+          kind: i < 7 ? Island.lands.Osen : Island.lands.Waste,
+          value: 0,
+          nation: attacker.id,
+        };
+      }
+    }
+    attacker.evil += 50;
+    defender.antiNuke++;
+    return "hit";
+  }
+
+  // 破壊PP弾・SPP・その他弾頭
+  if (cell.kind === Island.lands.Monster || cell.kind === Island.lands.KInora) {
+    const spec = monsterSpec(cell.value);
+    const dmg = kind === Commands.missileSPP.id ? 3 : 1;
+    const nextHp = spec.hp - dmg;
+    if (nextHp <= 0) {
+      const isKinora = cell.kind === Island.lands.KInora;
+      tLands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+      let parsed = addMonsterPrize(parsePrize(attacker.prize), spec.kind);
+      if (isKinora) {
+        parsed = addMonsterPrize(parsed, 36);
+        parsed.flags |= 1 << 11; // bit 11: 究想いのら賞
+      }
+      attacker.prize = formatPrize(parsed);
+      if (!stealth) {
+        defender.money = Math.min(
+          settings.maxMoney,
+          defender.money + (settings.monsterValue[spec.kind] ?? 500),
+        );
+      }
+    } else {
+      tLands[tx][ty].value = encodeMonsterValue(spec.kind, nextHp);
+    }
+    return "hit";
+  }
+
+  if (
+    kind === Commands.missilePLD.id &&
+    !isSeaKind(cell.kind, true) &&
+    cell.kind !== Island.lands.Mountain
+  ) {
+    tLands[tx][ty] = {
+      kind: Island.lands.Sea,
+      value: 1,
+      nation: attacker.id,
+    };
+    return "hit";
+  }
+
+  if (!isSeaKind(cell.kind)) {
+    tLands[tx][ty] = {
+      kind: Island.lands.Waste,
+      value: 0,
+      nation: attacker.id,
+    };
+    return "hit";
+  }
+
+  // 艦船命中
+  if (cell.kind >= 101 && cell.kind <= 116) {
+    tLands[tx][ty] = {
+      kind: cell.kind2 ?? Island.lands.Sea,
+      value: cell.value2 ?? 0,
+    };
+    return "hit";
+  }
+
+  void ctx;
+  return "miss";
+}
+
+export function executeQhakoCombatCommand(
+  ctx: TurnContext,
+  island: Island.Island,
+  command: Island.Command,
+  cost: number,
+  rpx: number[],
+  rpy: number[],
+): number | null {
+  const Commands = coms.coms;
+  const { kind, target, x, y } = command;
+  const arg = command.arg;
+  const id = island.id;
+  const name = island.name;
+  const turn = ctx.turn;
+
+  if (kind === Commands.dummyOrder.id) {
+    return 0;
+  }
+
+  // 工作員派遣 (66): arg=0地震, arg=1アルミ箔, arg=2焼討ち
+  if (kind === Commands.spyAgent.id) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland) return 0;
+    island.money -= cost;
+    if (arg === 1) {
+      tIsland.foilTurns = Math.max(tIsland.foilTurns, 3);
+    } else if (arg === 2) {
+      for (let i = 0; i < 3; i++) {
+        const px = rpx[i];
+        const py = rpy[i];
+        if (
+          tIsland.lands[px][py].kind === Island.lands.Town ||
+          tIsland.lands[px][py].kind === Island.lands.Forest
+        ) {
+          tIsland.lands[px][py] = { kind: Island.lands.Waste, value: 0 };
+        }
+      }
+    } else {
+      if (inBounds(x, y) && !isSeaKind(tIsland.lands[x][y].kind)) {
+        tIsland.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      }
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "spyAgent",
+        island: name,
+        amount: arg,
+      },
+      id,
+      target,
+    );
+    return 1;
+  }
+
+  // 偵察 (67): 37hex看破（機密ログ）
+  if (kind === Commands.recon.id) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland) return 0;
+    island.money -= cost;
+    let baseCount = 0;
+    let trapCount = 0;
+    for (let i = 0; i < HEX_RANGE_3; i++) {
+      const { sx, sy } = stepHex(x, y, i);
+      if (!inBounds(sx, sy)) continue;
+      const cell = tIsland.lands[sx][sy];
+      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
+        baseCount++;
+      } else if (cell.kind === Island.lands.Deathtrap) {
+        trapCount++;
+      }
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.recon",
+        island: name,
+        target: tIsland.name,
+        point: [x, y],
+        bases: baseCount,
+        traps: trapCount,
+      },
+      id,
+      target,
+      "secret",
+    );
+    return 0;
+  }
+
+  // コロニー落し (65)
+  if (kind === Commands.colonyDrop.id) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland) return 0;
+    island.money -= cost;
+    for (let i = 0; i < HEX_RANGE_3; i++) {
+      const { sx, sy } = stepHex(x, y, i);
+      if (!inBounds(sx, sy)) continue;
+      if (i < 7) {
+        tIsland.lands[sx][sy] = {
+          kind: Island.lands.Sea,
+          value: i === 0 ? 0 : 1,
+        };
+      } else if (!isSeaKind(tIsland.lands[sx][sy].kind)) {
+        tIsland.lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+      }
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "colonyDrop",
+        island: name,
+        point: [x, y],
+      },
+      id,
+      target,
+    );
+    return 1;
+  }
+
+  // S怪獣派遣 (69) / 怪獣操作 (70, 71)
+  if (
+    kind === Commands.sendSMonster.id ||
+    kind === Commands.manipulateMonster.id ||
+    kind === Commands.manipulateMonsterST.id
+  ) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland) return 0;
+    island.money -= cost;
+    if (kind === Commands.sendSMonster.id) {
+      ctx.islandMemo[tIsland.id].monstersend += 2;
+    } else if (inBounds(x, y)) {
+      const cell = tIsland.lands[x][y];
+      if (cell.kind !== Island.lands.Monster) {
+        tIsland.lands[x][y] = {
+          kind: Island.lands.Monster,
+          value: encodeMonsterValue(1, 5),
+        };
+      }
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.sendMonster",
+        island: name,
+        target: tIsland.name,
+      },
+      id,
+      target,
+      kind === Commands.manipulateMonsterST.id ? "secret" : "public",
+    );
+    return 1;
+  }
+
+  if (!isQhakoMissileId(kind)) {
+    return null;
+  }
+
+  // 追加ミサイル10種
+  const tIsland = ctx.getIsland(target);
+  if (!tIsland) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.cancel.noTargetPeople",
+        island: name,
+        comId: kind,
+      },
+      id,
+    );
+    return 0;
+  }
+
+  let remaining = arg === 0 ? 10000 : arg;
+  let fired = 0;
+  let hits = 0;
+  let intercepted = 0;
+  let misses = 0;
+  const stealth =
+    kind === Commands.missileSRM.id || kind === Commands.missileGM.id;
+  const totalPoints = settings.islandSize * settings.islandSize;
+  const weather = parseWeather(island.weather);
+  const weatherMissChance =
+    kind === Commands.missileGM.id || kind === Commands.missileMGM.id
+      ? 0
+      : weather.today === WEATHER_HEAVY_RAIN
+        ? 25
+        : weather.today === WEATHER_FOG
+          ? 15
+          : 0;
+
+  let count = 0;
+  while (remaining > 0 && island.money >= cost && count < totalPoints) {
+    const bx = rpx[count];
+    const by = rpy[count];
+    const baseCell = island.lands[bx][by];
+    if (
+      baseCell.kind !== Island.lands.Base &&
+      baseCell.kind !== Island.lands.Sbase
+    ) {
+      count++;
+      continue;
+    }
+
+    let shots = expToLevel(baseCell);
+    while (shots > 0 && remaining > 0 && island.money >= cost) {
+      shots--;
+      remaining--;
+      fired++;
+      island.money -= cost;
+
+      if (weatherMissChance > 0 && ctx.random(100) < weatherMissChance) {
+        misses++;
+        continue;
+      }
+
+      let tx = x;
+      let ty = y;
+      if (kind === Commands.missileMGM.id) {
+        const mPos = findMonsterOnIsland(tIsland.lands);
+        if (mPos) {
+          tx = mPos.mx;
+          ty = mPos.my;
+        }
+      } else if (
+        kind !== Commands.missileSPP.id &&
+        kind !== Commands.missilePLD.id &&
+        kind !== Commands.missileGM.id &&
+        kind !== Commands.missileSRM.id
+      ) {
+        const dir = ctx.random(7);
+        const pt = stepHex(x, y, dir);
+        tx = pt.sx;
+        ty = pt.sy;
+      }
+
+      const targets: Array<{ sx: number; sy: number }> = [{ sx: tx, sy: ty }];
+      if (kind === Commands.missileDM.id) {
+        // 拡散弾: 追加2方向
+        targets.push(stepHex(tx, ty, 1), stepHex(tx, ty, 4));
+      } else if (kind === Commands.missileRNG.id) {
+        // リングミサイル: 周囲6ヘクス
+        for (let d = 1; d < 7; d++) {
+          targets.push(stepHex(tx, ty, d));
+        }
+      }
+
+      for (const pt of targets) {
+        const res = applyMissileImpact(
+          ctx,
+          island,
+          tIsland,
+          kind,
+          pt.sx,
+          pt.sy,
+          stealth,
+        );
+        if (res === "hit") {
+          hits++;
+          addBaseExp(island, bx, by, 1);
+        } else if (res === "intercepted") {
+          intercepted++;
+        } else {
+          misses++;
+        }
+      }
+    }
+    count++;
+  }
+
+  if (fired === 0) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "missile.noBase",
+        island: name,
+        comId: kind,
+      },
+      id,
+    );
+    return 0;
+  }
+
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "qhako.missileSummary",
+      island: stealth ? undefined : name,
+      target: tIsland.name,
+      comId: kind,
+      fired,
+      hits,
+      intercepted,
+      misses,
+    },
+    id,
+    target,
+    stealth ? "late" : "public",
+  );
+  void turn;
+  ctx.islandMemo[id].afMissile = 2;
+  return 0;
+}
+
+export function runAutoMonsterMissile(
+  ctx: TurnContext,
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+): void {
+  if ((island.orderFlags & 16) === 0) return;
+  const monsterPos = findMonsterOnIsland(island.lands);
+  if (!monsterPos) return;
+  const def = coms.coms.missileMGM;
+  if (island.money < def.cost) return;
+
+  executeQhakoCombatCommand(
+    ctx,
+    island,
+    {
+      kind: def.id,
+      target: island.id,
+      x: monsterPos.mx,
+      y: monsterPos.my,
+      arg: 1,
+    },
+    def.cost,
+    rpx,
+    rpy,
+  );
+}
+
+export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
+  if (settings.possessThreshold <= 0) return;
+  for (const defender of hako.islands) {
+    let totalLand = 0;
+    const ownerCounts = new Map<number, number>();
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = defender.lands[x][y];
+        if (!isSeaKind(cell.kind, true)) {
+          totalLand++;
+          if (cell.nation && cell.nation !== defender.id) {
+            ownerCounts.set(
+              cell.nation,
+              (ownerCounts.get(cell.nation) ?? 0) + 1,
+            );
+          }
+        }
+      }
+    }
+    if (totalLand <= 0) continue;
+    for (const [attackerId, count] of ownerCounts) {
+      const ratio = (count * 100) / totalLand;
+      if (ratio >= settings.possessThreshold) {
+        const attacker = hako.islands.find((i) => i.id === attackerId);
+        if (!attacker) continue;
+        const reward = Math.min(defender.money, 5000);
+        defender.money -= reward;
+        attacker.money = Math.min(settings.maxMoney, attacker.money + reward);
+        attacker.rankPoint += 50;
+        // 占有を解除
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            if (defender.lands[x][y].nation === attackerId) {
+              defender.lands[x][y].nation = 0;
+            }
+          }
+        }
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.possessVictory",
+            island: attacker.name,
+            target: defender.name,
+            ratio: Math.floor(ratio),
+            reward,
+          },
+          attacker.id,
+          defender.id,
+        );
+        break;
+      }
+    }
+  }
+}

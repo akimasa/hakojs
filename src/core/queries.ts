@@ -8,7 +8,8 @@ import type Hakojima from "./Hakojima";
 import { camouflageLands } from "./hex";
 import type * as Island from "./Island";
 import * as lib from "./lib";
-import settings from "./settings";
+import settings, { isQhakoRuleset } from "./settings";
+import { parseWeather, WEATHER_FOG } from "./weather";
 
 export function getIsland(
   hako: Hakojima,
@@ -53,12 +54,15 @@ export function formatPublicMoney(
 export function getCamouflagedIsland(
   hako: Hakojima,
   id: number,
+  options?: { viewerIslandId?: number },
 ): Island.CamouflagedIsland | undefined {
   const idx = hako.islands.findIndex((ele) => ele.id === id);
   if (idx < 0) {
     return undefined;
   }
   const island = hako.islands[idx];
+  const fog =
+    isQhakoRuleset() && parseWeather(island.weather).today === WEATHER_FOG;
   return {
     rank: idx + 1,
     name: island.name,
@@ -74,7 +78,10 @@ export function getCamouflagedIsland(
     factory: island.factory,
     mountain: island.mountain,
     score: island.score,
-    lands: camouflageLands(island.lands),
+    lands: camouflageLands(island.lands, {
+      viewerIslandId: options?.viewerIslandId,
+      fog,
+    }),
     bbs: island.bbs,
     ore: island.ore,
     oil: island.oil,
@@ -94,6 +101,7 @@ export function getCamouflagedIsland(
     hospital: island.hospital,
     windmill: island.windmill,
     school: island.school,
+    isBattleField: island.isBattleField,
   };
 }
 
@@ -132,6 +140,7 @@ export function getIslandsCamouflagedSummary(
     hospital: island.hospital,
     windmill: island.windmill,
     school: island.school,
+    isBattleField: island.isBattleField,
   }));
 }
 

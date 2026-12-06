@@ -19,10 +19,13 @@ import { processIslandDisastersAndPrizes } from "./disasters";
 import { applyQhakoIncome } from "./economy";
 import { processEachHex } from "./growth";
 import { mergeGiantFacilities } from "./merge";
+import { checkPossessVictory, runAutoMonsterMissile } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
 } from "./qhakoEvents";
+import { processQhakoMonsters } from "./qhakoMonsters";
+import { processQhakoShips } from "./qhakoShips";
 
 export interface TurnOptions {
   random?: (i: number) => number;
@@ -200,6 +203,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && island.predelete) {
         continue;
       }
+      if (qhakoMode) {
+        runAutoMonsterMissile(ctx, island, rpx, rpy);
+      }
       while (executeCommand(ctx, island, rpx, rpy) === 0) {
         // コマンドがターンを消費しない間は続けて実行する
       }
@@ -224,6 +230,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
       processEachHex(ctx, island, rpx, rpy);
       if (qhakoMode) {
+        processQhakoShips(ctx, island, rpx, rpy);
+        processQhakoMonsters(ctx, hako, island, rpx, rpy);
         mergeGiantFacilities(island);
       }
     }
@@ -235,6 +243,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         continue;
       }
       island.turnsu++;
+      if (qhakoMode && island.foilTurns > 0) {
+        island.foilTurns--;
+      }
       processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
       if (qhakoMode) {
         processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
@@ -273,6 +284,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     });
 
     if (qhakoMode) {
+      checkPossessVictory(ctx, hako);
       evaluateDepartmentPrizes(ctx, hako);
     }
 

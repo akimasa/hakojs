@@ -82,6 +82,9 @@ export class Island {
   public rankPoint: number; // 順位点
   public rocketLevel: number; // ロケット打上げ回数
   public disasterCount: number; // 災害被弾回数
+  public foilTurns: number; // アルミ箔効果残ターン
+  public antiNuke: number; // 反核運動カウント
+  public isBattleField: boolean; // Battle Field フラグ
 
   constructor() {
     this.name = "";
@@ -131,6 +134,9 @@ export class Island {
     this.rankPoint = 0;
     this.rocketLevel = 0;
     this.disasterCount = 0;
+    this.foilTurns = 0;
+    this.antiNuke = 0;
+    this.isBattleField = false;
   }
 }
 
@@ -169,6 +175,7 @@ export interface CamouflagedIsland {
   hospital?: number;
   windmill?: number;
   school?: number;
+  isBattleField?: boolean;
 }
 
 export interface IslandSummary {
@@ -203,4 +210,5 @@ export interface IslandSummary {
   hospital?: number;
   windmill?: number;
   school?: number;
+  isBattleField?: boolean;
 }

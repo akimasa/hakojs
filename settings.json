@@ -28,6 +28,8 @@
   "attackRestrictTurn": 0,
   "initialArea": 0,
   "initialBase": 1,
+  "possessThreshold": 0,
+  "unProtectionTurns": 0,
     "unitMoney": "億円",
     "unitFood": "00トン",
     "unitPop": "00人",

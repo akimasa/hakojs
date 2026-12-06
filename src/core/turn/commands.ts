@@ -4,7 +4,9 @@ import * as Island from "../Island";
 import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 import { executeMissileCommand } from "./missile";
+import { executeQhakoCombatCommand } from "./qhakoCombat";
 import { executeQhakoCommand } from "./qhakoCommands";
+import { executeShipCommand } from "./qhakoShips";
 
 // コマンドフェイズ
 export function executeCommand(
@@ -817,6 +819,42 @@ export function executeSingleCommand(
   }
 
   if (isQhakoRuleset()) {
+    // 発見後攻撃制限（追加ミサイル・特殊攻撃も含む）
+    if (
+      settings.attackRestrictTurn > 0 &&
+      target !== id &&
+      turn - island.startTurn <= settings.attackRestrictTurn &&
+      ((kind >= 50 && kind <= 59) || (kind >= 65 && kind <= 71))
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
+
+    const combatResult = executeQhakoCombatCommand(
+      ctx,
+      island,
+      command,
+      cost,
+      rpx,
+      rpy,
+    );
+    if (combatResult !== null) {
+      return combatResult;
+    }
+
+    const shipResult = executeShipCommand(ctx, island, command, cost);
+    if (shipResult !== null) {
+      return shipResult;
+    }
+
     const qhakoResult = executeQhakoCommand(ctx, island, command, cost);
     if (qhakoResult !== null) {
       return qhakoResult;

@@ -429,40 +429,122 @@ export function estimateIsland(island: Island.Island): void {
   island.school = school;
 }
 
+// 艦船情報エンコード/デコード (order * 10000 + hp * 1000 + ownerId)
+export function encodeShipValue(
+  order: number,
+  hp: number,
+  ownerId: number,
+): number {
+  return order * 10000 + hp * 1000 + ownerId;
+}
+
+export function shipSpec(lv: number): {
+  order: number;
+  hp: number;
+  ownerId: number;
+} {
+  const order = Math.floor(lv / 10000);
+  const rem = lv - order * 10000;
+  const hp = Math.floor(rem / 1000);
+  const ownerId = rem - hp * 1000;
+  return { order, hp, ownerId };
+}
+
+// 巨大怪獣（究想いのら等）エンコード/デコード
+export function encodeBigMonsterValue(
+  limit: number,
+  hp: number,
+  landKind: number,
+  pos: number,
+): number {
+  return limit * 10000 + hp * 100 + landKind * 10 + pos;
+}
+
+export function bigMonsterSpec(lv: number): {
+  limit: number;
+  hp: number;
+  landKind: number;
+  pos: number;
+} {
+  const limit = Math.floor(lv / 10000);
+  const d = lv - limit * 10000;
+  const hp = Math.floor(d / 100);
+  const d2 = d - hp * 100;
+  const landKind = Math.floor(d2 / 10);
+  const pos = d2 - landKind * 10;
+  return { limit, hp, landKind, pos };
+}
+
+export interface CamouflageOptions {
+  viewerIslandId?: number;
+  fog?: boolean;
+}
+
 // 観光者向け地形偽装
-export function camouflageLands(rawLands: Island.Land[][]): Island.Land[][] {
+export function camouflageLands(
+  rawLands: Island.Land[][],
+  options?: CamouflageOptions,
+): Island.Land[][] {
+  const viewerIslandId = options?.viewerIslandId ?? 0;
+  const fog = Boolean(options?.fog);
   const camouflagedLands: Island.Land[][] = [[]];
   for (let x = 0; x < settings.islandSize; x++) {
     camouflagedLands[x] = [];
     for (let y = 0; y < settings.islandSize; y++) {
-      camouflagedLands[x][y] = {
-        kind: rawLands[x][y].kind,
-        value: rawLands[x][y].value,
-        ...(rawLands[x][y].nation ? { nation: rawLands[x][y].nation } : {}),
+      const raw = rawLands[x][y];
+      const cell: Island.Land = {
+        kind: raw.kind,
+        value: raw.value,
+        ...(raw.nation ? { nation: raw.nation } : {}),
       };
-      if (
-        camouflagedLands[x][y].kind === Island.lands.Base ||
-        camouflagedLands[x][y].kind === Island.lands.Sbase
-      ) {
-        camouflagedLands[x][y].value = 0;
+
+      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
+        cell.value = 0;
       }
-      if (camouflagedLands[x][y].kind === Island.lands.Base) {
+      if (cell.kind === Island.lands.Base) {
         // 観光者の場合は森のふり
-        camouflagedLands[x][y].kind = Island.lands.Forest;
+        cell.kind = Island.lands.Forest;
       }
-      if (camouflagedLands[x][y].kind === Island.lands.Forest) {
+      if (cell.kind === Island.lands.Forest) {
         // 観光者の場合は木の本数隠す
-        camouflagedLands[x][y].value = 0;
+        cell.value = 0;
       }
-      if (camouflagedLands[x][y].kind === Island.lands.Sbase) {
+      if (
+        cell.kind === Island.lands.Sbase ||
+        cell.kind === Island.lands.Deathtrap
+      ) {
         // 観光者の場合は海のふり
-        camouflagedLands[x][y].kind = Island.lands.Sea;
+        cell.kind = Island.lands.Sea;
+        cell.value = 0;
       }
-      if (camouflagedLands[x][y].kind === Island.lands.Haribote) {
+      if (cell.kind === Island.lands.Haribote) {
         // 観光者の場合は防衛施設のふり
-        camouflagedLands[x][y].kind = Island.lands.Defence;
-        camouflagedLands[x][y].value = 0;
+        cell.kind = Island.lands.Defence;
+        cell.value = 0;
       }
+      if (cell.kind >= 101 && cell.kind <= 116) {
+        const spec = shipSpec(cell.value);
+        // 自島船なら透過識別（kind2/value2 をヒントに保持）、他島船は一部隠匿
+        if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
+          cell.kind2 = raw.kind2;
+          cell.value2 = raw.value2;
+        } else if (cell.kind === Island.lands.ProbeShip) {
+          cell.kind = Island.lands.Sea;
+          cell.value = 0;
+        }
+      }
+      if (
+        fog &&
+        !isSeaKind(cell.kind) &&
+        cell.kind !== Island.lands.Monster &&
+        cell.kind !== Island.lands.KInora
+      ) {
+        // 濃霧時は地上施設を平地に偽装（怪獣・究想いのら・海のみ視認可）
+        cell.kind = Island.lands.Plains;
+        cell.value = 0;
+      }
+
+      camouflagedLands[x][y] = cell;
     }
   }
   return camouflagedLands;

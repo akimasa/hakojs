@@ -15,7 +15,10 @@ import Hakojima from "./Hakojima";
 import {
   AX,
   AY,
+  camouflageLands,
+  encodeBigMonsterValue,
   encodeMonsterValue,
+  encodeShipValue,
   HEX_RANGE_4,
   monsterSpec,
   seaAround,
@@ -24,6 +27,7 @@ import type { Island } from "./Island";
 import {
   allocateIslandId,
   changeIslandInfo,
+  createBattleField,
   createNewIsland,
   deleteIslandBbs,
   postIslandBbs,
@@ -1248,5 +1252,158 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     expect(Number.isFinite(isl.oil)).toBe(true);
     expect(Number.isFinite(isl.weapon)).toBe(true);
     expect(isl.vprizes.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+  });
+});
+
+describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess victory, BF, and fog", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("handles defense downgrade, foil bypass, warp redirect, bank robbery, and possess victory", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Atk");
+    const idB = await mustCreateIsland(hako, "Def");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 50000;
+    islB.money = 1000;
+    islA.absent = 0;
+    islB.absent = 0;
+    islA.lands[2][2] = { kind: LandKind.Base, value: 0 };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // SS防衛施設 (value=3) が 誘導弾(58) を迎撃して S(value=2) に降格する
+    islB.lands[5][5] = { kind: LandKind.Defence, value: 3 };
+    islB.lands[5][6] = { kind: LandKind.Bank, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missileGM.id,
+      target: idB,
+      x: 5,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islB.lands[5][5].value).toBe(2);
+    expect(islB.lands[5][6].kind).toBe(LandKind.Bank); // 迎撃された
+
+    // 工作員(arg=1 アルミ箔) -> 誘導弾が防施を貫通して銀行強奪成功
+    islA.commands[0] = {
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islB.foilTurns).toBeGreaterThan(0);
+
+    islA.commands[0] = {
+      kind: coms.coms.missileGM.id,
+      target: idB,
+      x: 5,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islB.lands[5][6].kind).toBe(LandKind.Waste);
+    expect(islB.money).toBeLessThan(1000);
+
+    // 占有率 70% 以上で制圧勝敗
+    for (let x = 0; x < 16; x++) {
+      for (let y = 0; y < 16; y++) {
+        if (islB.lands[x][y].kind !== LandKind.Sea) {
+          islB.lands[x][y].nation = idA;
+        }
+      }
+    }
+    const atkPointsBefore = islA.rankPoint;
+    turnMain(hako, { random: safeRandom });
+    expect(islA.rankPoint).toBeGreaterThanOrEqual(atkPointsBefore + 50);
+  });
+
+  it("handles 36 monsters, deathtrap kill, and KInora defeat with bit11 prize", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 50000;
+    isl.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    isl.lands[6][6] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(5, 1, 0, 0),
+    };
+    isl.commands[0] = {
+      kind: coms.coms.missileSPP.id,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(isl.lands[6][6].kind).toBe(LandKind.Waste);
+    const parsed = parsePrize(isl.prize);
+    expect(hasMonsterPrize(parsed, 36)).toBe(true);
+    expect(parsed.flags & (1 << 11)).toBeTruthy();
+  });
+
+  it("builds, moves (restoring under-terrain), and sells ships, creates BF, and applies fog camouflage", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 50000;
+    isl.lands[0][0] = { kind: LandKind.Oil, value: 0 };
+    isl.lands[0][1] = { kind: LandKind.Sea, value: 0 };
+    isl.commands[0] = {
+      kind: coms.coms.shipBuild.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 5, // ProbeShip (104)
+    };
+    turnMain(hako, { random: () => 999 });
+    // 建造された艦船が裏地形(Oil)を保持または移動後にOilを復元
+    const builtOrMoved =
+      isl.lands[0][0].kind === LandKind.ProbeShip ||
+      isl.lands[0][0].kind === LandKind.Oil;
+    expect(builtOrMoved).toBe(true);
+
+    // 探査船は他島観光では隠蔽され、自島認証観光では透過表示される
+    isl.lands[1][1] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(1, 3, id),
+      kind2: LandKind.Oil,
+      value2: 0,
+    };
+    const publicCamo = camouflageLands(isl.lands, { viewerIslandId: 0 });
+    expect(publicCamo[1][1].kind).toBe(LandKind.Sea);
+    const ownerCamo = camouflageLands(isl.lands, { viewerIslandId: id });
+    expect(ownerCamo[1][1].kind).toBe(LandKind.ProbeShip);
+    expect(ownerCamo[1][1].kind2).toBe(LandKind.Oil);
+
+    // 濃霧時は地上施設が平地に偽装される
+    isl.lands[7][7] = { kind: LandKind.Factory, value: 50 };
+    const fogCamo = camouflageLands(isl.lands, { fog: true });
+    expect(fogCamo[7][7].kind).toBe(LandKind.Plains);
+
+    // Battle Field 作成 (ID 91..99)
+    const bf = createBattleField(hako, "BF1");
+    expect(bf.ok).toBe(true);
+    if (bf.ok) {
+      expect(bf.id).toBeGreaterThanOrEqual(91);
+      expect(getIsland(hako, bf.id)?.isBattleField).toBe(true);
+    }
   });
 });

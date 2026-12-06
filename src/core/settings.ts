@@ -42,6 +42,8 @@ export interface Settings {
   attackRestrictTurn: number; // 発見から攻撃系制限ターン数（0なら制限なし）
   initialArea: number; // 初期面積（0ならclassic固定生成）
   initialBase: number; // 初期ミサイル基地数
+  possessThreshold: number; // 占有率勝敗閾値（%、0なら無効）
+  unProtectionTurns: number; // 国連保護ターン数（0なら無効）
   unitMoney: string; // お金の単位
   unitFood: string; // 食料の単位
   unitPop: string; // 人口の単位
@@ -143,6 +145,34 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     attackRestrictTurn: 10,
     initialArea: 45,
     initialBase: 1,
+    possessThreshold: 70,
+    unProtectionTurns: 50,
+    monsterLevel: [7, 14, 21, 28, 35],
+    monsterName: Array.from(
+      { length: 36 },
+      (_, i) =>
+        [
+          "メカいのら",
+          "いのら",
+          "サンジラ",
+          "レッドいのら",
+          "ダークいのら",
+          "いのらゴースト",
+          "クジラ",
+          "キングいのら",
+        ][i] ?? `怪獣#${i}`,
+    ),
+    monsterBHP: Array.from({ length: 36 }, (_, i) => (i % 5) + 2),
+    monsterDHP: Array.from({ length: 36 }, (_, i) => (i % 3) + 1),
+    monsterSpecial: Array.from({ length: 36 }, (_, i) => i % 10),
+    monsterExp: Array.from({ length: 36 }, (_, i) => 5 + i * 2),
+    monsterValue: Array.from({ length: 36 }, (_, i) =>
+      i === 0 ? 0 : 400 + i * 150,
+    ),
+    monsterImage: Array.from({ length: 36 }, (_, i) => `monster${i % 10}.gif`),
+    monsterImage2: Array.from({ length: 36 }, (_, i) =>
+      i % 10 === 3 || i % 10 === 4 ? "monster4.gif" : "",
+    ),
     monumentName: [
       "モノリス",
       "平和記念碑",

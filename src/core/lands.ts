@@ -52,6 +52,22 @@ export enum lands {
   Breakwater = 49, // 防波堤
   SMonument = 50, // 海底記念碑
   Hospital = 51, // 病院
+
+  // 艦船14実体種
+  Pirate = 101, // 海賊船
+  MonsShip = 102, // 海獣掃討艇
+  AegisShip = 103, // イージス艦
+  ProbeShip = 104, // 海底探査船
+  GhostShip = 107, // 幽霊船
+  TreasureS = 108, // 宝船
+  FishSShip = 109, // 小型漁船
+  FishMShip = 110, // 中型漁船
+  FishLShip = 111, // 大型漁船
+  WingDragon = 112, // 翼竜
+  IceFloe = 113, // 流氷
+  CoupleRock = 114, // 夫婦岩
+  Titanic = 115, // 豪華客船
+  BalloonS = 116, // 海風船
 }
 
 /**

@@ -169,6 +169,45 @@ export async function createNewIsland(
   return { ok: true, id: island.id };
 }
 
+// Battle Field (ID 91..99) 作成
+export function createBattleField(
+  hako: Hakojima,
+  name: string,
+  random: (i: number) => number = defaultRandom,
+): CreateIslandResult {
+  const allocatedId = allocateIslandId(hako, true);
+  if (allocatedId === null) {
+    return { ok: false, ...actionErr("ISLAND_FULL") };
+  }
+  const island = new Island.Island();
+  island.lands = makeNewLand(random);
+  island.name = name;
+  island.id = allocatedId;
+  island.score = 0;
+  island.prize = "0,0,";
+  island.absent = 0;
+  island.comment = "(Battle Field)";
+  island.password = "";
+  island.money = settings.initialMoney;
+  island.food = settings.initialFood;
+  island.startTurn = hako.islandTurn;
+  island.evil = 200;
+  island.isBattleField = true;
+  island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
+  for (let i = 0; i < settings.commandMax; i++) {
+    island.commands[i] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+  }
+  hako.islands.push(island);
+  estimateIsland(island);
+  return { ok: true, id: island.id };
+}
+
 // コメント更新
 export async function updateIslandComment(
   hako: Hakojima,
