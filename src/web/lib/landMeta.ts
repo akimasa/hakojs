@@ -237,6 +237,16 @@ export function getLandMeta(
     };
   }
 
+  if (kind >= 101 && kind <= 116) {
+    const numStr = String(kind - 100).padStart(2, "0");
+    return {
+      image: `/img/ship${numStr}.gif`,
+      alt: locale.lands.name(kind, value),
+      symbol,
+      tileClass: "bg-[#226699] text-[#ffffff] border-[#114477]",
+    };
+  }
+
   return {
     image: "/img/land0.gif",
     alt: String(kind),

@@ -54,10 +54,16 @@ export function getCommandCategory(
   if (
     (cmdId >= 11 && cmdId <= 30) ||
     (cmdId >= 36 && cmdId <= 40) ||
-    (cmdId >= 47 && cmdId <= 49)
+    (cmdId >= 47 && cmdId <= 49) ||
+    cmdId === 80
   )
     return "build";
-  if (cmdId >= 31 && cmdId <= 35) return "attack";
+  if (
+    (cmdId >= 31 && cmdId <= 35) ||
+    (cmdId >= 50 && cmdId <= 59) ||
+    (cmdId >= 65 && cmdId <= 71)
+  )
+    return "attack";
   if (cmdId >= 61 && cmdId <= 63) return "auto";
   return "manage";
 }

@@ -47,7 +47,8 @@ describe("commandEditor", () => {
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
     ]);
     expect(filterCommandsByCategory(all, "attack").map((c) => c.id)).toEqual([
-      31, 32, 33, 34, 35,
+      31, 32, 33, 34, 35, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 65, 66, 67,
+      68, 69, 70, 71,
     ]);
     expect(filterCommandsByCategory(all, "auto").map((c) => c.id)).toEqual([
       61, 62, 63,

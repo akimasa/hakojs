@@ -21,6 +21,7 @@ export function IslandPage() {
   const [settings, setSettings] = useState<SummarySettings | null>(null);
   const [islandNames, setIslandNames] = useState<IslandNameItem[]>([]);
   const [jumpTargetId, setJumpTargetId] = useState<string>(id ?? "");
+  const [authVisit, setAuthVisit] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,9 +32,21 @@ export function IslandPage() {
 
     async function load() {
       try {
+        const storedViewerId = Number.parseInt(
+          localStorage.getItem("islandid") ?? "",
+          10,
+        );
+        const storedPw = localStorage.getItem("password") ?? "";
+        const useAuthVisit =
+          authVisit && !Number.isNaN(storedViewerId) && storedPw.length > 0;
         const [loadedSettings, islandRes, namesRes] = await Promise.all([
           ensureSettings(),
-          apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
+          useAuthVisit
+            ? apiClient.api.island[":id"].visit.$post({
+                param: { id: id ?? "" },
+                json: { viewerIslandId: storedViewerId, password: storedPw },
+              })
+            : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
           apiClient.api.islands.names.$get(),
         ]);
         if (!islandRes.ok) {
@@ -65,6 +78,7 @@ export function IslandPage() {
       cancelled = true;
     };
   }, [
+    authVisit,
     id,
     locale.ui.islandPage.loadFailed,
     locale.ui.islandPage.notFound,
@@ -110,7 +124,15 @@ export function IslandPage() {
           </label>{" "}
           <button type="submit" disabled={!jumpTargetId || jumpTargetId === id}>
             {locale.ui.islandPage.jumpToIslandButton}
-          </button>
+          </button>{" "}
+          <label className="ml-2 text-sm">
+            <input
+              type="checkbox"
+              checked={authVisit}
+              onChange={(e) => setAuthVisit(e.target.checked)}
+            />{" "}
+            {locale.ui.islandPage.authVisitToggle}
+          </label>
         </form>
       )}
       <div className="mb-2 flex justify-center">
