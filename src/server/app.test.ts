@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../core/coms";
 import Hakojima from "../core/Hakojima";
 import { encodeShipValue } from "../core/hex";
@@ -45,6 +45,10 @@ describe("Hono API routes", () => {
     const app = createApp(hako, repo);
     return { app, hako, repo };
   }
+
+  beforeEach(() => {
+    applyRuleset("classic");
+  });
 
   afterEach(() => {
     resetSettingsToDefaults();

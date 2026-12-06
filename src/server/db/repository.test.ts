@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../core/coms";
 import Hakojima from "../../core/Hakojima";
 import { lands as LandKind } from "../../core/Island";
@@ -24,6 +24,10 @@ describe("GameRepository (SQLite with lands_json)", () => {
     repos.push(repo);
     return repo;
   }
+
+  beforeEach(() => {
+    applyRuleset("classic");
+  });
 
   afterEach(() => {
     resetSettingsToDefaults();

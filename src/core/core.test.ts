@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   formatHistoryText,
   formatLogText,
@@ -117,8 +117,13 @@ async function mustCreateIsland(
 }
 
 describe("Hakojima core", () => {
+  beforeEach(() => {
+    applyRuleset("classic");
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
+    resetSettingsToDefaults();
   });
 
   it("validates and creates islands via createNewIsland (1 base, $ rejected, discovery history)", async () => {
@@ -642,8 +647,8 @@ describe("Hakojima core", () => {
     expect(chRes).toEqual({ ok: true });
     const isl = mustGetIsland(hako, id);
     expect(isl.name).toBe("Meta2");
-    expect(isl.money).toBe(9999);
-    expect(isl.food).toBe(9999);
+    expect(isl.money).toBe(settings.maxMoney);
+    expect(isl.food).toBe(settings.maxFood);
     await expect(authIsland(hako, id, "pw2")).resolves.toBeUndefined();
 
     const b1 = await postIslandBbs(hako, id, {
@@ -755,8 +760,11 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
 
   it("uses secure defaults for debug, monumentImage, and ruleset", () => {
     expect(settings.debug).toBe(0);
-    expect(settings.ruleset).toBe("classic");
-    expect(settings.monumentImage).toEqual([
+    expect(settings.ruleset).toBe("qhako");
+    expect(settings.islandSize).toBe(16);
+    expect(settings.commandMax).toBe(30);
+    expect(settings.monumentImage.length).toBe(19);
+    expect(settings.monumentImage.slice(0, 3)).toEqual([
       "monument0.gif",
       "monument1.gif",
       "monument2.gif",
@@ -767,19 +775,29 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
   });
 
   it("switches ruleset presets cleanly and resets to defaults", () => {
-    expect(getRuleset()).toBe("classic");
-    expect(isQhakoRuleset()).toBe(false);
-
-    applyRuleset("qhako");
     expect(getRuleset()).toBe("qhako");
     expect(isQhakoRuleset()).toBe(true);
+    expect(settings.islandSize).toBe(16);
+    expect(settings.commandMax).toBe(30);
 
-    applySettingsOverrides({ ruleset: "classic", debug: 1 });
+    applyRuleset("classic");
     expect(getRuleset()).toBe("classic");
+    expect(isQhakoRuleset()).toBe(false);
+    expect(settings.islandSize).toBe(12);
+    expect(settings.commandMax).toBe(20);
+    expect(settings.monumentImage).toEqual([
+      "monument0.gif",
+      "monument1.gif",
+      "monument2.gif",
+    ]);
+
+    applySettingsOverrides({ ruleset: "qhako", debug: 1 });
+    expect(getRuleset()).toBe("qhako");
     expect(settings.debug).toBe(1);
+    expect(settings.islandSize).toBe(16);
 
     resetSettingsToDefaults();
-    expect(getRuleset()).toBe("classic");
+    expect(getRuleset()).toBe("qhako");
     expect(settings.debug).toBe(0);
   });
 
@@ -819,8 +837,8 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
       password2: "",
     });
     expect(changeRes).toEqual({ ok: true });
-    expect(isl.money).toBe(9999);
-    expect(isl.food).toBe(9999);
+    expect(isl.money).toBe(settings.maxMoney);
+    expect(isl.food).toBe(settings.maxFood);
   });
 });
 

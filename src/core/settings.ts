@@ -147,7 +147,53 @@ export interface Settings {
 }
 
 export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
-  classic: {},
+  classic: {
+    commandMax: 20,
+    islandSize: 12,
+    maxExpPoint: 200,
+    baseLevelUp: [20, 60, 120, 200],
+    sBaseLevelUp: [50, 200],
+    maxMoney: 9999,
+    maxFood: 9999,
+    maxOre: 99999,
+    maxOil: 99999,
+    maxWeapon: 99999,
+    aidMinPop: 0,
+    attackRestrictTurn: 0,
+    initialArea: 0,
+    initialBase: 1,
+    possessThreshold: 0,
+    unProtectionTurns: 0,
+    monsterLevel: [2, 5, 7],
+    monsterName: [
+      "メカいのら",
+      "いのら",
+      "サンジラ",
+      "レッドいのら",
+      "ダークいのら",
+      "いのらゴースト",
+      "クジラ",
+      "キングいのら",
+    ],
+    monsterBHP: [2, 1, 1, 3, 2, 1, 4, 5],
+    monsterDHP: [0, 2, 2, 2, 2, 0, 2, 2],
+    monsterSpecial: [0, 0, 3, 0, 1, 2, 4, 0],
+    monsterExp: [5, 5, 7, 12, 15, 10, 20, 30],
+    monsterValue: [0, 400, 500, 1000, 800, 300, 1500, 2000],
+    monsterImage: [
+      "monster7.gif",
+      "monster0.gif",
+      "monster5.gif",
+      "monster1.gif",
+      "monster2.gif",
+      "monster8.gif",
+      "monster6.gif",
+      "monster3.gif",
+    ],
+    monsterImage2: ["", "", "monster4.gif", "", "", "", "monster4.gif", ""],
+    monumentName: ["モノリス", "平和記念碑", "戦いの碑"],
+    monumentImage: ["monument0.gif", "monument1.gif", "monument2.gif"],
+  },
   qhako: {
     commandMax: 30,
     islandSize: 16,
@@ -236,7 +282,15 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
   },
 };
 
-const defaultSettings: Settings = structuredClone(rawSettings) as Settings;
+const rawPartial = rawSettings as Partial<Settings>;
+const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
+  ? rawPartial.ruleset
+  : "classic";
+const defaultSettings: Settings = {
+  ...structuredClone(RULESET_PRESETS[initialRuleset]),
+  ...structuredClone(rawPartial),
+  ruleset: initialRuleset,
+} as Settings;
 const settings: Settings = structuredClone(defaultSettings);
 
 export function isValidRuleset(value: unknown): value is Ruleset {
