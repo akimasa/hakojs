@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { Link, useNavigate } from "react-router";
-import { parsePrize } from "../../core/prize";
+import { hasMonsterPrize, parsePrize } from "../../core/prize";
 import type { LocaleBundle } from "../../i18n";
 import { LogList, renderHistoryEntry } from "../components/LogList";
 import { useI18n } from "../i18n/I18nContext";
@@ -326,7 +326,7 @@ export function HomePage() {
             const monsterIcons: number[] = [];
             let monsterTitle = "";
             summary.settings.monsterName.forEach((mName, mIdx) => {
-              if (parsedPrize.monsters & (1 << mIdx)) {
+              if (hasMonsterPrize(parsedPrize, mIdx)) {
                 const localizedName = locale.monsters[mIdx] ?? mName;
                 monsterTitle += `[${localizedName}] `;
                 monsterIcons.push(mIdx);

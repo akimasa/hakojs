@@ -74,7 +74,12 @@ export function IslandMap({
     return <div>{locale.ui.map.loading}</div>;
   }
 
-  const xbarSrc = "/img/xbar.gif";
+  const xbarSrc =
+    size === 16
+      ? "/img/xbar15.gif"
+      : size === 14
+        ? "/img/xbar13.gif"
+        : "/img/xbar.gif";
 
   return (
     <div className="island-map select-none">

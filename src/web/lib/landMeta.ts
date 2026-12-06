@@ -186,8 +186,9 @@ export function getLandMeta(
 
   if (kind === Lands.Monster) {
     // 怪獣
-    const monsterKind = Math.floor(value / 10);
-    const hp = value - monsterKind * 10;
+    const stride = settings.ruleset === "qhako" ? 100 : 10;
+    const monsterKind = Math.floor(value / stride);
+    const hp = value - monsterKind * stride;
     const special = settings.monsterSpecial[monsterKind];
     let imgFile = settings.monsterImage[monsterKind] ?? "monster0.gif";
     // 硬化中?
