@@ -8,7 +8,12 @@ import { getIsland } from "../../core/queries";
 import { turnMain } from "../../core/turn/engine";
 import { formatHistoryText, getLocale } from "../../i18n";
 import { NodeSqliteDriver, openNodeRepository } from "./node-driver";
-import { GameRepository } from "./repository";
+import {
+  DEFAULT_MIGRATIONS,
+  GameRepository,
+  type Migration,
+} from "./repository";
+import { CURRENT_SCHEMA_VERSION } from "./schema";
 
 describe("GameRepository (SQLite with lands_json)", () => {
   const repos: GameRepository[] = [];
@@ -251,5 +256,129 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(repo.deleteBackup(1)).toBe(true);
     expect(repo.listBackups()).toHaveLength(1);
     expect(repo.restoreBackup(99, target)).toBe(false);
+  });
+
+  it("tracks schema_version, runs incremental migrations atomically, and stays forward-compatible", () => {
+    const repo = openMemoryRepo();
+    expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
+    expect(repo.listAppliedMigrations().map((m) => m.version)).toEqual([1, 2]);
+
+    // Idempotent re-run
+    repo.initSchema();
+    expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
+
+    // Incremental v3 migration
+    const customMigrations: Migration[] = [
+      ...DEFAULT_MIGRATIONS,
+      {
+        version: 3,
+        name: "add_test_meta_table",
+        up: (driver) => {
+          driver.exec(
+            "CREATE TABLE IF NOT EXISTS test_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);",
+          );
+          driver.run("INSERT INTO test_meta (k, v) VALUES (?, ?)", "ok", "1");
+        },
+      },
+    ];
+    repo.runMigrations(customMigrations);
+    expect(repo.getSchemaVersion()).toBe(3);
+    expect(
+      repo.driver.get<{ v: string }>(
+        "SELECT v FROM test_meta WHERE k = ?",
+        "ok",
+      )?.v,
+    ).toBe("1");
+
+    // Failed v4 migration rolls back both DDL/DML and schema_version insert
+    const failingMigrations: Migration[] = [
+      ...customMigrations,
+      {
+        version: 4,
+        name: "failing_migration",
+        up: (driver) => {
+          driver.run("INSERT INTO test_meta (k, v) VALUES (?, ?)", "bad", "1");
+          throw new Error("simulated migration failure");
+        },
+      },
+    ];
+    expect(() => repo.runMigrations(failingMigrations)).toThrow(
+      "simulated migration failure",
+    );
+    expect(repo.getSchemaVersion()).toBe(3);
+    expect(
+      repo.driver.get<{ v: string }>(
+        "SELECT v FROM test_meta WHERE k = ?",
+        "bad",
+      ),
+    ).toBeUndefined();
+
+    // Forward-compatible: newer DB version than known migrations does not fail
+    repo.driver.run(
+      "INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)",
+      99,
+      "future_version",
+      Date.now(),
+    );
+    expect(() => repo.initSchema()).not.toThrow();
+    expect(repo.getSchemaVersion()).toBe(99);
+  });
+
+  it("runs migrations and round-trips state through a generic SyncSqlDriver implementation", async () => {
+    const db = new DatabaseSync(":memory:");
+    const customDriver = {
+      exec(sql: string) {
+        db.exec(sql);
+      },
+      get<T extends Record<string, unknown>>(
+        sql: string,
+        ...params: unknown[]
+      ) {
+        return db.prepare(sql).get(...(params as [])) as T | undefined;
+      },
+      all<T extends Record<string, unknown>>(
+        sql: string,
+        ...params: unknown[]
+      ) {
+        return db.prepare(sql).all(...(params as [])) as unknown as T[];
+      },
+      run(sql: string, ...params: unknown[]) {
+        const res = db.prepare(sql).run(...(params as []));
+        return { changes: Number(res.changes) };
+      },
+      transaction<T>(fn: () => T): T {
+        db.exec("BEGIN IMMEDIATE;");
+        try {
+          const result = fn();
+          db.exec("COMMIT;");
+          return result;
+        } catch (err) {
+          db.exec("ROLLBACK;");
+          throw err;
+        }
+      },
+      close() {
+        db.close();
+      },
+    };
+
+    const repo = new GameRepository(customDriver);
+    repos.push(repo);
+
+    repo.initSchema();
+    expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
+
+    const hako = new Hakojima();
+    await createNewIsland(hako, {
+      name: "CustomDriverIsland",
+      password: "pw",
+      password2: "pw",
+    });
+    repo.saveAll(hako);
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    expect(restored.islands).toHaveLength(1);
+    expect(restored.islands[0]?.name).toBe("CustomDriverIsland");
   });
 });

@@ -9,7 +9,7 @@ import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
 import { loadSnapshot, serializeSnapshot } from "../../core/snapshot";
 import type { SyncSqlDriver } from "./driver";
-import { SCHEMA_STATEMENTS } from "./schema";
+import { SCHEMA_STATEMENTS, SCHEMA_VERSION_TABLE_SQL } from "./schema";
 
 type GameStateRow = {
   id: number;
@@ -83,6 +83,95 @@ export interface BackupMeta {
   createdAt: number;
 }
 
+export interface Migration {
+  version: number;
+  name: string;
+  up: (driver: SyncSqlDriver) => void;
+}
+
+export interface AppliedMigration {
+  version: number;
+  name: string;
+  appliedAt: number;
+}
+
+function migrateLegacyIslandLandsWithDriver(driver: SyncSqlDriver): void {
+  const islandRows = driver.all<{ id: number }>("SELECT id FROM islands");
+  const landRows = driver.all<LegacyLandRow>(
+    "SELECT island_id, x, y, kind, value FROM island_lands ORDER BY island_id, x, y",
+  );
+
+  const grids = new Map<number, Land[][]>();
+  for (const row of islandRows) {
+    grids.set(row.id, createEmptyGrid());
+  }
+  for (const row of landRows) {
+    const grid = grids.get(row.island_id);
+    if (
+      grid &&
+      row.x >= 0 &&
+      row.x < settings.islandSize &&
+      row.y >= 0 &&
+      row.y < settings.islandSize
+    ) {
+      grid[row.x][row.y] = {
+        kind: row.kind as LandKind,
+        value: row.value,
+      };
+    }
+  }
+
+  for (const [islandId, grid] of grids) {
+    driver.run(
+      "UPDATE islands SET lands_json = ? WHERE id = ?",
+      serializeLands(grid),
+      islandId,
+    );
+  }
+
+  driver.exec("DROP TABLE island_lands;");
+}
+
+export const DEFAULT_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: "initial_schema",
+    up: (driver) => {
+      for (const stmt of SCHEMA_STATEMENTS) {
+        driver.exec(stmt);
+      }
+    },
+  },
+  {
+    version: 2,
+    name: "legacy_logs_target_id_and_lands_json",
+    up: (driver) => {
+      const logCols = driver.all<{ name: string }>("PRAGMA table_info(logs)");
+      if (!logCols.some((col) => col.name === "target_id")) {
+        driver.exec(
+          "ALTER TABLE logs ADD COLUMN target_id INTEGER NOT NULL DEFAULT 0;",
+        );
+      }
+
+      const islandCols = driver.all<{ name: string }>(
+        "PRAGMA table_info(islands)",
+      );
+      if (!islandCols.some((col) => col.name === "lands_json")) {
+        driver.exec(
+          "ALTER TABLE islands ADD COLUMN lands_json TEXT NOT NULL DEFAULT '[]';",
+        );
+      }
+
+      const legacyLandsTable = driver.get<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'island_lands'",
+      );
+      if (legacyLandsTable) {
+        migrateLegacyIslandLandsWithDriver(driver);
+      }
+    },
+  },
+];
+
 function createEmptyGrid(): Land[][] {
   const grid: Land[][] = [];
   for (let x = 0; x < settings.islandSize; x++) {
@@ -143,75 +232,49 @@ export class GameRepository {
   }
 
   public initSchema(): void {
-    for (const stmt of SCHEMA_STATEMENTS) {
-      this.driver.exec(stmt);
-    }
+    this.runMigrations(DEFAULT_MIGRATIONS);
+  }
 
-    const logCols = this.driver.all<{ name: string }>(
-      "PRAGMA table_info(logs)",
-    );
-    if (!logCols.some((col) => col.name === "target_id")) {
-      this.driver.exec(
-        "ALTER TABLE logs ADD COLUMN target_id INTEGER NOT NULL DEFAULT 0;",
-      );
-    }
+  public runMigrations(migrations: readonly Migration[]): void {
+    this.driver.exec(SCHEMA_VERSION_TABLE_SQL);
+    const currentVersion = this.getSchemaVersion();
+    const pending = [...migrations]
+      .filter((m) => m.version > currentVersion)
+      .sort((a, b) => a.version - b.version);
 
-    const islandCols = this.driver.all<{ name: string }>(
-      "PRAGMA table_info(islands)",
-    );
-    if (!islandCols.some((col) => col.name === "lands_json")) {
-      this.driver.exec(
-        "ALTER TABLE islands ADD COLUMN lands_json TEXT NOT NULL DEFAULT '[]';",
-      );
-    }
-
-    const legacyLandsTable = this.driver.get<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'island_lands'",
-    );
-    if (legacyLandsTable) {
-      this.migrateLegacyIslandLands();
+    for (const migration of pending) {
+      this.driver.transaction(() => {
+        migration.up(this.driver);
+        this.driver.run(
+          "INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)",
+          migration.version,
+          migration.name,
+          Date.now(),
+        );
+      });
     }
   }
 
-  private migrateLegacyIslandLands(): void {
-    this.driver.transaction(() => {
-      const islandRows = this.driver.all<{ id: number }>(
-        "SELECT id FROM islands",
-      );
-      const landRows = this.driver.all<LegacyLandRow>(
-        "SELECT island_id, x, y, kind, value FROM island_lands ORDER BY island_id, x, y",
-      );
+  public getSchemaVersion(): number {
+    const row = this.driver.get<{ version: number | null }>(
+      "SELECT MAX(version) AS version FROM schema_version",
+    );
+    return row?.version ?? 0;
+  }
 
-      const grids = new Map<number, Land[][]>();
-      for (const row of islandRows) {
-        grids.set(row.id, createEmptyGrid());
-      }
-      for (const row of landRows) {
-        const grid = grids.get(row.island_id);
-        if (
-          grid &&
-          row.x >= 0 &&
-          row.x < settings.islandSize &&
-          row.y >= 0 &&
-          row.y < settings.islandSize
-        ) {
-          grid[row.x][row.y] = {
-            kind: row.kind as LandKind,
-            value: row.value,
-          };
-        }
-      }
-
-      for (const [islandId, grid] of grids) {
-        this.driver.run(
-          "UPDATE islands SET lands_json = ? WHERE id = ?",
-          serializeLands(grid),
-          islandId,
-        );
-      }
-
-      this.driver.exec("DROP TABLE island_lands;");
-    });
+  public listAppliedMigrations(): AppliedMigration[] {
+    const rows = this.driver.all<{
+      version: number;
+      name: string;
+      applied_at: number;
+    }>(
+      "SELECT version, name, applied_at FROM schema_version ORDER BY version ASC",
+    );
+    return rows.map((row) => ({
+      version: row.version,
+      name: row.name,
+      appliedAt: row.applied_at,
+    }));
   }
 
   public hasState(): boolean {
