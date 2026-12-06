@@ -1163,9 +1163,11 @@ export function LoginPage() {
             settings={settings}
             turn={turn}
             selectedPoint={{ x, y }}
+            selectedPoint2={lockCoord2 ? { x: tx, y: ty } : undefined}
             commands={islandData.commands}
             commandsMap={commandsMap}
             showBottomNavi={false}
+            showFloatingNavi={true}
             onHoverCell={(info) => {
               if (info) {
                 setHoveredStatus(info);

@@ -9,6 +9,8 @@ export interface LandMeta {
   tileClass: string;
 }
 
+const DEFENCE_SUFFIXES = ["", " S", " SS", " ST", " SST", " 霧", " S霧"];
+
 export function getLandMeta(
   data: LandCell,
   settings: SummarySettings,
@@ -23,7 +25,7 @@ export function getLandMeta(
       // 養殖場
       return {
         image: "/img/land0.gif",
-        alt: locale.lands.name(kind, value),
+        alt: `${locale.lands.name(kind, value)} (${value})`,
         symbol,
         tileClass: "bg-[#2288aa] text-[#ffffff] border-[#116688]",
       };
@@ -47,6 +49,15 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Waste) {
+    if (value >= 10) {
+      // 温泉
+      return {
+        image: "/img/land1.gif",
+        alt: `${locale.lands.name(kind, value)} (Lv${value - 9})`,
+        symbol,
+        tileClass: "bg-[#eeaa77] text-[#552200] border-[#cc8855]",
+      };
+    }
     // 荒地（value === 1 は着弾点）
     return {
       image: value === 1 ? "/img/land13.gif" : "/img/land1.gif",
@@ -57,7 +68,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Plains) {
-    // 平地
     return {
       image: "/img/land2.gif",
       alt: locale.lands.name(kind, value),
@@ -67,7 +77,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Forest) {
-    // 森
     return {
       image: "/img/land6.gif",
       alt: locale.format.forestAlt(value),
@@ -77,7 +86,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Town) {
-    // 町系（村 / 町 / 都市）
     let image = "/img/land3.gif";
     if (value >= 100) {
       image = "/img/land5.gif";
@@ -94,7 +102,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Base) {
-    // ミサイル基地
     const level = expToLevel(
       Lands.Base,
       value,
@@ -110,7 +117,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Mountain) {
-    // 山（採掘場あり / なし）
     if (value > 0) {
       return {
         image: "/img/land15.gif",
@@ -128,7 +134,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Farm) {
-    // 農場
     return {
       image: "/img/land7.gif",
       alt: locale.format.facilityAlt(locale.lands.name(kind, value), value),
@@ -138,7 +143,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Factory) {
-    // 工場
     return {
       image: "/img/land8.gif",
       alt: locale.format.facilityAlt(locale.lands.name(kind, value), value),
@@ -148,7 +152,6 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Sbase) {
-    // 海底基地
     const level = expToLevel(
       Lands.Sbase,
       value,
@@ -164,27 +167,42 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Defence || kind === Lands.Haribote) {
-    // 防衛施設 / ハリボテ
+    const suffix =
+      kind === Lands.Defence && settings.ruleset === "qhako"
+        ? (DEFENCE_SUFFIXES[value] ?? "")
+        : "";
     return {
       image: "/img/land10.gif",
-      alt: locale.lands.name(kind, value),
+      alt: `${locale.lands.name(kind, value)}${suffix}`,
       symbol,
-      tileClass: "bg-[#66bb99] text-[#003322] border-[#449977]",
+      tileClass:
+        value >= 5 && kind === Lands.Defence
+          ? "bg-[#77aaaa] text-[#ffffff] border-[#558888]"
+          : "bg-[#66bb99] text-[#003322] border-[#449977]",
     };
   }
 
   if (kind === Lands.Oil) {
-    // 海底油田
+    const isSubFacility = value >= 5;
+    const tileClass =
+      value >= 35
+        ? "bg-[#3377bb] text-[#ffffcc] border-[#115599]"
+        : value >= 10
+          ? "bg-[#339977] text-[#ffffff] border-[#117755]"
+          : value === 5 || value === 6 || value === 7
+            ? "bg-[#556688] text-[#ffffff] border-[#334466]"
+            : "bg-[#444466] text-[#ffcc44] border-[#222244]";
     return {
       image: "/img/land16.gif",
-      alt: locale.lands.name(kind, value),
+      alt: isSubFacility
+        ? `${locale.lands.name(kind, value)} (${value})`
+        : locale.lands.name(kind, value),
       symbol,
-      tileClass: "bg-[#444466] text-[#ffcc44] border-[#222244]",
+      tileClass,
     };
   }
 
   if (kind === Lands.Monument) {
-    // 記念碑
     return {
       image: `/img/${settings.monumentImage[value] ?? "monument0.gif"}`,
       alt: locale.monuments[value] ?? locale.monumentFallback,
@@ -194,25 +212,24 @@ export function getLandMeta(
   }
 
   if (kind === Lands.Monster) {
-    // 怪獣
     const stride = settings.ruleset === "qhako" ? 100 : 10;
     const monsterKind = Math.floor(value / stride);
     const hp = value - monsterKind * stride;
     const special = settings.monsterSpecial[monsterKind];
     let imgFile = settings.monsterImage[monsterKind] ?? "monster0.gif";
-    // 硬化中?
     if (
       turn !== undefined &&
       ((special === 3 && turn % 2 === 1) || (special === 4 && turn % 2 === 0))
     ) {
-      // 硬化中
       imgFile = settings.monsterImage2[monsterKind] || imgFile;
     }
     const name =
       locale.monsters[monsterKind] ?? settings.monsterName[monsterKind] ?? "";
+    const specialTag =
+      special !== undefined && special > 0 ? ` [Sp.${special}]` : "";
     return {
       image: `/img/${imgFile}`,
-      alt: locale.format.monsterAlt(name, hp),
+      alt: `${locale.format.monsterAlt(name, hp)}${specialTag}`,
       symbol,
       tileClass: "bg-[#cc2222] text-[#ffffff] border-[#991111]",
     };
@@ -225,9 +242,22 @@ export function getLandMeta(
       kind === Lands.Slum ||
       kind === Lands.KInora ||
       kind === Lands.Deathtrap;
+    const baseName = locale.lands.name(kind, value);
+    const detail =
+      value > 0 &&
+      (kind === Lands.Tower ||
+        kind === Lands.Port ||
+        kind === Lands.Fire ||
+        kind === Lands.Osen ||
+        kind === Lands.Deathtrap ||
+        kind === Lands.Seisei ||
+        kind === Lands.Trump ||
+        kind === Lands.Flower)
+        ? ` (${value})`
+        : "";
     return {
       image: `/img/land${kind}.gif`,
-      alt: locale.lands.name(kind, value),
+      alt: `${baseName}${detail}`,
       symbol,
       tileClass: isSeaFacility
         ? "bg-[#3377aa] text-[#ffffff] border-[#225588]"
@@ -239,9 +269,15 @@ export function getLandMeta(
 
   if (kind >= 101 && kind <= 116) {
     const numStr = String(kind - 100).padStart(2, "0");
+    const hp = Math.floor((value % 10000) / 1000);
+    const ownerId = value % 1000;
+    const shipInfo =
+      hp > 0 || ownerId > 0
+        ? ` (HP:${hp}${ownerId > 0 ? ` #${ownerId}` : ""})`
+        : "";
     return {
       image: `/img/ship${numStr}.gif`,
-      alt: locale.lands.name(kind, value),
+      alt: `${locale.lands.name(kind, value)}${shipInfo}`,
       symbol,
       tileClass: "bg-[#226699] text-[#ffffff] border-[#114477]",
     };

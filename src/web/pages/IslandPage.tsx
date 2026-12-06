@@ -172,8 +172,34 @@ export function IslandPage() {
           lands={data.island.lands}
           settings={settings}
           turn={data.turn}
+          showFloatingNavi={true}
         />
       </div>
+
+      {(() => {
+        const counts = new Map<string, number>();
+        for (const col of data.island.lands) {
+          for (const cell of col) {
+            const label = locale.lands.name(cell.kind, cell.value);
+            counts.set(label, (counts.get(label) ?? 0) + 1);
+          }
+        }
+        const entries = Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 12);
+        return (
+          <div className="my-2 flex flex-wrap justify-center gap-1.5 text-xs">
+            {entries.map(([label, cnt]) => (
+              <span
+                key={`occ-${label}`}
+                className="px-1.5 py-0.5 border border-[var(--border-color)] bg-[var(--panel-bg)]"
+              >
+                {label}: <b>{cnt}</b>
+              </span>
+            ))}
+          </div>
+        );
+      })()}
 
       {data.island.underground && data.island.underground.length > 0 && (
         <div className="my-3 flex flex-wrap justify-center gap-4">
@@ -196,7 +222,9 @@ export function IslandPage() {
                         ? "·"
                         : cell.kind === 1
                           ? "出"
-                          : `F${cell.kind}`}
+                          : (locale.ui.loginPage.ugFacilityNames[
+                              cell.kind - 4
+                            ]?.slice(0, 2) ?? `F${cell.kind}`)}
                     </div>
                   ))}
                 </div>

@@ -26,9 +26,11 @@ interface IslandMapProps {
   settings: SummarySettings;
   turn?: number;
   selectedPoint?: { x: number; y: number };
+  selectedPoint2?: { x: number; y: number };
   onSelectPoint?: (x: number, y: number, anchor?: MapPointAnchor) => void;
   onHoverCell?: (info: HoveredCellInfo | null) => void;
   showBottomNavi?: boolean;
+  showFloatingNavi?: boolean;
   commands?: CommandItem[];
   commandsMap?: CommandDefMap | null;
 }
@@ -38,18 +40,25 @@ export function IslandMap({
   settings,
   turn,
   selectedPoint,
+  selectedPoint2,
   onSelectPoint,
   onHoverCell,
   showBottomNavi = true,
+  showFloatingNavi = false,
   commands,
   commandsMap,
 }: IslandMapProps) {
   const { locale } = useI18n();
   const [naviText, setNaviText] = useState("");
+  const [floatNavi, setFloatNavi] = useState<{
+    text: string;
+    cmdText: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const size = settings.islandSize;
 
-  // 開発画面：座標付きコマンド(kind < 20)をマップへ表示
   const commandHints = useMemo(() => {
     const map = new Map<string, string>();
     if (!commands || !commandsMap) return map;
@@ -83,7 +92,6 @@ export function IslandMap({
 
   return (
     <div className="island-map select-none">
-      {/* 座標(上)を出力 */}
       <div className="leading-none">
         {!failedImages[xbarSrc] ? (
           <img
@@ -136,7 +144,6 @@ export function IslandMap({
             key={`row-${y}`}
             className="flex items-end whitespace-nowrap leading-none"
           >
-            {/* 偶数行目なら番号を出力 */}
             {isEvenRow && spaceElem}
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
@@ -148,6 +155,10 @@ export function IslandMap({
                 selectedPoint !== undefined &&
                 selectedPoint.x === x &&
                 selectedPoint.y === y;
+              const isSelected2 =
+                selectedPoint2 !== undefined &&
+                selectedPoint2.x === x &&
+                selectedPoint2.y === y;
               const imgFailed = failedImages[meta.image];
 
               return (
@@ -161,7 +172,7 @@ export function IslandMap({
                       clientY: e.clientY,
                     })
                   }
-                  onMouseEnter={() => {
+                  onMouseEnter={(e) => {
                     setNaviText(tooltip);
                     onHoverCell?.({
                       x,
@@ -169,14 +180,39 @@ export function IslandMap({
                       landText,
                       commandsText: cmdHint,
                     });
+                    if (showFloatingNavi) {
+                      setFloatNavi({
+                        text: landText,
+                        cmdText: cmdHint,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }
+                  }}
+                  onMouseMove={(e) => {
+                    if (showFloatingNavi) {
+                      setFloatNavi({
+                        text: landText,
+                        cmdText: cmdHint,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }
                   }}
                   onMouseLeave={() => {
                     setNaviText("");
+                    setFloatNavi(null);
                     onHoverCell?.(null);
                   }}
                   className={`p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
                     onSelectPoint ? "cursor-pointer" : "cursor-default"
-                  } ${isSelected ? "outline-2 outline-[#ff0000] -outline-offset-2 relative z-10" : ""}`}
+                  } ${
+                    isSelected
+                      ? "outline-2 outline-[#ff0000] -outline-offset-2 relative z-10"
+                      : isSelected2
+                        ? "outline-2 outline-[#0044ff] -outline-offset-2 relative z-10"
+                        : ""
+                  }`}
                 >
                   {!imgFailed ? (
                     <img
@@ -203,7 +239,6 @@ export function IslandMap({
                 </button>
               );
             })}
-            {/* 奇数行目なら番号を出力 */}
             {!isEvenRow && spaceElem}
           </div>
         );
@@ -211,6 +246,20 @@ export function IslandMap({
       {showBottomNavi && (
         <div id="navi" className="min-h-5 text-sm text-[#333333] mt-1">
           {naviText}
+        </div>
+      )}
+      {showFloatingNavi && floatNavi && (
+        <div
+          className="fixed z-50 pointer-events-none px-2 py-1 text-xs border border-[var(--border-color)] bg-[var(--panel-bg)] shadow"
+          style={{
+            left: `${Math.min(floatNavi.x + 14, window.innerWidth - 240)}px`,
+            top: `${Math.min(floatNavi.y + 14, window.innerHeight - 60)}px`,
+          }}
+        >
+          <div className="font-bold">{floatNavi.text}</div>
+          {floatNavi.cmdText && (
+            <div className="text-[#006600]">{floatNavi.cmdText}</div>
+          )}
         </div>
       )}
     </div>
