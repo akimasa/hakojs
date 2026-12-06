@@ -264,18 +264,18 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const repo = openMemoryRepo();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
     expect(repo.listAppliedMigrations().map((m) => m.version)).toEqual([
-      1, 2, 3,
+      1, 2, 3, 4,
     ]);
 
     // Idempotent re-run
     repo.initSchema();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
 
-    // Incremental v4 migration
+    // Incremental v5 migration
     const customMigrations: Migration[] = [
       ...DEFAULT_MIGRATIONS,
       {
-        version: 4,
+        version: 5,
         name: "add_test_meta_table",
         up: (driver) => {
           driver.exec(
@@ -286,7 +286,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       },
     ];
     repo.runMigrations(customMigrations);
-    expect(repo.getSchemaVersion()).toBe(4);
+    expect(repo.getSchemaVersion()).toBe(5);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -294,11 +294,11 @@ describe("GameRepository (SQLite with lands_json)", () => {
       )?.v,
     ).toBe("1");
 
-    // Failed v5 migration rolls back both DDL/DML and schema_version insert
+    // Failed v6 migration rolls back both DDL/DML and schema_version insert
     const failingMigrations: Migration[] = [
       ...customMigrations,
       {
-        version: 5,
+        version: 6,
         name: "failing_migration",
         up: (driver) => {
           driver.run("INSERT INTO test_meta (k, v) VALUES (?, ?)", "bad", "1");
@@ -309,7 +309,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(() => repo.runMigrations(failingMigrations)).toThrow(
       "simulated migration failure",
     );
-    expect(repo.getSchemaVersion()).toBe(4);
+    expect(repo.getSchemaVersion()).toBe(5);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -451,5 +451,73 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(restored.delayedCommands).toHaveLength(1);
     expect(restored.delayedCommands[0]?.tx).toBe(12);
     expect(restored.delayedCommands[0]?.ty).toBe(13);
+  });
+
+  it("round-trips Phase 4 submaps (oceanMap/spaceMap), underground slots, and petMonster", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "SubmapIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    isl.underground.push({
+      x: 3,
+      y: 3,
+      grid: [
+        [
+          { kind: 4, value: 10 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 1, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+      ],
+    });
+    isl.petMonster = {
+      name: "Rex",
+      imageUrl: "",
+      kind: 1,
+      hp: 20,
+      maxHp: 20,
+      atk: 10,
+      def: 8,
+      spd: 7,
+      exp: 15,
+      stage: 0,
+      special: 2,
+      away: false,
+      wins: 1,
+    };
+    hako.oceanMap.bbs.push("0>1：Guest>ocean hello");
+    hako.spaceMap.grid[5][5] = {
+      kind: LandKind.SpaceCity,
+      value: 50,
+      nation: res.id,
+    };
+
+    repo.saveAll(hako);
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    const restoredIsl = getIsland(restored, res.id);
+    expect(restoredIsl?.underground).toHaveLength(1);
+    expect(restoredIsl?.underground[0]?.grid[0][0].kind).toBe(4);
+    expect(restoredIsl?.petMonster?.name).toBe("Rex");
+    expect(restored.oceanMap.bbs).toEqual(["0>1：Guest>ocean hello"]);
+    expect(restored.spaceMap.grid[5][5].kind).toBe(LandKind.SpaceCity);
   });
 });

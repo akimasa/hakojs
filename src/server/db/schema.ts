@@ -4,7 +4,7 @@ export const SCHEMA_VERSION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS schema_versi
   applied_at INTEGER NOT NULL
 );`;
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS game_state (
@@ -85,6 +85,10 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     ty INTEGER NOT NULL DEFAULT 0
   );`,
   `CREATE INDEX IF NOT EXISTS idx_delayed_commands_turn ON delayed_commands (execute_turn);`,
+  `CREATE TABLE IF NOT EXISTS submaps (
+    key TEXT PRIMARY KEY,
+    data_json TEXT NOT NULL
+  );`,
 ];
 
 export const SCHEMA_SQL = SCHEMA_STATEMENTS.join("\n\n");

@@ -1,10 +1,13 @@
-import type Hakojima from "../../core/Hakojima";
+import { createSubmap, type Hakojima } from "../../core/Hakojima";
 import {
   type Command,
   type DelayedCommand,
   Island,
   type Land,
   lands as LandKind,
+  type PetMonster,
+  type SubmapState,
+  type UndergroundSlot,
 } from "../../core/Island";
 import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
@@ -233,6 +236,18 @@ export const DEFAULT_MIGRATIONS: readonly Migration[] = [
       );
     },
   },
+  {
+    version: 4,
+    name: "phase4_submaps",
+    up: (driver) => {
+      driver.exec(
+        `CREATE TABLE IF NOT EXISTS submaps (
+          key TEXT PRIMARY KEY,
+          data_json TEXT NOT NULL
+        );`,
+      );
+    },
+  },
 ];
 
 function createEmptyGrid(): Land[][] {
@@ -342,6 +357,11 @@ interface IslandMetaJson {
   foilTurns?: number;
   antiNuke?: number;
   isBattleField?: boolean;
+  underground?: UndergroundSlot[];
+  satellites?: number[];
+  spaceDissatisfaction?: number;
+  petMonster?: PetMonster | null;
+  monsterFeed?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -370,6 +390,13 @@ function serializeIslandMeta(island: Island): string {
   if (island.foilTurns) meta.foilTurns = island.foilTurns;
   if (island.antiNuke) meta.antiNuke = island.antiNuke;
   if (island.isBattleField) meta.isBattleField = island.isBattleField;
+  if (island.underground.length > 0) meta.underground = island.underground;
+  if (island.satellites.some((v) => v !== 0))
+    meta.satellites = island.satellites;
+  if (island.spaceDissatisfaction)
+    meta.spaceDissatisfaction = island.spaceDissatisfaction;
+  if (island.petMonster) meta.petMonster = island.petMonster;
+  if (island.monsterFeed) meta.monsterFeed = island.monsterFeed;
   return JSON.stringify(meta);
 }
 
@@ -405,6 +432,13 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.antiNuke === "number") island.antiNuke = meta.antiNuke;
     if (typeof meta.isBattleField === "boolean")
       island.isBattleField = meta.isBattleField;
+    if (Array.isArray(meta.underground)) island.underground = meta.underground;
+    if (Array.isArray(meta.satellites)) island.satellites = meta.satellites;
+    if (typeof meta.spaceDissatisfaction === "number")
+      island.spaceDissatisfaction = meta.spaceDissatisfaction;
+    if (meta.petMonster !== undefined) island.petMonster = meta.petMonster;
+    if (typeof meta.monsterFeed === "number")
+      island.monsterFeed = meta.monsterFeed;
   } catch {
     // ignore malformed meta
   }
@@ -596,6 +630,19 @@ export class GameRepository {
       }),
     );
 
+    const oceanRow = this.driver.get<{ data_json: string }>(
+      "SELECT data_json FROM submaps WHERE key = 'ocean'",
+    );
+    hako.oceanMap = oceanRow
+      ? (JSON.parse(oceanRow.data_json) as SubmapState)
+      : createSubmap(12);
+    const spaceRow = this.driver.get<{ data_json: string }>(
+      "SELECT data_json FROM submaps WHERE key = 'space'",
+    );
+    hako.spaceMap = spaceRow
+      ? (JSON.parse(spaceRow.data_json) as SubmapState)
+      : createSubmap(16);
+
     return true;
   }
 
@@ -633,7 +680,25 @@ export class GameRepository {
 
       this.replaceHistory(hako.history);
       this.replaceDelayedCommands(hako.delayedCommands);
+      this.upsertSubmap("ocean", hako.oceanMap);
+      this.upsertSubmap("space", hako.spaceMap);
     });
+  }
+
+  public saveSubmaps(hako: Hakojima): void {
+    this.driver.transaction(() => {
+      this.upsertSubmap("ocean", hako.oceanMap);
+      this.upsertSubmap("space", hako.spaceMap);
+    });
+  }
+
+  private upsertSubmap(key: string, submap: SubmapState): void {
+    this.driver.run(
+      `INSERT INTO submaps (key, data_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET data_json = excluded.data_json`,
+      key,
+      JSON.stringify(submap),
+    );
   }
 
   public saveNewIsland(hako: Hakojima, island: Island): void {
@@ -647,7 +712,7 @@ export class GameRepository {
       this.replaceIslandCommands(island.id, island.commands);
       this.replaceIslandBbs(island.id, island.bbs);
       this.replaceHistory(hako.history);
-      this.replaceDelayedCommands(hako.delayedCommands);
+      this.upsertSubmap("ocean", hako.oceanMap);
     });
   }
 
@@ -659,7 +724,6 @@ export class GameRepository {
       );
       this.upsertIsland(island, sortOrder);
       this.replaceHistory(hako.history);
-      this.replaceDelayedCommands(hako.delayedCommands);
     });
   }
 
