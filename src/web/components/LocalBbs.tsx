@@ -1,6 +1,86 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type SummarySettings } from "../lib/api";
+import {
+  apiClient,
+  type IslandNameItem,
+  type SummarySettings,
+} from "../lib/api";
+
+export type BbsPostType = "public" | "secret" | "ally_secret" | "anon";
+
+export interface ParsedBbsView {
+  postType: BbsPostType;
+  isOwner: boolean;
+  speakerName: string;
+  speakerIslandId: number;
+  turn: number;
+  name: string;
+  message: string;
+  masked: boolean;
+}
+
+const CODE_TO_TYPE: Record<number, BbsPostType> = {
+  0: "public",
+  1: "secret",
+  2: "ally_secret",
+  3: "anon",
+};
+
+export function parseBbsLine(line: string): ParsedBbsView | null {
+  if (!line || line === "0>>") return null;
+
+  const qMatch = line.match(/^([0-9]+)<([^<]*)<([0-9]+)>([^>]*)>(.*)$/s);
+  if (qMatch) {
+    const secretCode = Number.parseInt(qMatch[1], 10);
+    const speakerRaw = qMatch[2];
+    const ownerFlag = Number.parseInt(qMatch[3], 10);
+    const header = qMatch[4];
+    const message = qMatch[5];
+    if (!header && !message) return null;
+
+    let speakerName = speakerRaw;
+    let speakerIslandId = 0;
+    const commaIdx = speakerRaw.lastIndexOf(",");
+    if (commaIdx > 0) {
+      const maybeId = Number.parseInt(speakerRaw.slice(commaIdx + 1), 10);
+      if (!Number.isNaN(maybeId) && maybeId > 0) {
+        speakerName = speakerRaw.slice(0, commaIdx);
+        speakerIslandId = maybeId;
+      }
+    }
+
+    const turnMatch = header.match(/^([0-9]+)：(.*)$/s);
+    const turn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
+    return {
+      postType: CODE_TO_TYPE[secretCode] ?? "public",
+      isOwner: ownerFlag === 1,
+      speakerName,
+      speakerIslandId,
+      turn,
+      name: header,
+      message,
+      masked: header === "-" && message === "- 極秘 -",
+    };
+  }
+
+  const match = line.match(/^([0-9]+)>([^>]*)>(.*)$/s);
+  if (!match) return null;
+  if (!match[2] && !match[3]) return null;
+  const prefix = Number.parseInt(match[1], 10);
+  const turnMatch = match[2].match(/^([0-9]+)：(.*)$/s);
+  const turn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
+  return {
+    postType: prefix === 2 ? "secret" : "public",
+    isOwner: prefix === 1,
+    speakerName: "",
+    speakerIslandId: 0,
+    turn,
+    name: match[2],
+    message: match[3],
+    masked: false,
+  };
+}
 
 interface LocalBbsProps {
   islandId: number;
@@ -9,24 +89,9 @@ interface LocalBbsProps {
   settings: SummarySettings;
   mode: "tourist" | "owner";
   ownerPassword?: string;
+  viewerIslandId?: number;
+  viewerPassword?: string;
   onUpdateBbs: (nextBbs: string[]) => void;
-}
-
-interface ParsedBbsEntry {
-  mode: number;
-  name: string;
-  message: string;
-}
-
-function parseBbsLine(line: string): ParsedBbsEntry | null {
-  const match = line.match(/^([0-9]+)>([^>]*)>(.*)$/);
-  if (!match) return null;
-  if (!match[2] && !match[3]) return null;
-  return {
-    mode: Number.parseInt(match[1], 10),
-    name: match[2],
-    message: match[3],
-  };
 }
 
 export function LocalBbs({
@@ -36,36 +101,93 @@ export function LocalBbs({
   settings,
   mode,
   ownerPassword,
+  viewerIslandId,
+  viewerPassword,
   onUpdateBbs,
 }: LocalBbsProps) {
   const { locale, resolveApiError } = useI18n();
+  const isJa = locale.code === "ja";
   const [name, setName] = useState(
     () => localStorage.getItem("lbbs_name") ?? "",
   );
   const [message, setMessage] = useState("");
-  const [password, setPassword] = useState(ownerPassword ?? "");
+  const [postType, setPostType] = useState<BbsPostType>("public");
+  const [foreignerId, setForeignerId] = useState<string>(() =>
+    viewerIslandId
+      ? String(viewerIslandId)
+      : (localStorage.getItem("islandid") ?? ""),
+  );
+  const [password, setPassword] = useState(
+    ownerPassword ?? viewerPassword ?? localStorage.getItem("password") ?? "",
+  );
+  const [islandNames, setIslandNames] = useState<IslandNameItem[]>([]);
   const [deleteIdx, setDeleteIdx] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (viewerIslandId) {
+      setForeignerId(String(viewerIslandId));
+    }
+  }, [viewerIslandId]);
+
+  useEffect(() => {
+    if (viewerPassword) {
+      setPassword(viewerPassword);
+    }
+  }, [viewerPassword]);
+
+  useEffect(() => {
+    if (mode !== "tourist") return;
+    let active = true;
+    void apiClient.api.islands.names.$get().then(async (res) => {
+      if (!active || !res.ok) return;
+      const list = (await res.json()) as IslandNameItem[];
+      if (active) setIslandNames(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
 
   if (settings.useLbbs <= 0) {
     return null;
   }
 
-  const effectivePassword = mode === "owner" ? (ownerPassword ?? password) : "";
+  const effectivePassword =
+    mode === "owner" ? (ownerPassword ?? password) : password;
+  const parsedForeignerId = Number.parseInt(foreignerId, 10);
+  const hasForeignerId =
+    !Number.isNaN(parsedForeignerId) && parsedForeignerId > 0;
 
   async function handlePost(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setStatusMsg(null);
     try {
+      const effectiveMode =
+        mode === "owner"
+          ? "owner"
+          : postType !== "anon" && effectivePassword
+            ? "foreigner"
+            : "tourist";
       const res = await apiClient.api.island[":id"].bbs.$post({
         param: { id: String(islandId) },
         json: {
-          mode,
-          name,
+          mode: effectiveMode,
+          postType,
+          name:
+            postType === "anon" && !name.trim()
+              ? isJa
+                ? "匿名"
+                : "Anon"
+              : name,
           message,
-          password: mode === "owner" ? effectivePassword : undefined,
+          password: effectivePassword || undefined,
+          foreignerId:
+            effectiveMode === "foreigner" && hasForeignerId
+              ? parsedForeignerId
+              : undefined,
         },
       });
       const body = (await res.json()) as {
@@ -75,7 +197,9 @@ export function LocalBbs({
         err?: string;
       };
       if (res.ok && body.bbs) {
-        localStorage.setItem("lbbs_name", name);
+        if (name.trim()) {
+          localStorage.setItem("lbbs_name", name);
+        }
         setMessage("");
         onUpdateBbs(body.bbs);
         setStatusMsg(locale.ui.bbs.postedOk);
@@ -96,6 +220,10 @@ export function LocalBbs({
         json: {
           index: deleteIdx,
           password: effectivePassword,
+          foreignerId:
+            mode === "tourist" && hasForeignerId
+              ? parsedForeignerId
+              : undefined,
         },
       });
       const body = (await res.json()) as {
@@ -137,16 +265,19 @@ export function LocalBbs({
               <td>
                 <input
                   type="text"
-                  size={24}
+                  size={20}
                   maxLength={32}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  placeholder={
+                    postType === "anon" ? (isJa ? "匿名" : "Anonymous") : ""
+                  }
                 />
               </td>
               <td>
                 <input
                   type="text"
-                  size={50}
+                  size={44}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                 />
@@ -159,19 +290,91 @@ export function LocalBbs({
                 />
               </td>
             </tr>
-            {mode === "owner" && (
-              <tr>
-                <td>
-                  {locale.ui.bbs.passwordLabel}
-                  <input
-                    type="password"
-                    size={16}
-                    value={effectivePassword}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </td>
-                <td colSpan={2}>
-                  {locale.ui.bbs.indexLabel}
+            <tr>
+              <td colSpan={3} className="text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-bold">
+                    {isJa ? "投稿種別:" : "Type:"}
+                  </span>
+                  {(
+                    [
+                      ["public", isJa ? "公開" : "Public"],
+                      ["secret", isJa ? "極秘" : "Secret"],
+                      ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
+                      ["anon", isJa ? "匿名" : "Anonymous"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <label key={val} className="inline-flex items-center gap-1">
+                      <input
+                        type="radio"
+                        name={`lbbs-type-${islandId}`}
+                        checked={postType === val}
+                        onChange={() => setPostType(val)}
+                      />
+                      <span
+                        className={
+                          val === "secret"
+                            ? "text-red-700 font-semibold"
+                            : val === "ally_secret"
+                              ? "text-indigo-700 font-semibold"
+                              : ""
+                        }
+                      >
+                        {label}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td className="text-xs">
+                {mode === "tourist" ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span>{isJa ? "自島:" : "Island:"}</span>
+                    <select
+                      value={foreignerId}
+                      onChange={(e) => setForeignerId(e.target.value)}
+                    >
+                      <option value="">
+                        {isJa
+                          ? "(未選択 / GUEST・管理人)"
+                          : "(None / GUEST·Admin)"}
+                      </option>
+                      {islandNames.map((isl) => (
+                        <option key={isl.id} value={isl.id}>
+                          {isl.name} (#{isl.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <span>{locale.ui.bbs.passwordLabel}</span>
+                )}
+              </td>
+              <td className="text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1">
+                    <span>{locale.ui.bbs.passwordLabel}</span>
+                    <input
+                      type="password"
+                      size={16}
+                      value={effectivePassword}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        mode === "tourist"
+                          ? isJa
+                            ? "島PW / GUEST / 管理人"
+                            : "Island / GUEST / Master"
+                          : ""
+                      }
+                    />
+                  </label>
+                </div>
+              </td>
+              <td className="text-xs">
+                <div className="flex items-center gap-1">
+                  <span>{locale.ui.bbs.indexLabel}</span>
                   <select
                     value={deleteIdx}
                     onChange={(e) => setDeleteIdx(Number(e.target.value))}
@@ -181,7 +384,7 @@ export function LocalBbs({
                         {idx + 1}
                       </option>
                     ))}
-                  </select>{" "}
+                  </select>
                   <button
                     type="button"
                     className="classic-btn"
@@ -190,9 +393,9 @@ export function LocalBbs({
                   >
                     {locale.ui.bbs.deleteButton}
                   </button>
-                </td>
-              </tr>
-            )}
+                </div>
+              </td>
+            </tr>
           </tbody>
         </table>
       </form>
@@ -214,14 +417,46 @@ export function LocalBbs({
                   <td className="center number">{idx + 1}</td>
                   <td>
                     {parsed ? (
-                      // mode === 0: 観光者 / mode !== 0: 島主
-                      <span
-                        className={
-                          parsed.mode === 0 ? "lbbs-tourist" : "lbbs-owner"
-                        }
-                      >
-                        {parsed.name} &gt; {parsed.message}
-                      </span>
+                      parsed.masked ? (
+                        <div className="center text-[#888888]">
+                          {isJa ? "- 極秘 -" : "- Secret -"}
+                        </div>
+                      ) : (
+                        <span
+                          className={
+                            parsed.isOwner ? "lbbs-owner" : "lbbs-tourist"
+                          }
+                        >
+                          {parsed.name} &gt;{" "}
+                          {parsed.postType === "secret" && (
+                            <span className="text-red-700 font-bold mr-1">
+                              {isJa ? "(秘)" : "(Secret)"}
+                            </span>
+                          )}
+                          {parsed.postType === "ally_secret" && (
+                            <span className="text-indigo-700 font-bold mr-1">
+                              {isJa ? "(陣)" : "(Camp)"}
+                            </span>
+                          )}
+                          {parsed.message}
+                          {parsed.speakerName && (
+                            <span className="ml-1.5 text-xs text-[#666666] font-semibold">
+                              (
+                              {parsed.speakerIslandId > 0 ? (
+                                <Link
+                                  to={`/island/${parsed.speakerIslandId}`}
+                                  className="underline"
+                                >
+                                  {parsed.speakerName}
+                                </Link>
+                              ) : (
+                                parsed.speakerName
+                              )}
+                              )
+                            </span>
+                          )}
+                        </span>
+                      )
                     ) : (
                       <span className="text-[#888888]">
                         {locale.ui.bbs.emptyEntry}

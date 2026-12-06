@@ -33,6 +33,9 @@ interface IslandMapProps {
   showFloatingNavi?: boolean;
   commands?: CommandItem[];
   commandsMap?: CommandDefMap | null;
+  myhomeImage?: string;
+  viewerIslandId?: number;
+  transparentOwnShips?: boolean;
 }
 
 export function IslandMap({
@@ -47,6 +50,9 @@ export function IslandMap({
   showFloatingNavi = false,
   commands,
   commandsMap,
+  myhomeImage,
+  viewerIslandId,
+  transparentOwnShips = false,
 }: IslandMapProps) {
   const { locale } = useI18n();
   const [naviText, setNaviText] = useState("");
@@ -147,7 +153,22 @@ export function IslandMap({
             {isEvenRow && spaceElem}
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
-              const meta = getLandMeta(cell, settings, locale, turn);
+              const meta = getLandMeta(cell, settings, locale, turn, {
+                myhomeImage,
+                viewerIslandId,
+              });
+              const underMeta =
+                transparentOwnShips &&
+                meta.isOwnShip &&
+                cell.kind2 !== undefined
+                  ? getLandMeta(
+                      { kind: cell.kind2, value: cell.value2 ?? 0 },
+                      settings,
+                      locale,
+                      turn,
+                      { myhomeImage, viewerIslandId },
+                    )
+                  : null;
               const cmdHint = commandHints.get(`${x},${y}`) ?? "";
               const landText = `(${x}, ${y}) ${meta.alt}`;
               const tooltip = cmdHint ? `${landText} ${cmdHint}` : landText;
@@ -204,23 +225,34 @@ export function IslandMap({
                     setFloatNavi(null);
                     onHoverCell?.(null);
                   }}
-                  className={`p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
+                  className={`relative p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
                     onSelectPoint ? "cursor-pointer" : "cursor-default"
                   } ${
                     isSelected
-                      ? "outline-2 outline-[#ff0000] -outline-offset-2 relative z-10"
+                      ? "outline-2 outline-[#ff0000] -outline-offset-2 z-10"
                       : isSelected2
-                        ? "outline-2 outline-[#0044ff] -outline-offset-2 relative z-10"
+                        ? "outline-2 outline-[#0044ff] -outline-offset-2 z-10"
                         : ""
                   }`}
                 >
+                  {underMeta && (
+                    <span
+                      className={`absolute inset-0 inline-flex w-8 h-8 items-center justify-center border text-[10px] font-bold ${underMeta.tileClass}`}
+                    >
+                      {underMeta.symbol}
+                    </span>
+                  )}
                   {!imgFailed ? (
                     <img
                       src={meta.image}
                       alt={meta.alt}
                       width={32}
                       height={32}
-                      className="w-8 h-8 block max-w-none"
+                      className={`w-8 h-8 block max-w-none ${
+                        transparentOwnShips && meta.isOwnShip
+                          ? "opacity-55 ring-1 ring-inset ring-cyan-300 relative z-[1]"
+                          : ""
+                      }`}
                       onError={() =>
                         setFailedImages((prev) =>
                           prev[meta.image]
@@ -231,10 +263,20 @@ export function IslandMap({
                     />
                   ) : (
                     <span
-                      className={`inline-flex w-8 h-8 items-center justify-center border text-xs font-bold ${meta.tileClass}`}
+                      className={`inline-flex w-8 h-8 items-center justify-center border text-xs font-bold ${meta.tileClass} ${
+                        transparentOwnShips && meta.isOwnShip
+                          ? "opacity-60 ring-1 ring-inset ring-cyan-300 relative z-[1]"
+                          : ""
+                      }`}
                     >
                       {meta.symbol}
                     </span>
+                  )}
+                  {meta.isFog && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-slate-200/35"
+                    />
                   )}
                 </button>
               );

@@ -7,6 +7,13 @@ export interface LandMeta {
   alt: string;
   symbol: string;
   tileClass: string;
+  isFog?: boolean;
+  isOwnShip?: boolean;
+}
+
+export interface LandMetaOptions {
+  myhomeImage?: string;
+  viewerIslandId?: number;
 }
 
 const DEFENCE_SUFFIXES = ["", " S", " SS", " ST", " SST", " 霧", " S霧"];
@@ -16,7 +23,17 @@ export function getLandMeta(
   settings: SummarySettings,
   locale: LocaleBundle,
   turn?: number,
+  options?: LandMetaOptions,
 ): LandMeta {
+  if (data.fog) {
+    return {
+      image: "/img/land54.gif",
+      alt: locale.code === "ja" ? "濃霧" : "Dense Fog",
+      symbol: locale.code === "ja" ? "霧" : "Fog",
+      tileClass: "bg-[#cfd8dc] text-[#455a64] border-[#90a4ae]",
+      isFog: true,
+    };
+  }
   const { kind, value } = data;
   const symbol = locale.lands.symbol(kind, value);
 
@@ -255,8 +272,22 @@ export function getLandMeta(
         kind === Lands.Flower)
         ? ` (${value})`
         : "";
+    let image = `/img/land${kind}.gif`;
+    if (kind === Lands.Myhome && options?.myhomeImage) {
+      image = options.myhomeImage;
+    } else if (kind === Lands.Flower) {
+      image = `/img/flower${(value % 13) + 1}.gif`;
+    } else if (kind === Lands.Trump) {
+      image = `/img/trump${value % 15}.gif`;
+    } else if (kind === Lands.KInora) {
+      image = "/img/kinora.gif";
+    } else if (kind === Lands.Fuji) {
+      image = "/img/fuji/fuji1.gif";
+    } else if (kind === Lands.SMonument) {
+      image = `/img/smonument${value % 2}.gif`;
+    }
     return {
-      image: `/img/land${kind}.gif`,
+      image,
       alt: `${baseName}${detail}`,
       symbol,
       tileClass: isSeaFacility
@@ -268,18 +299,30 @@ export function getLandMeta(
   }
 
   if (kind >= 101 && kind <= 116) {
-    const numStr = String(kind - 100).padStart(2, "0");
+    const shipIdx = kind - 100;
+    const numStr = String(shipIdx).padStart(2, "0");
     const hp = Math.floor((value % 10000) / 1000);
     const ownerId = value % 1000;
+    const isOwnShip =
+      Boolean(options?.viewerIslandId) && ownerId === options?.viewerIslandId;
+    const underHint =
+      isOwnShip && data.kind2 !== undefined
+        ? ` / ${locale.lands.name(data.kind2, data.value2 ?? 0)}`
+        : "";
     const shipInfo =
       hp > 0 || ownerId > 0
         ? ` (HP:${hp}${ownerId > 0 ? ` #${ownerId}` : ""})`
         : "";
+    const image =
+      kind === Lands.BalloonS ? "/img/ship161.gif" : `/img/ship${numStr}.gif`;
     return {
-      image: `/img/ship${numStr}.gif`,
-      alt: `${locale.lands.name(kind, value)}${shipInfo}`,
+      image,
+      alt: `${locale.lands.name(kind, value)}${shipInfo}${underHint}`,
       symbol,
-      tileClass: "bg-[#226699] text-[#ffffff] border-[#114477]",
+      tileClass: isOwnShip
+        ? "bg-[#1e88a8] text-[#e0f7fa] border-[#00acc1]"
+        : "bg-[#226699] text-[#ffffff] border-[#114477]",
+      isOwnShip,
     };
   }
 
