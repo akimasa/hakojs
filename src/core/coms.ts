@@ -501,6 +501,42 @@ const commandDefs = {
     id: 134,
     qhakoOnly: true,
   },
+  spaceFood: {
+    name: "宇宙食料打上げ",
+    cost: 300,
+    id: 123,
+    qhakoOnly: true,
+  },
+  spaceOccupy: {
+    name: "宇宙占領",
+    cost: 1500,
+    id: 135,
+    qhakoOnly: true,
+  },
+  spaceDestroy: {
+    name: "宇宙ユニット破壊",
+    cost: 500,
+    id: 136,
+    qhakoOnly: true,
+  },
+  spaceMissileGM: {
+    name: "宇宙誘導ミサイル",
+    cost: 800,
+    id: 137,
+    qhakoOnly: true,
+  },
+  spaceMissilePP: {
+    name: "宇宙PPミサイル",
+    cost: 600,
+    id: 138,
+    qhakoOnly: true,
+  },
+  spaceMissileMGM: {
+    name: "宇宙怪獣誘導",
+    cost: 1000,
+    id: 139,
+    qhakoOnly: true,
+  },
   oceanMissileNM: {
     name: "海域ミサイル",
     cost: 200,

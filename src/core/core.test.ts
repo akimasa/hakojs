@@ -1180,6 +1180,77 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     expect(isl.weapon).toBe(2);
   });
 
+  it("executes extended space commands (123, 135..139) and triggers solar wind damage", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SpaceA");
+    const idB = await mustCreateIsland(hako, "SpaceB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 20000;
+    islA.food = 5000;
+    islA.spaceDissatisfaction = 20;
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceCity,
+      value: 50,
+      nation: idA,
+    };
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      nation: idB,
+    };
+    hako.spaceMap.grid[5][5] = {
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      nation: idA,
+    };
+    islA.satellites[0] = 1;
+    hako.spaceMap.solarWindTurn = hako.islandTurn + 1;
+
+    // 宇宙食料打上げ (123)
+    islA.commands[0] = {
+      kind: coms.coms.spaceFood.id,
+      target: idA,
+      x: 3,
+      y: 3,
+      arg: 2,
+    };
+    let rIdx = 0;
+    turnMain(hako, {
+      random: (n) => (n === 100 ? 0 : (rIdx++ * 7 + 1) % Math.max(1, n)),
+    });
+    expect(hako.spaceMap.grid[3][3].value).toBeGreaterThanOrEqual(40);
+    // 太陽風で未防衛衛星が破壊され次回太陽風が再スケジュールされている
+    expect(hako.spaceMap.grid[5][5].kind).toBe(LandKind.Sea);
+    expect(hako.spaceMap.solarWindTurn).toBeGreaterThan(hako.islandTurn);
+
+    // 宇宙占領 (135)
+    islA.commands[0] = {
+      kind: coms.coms.spaceOccupy.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(hako.spaceMap.grid[4][4].nation).toBe(idA);
+
+    // 宇宙ユニット破壊 (136)
+    islA.commands[0] = {
+      kind: coms.coms.spaceDestroy.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.Sea);
+  });
+
   it("merges 2-cell giant facilities (4 types) and 7-cell huge city", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();

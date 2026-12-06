@@ -161,7 +161,7 @@ export function executeSpaceCommand(
 ): number | null {
   const Commands = coms.coms;
   const { kind, x, y, arg } = command;
-  if (kind < 120 || kind > 134 || kind === 123) {
+  if (kind < 120 || kind > 139) {
     return null;
   }
   const space = ctx.spaceMap;
@@ -228,6 +228,54 @@ export function executeSpaceCommand(
       0,
       island.spaceDissatisfaction - (10 + (arg % 20)),
     );
+  } else if (kind === Commands.spaceFood.id) {
+    const foodUse = Math.min(island.food, Math.max(100, (arg || 1) * 100));
+    island.food = Math.max(0, island.food - foodUse);
+    island.spaceDissatisfaction = Math.max(0, island.spaceDissatisfaction - 15);
+    const dest = space.grid[x][y];
+    if (dest.kind === Island.lands.SpaceCity && dest.nation === island.id) {
+      dest.value += Math.floor(foodUse / 20);
+    }
+  } else if (kind === Commands.spaceOccupy.id) {
+    const dest = space.grid[x][y];
+    if (
+      dest.kind !== Island.lands.Sea &&
+      dest.kind !== Island.lands.SpaceEarth &&
+      dest.kind !== Island.lands.Monster
+    ) {
+      dest.nation = island.id;
+    }
+  } else if (kind === Commands.spaceDestroy.id) {
+    const dest = space.grid[x][y];
+    if (
+      dest.kind !== Island.lands.Sea &&
+      dest.kind !== Island.lands.SpaceEarth
+    ) {
+      space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+    }
+  } else if (
+    kind === Commands.spaceMissileGM.id ||
+    kind === Commands.spaceMissilePP.id
+  ) {
+    const dest = space.grid[x][y];
+    if (
+      dest.kind !== Island.lands.Sea &&
+      dest.kind !== Island.lands.SpaceEarth
+    ) {
+      space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+    }
+  } else if (kind === Commands.spaceMissileMGM.id) {
+    const src = space.grid[x][y];
+    const tx = command.tx ?? Math.min(space.size - 1, x + 1);
+    const ty = command.ty ?? y;
+    if (
+      src.kind === Island.lands.Monster &&
+      inBounds(tx, ty) &&
+      space.grid[tx][ty].kind !== Island.lands.SpaceEarth
+    ) {
+      space.grid[tx][ty] = src;
+      space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+    }
   }
 
   ctx.logEvent(
@@ -270,6 +318,59 @@ export function processSpaceTurn(
         owner.ore = Math.min(settings.maxOre, owner.ore + 10);
       }
     }
+  }
+
+  // 太陽風イベント（ランダム周期で発生し、未防衛の宇宙施設・衛星へ被害）
+  if (space.solarWindTurn === undefined) {
+    space.solarWindTurn = ctx.turn + 15 + random(25);
+  }
+  if (ctx.turn >= space.solarWindTurn) {
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        const cell = space.grid[x][y];
+        if (
+          cell.kind === Island.lands.Sea ||
+          cell.kind === Island.lands.SpaceEarth ||
+          cell.kind === Island.lands.SpaceDefence
+        ) {
+          continue;
+        }
+        // 周囲1ヘクスに宇宙防衛施設があれば軽減
+        let defended = false;
+        for (let d = 1; d < 7; d++) {
+          const pt = stepHex(x, y, d);
+          if (
+            inBounds(pt.sx, pt.sy) &&
+            space.grid[pt.sx][pt.sy].kind === Island.lands.SpaceDefence
+          ) {
+            defended = true;
+            break;
+          }
+        }
+        if (defended) continue;
+        if (random(100) < 15) {
+          if (cell.kind === Island.lands.SpaceCity && cell.value > 20) {
+            cell.value = Math.max(10, cell.value - 20);
+          } else if (cell.kind === Island.lands.SpaceSatellite) {
+            const owner = hako.islands.find((i) => i.id === cell.nation);
+            if (owner && owner.satellites[cell.value] > 0) {
+              owner.satellites[cell.value]--;
+            }
+            space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+          }
+        }
+      }
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.spaceEvent",
+        island: hako.islands[0]?.name ?? "Space",
+        eventKey: "solarWind",
+      },
+      0,
+    );
+    space.solarWindTurn = ctx.turn + 20 + random(25);
   }
 
   // 人工衛星維持費 & 宇宙不満度による独立蜂起 & 宇宙災害

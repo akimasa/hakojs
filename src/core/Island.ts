@@ -66,6 +66,7 @@ export interface SubmapState {
   size: number;
   grid: Land[][];
   bbs: string[];
+  solarWindTurn?: number;
 }
 
 export class Island {

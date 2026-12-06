@@ -67,10 +67,19 @@ export function getPublicProfile(hako: Hakojima, islandId: number) {
   };
 }
 
-export function getSolarWindForecast(turn: number): {
+export function getSolarWindForecast(
+  turn: number,
+  scheduledTurn?: number,
+): {
   active: boolean;
   nextTurn: number;
 } {
+  if (scheduledTurn !== undefined && scheduledTurn > 0) {
+    return {
+      active: turn >= scheduledTurn,
+      nextTurn: scheduledTurn,
+    };
+  }
   const cycle = 40;
   const pos = turn % cycle;
   const active = turn > 0 && pos >= 38;
@@ -298,7 +307,10 @@ export function getSummary(hako: Hakojima) {
     islandLastTime: hako.islandLastTime,
     islandTurn: hako.islandTurn,
     seasonMonth: getSeasonMonth(hako.islandTurn),
-    solarWind: getSolarWindForecast(hako.islandTurn),
+    solarWind: getSolarWindForecast(
+      hako.islandTurn,
+      hako.spaceMap.solarWindTurn,
+    ),
     disasterHalfLife: Math.floor(hako.islandTurn / 100) % 2 === 0,
     campSummary,
     effectiveUnitTime: getEffectiveUnitTime(),
