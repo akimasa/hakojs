@@ -55,6 +55,7 @@ export function HomePage() {
     () => localStorage.getItem("password") ?? "",
   );
   const [newName, setNewName] = useState("");
+  const [newOwnerName, setNewOwnerName] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPassword2, setNewPassword2] = useState("");
   const [submittingNew, setSubmittingNew] = useState(false);
@@ -63,6 +64,7 @@ export function HomePage() {
     () => localStorage.getItem("islandid") ?? "",
   );
   const [changeName, setChangeName] = useState("");
+  const [changeOwnerName, setChangeOwnerName] = useState("");
   const [changeOldPassword, setChangeOldPassword] = useState("");
   const [changePassword, setChangePassword] = useState("");
   const [changePassword2, setChangePassword2] = useState("");
@@ -158,6 +160,7 @@ export function HomePage() {
       const res = await apiClient.api.island.new.$post({
         json: {
           name: newName,
+          ownerName: newOwnerName.trim() || undefined,
           password: newPassword,
           password2: newPassword2,
         },
@@ -199,6 +202,7 @@ export function HomePage() {
         param: { id: changeIslandId },
         json: {
           name: changeName,
+          ownerName: changeOwnerName.trim() || undefined,
           oldPassword: changeOldPassword,
           password: changePassword,
           password2: changePassword2,
@@ -211,6 +215,7 @@ export function HomePage() {
       };
       if (res.ok) {
         setChangeName("");
+        setChangeOwnerName("");
         setChangeOldPassword("");
         setChangePassword("");
         setChangePassword2("");
@@ -450,13 +455,42 @@ export function HomePage() {
         </button>
       )}
 
-      <h1>{locale.format.turn(summary.islandTurn)}</h1>
+      <h1>
+        {locale.format.turn(summary.islandTurn)}
+        {summary.settings.ruleset === "qhako" && (
+          <span className="ml-2 text-sm font-normal">
+            (
+            {locale.code === "ja"
+              ? `${summary.seasonMonth}月`
+              : `Month ${summary.seasonMonth}`}
+            )
+          </span>
+        )}
+      </h1>
       <div className="nexttime">
         <span>
           {locale.ui.home.nextUpdatePrefix}
           {nextTime.toLocaleString(locale.dateLocale)}
         </span>{" "}
         <span id="remainingtime">{remainingText}</span>
+        {summary.settings.ruleset === "qhako" && (
+          <span className="ml-3 text-xs space-x-2">
+            <span className="px-1.5 py-0.5 border border-[var(--border-color)]">
+              {summary.solarWind.active
+                ? locale.code === "ja"
+                  ? "太陽風発生中"
+                  : "Solar Wind Active"
+                : locale.code === "ja"
+                  ? `太陽風予報: T${summary.solarWind.nextTurn}〜`
+                  : `Solar Wind: T${summary.solarWind.nextTurn}+`}
+            </span>
+            {summary.disasterHalfLife && (
+              <span className="px-1.5 py-0.5 border border-emerald-600 text-emerald-800 bg-emerald-50">
+                {locale.code === "ja" ? "災害率半減中" : "Disaster Half-Life"}
+              </span>
+            )}
+          </span>
+        )}
       </div>
 
       <hr />
@@ -504,6 +538,51 @@ export function HomePage() {
 
       {homeMode !== "settings" && (
         <>
+          {summary.settings.ruleset === "qhako" &&
+            summary.campSummary.length > 0 && (
+              <div className="mb-3">
+                <h2>
+                  {locale.code === "ja" ? "各陣営の状況" : "Camp Summary"}
+                </h2>
+                <table className="text-xs">
+                  <thead>
+                    <tr>
+                      <th>{locale.code === "ja" ? "順位" : "Rank"}</th>
+                      <th>{locale.code === "ja" ? "陣営" : "Camp"}</th>
+                      <th>{locale.code === "ja" ? "島数" : "Islands"}</th>
+                      <th>{locale.code === "ja" ? "総人口" : "Total Pop"}</th>
+                      <th>{locale.code === "ja" ? "占有率" : "Share"}</th>
+                      <th>{locale.code === "ja" ? "総領土" : "Total Area"}</th>
+                      <th>{locale.code === "ja" ? "総経済力" : "Economy"}</th>
+                      <th>{locale.code === "ja" ? "総軍事力" : "Military"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.campSummary.map((c, idx) => (
+                      <tr key={`camp-sum-${c.ally}`}>
+                        <td className="center">{idx + 1}</td>
+                        <td>
+                          {c.ally === 0
+                            ? locale.code === "ja"
+                              ? "無所属"
+                              : "Independent"
+                            : locale.code === "ja"
+                              ? `陣営 #${c.ally}`
+                              : `Camp #${c.ally}`}
+                        </td>
+                        <td className="center">{c.islandCount}</td>
+                        <td>{locale.format.popWithUnit(c.totalPop)}</td>
+                        <td className="center">{c.sharePercent}%</td>
+                        <td>{locale.format.area(c.totalArea)}</td>
+                        <td>{locale.format.money(c.totalMoney)}</td>
+                        <td className="center">{c.totalMilitary}P</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
           <h1>{locale.ui.home.islandsHeading}</h1>
           <p>
             {locale.ui.home.islandsHintBefore}
@@ -583,6 +662,17 @@ export function HomePage() {
             onChange={(e) => setNewName(e.target.value)}
           />
           {locale.ui.home.newIslandSuffix}
+          <div>
+            {locale.code === "ja"
+              ? "オーナー名（省略可）"
+              : "Owner Name (optional)"}
+          </div>
+          <input
+            type="text"
+            maxLength={40}
+            value={newOwnerName}
+            onChange={(e) => setNewOwnerName(e.target.value)}
+          />
           <div>{locale.ui.home.newIslandPasswordPrompt}</div>
           <input
             type="password"
@@ -641,6 +731,18 @@ export function HomePage() {
           onChange={(e) => setChangeName(e.target.value)}
         />
         {locale.ui.home.changeNameSuffix}
+        <div>
+          {locale.code === "ja"
+            ? "オーナー名を変更する場合のみ入力"
+            : "New Owner Name (optional)"}
+        </div>
+        <input
+          type="text"
+          name="ownername"
+          maxLength={40}
+          value={changeOwnerName}
+          onChange={(e) => setChangeOwnerName(e.target.value)}
+        />
         <div>{locale.ui.home.changeOldPasswordPrompt}</div>
         <input
           type="password"

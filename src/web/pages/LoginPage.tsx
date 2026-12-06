@@ -1162,6 +1162,7 @@ export function LoginPage() {
             lands={islandData.lands}
             settings={settings}
             turn={turn}
+            myhomeImage={islandData.profile?.myhomeImage || undefined}
             selectedPoint={{ x, y }}
             selectedPoint2={lockCoord2 ? { x: tx, y: ty } : undefined}
             commands={islandData.commands}

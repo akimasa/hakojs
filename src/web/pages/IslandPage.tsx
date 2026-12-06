@@ -22,7 +22,7 @@ export function IslandPage() {
   const [islandNames, setIslandNames] = useState<IslandNameItem[]>([]);
   const [jumpTargetId, setJumpTargetId] = useState<string>(id ?? "");
   const [authVisit, setAuthVisit] = useState(false);
-  const [customBg, setCustomBg] = useState<string>("");
+  const [transparentOwnShips, setTransparentOwnShips] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,18 +40,16 @@ export function IslandPage() {
         const storedPw = localStorage.getItem("password") ?? "";
         const useAuthVisit =
           authVisit && !Number.isNaN(storedViewerId) && storedPw.length > 0;
-        const [loadedSettings, islandRes, namesRes, profilesRes] =
-          await Promise.all([
-            ensureSettings(),
-            useAuthVisit
-              ? apiClient.api.island[":id"].visit.$post({
-                  param: { id: id ?? "" },
-                  json: { viewerIslandId: storedViewerId, password: storedPw },
-                })
-              : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
-            apiClient.api.islands.names.$get(),
-            fetch("/api/profiles"),
-          ]);
+        const [loadedSettings, islandRes, namesRes] = await Promise.all([
+          ensureSettings(),
+          useAuthVisit
+            ? apiClient.api.island[":id"].visit.$post({
+                param: { id: id ?? "" },
+                json: { viewerIslandId: storedViewerId, password: storedPw },
+              })
+            : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
+          apiClient.api.islands.names.$get(),
+        ]);
         if (!islandRes.ok) {
           const errJson = (await islandRes.json()) as {
             errCode?: string;
@@ -66,25 +64,10 @@ export function IslandPage() {
         const namesData = namesRes.ok
           ? ((await namesRes.json()) as IslandNameItem[])
           : [];
-        let nextCustomBg = "";
-        if (profilesRes.ok) {
-          const profilesData = (await profilesRes.json()) as {
-            profiles?: Array<{
-              islandId: number;
-              customBg?: string;
-              hideProfile?: boolean;
-            }>;
-          };
-          const matched = (profilesData.profiles ?? []).find(
-            (p) => String(p.islandId) === String(id) && !p.hideProfile,
-          );
-          nextCustomBg = matched?.customBg ?? "";
-        }
         if (!cancelled) {
           setSettings(loadedSettings);
           setData(islandData);
           setIslandNames(namesData);
-          setCustomBg(nextCustomBg);
         }
       } catch {
         if (!cancelled) setError(locale.ui.islandPage.loadFailed);
@@ -118,10 +101,30 @@ export function IslandPage() {
     return <div>{locale.ui.loading}</div>;
   }
 
+  const isJa = locale.code === "ja";
   const formattedIslandName = locale.format.islandName(data.island.name);
+  const profile =
+    data.island.profile && !data.island.profile.hideProfile
+      ? data.island.profile
+      : null;
+  const customBg =
+    profile?.customBg && (profile.useBgImage ?? true) ? profile.customBg : "";
+  const customCss = profile?.customCss ?? "";
+  const myhomeImage = profile?.myhomeImage ?? "";
+  const storedViewerId = Number.parseInt(
+    localStorage.getItem("islandid") ?? "",
+    10,
+  );
+  const storedViewerPw = localStorage.getItem("password") ?? "";
+  const activeViewerId =
+    authVisit && !Number.isNaN(storedViewerId) && storedViewerId > 0
+      ? storedViewerId
+      : undefined;
+  const pet = data.island.petMonster;
 
   return (
     <div
+      className="island-custom-scope"
       style={
         customBg
           ? {
@@ -133,6 +136,7 @@ export function IslandPage() {
           : undefined
       }
     >
+      {customCss && <style>{customCss}</style>}
       <div className="big center mb-2">
         {renderLogParts(locale.ui.islandPage.welcomeTitle(formattedIslandName))}
       </div>
@@ -162,6 +166,21 @@ export function IslandPage() {
             />{" "}
             {locale.ui.islandPage.authVisitToggle}
           </label>
+          {authVisit && (
+            <label className="ml-2 text-sm">
+              <input
+                type="checkbox"
+                checked={transparentOwnShips}
+                onChange={(e) => setTransparentOwnShips(e.target.checked)}
+              />{" "}
+              {isJa ? "自島船透過" : "Transparent Own Ships"}
+            </label>
+          )}
+          {data.island.fogActive && (
+            <span className="ml-2 px-1.5 py-0.5 text-xs bg-slate-200 text-slate-800 border border-slate-400">
+              {isJa ? "濃霧発生中" : "Fog Active"}
+            </span>
+          )}
         </form>
       )}
       <div className="mb-2 flex justify-center">
@@ -173,6 +192,9 @@ export function IslandPage() {
           settings={settings}
           turn={data.turn}
           showFloatingNavi={true}
+          myhomeImage={myhomeImage || undefined}
+          viewerIslandId={activeViewerId}
+          transparentOwnShips={authVisit && transparentOwnShips}
         />
       </div>
 
@@ -234,12 +256,61 @@ export function IslandPage() {
         </div>
       )}
 
+      {pet && (
+        <div className="my-3 flex justify-center">
+          <div className="border border-[#88aaaa] bg-[#f6fff6] px-3 py-2 text-xs min-w-[280px]">
+            <div className="font-bold text-sm mb-1 flex items-center justify-between">
+              <span>
+                {isJa ? "育成怪獣" : "Pet Monster"}: {pet.name} (Stage{" "}
+                {pet.stage})
+              </span>
+              {pet.away && (
+                <span className="px-1 bg-amber-100 text-amber-800 border border-amber-400">
+                  {isJa ? "遠征中" : "Away"}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              {pet.imageUrl && (
+                <img
+                  src={pet.imageUrl}
+                  alt={pet.name}
+                  className="w-10 h-10 border border-[#88aaaa]"
+                />
+              )}
+              <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
+                <div>
+                  HP: <b>{pet.hp}</b>/{pet.maxHp}
+                </div>
+                <div>
+                  ATK: <b>{pet.atk}</b>
+                </div>
+                <div>
+                  DEF: <b>{pet.def}</b>
+                </div>
+                <div>
+                  SPD: <b>{pet.spd}</b>
+                </div>
+                <div>
+                  EXP: <b>{pet.exp}</b>
+                </div>
+                <div>
+                  {isJa ? "勝利" : "Wins"}: <b>{pet.wins}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <LocalBbs
         islandId={data.island.id}
         islandName={data.island.name}
         bbs={data.island.bbs}
         settings={settings}
         mode="tourist"
+        viewerIslandId={activeViewerId}
+        viewerPassword={authVisit ? storedViewerPw : undefined}
         onUpdateBbs={(nextBbs) =>
           setData((prev) =>
             prev ? { ...prev, island: { ...prev.island, bbs: nextBbs } } : prev,

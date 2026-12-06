@@ -28,6 +28,11 @@ interface IslandHeaderProps {
     police?: number;
     hospital?: number;
     windmill?: number;
+    militaryPower?: number;
+    shipCount?: number;
+    spacePop?: number;
+    forestRate?: number;
+    seaRate?: number;
   };
   settings?: SummarySettings;
 }
@@ -112,6 +117,30 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
               <td>{island.tower ?? 0}</td>
               <td>
                 {`${island.seisei ?? 0}/${island.bank ?? 0}/${island.port ?? 0}`}
+              </td>
+            </tr>
+          </tbody>
+          <thead>
+            <tr>
+              <th>{locale.code === "ja" ? "軍事力" : "Military"}</th>
+              <th>{locale.code === "ja" ? "艦船数" : "Ships"}</th>
+              <th>{locale.code === "ja" ? "宇宙人口" : "Space Pop"}</th>
+              <th>{locale.code === "ja" ? "森林率" : "Forest %"}</th>
+              <th>{locale.code === "ja" ? "海底率" : "Sea %"}</th>
+              <th>{locale.code === "ja" ? "島バランス" : "Balance"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>{island.militaryPower ?? 0}P</td>
+              <td>{island.shipCount ?? 0}</td>
+              <td>{locale.format.popWithUnit(island.spacePop ?? 0)}</td>
+              <td>{`${island.forestRate ?? 0}%`}</td>
+              <td>{`${island.seaRate ?? 0}%`}</td>
+              <td>
+                {locale.code === "ja"
+                  ? `森${island.forestRate ?? 0}% / 海${island.seaRate ?? 0}%`
+                  : `F ${island.forestRate ?? 0}% / S ${island.seaRate ?? 0}%`}
               </td>
             </tr>
           </tbody>
