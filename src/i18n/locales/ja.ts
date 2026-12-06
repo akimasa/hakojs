@@ -75,10 +75,31 @@ const commands: Record<number, string> = {
   47: "トランプ設置",
   48: "ロケット台建設",
   49: "精製場整備",
+  50: "SPPミサイル発射",
+  51: "拡散弾発射",
+  52: "破壊PP弾発射",
+  53: "埋め立て弾発射",
+  54: "S埋め立て弾発射",
+  55: "バイオミサイル",
+  56: "核ミサイル発射",
+  57: "怪獣誘導弾発射",
+  58: "誘導弾発射",
+  59: "リングミサイル発射",
   // 自動入力系
   61: "整地自動入力",
   62: "地ならし自動入力",
   63: "全計画を白紙撤回",
+  65: "コロニー落し",
+  66: "工作員派遣",
+  67: "偵察",
+  68: "ダミー命令",
+  69: "S怪獣派遣",
+  70: "怪獣操作",
+  71: "ST怪獣操作",
+  80: "造船",
+  81: "艦船指令変更",
+  82: "艦船全体操作",
+  83: "艦船売却",
   // 取引・譲渡系
   98: "プレゼント譲渡",
   101: "鉱石売却",
@@ -199,6 +220,20 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Breakwater) return "防波堤";
   if (kind === lands.SMonument) return "海底記念碑";
   if (kind === lands.Hospital) return "病院";
+  if (kind === lands.Pirate) return "海賊船";
+  if (kind === lands.MonsShip) return "海獣掃討艇";
+  if (kind === lands.AegisShip) return "イージス艦";
+  if (kind === lands.ProbeShip) return "海底探査船";
+  if (kind === lands.GhostShip) return "幽霊船";
+  if (kind === lands.TreasureS) return "宝船";
+  if (kind === lands.FishSShip) return "小型漁船";
+  if (kind === lands.FishMShip) return "中型漁船";
+  if (kind === lands.FishLShip) return "大型漁船";
+  if (kind === lands.WingDragon) return "翼竜";
+  if (kind === lands.IceFloe) return "流氷";
+  if (kind === lands.CoupleRock) return "夫婦岩";
+  if (kind === lands.Titanic) return "豪華客船";
+  if (kind === lands.BalloonS) return "海風船";
   return "不明";
 }
 
@@ -262,6 +297,7 @@ function getLandSymbol(kind: number, value: number): string {
   if (kind === lands.Breakwater) return "堤";
   if (kind === lands.SMonument) return "沈";
   if (kind === lands.Hospital) return "病";
+  if (kind >= 101 && kind <= 116) return "船";
   return "?";
 }
 
@@ -961,6 +997,32 @@ export const ja = {
       ...(e.target ? ["から", pName(fmtIsland(e.target)), "へ"] : ["で"]),
       `${e.resource} を ${e.amount} ${e.action === "sell" ? "売却" : "援助"}しました。`,
     ],
+    "qhako.missileSummary": (e) => [
+      missileActor(e.island),
+      "が",
+      pName(fmtIsland(e.target)),
+      "へ",
+      pCmd(getCmdName(e.comId)),
+      `（発射${e.fired} / 命中${e.hits} / 迎撃${e.intercepted} / 外れ${e.misses}）`,
+    ],
+    "qhako.shipEvent": (e) => [
+      pName(fmtIsland(e.island)),
+      pPt(fmtPoint(e.point)),
+      `で艦船（${getLandName(e.shipKind, 0)}）を ${e.eventKey} しました。`,
+    ],
+    "qhako.possessVictory": (e) => [
+      pName(fmtIsland(e.island)),
+      "が",
+      pName(fmtIsland(e.target)),
+      `を占有率 ${e.ratio}% で制圧！（報酬 ${fmtMoney(e.reward)}）`,
+    ],
+    "qhako.recon": (e) => [
+      pName(fmtIsland(e.island)),
+      "の偵察隊が",
+      pName(fmtIsland(e.target)),
+      pPt(fmtPoint(e.point)),
+      `周辺を偵察（基地${e.bases} / 罠${e.traps}）。`,
+    ],
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), "が発見される。"],
@@ -1104,6 +1166,7 @@ export const ja = {
       loadFailed: "島のデータの読み込みに失敗しました。",
       jumpToIslandLabel: "他島へジャンプ：",
       jumpToIslandButton: "観光",
+      authVisitToggle: "自島船表示",
       welcomeTitle: (formatted) => [
         pName(`「${formatted}」`),
         "へようこそ！！",

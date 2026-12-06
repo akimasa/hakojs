@@ -73,9 +73,30 @@ const commands: Record<number, string> = {
   47: "Place Trump",
   48: "Build Rocket Pad",
   49: "Build Refinery",
+  50: "Fire SPP Missile",
+  51: "Fire Scatter Missile",
+  52: "Fire PP Land-Destroyer",
+  53: "Fire Reclaim Missile",
+  54: "Fire Stealth Reclaim",
+  55: "Fire Bio Missile",
+  56: "Fire Nuclear Missile",
+  57: "Fire Monster Homing",
+  58: "Fire Guided Missile",
+  59: "Fire Ring Missile",
   61: "Auto Clear Land",
   62: "Auto Fast Clear",
   63: "Clear All Plans",
+  65: "Colony Drop",
+  66: "Dispatch Spy",
+  67: "Reconnaissance",
+  68: "Dummy Order",
+  69: "Send Super Monster",
+  70: "Manipulate Monster",
+  71: "Stealth Manipulate Monster",
+  80: "Build Ship",
+  81: "Set Ship Order",
+  82: "Set All Ships Order",
+  83: "Sell Ship",
   98: "Transfer Present",
   101: "Sell Ore",
   102: "Send Ore",
@@ -194,6 +215,20 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Breakwater) return "Breakwater";
   if (kind === lands.SMonument) return "Seabed Monument";
   if (kind === lands.Hospital) return "Hospital";
+  if (kind === lands.Pirate) return "Pirate Ship";
+  if (kind === lands.MonsShip) return "Monster Sweeper";
+  if (kind === lands.AegisShip) return "Aegis Ship";
+  if (kind === lands.ProbeShip) return "Probe Ship";
+  if (kind === lands.GhostShip) return "Ghost Ship";
+  if (kind === lands.TreasureS) return "Treasure Ship";
+  if (kind === lands.FishSShip) return "Small Fishing Boat";
+  if (kind === lands.FishMShip) return "Medium Fishing Boat";
+  if (kind === lands.FishLShip) return "Large Fishing Boat";
+  if (kind === lands.WingDragon) return "Wing Dragon";
+  if (kind === lands.IceFloe) return "Ice Floe";
+  if (kind === lands.CoupleRock) return "Couple Rock";
+  if (kind === lands.Titanic) return "Luxury Liner";
+  if (kind === lands.BalloonS) return "Sea Balloon";
   return "Unknown";
 }
 
@@ -257,6 +292,7 @@ function getLandSymbol(kind: number, value: number): string {
   if (kind === lands.Breakwater) return "Bw";
   if (kind === lands.SMonument) return "SM";
   if (kind === lands.Hospital) return "Hp";
+  if (kind >= 101 && kind <= 116) return "Shp";
   return "?";
 }
 
@@ -978,6 +1014,36 @@ export const en = {
       ...(e.target ? [" to ", pName(fmtIsland(e.target))] : []),
       ".",
     ],
+    "qhako.missileSummary": (e) => [
+      missileActor(e.island),
+      " fired ",
+      pCmd(getCmdName(e.comId)),
+      " at ",
+      pName(fmtIsland(e.target)),
+      ` (fired ${e.fired}, hit ${e.hits}, intercepted ${e.intercepted}, miss ${e.misses}).`,
+    ],
+    "qhako.shipEvent": (e) => [
+      pName(fmtIsland(e.island)),
+      ` ${e.eventKey} `,
+      pBold(getLandName(e.shipKind, 0)),
+      " at ",
+      pPt(fmtPoint(e.point)),
+      ".",
+    ],
+    "qhako.possessVictory": (e) => [
+      pName(fmtIsland(e.island)),
+      " conquered ",
+      pName(fmtIsland(e.target)),
+      ` at ${e.ratio}% occupation! (Reward ${fmtMoney(e.reward)})`,
+    ],
+    "qhako.recon": (e) => [
+      pName(fmtIsland(e.island)),
+      " scouted ",
+      pName(fmtIsland(e.target)),
+      " around ",
+      pPt(fmtPoint(e.point)),
+      ` (bases ${e.bases}, traps ${e.traps}).`,
+    ],
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), " was discovered."],
@@ -1120,6 +1186,7 @@ export const en = {
       loadFailed: "Failed to load island data.",
       jumpToIslandLabel: "Jump to island: ",
       jumpToIslandButton: "Visit",
+      authVisitToggle: "Show Own Ships",
       welcomeTitle: (formatted) => ["Welcome to ", pName(formatted), "!!"],
       recentLogsTitle: (formatted) => ["Recent Events on ", pName(formatted)],
       categoryAll: "All",

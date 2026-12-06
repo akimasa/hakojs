@@ -604,6 +604,42 @@ export type LogEvent =
       resource: "ore" | "oil" | "weapon";
       action: "sell" | "aid";
       amount: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.missileSummary";
+      island?: string;
+      target: string;
+      comId: number;
+      fired: number;
+      hits: number;
+      intercepted: number;
+      misses: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.shipEvent";
+      island: string;
+      eventKey: string;
+      shipKind: number;
+      point: Point;
+    }
+  | {
+      v: 1;
+      kind: "qhako.possessVictory";
+      island: string;
+      target: string;
+      ratio: number;
+      reward: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.recon";
+      island: string;
+      target: string;
+      point: Point;
+      bases: number;
+      traps: number;
     };
 
 export type HistoryEvent =
@@ -801,6 +837,7 @@ export interface LocaleBundle {
       loadFailed: string;
       jumpToIslandLabel: string;
       jumpToIslandButton: string;
+      authVisitToggle: string;
       welcomeTitle: (formattedIslandName: string) => LogPart[];
       recentLogsTitle: (formattedIslandName: string) => LogPart[];
       categoryAll: string;
