@@ -757,6 +757,13 @@ export interface LocaleBundle {
       oceanMap: string;
       spaceMap: string;
       monsterList: string;
+      exchange: string;
+      camp: string;
+      ranking: string;
+      history: string;
+      profiles: string;
+      lbbs: string;
+      analyzer: string;
       languageLabel: string;
     };
     header: {

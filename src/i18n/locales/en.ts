@@ -1138,6 +1138,13 @@ export const en = {
       oceanMap: "Ocean Map",
       spaceMap: "Space Map",
       monsterList: "Pet Monsters",
+      exchange: "Exchange",
+      camp: "Camps",
+      ranking: "Ranking",
+      history: "History/Stats",
+      profiles: "Profiles",
+      lbbs: "All BBS",
+      analyzer: "Analyzer",
       languageLabel: "Language",
     },
     header: {

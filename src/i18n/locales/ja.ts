@@ -1117,6 +1117,13 @@ export const ja = {
       oceanMap: "共通海域",
       spaceMap: "宇宙マップ",
       monsterList: "育成怪獣一覧",
+      exchange: "取引所",
+      camp: "陣営",
+      ranking: "ランキング",
+      history: "履歴・統計",
+      profiles: "プロフィール",
+      lbbs: "横断BBS",
+      analyzer: "解析",
       languageLabel: "言語",
     },
     header: {
