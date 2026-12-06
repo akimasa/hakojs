@@ -12,11 +12,18 @@ export function Layout({ children }: LayoutProps) {
   return (
     <div>
       <div className="flex items-center justify-between gap-4">
-        <div className="space-x-4">
+        <div className="space-x-3 flex flex-wrap">
           <Link to="/">{locale.ui.layout.backToTop}</Link>
           <Link to="/ocean">{locale.ui.layout.oceanMap}</Link>
           <Link to="/space">{locale.ui.layout.spaceMap}</Link>
           <Link to="/monsters">{locale.ui.layout.monsterList}</Link>
+          <Link to="/exchange">{locale.ui.layout.exchange}</Link>
+          <Link to="/camp">{locale.ui.layout.camp}</Link>
+          <Link to="/ranking">{locale.ui.layout.ranking}</Link>
+          <Link to="/history">{locale.ui.layout.history}</Link>
+          <Link to="/profiles">{locale.ui.layout.profiles}</Link>
+          <Link to="/lbbs">{locale.ui.layout.lbbs}</Link>
+          <Link to="/analyzer">{locale.ui.layout.analyzer}</Link>
           <Link to="/maintenance">{locale.ui.layout.maintenance}</Link>
         </div>
         <label className="text-sm">

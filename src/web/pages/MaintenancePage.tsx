@@ -10,6 +10,10 @@ export function MaintenancePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [targetId, setTargetId] = useState("1");
+  const [punishKind, setPunishKind] = useState("0");
+  const [bfName, setBfName] = useState("BF1");
+  const [lockOn, setLockOn] = useState(false);
 
   async function refreshStatus(pw: string) {
     const res = await apiClient.api.maintenance.status.$post({
@@ -281,6 +285,130 @@ export function MaintenancePage() {
               </tbody>
             </table>
           )}
+
+          <hr className="my-3" />
+          <h2>Admin Controls (Phase 5)</h2>
+          <div className="space-y-2 my-2">
+            <div className="space-x-2">
+              <label>
+                Target Island ID:{" "}
+                <input
+                  type="number"
+                  value={targetId}
+                  onChange={(e) => setTargetId(e.target.value)}
+                  className="w-20"
+                />
+              </label>
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const res = await apiClient.api.maintenance.freeze.$post({
+                    json: { password, islandId: Number(targetId) },
+                  });
+                  setMessage(res.ok ? "Freeze toggled" : "Freeze failed");
+                }}
+              >
+                Freeze / Unfreeze
+              </button>
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const res = await apiClient.api.maintenance.present.$post({
+                    json: { password, islandId: Number(targetId), slot: 0 },
+                  });
+                  setMessage(res.ok ? "Present sent" : "Present failed");
+                }}
+              >
+                Send Present
+              </button>
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const res = await apiClient.api.maintenance[
+                    "force-delete"
+                  ].$post({
+                    json: { password, islandId: Number(targetId) },
+                  });
+                  setMessage(res.ok ? "Force deleted" : "Delete failed");
+                  await refreshStatus(password);
+                }}
+              >
+                Force Delete
+              </button>
+            </div>
+            <div className="space-x-2">
+              <input
+                type="number"
+                value={punishKind}
+                onChange={(e) => setPunishKind(e.target.value)}
+                min={0}
+                max={10}
+                className="w-16"
+              />
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const res = await apiClient.api.maintenance.punish.$post({
+                    json: {
+                      password,
+                      islandId: Number(targetId),
+                      kind: Number(punishKind),
+                    },
+                  });
+                  setMessage(res.ok ? "Punished" : "Punish failed");
+                }}
+              >
+                Punish (0..10)
+              </button>
+              <input
+                type="text"
+                value={bfName}
+                onChange={(e) => setBfName(e.target.value)}
+                className="w-24"
+              />
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const res = await apiClient.api.maintenance.bf.$post({
+                    json: { password, name: bfName },
+                  });
+                  setMessage(res.ok ? "BF created" : "BF failed");
+                  await refreshStatus(password);
+                }}
+              >
+                Create BF
+              </button>
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  const nextLock = !lockOn;
+                  const res = await apiClient.api.maintenance.lock.$post({
+                    json: { password, maintenanceLock: nextLock },
+                  });
+                  if (res.ok) {
+                    setLockOn(nextLock);
+                    setMessage(
+                      nextLock ? "Maintenance Locked" : "Maintenance Unlocked",
+                    );
+                  }
+                }}
+              >
+                {lockOn ? "Unlock Maintenance" : "Lock Maintenance"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
