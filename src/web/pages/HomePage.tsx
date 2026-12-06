@@ -130,6 +130,13 @@ export function HomePage() {
     });
   }
 
+  function handleOwnerOpenNewWindow() {
+    if (!selectedIslandId) return;
+    localStorage.setItem("islandid", selectedIslandId);
+    localStorage.setItem("password", loginPassword);
+    window.open("/login", "_blank", "noopener");
+  }
+
   async function handleNewIslandSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmittingNew(true);
@@ -269,7 +276,6 @@ export function HomePage() {
             ))
           )}
         </select>
-
         <div>{locale.ui.home.loginPasswordPrompt}</div>
         <input
           type="password"
@@ -281,7 +287,14 @@ export function HomePage() {
           type="submit"
           value={locale.ui.home.loginSubmit}
           disabled={!selectedIslandId}
-        />
+        />{" "}
+        <button
+          type="button"
+          onClick={handleOwnerOpenNewWindow}
+          disabled={!selectedIslandId}
+        >
+          {locale.ui.home.loginSubmitNewWindow}
+        </button>
       </form>
 
       <hr />
