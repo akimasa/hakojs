@@ -1407,3 +1407,161 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     }
   });
 });
+
+describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), and pet monster battles (4d)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("4a: builds pipe and underground facilities, computes underground economy, hides entrance, and collapses on starvation", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "UgIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    isl.money = 50000;
+    isl.food = 5000;
+    isl.absent = 0;
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+
+    // 土管(85)建設 -> 地下施設(86: 地下合成石油工場)建設
+    isl.commands[0] = {
+      kind: coms.coms.dokan.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.ugBuild.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 4, // 地下合成石油工場 (kind 8)
+      tx: 0,
+      ty: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    turnMain(hako, { random: safeRandom });
+    turnMain(hako, { random: safeRandom });
+
+    expect(isl.lands[4][4].kind).toBe(LandKind.Dokan);
+    expect(isl.underground).toHaveLength(1);
+    expect(isl.underground[0]?.grid[0][0].kind).toBe(8);
+    expect(isl.oil).toBeGreaterThan(0);
+
+    // 観光者ビューでは入口座標が (-1, -1) に隠蔽される
+    const camo = getCamouflagedIsland(hako, id);
+    expect(camo?.underground?.[0]?.x).toBe(-1);
+    expect(camo?.underground?.[0]?.y).toBe(-1);
+
+    // 食料不足で地下施設が崩壊する
+    isl.food = -100;
+    turnMain(hako, { random: safeRandom });
+    expect(isl.underground[0]?.grid[0][0].kind).toBe(0);
+  });
+
+  it("4b & 4c: syncs ocean map, fires ocean missile, launches space facilities & satellites", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceOcean");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    isl.money = 80000;
+    isl.food = 10000;
+    isl.absent = 0;
+
+    // createNewIsland 時点で oceanMap に配置されている
+    const hasPlayerInOcean = hako.oceanMap.grid.some((col) =>
+      col.some((c) => c.kind === LandKind.OceanPlayer && c.value === id),
+    );
+    expect(hasPlayerInOcean).toBe(true);
+
+    // 海域怪獣を配置して海域ミサイル(141)で撃破
+    hako.oceanMap.grid[0][0] = { kind: LandKind.OceanMonster, value: 3 };
+    isl.commands[0] = {
+      kind: coms.coms.oceanMissilePP.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(hako.oceanMap.grid[0][0].kind).toBe(LandKind.Sea);
+
+    // 宇宙都市(121) & 気象衛星(128)打上げ
+    isl.commands[0] = {
+      kind: coms.coms.spaceCity.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.satWeather.id,
+      target: id,
+      x: 3,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    turnMain(hako, { random: safeRandom });
+    expect(hako.spaceMap.grid[3][3].kind).toBe(LandKind.SpaceCity);
+    expect(hako.spaceMap.grid[3][4].kind).toBe(LandKind.SpaceSatellite);
+    expect(isl.satellites[0]).toBe(1);
+  });
+
+  it("4d: hatches, trains, battles pet monsters, and awards 100-turn Monster Cup", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "PetA");
+    const idB = await mustCreateIsland(hako, "PetB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    islA.money = 50000;
+    islB.money = 50000;
+    islA.absent = 0;
+    islB.absent = 0;
+
+    // 卵購入 (110)
+    islA.commands[0] = {
+      kind: coms.coms.monsEgg.id,
+      target: idA,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    islB.commands[0] = {
+      kind: coms.coms.monsEgg.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.petMonster).not.toBeNull();
+    expect(islB.petMonster).not.toBeNull();
+
+    // 訓練(111) + 遠征(113) で対戦 + 100T怪獣杯
+    if (islA.petMonster && islB.petMonster) {
+      islA.petMonster.atk = 25;
+      islA.petMonster.away = true;
+      islB.petMonster.hp = 5;
+      islB.petMonster.away = true;
+    }
+    hako.islandTurn = 99;
+    turnMain(hako, { random: safeRandom });
+    expect(islA.petMonster?.wins).toBeGreaterThanOrEqual(1);
+    expect(islA.rankPoint).toBeGreaterThanOrEqual(30);
+  });
+});

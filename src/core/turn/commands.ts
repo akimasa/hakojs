@@ -4,9 +4,12 @@ import * as Island from "../Island";
 import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 import { executeMissileCommand } from "./missile";
+import { executePetMonsterCommand } from "./monsterBattle";
 import { executeQhakoCombatCommand } from "./qhakoCombat";
 import { executeQhakoCommand } from "./qhakoCommands";
 import { executeShipCommand } from "./qhakoShips";
+import { executeOceanCommand, executeSpaceCommand } from "./submaps";
+import { executeUndergroundCommand } from "./underground";
 
 // コマンドフェイズ
 export function executeCommand(
@@ -853,6 +856,26 @@ export function executeSingleCommand(
     const shipResult = executeShipCommand(ctx, island, command, cost);
     if (shipResult !== null) {
       return shipResult;
+    }
+
+    const ugResult = executeUndergroundCommand(ctx, island, command, cost);
+    if (ugResult !== null) {
+      return ugResult;
+    }
+
+    const oceanResult = executeOceanCommand(ctx, island, command, cost);
+    if (oceanResult !== null) {
+      return oceanResult;
+    }
+
+    const spaceResult = executeSpaceCommand(ctx, island, command, cost);
+    if (spaceResult !== null) {
+      return spaceResult;
+    }
+
+    const petResult = executePetMonsterCommand(ctx, island, command, cost);
+    if (petResult !== null) {
+      return petResult;
     }
 
     const qhakoResult = executeQhakoCommand(ctx, island, command, cost);

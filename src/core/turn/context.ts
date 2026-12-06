@@ -19,6 +19,9 @@ export interface TurnContext {
   readonly turn: number;
   readonly logData: Log;
   readonly islandMemo: Record<number, IslandMemo>;
+  readonly oceanMap?: Island.SubmapState;
+  readonly spaceMap?: Island.SubmapState;
+  getAllIslands?(): Island.Island[];
   getIsland(id: number): Island.Island | undefined;
   random(i: number): number;
   logEvent(

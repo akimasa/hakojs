@@ -6,6 +6,7 @@ import * as Island from "./Island";
 import * as lib from "./lib";
 import { authIsland, getIsland, pushHistoryEvent } from "./queries";
 import settings, { isQhakoRuleset } from "./settings";
+import { syncOceanMap } from "./turn/submaps";
 
 export interface NewIslandArg {
   name: string;
@@ -160,6 +161,9 @@ export async function createNewIsland(
   hako.islands.push(island);
   // 人口その他算出
   estimateIsland(island);
+  if (isQhakoRuleset()) {
+    syncOceanMap(hako);
+  }
   // 発見ログ
   pushHistoryEvent(hako, {
     v: 1,

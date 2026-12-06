@@ -102,6 +102,13 @@ export function getCamouflagedIsland(
     windmill: island.windmill,
     school: island.school,
     isBattleField: island.isBattleField,
+    underground: island.underground.map((slot) => ({
+      x: -1,
+      y: -1,
+      grid: slot.grid,
+    })),
+    satellites: island.satellites,
+    petMonster: island.petMonster,
   };
 }
 

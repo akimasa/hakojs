@@ -34,6 +34,39 @@ export interface DelayedCommand {
   ty?: number;
 }
 
+export interface UndergroundCell {
+  kind: number; // 0=空間, 1=出口, 4=地下都市, 5=地下農場, 6=地下工場, 7=地下基地, 8=地下合成石油
+  value: number;
+}
+
+export interface UndergroundSlot {
+  x: number; // 地上土管X (-1=観光者隠蔽)
+  y: number; // 地上土管Y (-1=観光者隠蔽)
+  grid: UndergroundCell[][]; // 3x3
+}
+
+export interface PetMonster {
+  name: string;
+  imageUrl: string;
+  kind: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  exp: number;
+  stage: number; // 0, 1, 2
+  special: number; // 0..10 (8=自爆)
+  away: boolean; // 遠征中
+  wins: number;
+}
+
+export interface SubmapState {
+  size: number;
+  grid: Land[][];
+  bbs: string[];
+}
+
 export class Island {
   public name: string; // 島の名前
   public id: number; // ID番号
@@ -85,6 +118,11 @@ export class Island {
   public foilTurns: number; // アルミ箔効果残ターン
   public antiNuke: number; // 反核運動カウント
   public isBattleField: boolean; // Battle Field フラグ
+  public underground: UndergroundSlot[]; // 地下スロット（最大5×3×3）
+  public satellites: number[]; // 人工衛星5種保有数
+  public spaceDissatisfaction: number; // 宇宙不満度
+  public petMonster: PetMonster | null; // 育成怪獣
+  public monsterFeed: number; // 育成怪獣の餌ストック
 
   constructor() {
     this.name = "";
@@ -137,6 +175,11 @@ export class Island {
     this.foilTurns = 0;
     this.antiNuke = 0;
     this.isBattleField = false;
+    this.underground = [];
+    this.satellites = [0, 0, 0, 0, 0];
+    this.spaceDissatisfaction = 0;
+    this.petMonster = null;
+    this.monsterFeed = 0;
   }
 }
 
@@ -176,6 +219,9 @@ export interface CamouflagedIsland {
   windmill?: number;
   school?: number;
   isBattleField?: boolean;
+  underground?: UndergroundSlot[];
+  satellites?: number[];
+  petMonster?: PetMonster | null;
 }
 
 export interface IslandSummary {
@@ -211,4 +257,7 @@ export interface IslandSummary {
   windmill?: number;
   school?: number;
   isBattleField?: boolean;
+  underground?: UndergroundSlot[];
+  satellites?: number[];
+  petMonster?: PetMonster | null;
 }

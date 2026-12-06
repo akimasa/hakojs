@@ -1,6 +1,17 @@
-import type * as Island from "./Island";
+import * as Island from "./Island";
 import Log, { type HistoryData, type LogData } from "./Log";
 import settings from "./settings";
+
+export function createSubmap(size: number): Island.SubmapState {
+  const grid: Island.Land[][] = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => ({ kind: Island.lands.Sea, value: 0 })),
+  );
+  return {
+    size,
+    grid,
+    bbs: [],
+  };
+}
 
 export interface HakojimaSnapshot {
   nextId: number;
@@ -10,6 +21,8 @@ export interface HakojimaSnapshot {
   logData: LogData[];
   history: HistoryData[];
   delayedCommands: Island.DelayedCommand[];
+  oceanMap?: Island.SubmapState;
+  spaceMap?: Island.SubmapState;
 }
 
 export interface HakojimaSnapshotInput {
@@ -20,6 +33,8 @@ export interface HakojimaSnapshotInput {
   logData?: Array<Omit<LogData, "targetId"> & { targetId?: number }>;
   history?: HistoryData[];
   delayedCommands?: Island.DelayedCommand[];
+  oceanMap?: Island.SubmapState;
+  spaceMap?: Island.SubmapState;
 }
 
 export class Hakojima {
@@ -30,6 +45,8 @@ export class Hakojima {
   public logData: Log; // ログデータ
   public history: HistoryData[]; // 発見の記録
   public delayedCommands: Island.DelayedCommand[]; // 遅延実行キュー
+  public oceanMap: Island.SubmapState; // 共通海域マップ (12x12)
+  public spaceMap: Island.SubmapState; // 宇宙マップ (16x16)
 
   constructor() {
     const unitMs = settings.unitTime * 1000;
@@ -41,6 +58,8 @@ export class Hakojima {
     this.logData = new Log();
     this.history = [];
     this.delayedCommands = [];
+    this.oceanMap = createSubmap(12);
+    this.spaceMap = createSubmap(16);
   }
 }
 

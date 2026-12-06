@@ -19,6 +19,7 @@ import { processIslandDisastersAndPrizes } from "./disasters";
 import { applyQhakoIncome } from "./economy";
 import { processEachHex } from "./growth";
 import { mergeGiantFacilities } from "./merge";
+import { processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory, runAutoMonsterMissile } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
@@ -26,6 +27,8 @@ import {
 } from "./qhakoEvents";
 import { processQhakoMonsters } from "./qhakoMonsters";
 import { processQhakoShips } from "./qhakoShips";
+import { processOceanTurn, processSpaceTurn, syncOceanMap } from "./submaps";
+import { processUndergroundEconomy } from "./underground";
 
 export interface TurnOptions {
   random?: (i: number) => number;
@@ -85,7 +88,16 @@ function createTurnContext(
     get logData() {
       return hako.logData;
     },
-    islandMemo,
+    get islandMemo() {
+      return islandMemo;
+    },
+    get oceanMap() {
+      return hako.oceanMap;
+    },
+    get spaceMap() {
+      return hako.spaceMap;
+    },
+    getAllIslands: () => hako.islands,
     getIsland: (id) => getIsland(hako, id),
     random,
     logEvent,
@@ -187,6 +199,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode) {
         advanceWeather(island, randomFn);
         applyQhakoIncome(island);
+        processUndergroundEconomy(ctx, island);
       } else {
         applyIncome(island);
       }
@@ -284,6 +297,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     });
 
     if (qhakoMode) {
+      syncOceanMap(hako);
+      processOceanTurn(ctx, hako, randomFn);
+      processSpaceTurn(ctx, hako, randomFn);
+      processPetMonsterBattles(ctx, hako, randomFn);
       checkPossessVictory(ctx, hako);
       evaluateDepartmentPrizes(ctx, hako);
     }

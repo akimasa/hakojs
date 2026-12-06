@@ -1,5 +1,8 @@
-import type Hakojima from "./Hakojima";
-import type { HakojimaSnapshot, HakojimaSnapshotInput } from "./Hakojima";
+import Hakojima, {
+  createSubmap,
+  type HakojimaSnapshot,
+  type HakojimaSnapshotInput,
+} from "./Hakojima";
 import Log from "./Log";
 import settings from "./settings";
 
@@ -16,6 +19,8 @@ export function resetWorld(hako: Hakojima, now = Date.now()): void {
   hako.logData = new Log();
   hako.history = [];
   hako.delayedCommands = [];
+  hako.oceanMap = createSubmap(12);
+  hako.spaceMap = createSubmap(16);
 }
 
 export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
@@ -27,6 +32,8 @@ export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
     logData: hako.logData.getLog(),
     history: hako.history,
     delayedCommands: hako.delayedCommands,
+    oceanMap: hako.oceanMap,
+    spaceMap: hako.spaceMap,
   };
 }
 
@@ -98,6 +105,13 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       foilTurns: raw.foilTurns ?? 0,
       antiNuke: raw.antiNuke ?? 0,
       isBattleField: Boolean(raw.isBattleField),
+      underground: Array.isArray(raw.underground) ? raw.underground : [],
+      satellites: Array.isArray(raw.satellites)
+        ? raw.satellites
+        : [0, 0, 0, 0, 0],
+      spaceDissatisfaction: raw.spaceDissatisfaction ?? 0,
+      petMonster: raw.petMonster ?? null,
+      monsterFeed: raw.monsterFeed ?? 0,
     };
   });
 
@@ -118,4 +132,6 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
   hako.delayedCommands = Array.isArray(json.delayedCommands)
     ? json.delayedCommands
     : [];
+  hako.oceanMap = json.oceanMap ?? createSubmap(12);
+  hako.spaceMap = json.spaceMap ?? createSubmap(16);
 }

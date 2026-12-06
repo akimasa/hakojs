@@ -68,6 +68,21 @@ export enum lands {
   CoupleRock = 114, // 夫婦岩
   Titanic = 115, // 豪華客船
   BalloonS = 116, // 海風船
+
+  // 海域用
+  OceanIsland = 71, // 無人島
+  OceanPlayer = 72, // プレイヤー島
+  OceanMonster = 73, // 海域怪獣
+
+  // 宇宙用
+  SpaceEarth = 201, // 地球
+  SpaceUnit = 202, // 宇宙ユニット
+  SpaceCity = 203, // 宇宙都市
+  SpaceFarm = 205, // 宇宙農場
+  SpaceFactory = 206, // 宇宙工場
+  SpaceBase = 207, // 宇宙ミサイル基地
+  SpaceDefence = 208, // 宇宙防衛施設
+  SpaceSatellite = 210, // 宇宙衛星
 }
 
 /**
