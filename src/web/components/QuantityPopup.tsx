@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n/I18nContext";
+import { QUANTITY_OPTIONS } from "../lib/commandEditor";
 
 interface QuantityPopupProps {
   anchor: { clientX: number; clientY: number };
@@ -56,7 +57,9 @@ export function QuantityPopup({
     };
   }, [onClose]);
 
-  const clampedValue = Math.max(0, Math.min(currentArg, 99));
+  const clampedValue = QUANTITY_OPTIONS.includes(currentArg)
+    ? currentArg
+    : Math.max(0, Math.min(currentArg, 950));
 
   return createPortal(
     <div
@@ -87,7 +90,7 @@ export function QuantityPopup({
         }}
         className="w-20"
       >
-        {Array.from({ length: 100 }, (_, n) => (
+        {QUANTITY_OPTIONS.map((n) => (
           <option key={n} value={n}>
             {n}
           </option>

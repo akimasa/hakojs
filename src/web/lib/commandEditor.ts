@@ -16,6 +16,11 @@ export interface CommandEditResult {
   nextIndex: number;
 }
 
+export const QUANTITY_OPTIONS: readonly number[] = [
+  ...Array.from({ length: 50 }, (_, i) => i),
+  ...Array.from({ length: 19 }, (_, i) => (i + 1) * 50),
+];
+
 export const POPUP_DEVELOP_IDS = [1, 2, 3, 4, 5] as const;
 export const POPUP_BUILD_IDS = [11, 12, 13, 14, 15, 16, 17, 18, 19] as const;
 export const POPUP_ATTACK_IDS = [31, 32, 33, 34, 35] as const;
@@ -45,8 +50,13 @@ export function getShortcutKeyForCommand(cmdId: number): string | undefined {
 export function getCommandCategory(
   cmdId: number,
 ): Exclude<CommandCategory, "all"> {
-  if (cmdId >= 1 && cmdId <= 5) return "develop";
-  if (cmdId >= 11 && cmdId <= 19) return "build";
+  if (cmdId >= 1 && cmdId <= 10) return "develop";
+  if (
+    (cmdId >= 11 && cmdId <= 30) ||
+    (cmdId >= 36 && cmdId <= 40) ||
+    (cmdId >= 47 && cmdId <= 49)
+  )
+    return "build";
   if (cmdId >= 31 && cmdId <= 35) return "attack";
   if (cmdId >= 61 && cmdId <= 63) return "auto";
   return "manage";
@@ -275,7 +285,9 @@ export function formatCellCommands(
   const parts: string[] = [];
 
   commands.forEach((cmd, idx) => {
-    if (cmd.x !== x || cmd.y !== y || cmd.kind >= 20) return;
+    if (cmd.x !== x || cmd.y !== y || cmd.kind >= 50) return;
+    if (cmd.kind >= 31 && cmd.kind <= 35) return;
+    if (cmd.kind >= 41 && cmd.kind <= 46) return;
     const def = defs.find((item) => item.id === cmd.kind);
     if (!def) return;
     const cmdName = locale.commands[def.id] ?? def.name;

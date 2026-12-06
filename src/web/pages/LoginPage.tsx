@@ -41,6 +41,7 @@ import {
   moveCommandTo,
   moveCommandUp,
   overwriteCommand,
+  QUANTITY_OPTIONS,
   SHORTCUT_KEY_TO_COMMAND_ID,
   updateCommandArg,
 } from "../lib/commandEditor";
@@ -761,7 +762,7 @@ export function LoginPage() {
               value={arg}
               onChange={(e) => setArg(Number(e.target.value))}
             >
-              {Array.from({ length: 100 }, (_, n) => (
+              {QUANTITY_OPTIONS.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>

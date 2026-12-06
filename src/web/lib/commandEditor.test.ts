@@ -17,6 +17,7 @@ import {
   moveCommandTo,
   moveCommandUp,
   overwriteCommand,
+  QUANTITY_OPTIONS,
   updateCommandArg,
 } from "./commandEditor";
 
@@ -43,7 +44,7 @@ describe("commandEditor", () => {
 
     expect(filterCommandsByCategory(all, "all")).toHaveLength(all.length);
     expect(filterCommandsByCategory(all, "develop").map((c) => c.id)).toEqual([
-      1, 2, 3, 4, 5,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
     ]);
     expect(filterCommandsByCategory(all, "attack").map((c) => c.id)).toEqual([
       31, 32, 33, 34, 35,
@@ -179,5 +180,17 @@ describe("commandEditor", () => {
     expect(formatted).toContain("[1]掘削(予算400億円)");
     expect(formatted).toContain("[2]農場整備(5回)");
     expect(formatted).not.toContain("ミサイル");
+  });
+
+  it("provides 0..49 and 50-step up to 950 quantity options and formats <50 build commands", () => {
+    expect(QUANTITY_OPTIONS[0]).toBe(0);
+    expect(QUANTITY_OPTIONS[49]).toBe(49);
+    expect(QUANTITY_OPTIONS[50]).toBe(50);
+    expect(QUANTITY_OPTIONS[QUANTITY_OPTIONS.length - 1]).toBe(950);
+    expect(QUANTITY_OPTIONS).toHaveLength(69);
+
+    const slots = makeSlots([makeCmd(coms.coms.bank.id, 5, 6, 0)]);
+    const formatted = formatCellCommands(slots, coms.coms, 5, 6, ja);
+    expect(formatted).toContain("[1]銀行建設");
   });
 });

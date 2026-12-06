@@ -19,6 +19,15 @@ export function getLandMeta(
   const symbol = locale.lands.symbol(kind, value);
 
   if (kind === Lands.Sea) {
+    if (value >= 10) {
+      // 養殖場
+      return {
+        image: "/img/land0.gif",
+        alt: locale.lands.name(kind, value),
+        symbol,
+        tileClass: "bg-[#2288aa] text-[#ffffff] border-[#116688]",
+      };
+    }
     if (value === 1) {
       // 浅瀬
       return {
@@ -206,6 +215,25 @@ export function getLandMeta(
       alt: locale.format.monsterAlt(name, hp),
       symbol,
       tileClass: "bg-[#cc2222] text-[#ffffff] border-[#991111]",
+    };
+  }
+
+  if (kind >= 15 && kind <= 51) {
+    const isSeaFacility = kind === Lands.Breakwater || kind === Lands.SMonument;
+    const isHazard =
+      kind === Lands.Osen ||
+      kind === Lands.Slum ||
+      kind === Lands.KInora ||
+      kind === Lands.Deathtrap;
+    return {
+      image: `/img/land${kind}.gif`,
+      alt: locale.lands.name(kind, value),
+      symbol,
+      tileClass: isSeaFacility
+        ? "bg-[#3377aa] text-[#ffffff] border-[#225588]"
+        : isHazard
+          ? "bg-[#884444] text-[#ffffff] border-[#662222]"
+          : "bg-[#77bb77] text-[#113311] border-[#559955]",
     };
   }
 
