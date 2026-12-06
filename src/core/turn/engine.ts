@@ -4,8 +4,8 @@ import { estimateIsland } from "../hex";
 import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
-import settings from "../settings";
-import { executeCommand } from "./commands";
+import settings, { isQhakoRuleset } from "../settings";
+import { executeCommand, executeSingleCommand } from "./commands";
 import {
   applyIncome,
   createIslandMemo,
@@ -81,7 +81,53 @@ function createTurnContext(
     logEvent,
     pushHistoryEvent: emitHistoryEvent,
     logPrize,
+    enqueueDelayedCommand: (cmd) => {
+      hako.delayedCommands.push(cmd);
+    },
   };
+}
+
+function processDelayedCommands(
+  ctx: TurnContext,
+  hako: Hakojima,
+  rpx: number[],
+  rpy: number[],
+): void {
+  if (hako.delayedCommands.length === 0) {
+    return;
+  }
+  const due: typeof hako.delayedCommands = [];
+  const pending: typeof hako.delayedCommands = [];
+  for (const item of hako.delayedCommands) {
+    if (item.executeTurn <= hako.islandTurn) {
+      due.push(item);
+    } else {
+      pending.push(item);
+    }
+  }
+  hako.delayedCommands = pending;
+
+  for (const item of due) {
+    const island = getIsland(hako, item.islandId);
+    if (!island || (isQhakoRuleset() && island.predelete)) {
+      continue;
+    }
+    executeSingleCommand(
+      ctx,
+      island,
+      {
+        kind: item.kind,
+        target: item.target,
+        x: item.x,
+        y: item.y,
+        arg: item.arg,
+        tx: item.tx,
+        ty: item.ty,
+      },
+      rpx,
+      rpy,
+    );
+  }
 }
 
 // 人口順にソート（人口が同じときは直前のターンの順番のまま）
@@ -121,15 +167,24 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 収入、消費フェイズ
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
+      if (isQhakoRuleset() && island.predelete) {
+        continue;
+      }
       estimateIsland(island);
       applyIncome(island);
       // ターン開始前の人口をメモる
       islandMemo[island.id].oldPop = island.pop;
     }
 
+    // 遅延コマンドキューの消化
+    processDelayedCommands(ctx, hako, rpx, rpy);
+
     // コマンド処理
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
+      if (isQhakoRuleset() && island.predelete) {
+        continue;
+      }
       while (executeCommand(ctx, island, rpx, rpy) === 0) {
         // コマンドがターンを消費しない間は続けて実行する
       }
@@ -137,12 +192,20 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     // 成長および単ヘックス災害
     for (let i = 0; i < hako.islands.length; i++) {
-      processEachHex(ctx, hako.islands[order[i]], rpx, rpy);
+      const island = hako.islands[order[i]];
+      if (isQhakoRuleset() && island.predelete) {
+        continue;
+      }
+      processEachHex(ctx, island, rpx, rpy);
     }
 
     // 島全体処理および死滅判定
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
+      if (isQhakoRuleset() && island.predelete) {
+        continue;
+      }
+      island.turnsu++;
       processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
 
       // 死滅判定
@@ -173,6 +236,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     hako.islands = hako.islands.filter(
       (island) => islandMemo[island.id]?.dead !== 1,
     );
+    hako.islands.forEach((island, idx) => {
+      island.zyuni = idx + 1;
+    });
 
     // ターン杯処理
     if (

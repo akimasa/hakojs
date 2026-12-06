@@ -1,7 +1,7 @@
 import coms from "../coms";
 import { countAround, inBounds, stepHex } from "../hex";
 import * as Island from "../Island";
-import settings from "../settings";
+import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 import { executeMissileCommand } from "./missile";
 
@@ -13,6 +13,16 @@ export function executeCommand(
   rpy: number[],
 ): number {
   const Commands = coms.coms;
+  const memo = ctx.islandMemo[island.id];
+  const peeked = island.commands[0];
+  if (!peeked) {
+    return 1;
+  }
+  // qhako モード: ミサイル／ハリボテ後の同一ターン内政継続時、非内政コマンドが来たら消費せずターン終了
+  if (isQhakoRuleset() && memo.afMissile >= 1 && peeked.kind >= 31) {
+    return 1;
+  }
+
   // コマンド取り出し（最初のを取り出し、以降を詰めて最後に資金繰り）
   const command = island.commands.shift();
   if (!command) {
@@ -25,6 +35,18 @@ export function executeCommand(
     arg: 0,
     target: 0,
   });
+
+  return executeSingleCommand(ctx, island, command, rpx, rpy);
+}
+
+export function executeSingleCommand(
+  ctx: TurnContext,
+  island: Island.Island,
+  command: Island.Command,
+  rpx: number[],
+  rpy: number[],
+): number {
+  const Commands = coms.coms;
 
   // 各要素の取り出し
   const [kind, target, x, y] = [
@@ -323,7 +345,7 @@ export function executeCommand(
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     // 売却金を得る
     island.money += settings.treeValue * lv;
-    return 1;
+    return isQhakoRuleset() ? 0 : 1;
   }
 
   if (
@@ -401,11 +423,16 @@ export function executeCommand(
         point,
         turn,
       });
+      if (isQhakoRuleset()) {
+        island.money -= cost;
+        memo.afMissile = 1;
+        return 0;
+      }
     } else if (kind === Commands.farm.id) {
       // 農場
       if (landKind === Island.lands.Farm) {
         // すでに農場の場合
-        island.lands[x][y].value += 2; // 規模 + 2000人
+        island.lands[x][y].value += isQhakoRuleset() ? 5 : 2;
         if (island.lands[x][y].value > 50) {
           island.lands[x][y].value = 50; // 最大 50000人
         }
@@ -517,7 +544,7 @@ export function executeCommand(
       });
       return 0;
     }
-    island.lands[x][y].value += 5; // 規模 + 5000人
+    island.lands[x][y].value += isQhakoRuleset() ? 10 : 5;
     if (island.lands[x][y].value > 200) {
       island.lands[x][y].value = 200; // 最大 200000人
     }
@@ -567,6 +594,24 @@ export function executeCommand(
     kind === Commands.missileST.id ||
     kind === Commands.missileLD.id
   ) {
+    // 発見後攻撃制限（自島への誤射/テスト撃ちは除外）
+    if (
+      isQhakoRuleset() &&
+      settings.attackRestrictTurn > 0 &&
+      target !== id &&
+      turn - island.startTurn <= settings.attackRestrictTurn
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
     // ミサイル系
     return executeMissileCommand(
       ctx,
@@ -583,6 +628,23 @@ export function executeCommand(
   }
 
   if (kind === Commands.sendmonster.id) {
+    if (
+      isQhakoRuleset() &&
+      settings.attackRestrictTurn > 0 &&
+      target !== id &&
+      turn - island.startTurn <= settings.attackRestrictTurn
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
     // 怪獣派遣：ターゲット取得
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {
@@ -638,6 +700,23 @@ export function executeCommand(
   }
 
   if (kind === Commands.food.id || kind === Commands.money.id) {
+    // 援助可能人口制限
+    if (
+      isQhakoRuleset() &&
+      settings.aidMinPop > 0 &&
+      island.pop < settings.aidMinPop
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTarget",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
     // 援助系：ターゲット取得
     const tIsland = ctx.getIsland(target);
     if (tIsland === undefined) {

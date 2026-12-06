@@ -9,8 +9,8 @@ import {
   stepHex,
 } from "../hex";
 import * as Island from "../Island";
-import { formatPrize, parsePrize } from "../prize";
-import settings from "../settings";
+import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
+import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 
 type MissileEventPayload = Extract<
@@ -365,8 +365,10 @@ export function executeMissileCommand(
             }
 
             // 賞関係
-            const parsed = parsePrize(island.prize);
-            parsed.monsters |= 1 << mSpec.kind;
+            const parsed = addMonsterPrize(
+              parsePrize(island.prize),
+              mSpec.kind,
+            );
             island.prize = formatPrize(parsed);
           } else {
             // 怪獣生きてる
@@ -507,5 +509,9 @@ export function executeMissileCommand(
     }
   }
 
+  if (isQhakoRuleset()) {
+    ctx.islandMemo[id].afMissile = 2;
+    return 0;
+  }
   return 1;
 }

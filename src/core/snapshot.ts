@@ -15,6 +15,7 @@ export function resetWorld(hako: Hakojima, now = Date.now()): void {
   hako.islands = []; // 島の数0
   hako.logData = new Log();
   hako.history = [];
+  hako.delayedCommands = [];
 }
 
 export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
@@ -25,6 +26,7 @@ export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
     islands: hako.islands,
     logData: hako.logData.getLog(),
     history: hako.history,
+    delayedCommands: hako.delayedCommands,
   };
 }
 
@@ -61,6 +63,15 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       comment: raw.comment ?? "",
       bbs: Array.isArray(raw.bbs) ? raw.bbs : [],
       commands: Array.isArray(raw.commands) ? raw.commands : [],
+      ownerName: raw.ownerName ?? "",
+      ally: raw.ally ?? 0,
+      orderFlags: raw.orderFlags ?? 0,
+      turnsu: raw.turnsu ?? 0,
+      zyuni: raw.zyuni ?? 0,
+      evil: raw.evil ?? 0,
+      startTurn: raw.startTurn ?? 0,
+      predelete: Boolean(raw.predelete),
+      commentLabels: Array.isArray(raw.commentLabels) ? raw.commentLabels : [],
     };
   });
 
@@ -78,4 +89,7 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
     );
   }
   hako.history = Array.isArray(json.history) ? json.history : [];
+  hako.delayedCommands = Array.isArray(json.delayedCommands)
+    ? json.delayedCommands
+    : [];
 }

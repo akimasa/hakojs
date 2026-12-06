@@ -5,7 +5,7 @@ import { estimateIsland, makeNewLand } from "./hex";
 import * as Island from "./Island";
 import * as lib from "./lib";
 import { authIsland, getIsland, pushHistoryEvent } from "./queries";
-import settings from "./settings";
+import settings, { isQhakoRuleset } from "./settings";
 
 export interface NewIslandArg {
   name: string;
@@ -43,7 +43,39 @@ function actionErr(errCode: ErrorCode): ActionError {
   return { errCode, err: formatError(errCode) };
 }
 
-const FORBIDDEN_NAME_REGEX = /[,?()<>$]|^無人$/;
+const FORBIDDEN_NAME_REGEX_CLASSIC = /[,?()<>$]|^無人$/;
+const FORBIDDEN_NAME_REGEX_QHAKO = /[,?()<>$\\]|^無人$|^匿名$/;
+
+function isForbiddenIslandName(name: string): boolean {
+  return isQhakoRuleset()
+    ? FORBIDDEN_NAME_REGEX_QHAKO.test(name)
+    : FORBIDDEN_NAME_REGEX_CLASSIC.test(name);
+}
+
+export function allocateIslandId(
+  hako: Hakojima,
+  isBattleField = false,
+): number | null {
+  if (!isQhakoRuleset()) {
+    return hako.nextId++;
+  }
+  const usedIds = new Set<number>();
+  for (const island of hako.islands) {
+    usedIds.add(island.id);
+  }
+  for (const entry of hako.logData.getLog()) {
+    if (entry.id > 0) usedIds.add(entry.id);
+    if (entry.targetId > 0) usedIds.add(entry.targetId);
+  }
+  const startId = isBattleField ? 91 : 1;
+  const endId = isBattleField ? 99 : 90;
+  for (let id = startId; id <= endId; id++) {
+    if (!usedIds.has(id)) {
+      return id;
+    }
+  }
+  return null;
+}
 
 function defaultRandom(i: number): number {
   return Math.floor(Math.random() * i);
@@ -64,7 +96,7 @@ export async function createNewIsland(
     return { ok: false, ...actionErr("ISLAND_NAME_REQUIRED") };
   }
   // 名前が正当かチェック
-  if (FORBIDDEN_NAME_REGEX.test(arg.name)) {
+  if (isForbiddenIslandName(arg.name)) {
     return { ok: false, ...actionErr("ISLAND_NAME_INVALID") };
   }
   // 名前の重複チェック
@@ -92,11 +124,16 @@ export async function createNewIsland(
     }
   }
 
+  const allocatedId = allocateIslandId(hako);
+  if (allocatedId === null) {
+    return { ok: false, ...actionErr("ISLAND_FULL") };
+  }
+
   // 新しい島を作成し、地形と各種の値を設定
   const island = new Island.Island();
   island.lands = makeNewLand(random);
   island.name = arg.name;
-  island.id = hako.nextId++;
+  island.id = allocatedId;
   island.score = 0;
   island.prize = "0,0,";
   island.absent = settings.giveupTurn - 3;
@@ -104,6 +141,9 @@ export async function createNewIsland(
   island.password = encodedPassword;
   island.money = settings.initialMoney;
   island.food = settings.initialFood;
+  island.startTurn = hako.islandTurn;
+  island.turnsu = 0;
+  island.evil = isQhakoRuleset() ? 1 : 0;
   // 初期掲示板を作成
   island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
   // 初期コマンドを生成
@@ -165,8 +205,8 @@ export async function changeIslandInfo(
   const isSpecial = await lib.verifySpecialPassword(arg.oldPassword);
   if (isSpecial) {
     // 特殊パスワード
-    island.money = 9999;
-    island.food = 9999;
+    island.money = settings.maxMoney;
+    island.food = settings.maxFood;
   } else {
     try {
       await authIsland(hako, arg.id, arg.oldPassword);
@@ -184,7 +224,7 @@ export async function changeIslandInfo(
   if (arg.name !== "") {
     // 名前変更の場合
     // 名前が正当かチェック
-    if (FORBIDDEN_NAME_REGEX.test(arg.name)) {
+    if (isForbiddenIslandName(arg.name)) {
       return actionErr("ISLAND_NAME_INVALID");
     }
     // 名前の重複チェック

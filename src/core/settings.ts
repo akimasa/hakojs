@@ -33,6 +33,12 @@ export interface Settings {
   // 資金、食料などの設定値と単位
   initialMoney: number; // 初期資金
   initialFood: number; // 初期食料
+  maxMoney: number; // 最大資金
+  maxFood: number; // 最大食料
+  aidMinPop: number; // 援助可能最低人口（0なら制限なし）
+  attackRestrictTurn: number; // 発見から攻撃系制限ターン数（0なら制限なし）
+  initialArea: number; // 初期面積（0ならclassic固定生成）
+  initialBase: number; // 初期ミサイル基地数
   unitMoney: string; // お金の単位
   unitFood: string; // 食料の単位
   unitPop: string; // 人口の単位
@@ -119,7 +125,19 @@ export interface Settings {
 
 export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
   classic: {},
-  qhako: {},
+  qhako: {
+    commandMax: 30,
+    islandSize: 16,
+    maxExpPoint: 255,
+    baseLevelUp: [20, 60, 120, 200, 250],
+    sBaseLevelUp: [50, 200, 250],
+    maxMoney: 99999,
+    maxFood: 99999,
+    aidMinPop: 1000,
+    attackRestrictTurn: 10,
+    initialArea: 45,
+    initialBase: 1,
+  },
 };
 
 const defaultSettings: Settings = structuredClone(rawSettings) as Settings;

@@ -1,11 +1,202 @@
 import { getLocale, type LogEvent } from "../i18n";
 import * as Island from "./Island";
 import { expToLevel as computeExpToLevel } from "./lands";
-import settings from "./settings";
+import settings, { isQhakoRuleset } from "./settings";
 
-// 周囲2ヘックスの座標
-const AX = [0, 1, 1, 1, 0, -1, 0, 1, 2, 2, 2, 1, 0, -1, -1, -2, -1, -1, 0];
-const AY = [0, -1, 0, 1, 1, 0, -1, -2, -1, 0, 1, 2, 2, 2, 1, 0, -1, -2, -2];
+// 周囲4ヘックス（61マス）の座標テーブル
+export const AX = [
+  0, 1, 1, 1, 0, -1, 0, 1, 2, 2, 2, 1, 0, -1, -1, -2, -1, -1, 0, 2, 2, 3, 3, 3,
+  2, 2, 1, 0, -1, -2, -2, -3, -2, -2, -1, 0, 1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0,
+  -1, -2, -2, -3, -3, -4, -3, -3, -2, -2, -1, 0, 1,
+] as const;
+export const AY = [
+  0, -1, 0, 1, 1, 0, -1, -2, -1, 0, 1, 2, 2, 2, 1, 0, -1, -2, -2, -3, -2, -1, 0,
+  1, 2, 3, 3, 3, 3, 2, 1, 0, -1, -2, -3, -3, -3, -4, -3, -2, -1, 0, 1, 2, 3, 4,
+  4, 4, 4, 4, 3, 2, 1, 0, -1, -2, -3, -4, -4, -4, -4,
+] as const;
+
+export const HEX_RANGE_1 = 7;
+export const HEX_RANGE_2 = 19;
+export const HEX_RANGE_3 = 37;
+export const HEX_RANGE_4 = 61;
+
+// 統一海判定テーブル（@HseaChk: 0=陸, 1=海/海底基地/油田, 2=艦船, 3=防波堤）
+export const SEA_CHECK_TABLE: readonly (0 | 1 | 2 | 3)[] = [
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0, // 0..19
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0, // 20..39
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  3,
+  3,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0, // 40..59 (49,50=防波堤)
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0, // 60..79
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0, // 80..99
+  0,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2, // 100..119 (101..119=艦船)
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2,
+  0, // 120..139 (120..138=艦船)
+];
+
+export function getSeaCheckType(kind: number): 0 | 1 | 2 | 3 {
+  if (kind < 0 || kind >= SEA_CHECK_TABLE.length) {
+    return 0;
+  }
+  return SEA_CHECK_TABLE[kind];
+}
+
+export function isSeaKind(kind: number, excludeBreakwater = false): boolean {
+  const chk = getSeaCheckType(kind);
+  if (chk === 3 && excludeBreakwater) {
+    return false;
+  }
+  return chk > 0;
+}
+
+export function seaAround(
+  land: Island.Land[][],
+  x: number,
+  y: number,
+  range: number,
+  excludeBreakwater = false,
+): number {
+  let count = 0;
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) {
+      count++;
+    } else if (isSeaKind(land[sx][sy].kind, excludeBreakwater)) {
+      count++;
+    }
+  }
+  return count;
+}
 
 export function stepHex(
   x: number,
@@ -68,15 +259,22 @@ export function countGrow(land: Island.Land[][], x: number, y: number): number {
   return 0;
 }
 
+// 怪獣の値エンコード
+export function encodeMonsterValue(kind: number, hp: number): number {
+  const stride = isQhakoRuleset() ? 100 : 10;
+  return kind * stride + hp;
+}
+
 // 怪獣の情報
 export function monsterSpec(lv: number): {
   kind: number;
   name: string;
   hp: number;
 } {
-  const kind = Math.floor(lv / 10); // 種類
-  const name = settings.monsterName[kind]; // 名前
-  const hp = lv - kind * 10; // 体力
+  const stride = isQhakoRuleset() ? 100 : 10;
+  const kind = Math.floor(lv / stride); // 種類
+  const name = settings.monsterName[kind] ?? ""; // 名前
+  const hp = lv - kind * stride; // 体力
   return { kind, name, hp };
 }
 
@@ -164,6 +362,7 @@ export function camouflageLands(rawLands: Island.Land[][]): Island.Land[][] {
       camouflagedLands[x][y] = {
         kind: rawLands[x][y].kind,
         value: rawLands[x][y].value,
+        ...(rawLands[x][y].nation ? { nation: rawLands[x][y].nation } : {}),
       };
       if (
         camouflagedLands[x][y].kind === Island.lands.Base ||
@@ -204,8 +403,107 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
       land[x][y] = { kind: Island.lands.Sea, value: 0 };
     }
   }
-  // 中央の4*4に荒地を配置
+
   const center = settings.islandSize / 2 - 1;
+
+  if (isQhakoRuleset()) {
+    const initialArea = settings.initialArea > 0 ? settings.initialArea : 45;
+    const initialBase = settings.initialBase > 0 ? settings.initialBase : 1;
+    const range = initialArea > 44 ? 10 : 8;
+    const range2 = initialArea > 44 ? 4 : 3;
+
+    // 中央の5*5に荒地を配置 (area = 25)
+    for (let y = center - 2; y < center + 3; y++) {
+      for (let x = center - 2; x < center + 3; x++) {
+        land[x][y].kind = Island.lands.Waste;
+      }
+    }
+    let area = 25;
+
+    // 範囲内に陸地を増殖
+    for (let i = 0; i < 1000; i++) {
+      const x = random(range) + center - range2;
+      const y = random(range) + center - range2;
+      if (!inBounds(x, y)) continue;
+
+      if (countAround(land, x, y, Island.lands.Sea, 7) !== 7) {
+        if (land[x][y].kind === Island.lands.Waste) {
+          land[x][y] = { kind: Island.lands.Plains, value: 0 };
+        } else if (land[x][y].kind === Island.lands.Sea) {
+          if (land[x][y].value === 1) {
+            land[x][y] = { kind: Island.lands.Waste, value: 0 };
+            area++;
+            if (initialArea <= area) {
+              break;
+            }
+          } else {
+            land[x][y].value = 1;
+          }
+        }
+      }
+    }
+
+    // 森を作る (value = 10)
+    let count = 0;
+    while (count < 4) {
+      const x = random(4) + center - 1;
+      const y = random(4) + center - 1;
+      if (land[x][y].kind !== Island.lands.Forest) {
+        land[x][y] = { kind: Island.lands.Forest, value: 10 };
+        count++;
+      }
+    }
+
+    // 町を作る (value = 10)
+    count = 0;
+    while (count < 2) {
+      const x = random(4) + center - 1;
+      const y = random(4) + center - 1;
+      if (
+        land[x][y].kind !== Island.lands.Town &&
+        land[x][y].kind !== Island.lands.Forest
+      ) {
+        land[x][y] = { kind: Island.lands.Town, value: 10 };
+        count++;
+      }
+    }
+
+    // 山を作る
+    count = 0;
+    while (count < 1) {
+      const x = random(range) + center - 3;
+      const y = random(range) + center - 3;
+      if (
+        inBounds(x, y) &&
+        land[x][y].kind !== Island.lands.Town &&
+        land[x][y].kind !== Island.lands.Forest &&
+        land[x][y].kind !== Island.lands.Mountain &&
+        land[x][y].kind !== Island.lands.Sea
+      ) {
+        land[x][y] = { kind: Island.lands.Mountain, value: 0 };
+        count++;
+      }
+    }
+
+    // 基地を作る
+    count = 0;
+    while (count < initialBase) {
+      const x = random(4) + center - 1;
+      const y = random(4) + center - 1;
+      if (
+        land[x][y].kind !== Island.lands.Town &&
+        land[x][y].kind !== Island.lands.Forest &&
+        land[x][y].kind !== Island.lands.Mountain &&
+        land[x][y].kind !== Island.lands.Base
+      ) {
+        land[x][y] = { kind: Island.lands.Base, value: 0 };
+        count++;
+      }
+    }
+    return land;
+  }
+
+  // classic モード: 中央の4*4に荒地を配置
   for (let y = center - 1; y < center + 3; y++) {
     for (let x = center - 1; x < center + 3; x++) {
       land[x][y].kind = Island.lands.Waste;

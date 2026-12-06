@@ -22,6 +22,9 @@ export enum lands {
 export interface Land {
   kind: lands;
   value: number;
+  kind2?: lands;
+  value2?: number;
+  nation?: number;
 }
 
 export interface Command {
@@ -30,6 +33,21 @@ export interface Command {
   x: number;
   y: number;
   arg: number;
+  tx?: number;
+  ty?: number;
+}
+
+export interface DelayedCommand {
+  id?: number;
+  executeTurn: number;
+  islandId: number;
+  kind: number;
+  target: number;
+  x: number;
+  y: number;
+  arg: number;
+  tx?: number;
+  ty?: number;
 }
 
 export class Island {
@@ -50,6 +68,15 @@ export class Island {
   public lands: Land[][]; // 地形
   public commands: Command[]; // コマンド
   public bbs: string[]; // ローカル掲示板
+  public ownerName: string; // オーナー名
+  public ally: number; // 陣営ID
+  public orderFlags: number; // 島固有設定フラグ
+  public turnsu: number; // 経過ターン数
+  public zyuni: number; // 順位
+  public evil: number; // 国連保護・好戦度
+  public startTurn: number; // 発見ターン
+  public predelete: boolean; // 管理人あずかりフラグ
+  public commentLabels: string[]; // コメントラベル
 
   constructor() {
     this.name = "";
@@ -69,6 +96,15 @@ export class Island {
     this.lands = [[]];
     this.commands = [];
     this.bbs = [];
+    this.ownerName = "";
+    this.ally = 0;
+    this.orderFlags = 0;
+    this.turnsu = 0;
+    this.zyuni = 0;
+    this.evil = 0;
+    this.startTurn = 0;
+    this.predelete = false;
+    this.commentLabels = [];
   }
 }
 

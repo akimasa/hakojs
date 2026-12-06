@@ -11,6 +11,7 @@ export interface IslandMemo {
   oldPop: number;
   prepare2: number;
   monstersend: number;
+  afMissile: number;
 }
 
 export interface TurnContext {
@@ -32,6 +33,7 @@ export interface TurnContext {
     prizeKind: number,
     turnPrize?: number,
   ): void;
+  enqueueDelayedCommand(cmd: Omit<Island.DelayedCommand, "id">): void;
 }
 
 export function createIslandMemo(): IslandMemo {
@@ -42,6 +44,7 @@ export function createIslandMemo(): IslandMemo {
     oldPop: 0,
     prepare2: 0,
     monstersend: 0,
+    afMissile: 0,
   };
 }
 

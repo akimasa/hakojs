@@ -12,8 +12,17 @@ import {
 } from "../i18n";
 import coms from "./coms";
 import Hakojima from "./Hakojima";
+import {
+  AX,
+  AY,
+  encodeMonsterValue,
+  HEX_RANGE_4,
+  monsterSpec,
+  seaAround,
+} from "./hex";
 import type { Island } from "./Island";
 import {
+  allocateIslandId,
   changeIslandInfo,
   createNewIsland,
   deleteIslandBbs,
@@ -22,7 +31,12 @@ import {
 } from "./islandActions";
 import { expToLevel, lands as LandKind } from "./lands";
 import * as lib from "./lib";
-import { parsePrize } from "./prize";
+import {
+  addMonsterPrize,
+  formatPrize,
+  hasMonsterPrize,
+  parsePrize,
+} from "./prize";
 import {
   authIsland,
   formatPublicMoney,
@@ -791,5 +805,242 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
     expect(changeRes).toEqual({ ok: true });
     expect(isl.money).toBe(9999);
     expect(isl.food).toBe(9999);
+  });
+});
+
+describe("Phase 1: 5-layer cells, 4-hex geometry, big prizes, ID reuse, delayed queue, and qhako rules", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("round-trips 5-layer cells and delayed commands in snapshot.ts", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SnapQhako");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.lands[2][3] = {
+      kind: LandKind.Town,
+      value: 50,
+      kind2: LandKind.Plains,
+      value2: 7,
+      nation: 3,
+    };
+    isl.ownerName = "OwnerA";
+    isl.ally = 2;
+    isl.orderFlags = 16;
+    isl.commentLabels = ["lbl1"];
+    hako.delayedCommands.push({
+      executeTurn: 5,
+      islandId: id,
+      kind: coms.coms.prepare.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+      tx: 9,
+      ty: 10,
+    });
+
+    const json = serializeSnapshot(hako);
+    const restored = new Hakojima();
+    loadSnapshot(restored, json);
+    const restoredIsl = getIsland(restored, id);
+    expect(restoredIsl?.lands[2]?.[3]).toEqual({
+      kind: LandKind.Town,
+      value: 50,
+      kind2: LandKind.Plains,
+      value2: 7,
+      nation: 3,
+    });
+    expect(restoredIsl?.ownerName).toBe("OwnerA");
+    expect(restoredIsl?.ally).toBe(2);
+    expect(restoredIsl?.orderFlags).toBe(16);
+    expect(restoredIsl?.commentLabels).toEqual(["lbl1"]);
+    expect(restored.delayedCommands).toHaveLength(1);
+    expect(restored.delayedCommands[0]?.tx).toBe(9);
+    expect(restored.delayedCommands[0]?.ty).toBe(10);
+  });
+
+  it("supports 4-hex (61 cells) table, seaAround breakwater exclusion, and 16x16 initial island", async () => {
+    expect(AX).toHaveLength(HEX_RANGE_4);
+    expect(AY).toHaveLength(HEX_RANGE_4);
+
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "Hex16");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    expect(isl.lands).toHaveLength(16);
+    expect(isl.lands[0]).toHaveLength(16);
+    expect(isl.area).toBeGreaterThanOrEqual(45);
+
+    const grid = Array.from({ length: 16 }, () =>
+      Array.from({ length: 16 }, () => ({ kind: LandKind.Sea, value: 0 })),
+    );
+    grid[8][7] = { kind: 49 as LandKind, value: 0 }; // 防波堤
+    expect(seaAround(grid, 8, 8, 7, false)).toBe(7);
+    expect(seaAround(grid, 8, 8, 7, true)).toBe(6);
+  });
+
+  it("encodes qhako monsters as kind*100+hp and handles >32-bit monster prize flags", () => {
+    applyRuleset("qhako");
+    const encoded = encodeMonsterValue(35, 12);
+    expect(encoded).toBe(3512);
+    expect(monsterSpec(encoded)).toMatchObject({ kind: 35, hp: 12 });
+
+    let parsed = parsePrize("0,0,");
+    parsed = addMonsterPrize(parsed, 36);
+    expect(hasMonsterPrize(parsed, 36)).toBe(true);
+    expect(hasMonsterPrize(parsed, 35)).toBe(false);
+
+    const serialized = formatPrize(parsed);
+    const reparsed = parsePrize(serialized);
+    expect(hasMonsterPrize(reparsed, 36)).toBe(true);
+  });
+
+  it("reuses island IDs 1..90, avoids log-referenced IDs, reserves 91..99 for BF, and enforces qhako forbidden names", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+
+    await expect(
+      createNewIsland(hako, { name: "匿名", password: "pw", password2: "pw" }),
+    ).resolves.toMatchObject({ ok: false, errCode: "ISLAND_NAME_INVALID" });
+    await expect(
+      createNewIsland(hako, {
+        name: "bad\\name",
+        password: "pw",
+        password2: "pw",
+      }),
+    ).resolves.toMatchObject({ ok: false, errCode: "ISLAND_NAME_INVALID" });
+
+    const id1 = await mustCreateIsland(hako, "Isl1");
+    const id2 = await mustCreateIsland(hako, "Isl2");
+    expect(id1).toBe(1);
+    expect(id2).toBe(2);
+    expect(allocateIslandId(hako, true)).toBe(91);
+
+    // ID 1 を削除してもログに ID 1 が残っていればスキップして 3 になる
+    hako.islands = hako.islands.filter((i) => i.id !== 1);
+    hako.logData.pushEvent(
+      { v: 1, kind: "island.dead", island: "Isl1" },
+      1,
+      1,
+      0,
+      "public",
+    );
+    expect(allocateIslandId(hako, false)).toBe(3);
+
+    // ログが消えれば ID 1 が再利用される
+    hako.logData.replaceLogs([]);
+    expect(allocateIslandId(hako, false)).toBe(1);
+  });
+
+  it("applies qhako command rules: free selltree/haribote, farm+5/mountain+10, Afmissile, attack restriction, aid min pop, and delayed execution", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "QhakoA");
+    const idB = await mustCreateIsland(hako, "QhakoB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 50000;
+    islA.food = 50000;
+    islA.lands[2][2] = { kind: LandKind.Forest, value: 10 };
+    islA.lands[2][3] = { kind: LandKind.Farm, value: 10 };
+    islA.lands[2][4] = { kind: LandKind.Mountain, value: 10 };
+    islA.lands[2][5] = { kind: LandKind.Plains, value: 0 };
+    islA.lands[2][6] = { kind: LandKind.Base, value: 0 };
+
+    // 1ターンで 伐採(無消費) -> 農場+5(消費1) が実行される
+    islA.commands[0] = {
+      kind: coms.coms.selltree.id,
+      target: idA,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.farm.id,
+      target: idA,
+      x: 2,
+      y: 3,
+      arg: 1,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(islA.lands[2][2].kind).toBe(LandKind.Plains);
+    expect(islA.lands[2][3].value).toBe(15);
+
+    // 採掘場 +10
+    islA.commands[0] = {
+      kind: coms.coms.mountain.id,
+      target: idA,
+      x: 2,
+      y: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(islA.lands[2][4].value).toBe(20);
+
+    // 発見後10T以内の他島攻撃は制限される & 人口1000未満の援助は制限される
+    islA.pop = 500;
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 7,
+      y: 7,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.money.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    // 自島へのミサイル発射 + 内政(ハリボテ/整地)同時実行 (Afmissile)
+    islA.commands[2] = {
+      kind: coms.coms.missilePP.id,
+      target: idA,
+      x: 2,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[3] = {
+      kind: coms.coms.prepare.id,
+      target: idA,
+      x: 2,
+      y: 5,
+      arg: 0,
+    };
+
+    const moneyBeforeAid = islB.money;
+    turnMain(hako, { random: () => 999 });
+    // 援助は制限されて実行されない（islB の資金繰り +10 のみ）
+    expect(islB.money).toBe(moneyBeforeAid + 10);
+    // ミサイル後に同ターンの整地が実行されている
+    expect(islA.lands[2][5].kind).toBe(LandKind.Plains);
+
+    // 遅延キューの実行テスト
+    const execTurn = hako.islandTurn + 1;
+    islA.lands[3][3] = { kind: LandKind.Waste, value: 0 };
+    hako.delayedCommands.push({
+      executeTurn: execTurn,
+      islandId: idA,
+      kind: coms.coms.prepare.id,
+      target: idA,
+      x: 3,
+      y: 3,
+      arg: 0,
+    });
+    turnMain(hako, { random: () => 999 });
+    expect(islA.lands[3][3].kind).toBe(LandKind.Plains);
+    expect(hako.delayedCommands).toHaveLength(0);
   });
 });

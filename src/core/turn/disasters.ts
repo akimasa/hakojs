@@ -1,5 +1,6 @@
 import {
   countAround,
+  encodeMonsterValue,
   estimateIsland,
   inBounds,
   monsterSpec,
@@ -158,10 +159,10 @@ export function processIslandDisastersAndPrizes(
       }
 
       // lvの値を決める
-      const monLv =
-        kind * 10 +
-        settings.monsterBHP[kind] +
-        ctx.random(settings.monsterDHP[kind]);
+      const monLv = encodeMonsterValue(
+        kind,
+        settings.monsterBHP[kind] + ctx.random(settings.monsterDHP[kind]),
+      );
 
       // どこに現れるか決める
       for (let i = 0; i < totalPoints; i++) {
@@ -507,13 +508,13 @@ export function processIslandDisastersAndPrizes(
 
   // 11. 食料・資金の上限処理
   // 食料があふれてたら換金
-  if (island.food > 9999) {
-    island.money += Math.trunc((island.food - 9999) / 10);
-    island.food = 9999;
+  if (island.food > settings.maxFood) {
+    island.money += Math.trunc((island.food - settings.maxFood) / 10);
+    island.food = settings.maxFood;
   }
   // 金があふれてたら切り捨て
-  if (island.money > 9999) {
-    island.money = 9999;
+  if (island.money > settings.maxMoney) {
+    island.money = settings.maxMoney;
   }
 
   // 12. ターン終了時の再集計
