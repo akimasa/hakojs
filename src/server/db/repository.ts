@@ -339,6 +339,9 @@ interface IslandMetaJson {
   rankPoint?: number;
   rocketLevel?: number;
   disasterCount?: number;
+  foilTurns?: number;
+  antiNuke?: number;
+  isBattleField?: boolean;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -364,6 +367,9 @@ function serializeIslandMeta(island: Island): string {
   if (island.rankPoint) meta.rankPoint = island.rankPoint;
   if (island.rocketLevel) meta.rocketLevel = island.rocketLevel;
   if (island.disasterCount) meta.disasterCount = island.disasterCount;
+  if (island.foilTurns) meta.foilTurns = island.foilTurns;
+  if (island.antiNuke) meta.antiNuke = island.antiNuke;
+  if (island.isBattleField) meta.isBattleField = island.isBattleField;
   return JSON.stringify(meta);
 }
 
@@ -395,6 +401,10 @@ function applyIslandMeta(island: Island, raw?: string): void {
       island.rocketLevel = meta.rocketLevel;
     if (typeof meta.disasterCount === "number")
       island.disasterCount = meta.disasterCount;
+    if (typeof meta.foilTurns === "number") island.foilTurns = meta.foilTurns;
+    if (typeof meta.antiNuke === "number") island.antiNuke = meta.antiNuke;
+    if (typeof meta.isBattleField === "boolean")
+      island.isBattleField = meta.isBattleField;
   } catch {
     // ignore malformed meta
   }

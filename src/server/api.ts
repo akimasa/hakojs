@@ -98,6 +98,11 @@ const backupSlotSchema = z.object({
   slot: z.number().int().min(0),
 });
 
+const authVisitSchema = z.object({
+  viewerIslandId: z.number().int().min(1).optional(),
+  password: z.string().optional(),
+});
+
 function apiErr(errCode: ErrorCode) {
   return { errCode, err: formatError(errCode) };
 }
@@ -169,7 +174,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         }
         return c.json(apiErr("DEBUG_DISABLED"), 403);
       })
-      // 観光モード
+      // 観光モード（通常・認証観光）
       .get("/island/:id", (c) => {
         const id = Number.parseInt(c.req.param("id"), 10);
         if (Number.isNaN(id)) {
@@ -183,6 +188,35 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         const logs = hako.logData.getIslandLogs(id, false, minTurn);
         return c.json({ island, turn: hako.islandTurn, logs }, 200);
       })
+      .post(
+        "/island/:id/visit",
+        zValidator("json", authVisitSchema),
+        async (c) => {
+          const id = Number.parseInt(c.req.param("id"), 10);
+          if (Number.isNaN(id)) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const { viewerIslandId, password } = c.req.valid("json");
+          let verifiedViewerId: number | undefined;
+          if (viewerIslandId !== undefined && password !== undefined) {
+            try {
+              await authIsland(hako, viewerIslandId, password);
+              verifiedViewerId = viewerIslandId;
+            } catch {
+              return c.json(apiErr("FORBIDDEN"), 403);
+            }
+          }
+          const island = getCamouflagedIsland(hako, id, {
+            viewerIslandId: verifiedViewerId,
+          });
+          if (!island) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const minTurn = hako.islandTurn - settings.logMax + 1;
+          const logs = hako.logData.getIslandLogs(id, false, minTurn);
+          return c.json({ island, turn: hako.islandTurn, logs }, 200);
+        },
+      )
       // 島の新規作成モード
       .post("/island/new", zValidator("json", newIslandSchema), async (c) => {
         const body = c.req.valid("json");

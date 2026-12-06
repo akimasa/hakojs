@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import coms from "../core/coms";
 import Hakojima from "../core/Hakojima";
+import { encodeShipValue } from "../core/hex";
+import { lands as LandKind } from "../core/Island";
 import { createNewIsland } from "../core/islandActions";
 import * as lib from "../core/lib";
 import { getIsland } from "../core/queries";
@@ -502,5 +504,42 @@ describe("Hono API routes", () => {
       tx: 14,
       ty: 13,
     });
+  });
+
+  it("supports authenticated visit endpoint (/api/island/:id/visit) revealing own ships", async () => {
+    applyRuleset("qhako");
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "Viewer", "viewer-pw");
+    const idB = await mustCreateIsland(hako, "Target", "target-pw");
+    const targetIsl = getIsland(hako, idB);
+    expect(targetIsl).toBeDefined();
+    if (!targetIsl) return;
+
+    targetIsl.lands[0][0] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(1, 3, idA),
+      kind2: LandKind.Oil,
+      value2: 0,
+    };
+    repo.saveAll(hako);
+
+    const pubRes = await app.request(`/api/island/${idB}`);
+    expect(pubRes.status).toBe(200);
+    const pubJson = (await pubRes.json()) as {
+      island: { lands: Array<Array<{ kind: number }>> };
+    };
+    expect(pubJson.island.lands[0][0].kind).toBe(LandKind.Sea);
+
+    const authRes = await app.request(`/api/island/${idB}/visit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ viewerIslandId: idA, password: "viewer-pw" }),
+    });
+    expect(authRes.status).toBe(200);
+    const authJson = (await authRes.json()) as {
+      island: { lands: Array<Array<{ kind: number; kind2?: number }>> };
+    };
+    expect(authJson.island.lands[0][0].kind).toBe(LandKind.ProbeShip);
+    expect(authJson.island.lands[0][0].kind2).toBe(LandKind.Oil);
   });
 });
