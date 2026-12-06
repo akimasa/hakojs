@@ -1028,6 +1028,45 @@ export interface LocaleBundle {
       ownerNameLabel: string;
       commentLabelsLabel: string;
       orderFlagLabels: readonly string[];
+      categoryMissile: string;
+      categoryMonster: string;
+      categorySpace: string;
+      categoryOcean: string;
+      presentPopupLabel: string;
+      popupPresentTitle: string;
+      popupMissileTitle: string;
+      popupUndergroundTitle: string;
+      popupSpaceTitle: string;
+      popupOceanTitle: string;
+      presentNames: readonly string[];
+      presentBuild: string;
+      presentAid: string;
+      noPresents: string;
+      ugFacilityNames: readonly string[];
+      allForestShort: string;
+      point2Field: string;
+      lockCoord1: string;
+      lockCoord2: string;
+      targetModeIsland: string;
+      targetModeUnderground: string;
+      targetModeSpace: string;
+      targetModeOcean: string;
+      formatSlotPoint2: (
+        x: number,
+        y: number,
+        tx: number,
+        ty: number,
+        cmdName: string,
+      ) => LogPart[];
+      undergroundHeading: string;
+      petMonsterHeading: string;
+      petMonsterNameLabel: string;
+      petMonsterImageLabel: string;
+      petMonsterSave: string;
+      petMonsterSaved: string;
+      exchangeNotice: (count: number) => string;
+      floatingNaviLabel: string;
+      punishNames: readonly string[];
     };
     helpPage: {
       title: string;
