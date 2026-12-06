@@ -29,6 +29,11 @@ const commands: Record<number, string> = {
   3: "Reclaim Sea",
   4: "Excavate",
   5: "Log Forest",
+  6: "Fast Reclaim",
+  7: "Fast Excavate",
+  8: "Geological Survey",
+  9: "Pioneer",
+  10: "Emigration",
   11: "Plant Forest",
   12: "Build Farm",
   13: "Build Factory",
@@ -38,20 +43,46 @@ const commands: Record<number, string> = {
   17: "Build Seabed Base",
   18: "Build Monument",
   19: "Build Decoy",
+  20: "Build Present",
+  21: "Build Bank",
+  22: "Build Commercial Tower",
+  23: "Build Fire Station",
+  24: "Build Windmill",
+  25: "Build Port",
+  26: "Build Police Station",
+  27: "Build Hospital",
+  28: "Build Breakwater",
+  29: "Build Seabed City",
+  30: "Build Seabed Farm",
   31: "Fire Missile",
   32: "Fire PP Missile",
   33: "Fire Stealth Missile",
   34: "Fire Land-Destroyer",
   35: "Send Monster",
+  36: "Build Warp Gate",
+  37: "Build Deathtrap",
+  38: "Build Seabed Monument",
+  39: "Build My Home",
+  40: "Plant Flowers",
   41: "Manage Funds",
   42: "Export Food",
   43: "Send Funds",
   44: "Send Food",
   45: "Promote Immigration",
   46: "Abandon Island",
+  47: "Place Trump",
+  48: "Build Rocket Pad",
+  49: "Build Refinery",
   61: "Auto Clear Land",
   62: "Auto Fast Clear",
   63: "Clear All Plans",
+  98: "Transfer Present",
+  101: "Sell Ore",
+  102: "Send Ore",
+  103: "Sell Oil",
+  104: "Send Oil",
+  105: "Sell Weapons",
+  106: "Send Weapons",
 };
 
 const monsters: Record<number, string> = {
@@ -69,6 +100,18 @@ const monuments: Record<number, string> = {
   0: "Monolith",
   1: "Peace Monument",
   2: "War Monument",
+  3: "Budget Monument",
+  8: "Disaster Monument",
+  9: "Pure Gold Monument",
+  10: "Monster Monument",
+  11: "Rocket Monument",
+  12: "Rocket Pad (LV1)",
+  13: "Rocket Pad (LV2)",
+  14: "Rocket Pad (LV3)",
+  15: "Rocket Pad (LV4)",
+  16: "Rocket Pad (LV5)",
+  17: "Rocket Pad (LV6)",
+  18: "Rocket Pad (LV7)",
 };
 
 const monumentFallback = "Monument";
@@ -114,11 +157,51 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Oil) return "Oil Field";
   if (kind === lands.Monument) return monuments[value] ?? monumentFallback;
   if (kind === lands.Haribote) return "Decoy";
+  if (kind === lands.Osen) return "Polluted Soil";
+  if (kind === lands.Slum) return "Slum";
+  if (kind === lands.Tower) return "Commercial Tower";
+  if (kind === lands.Seisei) return "Refinery";
+  if (kind === lands.Bank) return "Bank";
+  if (kind === lands.Stadium) return "Stadium";
+  if (kind === lands.Amusement) return "Amusement Park";
+  if (kind === lands.Casino) return "Casino";
+  if (kind === lands.Park) return "Park";
+  if (kind === lands.School) return "School";
+  if (kind === lands.Dome) return "Dome";
+  if (kind === lands.Airport) return "Airport";
+  if (kind === lands.Fire) return "Fire Station";
+  if (kind === lands.Warp) return "Warp Gate";
+  if (kind === lands.Zoo) return "Zoo";
+  if (kind === lands.Bigcity) return "Big City";
+  if (kind === lands.Expo) return "Expo";
+  if (kind === lands.Megacity) return "Mega City";
+  if (kind === lands.Megatower) return "Mega Tower";
+  if (kind === lands.MegaFact) return "Mega Factory";
+  if (kind === lands.Deathtrap) return "Deathtrap";
+  if (kind === lands.Windmill) return "Windmill";
+  if (kind === lands.Myhome) return "My Home";
+  if (kind === lands.WarpR) return "Warp Receiver";
+  if (kind === lands.Port) return "Port";
+  if (kind === lands.Police) return "Police Station";
+  if (kind === lands.KInora) return "Ultimate Inora";
+  if (kind === lands.Trump) return "Trump Card";
+  if (kind === lands.Flower) return "Flowers";
+  if (kind === lands.Dokan) return "Pipe";
+  if (kind === lands.Fuji) return "Mt. Fuji";
+  if (kind === lands.Tcity) return "Commercial City";
+  if (kind === lands.MegaFarm) return "Mega Farm";
+  if (kind === lands.Hugecity) return "Huge City";
+  if (kind === lands.Breakwater) return "Breakwater";
+  if (kind === lands.SMonument) return "Seabed Monument";
+  if (kind === lands.Hospital) return "Hospital";
   return "Unknown";
 }
 
 function getLandSymbol(kind: number, value: number): string {
-  if (kind === lands.Sea) return value === 1 ? "Sh" : "~";
+  if (kind === lands.Sea) {
+    if (value >= 10) return "Aq";
+    return value === 1 ? "Sh" : "~";
+  }
   if (kind === lands.Waste) return "W";
   if (kind === lands.Plains) return "P";
   if (kind === lands.Town) {
@@ -137,6 +220,43 @@ function getLandSymbol(kind: number, value: number): string {
   if (kind === lands.Oil) return "O";
   if (kind === lands.Monument) return "Mo";
   if (kind === lands.Haribote) return "Dc";
+  if (kind === lands.Osen) return "Po";
+  if (kind === lands.Slum) return "Sl";
+  if (kind === lands.Tower) return "Tw";
+  if (kind === lands.Seisei) return "Rf";
+  if (kind === lands.Bank) return "Bk";
+  if (kind === lands.Stadium) return "St";
+  if (kind === lands.Amusement) return "Am";
+  if (kind === lands.Casino) return "Cs";
+  if (kind === lands.Park) return "Pk";
+  if (kind === lands.School) return "Sc";
+  if (kind === lands.Dome) return "Dm";
+  if (kind === lands.Airport) return "Ap";
+  if (kind === lands.Fire) return "Fr";
+  if (kind === lands.Warp) return "Wp";
+  if (kind === lands.Zoo) return "Zo";
+  if (kind === lands.Bigcity) return "BC";
+  if (kind === lands.Expo) return "Ex";
+  if (kind === lands.Megacity) return "MC";
+  if (kind === lands.Megatower) return "MT";
+  if (kind === lands.MegaFact) return "MF";
+  if (kind === lands.Deathtrap) return "Dt";
+  if (kind === lands.Windmill) return "Wm";
+  if (kind === lands.Myhome) return "Hm";
+  if (kind === lands.WarpR) return "WR";
+  if (kind === lands.Port) return "Pt";
+  if (kind === lands.Police) return "Pl";
+  if (kind === lands.KInora) return "KI";
+  if (kind === lands.Trump) return "Tr";
+  if (kind === lands.Flower) return "Fl";
+  if (kind === lands.Dokan) return "Dk";
+  if (kind === lands.Fuji) return "Fj";
+  if (kind === lands.Tcity) return "TC";
+  if (kind === lands.MegaFarm) return "MG";
+  if (kind === lands.Hugecity) return "HC";
+  if (kind === lands.Breakwater) return "Bw";
+  if (kind === lands.SMonument) return "SM";
+  if (kind === lands.Hospital) return "Hp";
   return "?";
 }
 
@@ -823,6 +943,41 @@ export const en = {
       pBold("uninhabited"),
       ".",
     ],
+    "qhako.event": (e) => [
+      pBold(e.eventKey),
+      " occurred on ",
+      pName(fmtIsland(e.island)),
+      ...(e.amount !== undefined ? [` (${e.amount})`] : []),
+      ".",
+    ],
+    "qhako.opinion": (e) => [
+      "Citizens of ",
+      pName(fmtIsland(e.island)),
+      " say: ",
+      pBold(e.opinionKey),
+    ],
+    "qhako.vprize": (e) => [
+      pName(fmtIsland(e.island)),
+      ` won `,
+      pBold(`Department Prize #${e.prizeIndex + 1}`),
+      ` on Turn ${e.turn}!`,
+    ],
+    "qhako.rocket": (e) => [
+      pName(fmtIsland(e.island)),
+      e.launched
+        ? pBold(` launched a rocket! (Reward ${fmtMoney(e.reward)})`)
+        : ` built Rocket Pad LV${e.level}.`,
+    ],
+    "qhako.prepareSummary": (e) => [
+      pName(fmtIsland(e.island)),
+      ` executed ${e.count} land-clearing commands.`,
+    ],
+    "qhako.resourceTrade": (e) => [
+      pName(fmtIsland(e.island)),
+      ` ${e.action === "sell" ? "sold" : "sent"} ${e.amount} ${e.resource}`,
+      ...(e.target ? [" to ", pName(fmtIsland(e.target))] : []),
+      ".",
+    ],
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), " was discovered."],
@@ -870,6 +1025,19 @@ export const en = {
       farm: "Farms",
       factory: "Factories",
       mountain: "Mines",
+      ore: "Ore",
+      oil: "Oil",
+      weapon: "Weapons",
+      weather: "Weather",
+      forecast: "Forecast",
+      rankPoint: "Points",
+      sfarm: "Seabed Farm",
+      tower: "Commerce",
+      seisei: "Refinery",
+      bank: "Banks",
+      port: "Ports",
+      safety: "F/P/H/W",
+      weatherNames: ["Clear", "Sunny", "Cloudy", "Fog", "Rain", "Heavy Rain"],
     },
     map: {
       loading: "Loading map...",

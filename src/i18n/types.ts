@@ -560,6 +560,50 @@ export type LogEvent =
       v: 1;
       kind: "island.dead";
       island: string;
+    }
+  | {
+      v: 1;
+      kind: "qhako.event";
+      eventKey: string;
+      island: string;
+      amount?: number;
+      point?: Point;
+    }
+  | {
+      v: 1;
+      kind: "qhako.opinion";
+      island: string;
+      opinionKey: string;
+    }
+  | {
+      v: 1;
+      kind: "qhako.vprize";
+      island: string;
+      prizeIndex: number;
+      turn: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.rocket";
+      island: string;
+      level: number;
+      launched: boolean;
+      reward: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.prepareSummary";
+      island: string;
+      count: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.resourceTrade";
+      island: string;
+      target?: string;
+      resource: "ore" | "oil" | "weapon";
+      action: "sell" | "aid";
+      amount: number;
     };
 
 export type HistoryEvent =
@@ -663,6 +707,19 @@ export interface LocaleBundle {
       farm: string;
       factory: string;
       mountain: string;
+      ore: string;
+      oil: string;
+      weapon: string;
+      weather: string;
+      forecast: string;
+      rankPoint: string;
+      sfarm: string;
+      tower: string;
+      seisei: string;
+      bank: string;
+      port: string;
+      safety: string;
+      weatherNames: readonly string[];
     };
     map: {
       loading: string;

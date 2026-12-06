@@ -28,6 +28,11 @@ const commands: Record<number, string> = {
   3: "埋め立て",
   4: "掘削",
   5: "伐採",
+  6: "高速埋め立て",
+  7: "高速掘削",
+  8: "地質調査",
+  9: "入植",
+  10: "移民",
   // 作る系
   11: "植林",
   12: "農場整備",
@@ -38,12 +43,28 @@ const commands: Record<number, string> = {
   17: "海底基地建設",
   18: "記念碑建造",
   19: "ハリボテ設置",
+  20: "プレゼント建設",
+  21: "銀行建設",
+  22: "商業ビル整備",
+  23: "消防署建設",
+  24: "風車建設",
+  25: "港建設",
+  26: "警察署建設",
+  27: "病院建設",
+  28: "防波堤建設",
+  29: "海底都市建設",
+  30: "海底農場整備",
   // 発射系
   31: "ミサイル発射",
   32: "PPミサイル発射",
   33: "STミサイル発射",
   34: "陸地破壊弾発射",
   35: "怪獣派遣",
+  36: "転移装置作成",
+  37: "デストラップ作成",
+  38: "海底記念碑建造",
+  39: "マイホーム作成",
+  40: "花を植える",
   // 運営系
   41: "資金繰り",
   42: "食料輸出",
@@ -51,10 +72,21 @@ const commands: Record<number, string> = {
   44: "食糧援助",
   45: "誘致活動",
   46: "島の放棄",
+  47: "トランプ設置",
+  48: "ロケット台建設",
+  49: "精製場整備",
   // 自動入力系
   61: "整地自動入力",
   62: "地ならし自動入力",
   63: "全計画を白紙撤回",
+  // 取引・譲渡系
+  98: "プレゼント譲渡",
+  101: "鉱石売却",
+  102: "鉱石援助",
+  103: "石油売却",
+  104: "石油援助",
+  105: "兵器売却",
+  106: "兵器援助",
 };
 
 const monsters: Record<number, string> = {
@@ -72,6 +104,18 @@ const monuments: Record<number, string> = {
   0: "モノリス",
   1: "平和記念碑",
   2: "戦いの碑",
+  3: "廉価記念碑",
+  8: "災害の碑",
+  9: "純金の碑",
+  10: "怪獣記念碑",
+  11: "ロケット記念碑",
+  12: "ロケット台(LV1)",
+  13: "ロケット台(LV2)",
+  14: "ロケット台(LV3)",
+  15: "ロケット台(LV4)",
+  16: "ロケット台(LV5)",
+  17: "ロケット台(LV6)",
+  18: "ロケット台(LV7)",
 };
 
 const monumentFallback = "記念碑";
@@ -118,11 +162,51 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Oil) return "海底油田";
   if (kind === lands.Monument) return monuments[value] ?? monumentFallback;
   if (kind === lands.Haribote) return "ハリボテ";
+  if (kind === lands.Osen) return "汚染土壌";
+  if (kind === lands.Slum) return "スラム街";
+  if (kind === lands.Tower) return "商業ビル";
+  if (kind === lands.Seisei) return "精製場";
+  if (kind === lands.Bank) return "銀行";
+  if (kind === lands.Stadium) return "スタジアム";
+  if (kind === lands.Amusement) return "遊園地";
+  if (kind === lands.Casino) return "カジノ";
+  if (kind === lands.Park) return "公園";
+  if (kind === lands.School) return "学校";
+  if (kind === lands.Dome) return "ドーム";
+  if (kind === lands.Airport) return "空港";
+  if (kind === lands.Fire) return "消防署";
+  if (kind === lands.Warp) return "転移装置";
+  if (kind === lands.Zoo) return "動物園";
+  if (kind === lands.Bigcity) return "大都市";
+  if (kind === lands.Expo) return "博覧会";
+  if (kind === lands.Megacity) return "巨大都市";
+  if (kind === lands.Megatower) return "巨大ビル";
+  if (kind === lands.MegaFact) return "巨大工場";
+  if (kind === lands.Deathtrap) return "デストラップ";
+  if (kind === lands.Windmill) return "風車";
+  if (kind === lands.Myhome) return "マイホーム";
+  if (kind === lands.WarpR) return "転移先装置";
+  if (kind === lands.Port) return "港";
+  if (kind === lands.Police) return "警察署";
+  if (kind === lands.KInora) return "究想いのら";
+  if (kind === lands.Trump) return "トランプ";
+  if (kind === lands.Flower) return "花";
+  if (kind === lands.Dokan) return "土管";
+  if (kind === lands.Fuji) return "富士山";
+  if (kind === lands.Tcity) return "商業都市";
+  if (kind === lands.MegaFarm) return "巨大農場";
+  if (kind === lands.Hugecity) return "超巨大都市";
+  if (kind === lands.Breakwater) return "防波堤";
+  if (kind === lands.SMonument) return "海底記念碑";
+  if (kind === lands.Hospital) return "病院";
   return "不明";
 }
 
 function getLandSymbol(kind: number, value: number): string {
-  if (kind === lands.Sea) return value === 1 ? "浅" : "海";
+  if (kind === lands.Sea) {
+    if (value >= 10) return "魚";
+    return value === 1 ? "浅" : "海";
+  }
   if (kind === lands.Waste) return "荒";
   if (kind === lands.Plains) return "平";
   if (kind === lands.Town) {
@@ -141,6 +225,43 @@ function getLandSymbol(kind: number, value: number): string {
   if (kind === lands.Oil) return "油";
   if (kind === lands.Monument) return "碑";
   if (kind === lands.Haribote) return "張";
+  if (kind === lands.Osen) return "汚";
+  if (kind === lands.Slum) return "貧";
+  if (kind === lands.Tower) return "商";
+  if (kind === lands.Seisei) return "精";
+  if (kind === lands.Bank) return "銀";
+  if (kind === lands.Stadium) return "球";
+  if (kind === lands.Amusement) return "遊";
+  if (kind === lands.Casino) return "賭";
+  if (kind === lands.Park) return "公";
+  if (kind === lands.School) return "学";
+  if (kind === lands.Dome) return "館";
+  if (kind === lands.Airport) return "空";
+  if (kind === lands.Fire) return "消";
+  if (kind === lands.Warp) return "転";
+  if (kind === lands.Zoo) return "動";
+  if (kind === lands.Bigcity) return "大";
+  if (kind === lands.Expo) return "博";
+  if (kind === lands.Megacity) return "巨";
+  if (kind === lands.Megatower) return "高";
+  if (kind === lands.MegaFact) return "重";
+  if (kind === lands.Deathtrap) return "罠";
+  if (kind === lands.Windmill) return "風";
+  if (kind === lands.Myhome) return "家";
+  if (kind === lands.WarpR) return "先";
+  if (kind === lands.Port) return "港";
+  if (kind === lands.Police) return "警";
+  if (kind === lands.KInora) return "究";
+  if (kind === lands.Trump) return "札";
+  if (kind === lands.Flower) return "花";
+  if (kind === lands.Dokan) return "管";
+  if (kind === lands.Fuji) return "富";
+  if (kind === lands.Tcity) return "市";
+  if (kind === lands.MegaFarm) return "牧";
+  if (kind === lands.Hugecity) return "超";
+  if (kind === lands.Breakwater) return "堤";
+  if (kind === lands.SMonument) return "沈";
+  if (kind === lands.Hospital) return "病";
   return "?";
 }
 
@@ -807,6 +928,39 @@ export const ja = {
       pBold("無人島"),
       "になりました。",
     ],
+    "qhako.event": (e) => [
+      pName(fmtIsland(e.island)),
+      "で",
+      pBold(e.eventKey),
+      ...(e.amount !== undefined ? [`（${e.amount}）`] : []),
+      "が発生しました。",
+    ],
+    "qhako.opinion": (e) => [
+      pName(fmtIsland(e.island)),
+      "の住民から意見：",
+      pBold(e.opinionKey),
+    ],
+    "qhako.vprize": (e) => [
+      pName(fmtIsland(e.island)),
+      `が第${e.turn}ターンの`,
+      pBold(`部門賞#${e.prizeIndex + 1}`),
+      "を獲得しました！",
+    ],
+    "qhako.rocket": (e) => [
+      pName(fmtIsland(e.island)),
+      e.launched
+        ? pBold(`ロケット打ち上げ成功！（賞金${fmtMoney(e.reward)}）`)
+        : `がロケット台 LV${e.level} を建設しました。`,
+    ],
+    "qhako.prepareSummary": (e) => [
+      pName(fmtIsland(e.island)),
+      `で整地系コマンドを ${e.count} 回実行しました。`,
+    ],
+    "qhako.resourceTrade": (e) => [
+      pName(fmtIsland(e.island)),
+      ...(e.target ? ["から", pName(fmtIsland(e.target)), "へ"] : ["で"]),
+      `${e.resource} を ${e.amount} ${e.action === "sell" ? "売却" : "援助"}しました。`,
+    ],
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), "が発見される。"],
@@ -854,6 +1008,19 @@ export const ja = {
       farm: "農場規模",
       factory: "工場規模",
       mountain: "採掘場規模",
+      ore: "鉱石",
+      oil: "石油",
+      weapon: "兵器",
+      weather: "天候",
+      forecast: "予報",
+      rankPoint: "順位点",
+      sfarm: "海底農場",
+      tower: "商業規模",
+      seisei: "精製場",
+      bank: "銀行",
+      port: "港",
+      safety: "消/警/病/風",
+      weatherNames: ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"],
     },
     map: {
       loading: "マップを読み込み中...",
