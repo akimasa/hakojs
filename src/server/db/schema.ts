@@ -4,7 +4,7 @@ export const SCHEMA_VERSION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS schema_versi
   applied_at INTEGER NOT NULL
 );`;
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS game_state (
@@ -29,7 +29,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     mountain INTEGER NOT NULL,
     score INTEGER NOT NULL,
     sort_order INTEGER NOT NULL DEFAULT 0,
-    lands_json TEXT NOT NULL DEFAULT '[]'
+    lands_json TEXT NOT NULL DEFAULT '[]',
+    meta_json TEXT NOT NULL DEFAULT '{}'
   );`,
   `CREATE TABLE IF NOT EXISTS island_commands (
     island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
@@ -39,6 +40,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     x INTEGER NOT NULL,
     y INTEGER NOT NULL,
     arg INTEGER NOT NULL,
+    tx INTEGER NOT NULL DEFAULT 0,
+    ty INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (island_id, seq)
   );`,
   `CREATE TABLE IF NOT EXISTS island_bbs (
@@ -69,6 +72,19 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     snapshot_json TEXT NOT NULL
   );`,
+  `CREATE TABLE IF NOT EXISTS delayed_commands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    execute_turn INTEGER NOT NULL,
+    island_id INTEGER NOT NULL,
+    kind INTEGER NOT NULL,
+    target INTEGER NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    arg INTEGER NOT NULL,
+    tx INTEGER NOT NULL DEFAULT 0,
+    ty INTEGER NOT NULL DEFAULT 0
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_delayed_commands_turn ON delayed_commands (execute_turn);`,
 ];
 
 export const SCHEMA_SQL = SCHEMA_STATEMENTS.join("\n\n");

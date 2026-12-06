@@ -1,6 +1,7 @@
 import type Hakojima from "../../core/Hakojima";
 import {
   type Command,
+  type DelayedCommand,
   Island,
   type Land,
   lands as LandKind,
@@ -35,6 +36,7 @@ type IslandRow = {
   score: number;
   sort_order: number;
   lands_json: string;
+  meta_json?: string;
 };
 
 type LegacyLandRow = {
@@ -53,6 +55,21 @@ type CommandRow = {
   x: number;
   y: number;
   arg: number;
+  tx?: number;
+  ty?: number;
+};
+
+type DelayedCommandRow = {
+  id: number;
+  execute_turn: number;
+  island_id: number;
+  kind: number;
+  target: number;
+  x: number;
+  y: number;
+  arg: number;
+  tx: number;
+  ty: number;
 };
 
 type BbsRow = {
@@ -170,6 +187,52 @@ export const DEFAULT_MIGRATIONS: readonly Migration[] = [
       }
     },
   },
+  {
+    version: 3,
+    name: "phase1_commands_tx_ty_delayed_and_island_meta",
+    up: (driver) => {
+      const islandCols = driver.all<{ name: string }>(
+        "PRAGMA table_info(islands)",
+      );
+      if (!islandCols.some((col) => col.name === "meta_json")) {
+        driver.exec(
+          "ALTER TABLE islands ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}';",
+        );
+      }
+
+      const cmdCols = driver.all<{ name: string }>(
+        "PRAGMA table_info(island_commands)",
+      );
+      if (!cmdCols.some((col) => col.name === "tx")) {
+        driver.exec(
+          "ALTER TABLE island_commands ADD COLUMN tx INTEGER NOT NULL DEFAULT 0;",
+        );
+      }
+      if (!cmdCols.some((col) => col.name === "ty")) {
+        driver.exec(
+          "ALTER TABLE island_commands ADD COLUMN ty INTEGER NOT NULL DEFAULT 0;",
+        );
+      }
+
+      driver.exec(
+        `CREATE TABLE IF NOT EXISTS delayed_commands (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          execute_turn INTEGER NOT NULL,
+          island_id INTEGER NOT NULL,
+          kind INTEGER NOT NULL,
+          target INTEGER NOT NULL,
+          x INTEGER NOT NULL,
+          y INTEGER NOT NULL,
+          arg INTEGER NOT NULL,
+          tx INTEGER NOT NULL DEFAULT 0,
+          ty INTEGER NOT NULL DEFAULT 0
+        );`,
+      );
+      driver.exec(
+        "CREATE INDEX IF NOT EXISTS idx_delayed_commands_turn ON delayed_commands (execute_turn);",
+      );
+    },
+  },
 ];
 
 function createEmptyGrid(): Land[][] {
@@ -185,7 +248,17 @@ function createEmptyGrid(): Land[][] {
 
 export function serializeLands(lands: Land[][]): string {
   return JSON.stringify(
-    lands.map((col) => col.map((cell) => [cell.kind, cell.value])),
+    lands.map((col) =>
+      col.map((cell) => {
+        const k2 = cell.kind2 ?? 0;
+        const v2 = cell.value2 ?? 0;
+        const nat = cell.nation ?? 0;
+        if (k2 !== 0 || v2 !== 0 || nat !== 0) {
+          return [cell.kind, cell.value, k2, v2, nat];
+        }
+        return [cell.kind, cell.value];
+      }),
+    ),
   );
 }
 
@@ -205,16 +278,38 @@ export function deserializeLands(raw: string | null | undefined): Land[][] {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = col[y];
         if (Array.isArray(cell) && cell.length >= 2) {
-          grid[x][y] = {
+          const land: Land = {
             kind: Number(cell[0]) as LandKind,
             value: Number(cell[1]) || 0,
           };
+          if (cell.length >= 5) {
+            const k2 = Number(cell[2]) || 0;
+            const v2 = Number(cell[3]) || 0;
+            const nat = Number(cell[4]) || 0;
+            if (k2 !== 0) land.kind2 = k2 as LandKind;
+            if (v2 !== 0) land.value2 = v2;
+            if (nat !== 0) land.nation = nat;
+          }
+          grid[x][y] = land;
         } else if (cell && typeof cell === "object") {
-          const obj = cell as { kind?: unknown; value?: unknown };
-          grid[x][y] = {
+          const obj = cell as {
+            kind?: unknown;
+            value?: unknown;
+            kind2?: unknown;
+            value2?: unknown;
+            nation?: unknown;
+          };
+          const land: Land = {
             kind: Number(obj.kind) as LandKind,
             value: Number(obj.value) || 0,
           };
+          const k2 = Number(obj.kind2) || 0;
+          const v2 = Number(obj.value2) || 0;
+          const nat = Number(obj.nation) || 0;
+          if (k2 !== 0) land.kind2 = k2 as LandKind;
+          if (v2 !== 0) land.value2 = v2;
+          if (nat !== 0) land.nation = nat;
+          grid[x][y] = land;
         }
       }
     }
@@ -222,6 +317,53 @@ export function deserializeLands(raw: string | null | undefined): Land[][] {
     return grid;
   }
   return grid;
+}
+
+interface IslandMetaJson {
+  ownerName?: string;
+  ally?: number;
+  orderFlags?: number;
+  turnsu?: number;
+  zyuni?: number;
+  evil?: number;
+  startTurn?: number;
+  predelete?: boolean;
+  commentLabels?: string[];
+}
+
+function serializeIslandMeta(island: Island): string {
+  const meta: IslandMetaJson = {};
+  if (island.ownerName) meta.ownerName = island.ownerName;
+  if (island.ally) meta.ally = island.ally;
+  if (island.orderFlags) meta.orderFlags = island.orderFlags;
+  if (island.turnsu) meta.turnsu = island.turnsu;
+  if (island.zyuni) meta.zyuni = island.zyuni;
+  if (island.evil) meta.evil = island.evil;
+  if (island.startTurn) meta.startTurn = island.startTurn;
+  if (island.predelete) meta.predelete = island.predelete;
+  if (island.commentLabels.length > 0)
+    meta.commentLabels = island.commentLabels;
+  return JSON.stringify(meta);
+}
+
+function applyIslandMeta(island: Island, raw?: string): void {
+  if (!raw) return;
+  try {
+    const meta = JSON.parse(raw) as IslandMetaJson;
+    if (meta.ownerName) island.ownerName = meta.ownerName;
+    if (typeof meta.ally === "number") island.ally = meta.ally;
+    if (typeof meta.orderFlags === "number")
+      island.orderFlags = meta.orderFlags;
+    if (typeof meta.turnsu === "number") island.turnsu = meta.turnsu;
+    if (typeof meta.zyuni === "number") island.zyuni = meta.zyuni;
+    if (typeof meta.evil === "number") island.evil = meta.evil;
+    if (typeof meta.startTurn === "number") island.startTurn = meta.startTurn;
+    if (typeof meta.predelete === "boolean") island.predelete = meta.predelete;
+    if (Array.isArray(meta.commentLabels))
+      island.commentLabels = meta.commentLabels;
+  } catch {
+    // ignore malformed meta
+  }
 }
 
 export class GameRepository {
@@ -298,13 +440,13 @@ export class GameRepository {
     hako.islandTurn = state.island_turn;
 
     const islandRows = this.driver.all<IslandRow>(
-      `SELECT id, name, prize, absent, comment, password, money, food, pop, area, farm, factory, mountain, score, sort_order, lands_json
+      `SELECT id, name, prize, absent, comment, password, money, food, pop, area, farm, factory, mountain, score, sort_order, lands_json, meta_json
        FROM islands
        ORDER BY sort_order ASC, id ASC`,
     );
 
     const commandRows = this.driver.all<CommandRow>(
-      "SELECT island_id, seq, kind, target, x, y, arg FROM island_commands ORDER BY island_id, seq ASC",
+      "SELECT island_id, seq, kind, target, x, y, arg, tx, ty FROM island_commands ORDER BY island_id, seq ASC",
     );
 
     const bbsRows = this.driver.all<BbsRow>(
@@ -322,13 +464,16 @@ export class GameRepository {
     for (const row of commandRows) {
       const list = commandsByIsland.get(row.island_id);
       if (list) {
-        list.push({
+        const cmd: Command = {
           kind: row.kind,
           target: row.target,
           x: row.x,
           y: row.y,
           arg: row.arg,
-        });
+        };
+        if (row.tx) cmd.tx = row.tx;
+        if (row.ty) cmd.ty = row.ty;
+        list.push(cmd);
       }
     }
 
@@ -358,6 +503,7 @@ export class GameRepository {
       island.lands = deserializeLands(row.lands_json);
       island.commands = commandsByIsland.get(row.id) ?? [];
       island.bbs = bbsByIsland.get(row.id) ?? [];
+      applyIslandMeta(island, row.meta_json);
       return island;
     });
 
@@ -385,6 +531,24 @@ export class GameRepository {
       (row): HistoryData => ({
         turn: row.turn,
         log: row.log,
+      }),
+    );
+
+    const delayedRows = this.driver.all<DelayedCommandRow>(
+      "SELECT id, execute_turn, island_id, kind, target, x, y, arg, tx, ty FROM delayed_commands ORDER BY execute_turn ASC, id ASC",
+    );
+    hako.delayedCommands = delayedRows.map(
+      (row): DelayedCommand => ({
+        id: row.id,
+        executeTurn: row.execute_turn,
+        islandId: row.island_id,
+        kind: row.kind,
+        target: row.target,
+        x: row.x,
+        y: row.y,
+        arg: row.arg,
+        ...(row.tx ? { tx: row.tx } : {}),
+        ...(row.ty ? { ty: row.ty } : {}),
       }),
     );
 
@@ -424,6 +588,7 @@ export class GameRepository {
       }
 
       this.replaceHistory(hako.history);
+      this.replaceDelayedCommands(hako.delayedCommands);
     });
   }
 
@@ -438,6 +603,7 @@ export class GameRepository {
       this.replaceIslandCommands(island.id, island.commands);
       this.replaceIslandBbs(island.id, island.bbs);
       this.replaceHistory(hako.history);
+      this.replaceDelayedCommands(hako.delayedCommands);
     });
   }
 
@@ -449,6 +615,7 @@ export class GameRepository {
       );
       this.upsertIsland(island, sortOrder);
       this.replaceHistory(hako.history);
+      this.replaceDelayedCommands(hako.delayedCommands);
     });
   }
 
@@ -550,8 +717,8 @@ export class GameRepository {
     this.driver.run(
       `INSERT INTO islands (
          id, name, prize, absent, comment, password,
-         money, food, pop, area, farm, factory, mountain, score, sort_order, lands_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         money, food, pop, area, farm, factory, mountain, score, sort_order, lands_json, meta_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          prize = excluded.prize,
@@ -567,7 +734,8 @@ export class GameRepository {
          mountain = excluded.mountain,
          score = excluded.score,
          sort_order = excluded.sort_order,
-         lands_json = excluded.lands_json`,
+         lands_json = excluded.lands_json,
+         meta_json = excluded.meta_json`,
       island.id,
       island.name,
       String(island.prize ?? "0,0,"),
@@ -584,6 +752,7 @@ export class GameRepository {
       island.score,
       sortOrder,
       serializeLands(island.lands),
+      serializeIslandMeta(island),
     );
   }
 
@@ -594,7 +763,7 @@ export class GameRepository {
     );
     commands.forEach((cmd, seq) => {
       this.driver.run(
-        "INSERT INTO island_commands (island_id, seq, kind, target, x, y, arg) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO island_commands (island_id, seq, kind, target, x, y, arg, tx, ty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         islandId,
         seq,
         cmd.kind,
@@ -602,8 +771,28 @@ export class GameRepository {
         cmd.x,
         cmd.y,
         cmd.arg,
+        cmd.tx ?? 0,
+        cmd.ty ?? 0,
       );
     });
+  }
+
+  private replaceDelayedCommands(delayed: DelayedCommand[]): void {
+    this.driver.exec("DELETE FROM delayed_commands;");
+    for (const cmd of delayed) {
+      this.driver.run(
+        "INSERT INTO delayed_commands (execute_turn, island_id, kind, target, x, y, arg, tx, ty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        cmd.executeTurn,
+        cmd.islandId,
+        cmd.kind,
+        cmd.target,
+        cmd.x,
+        cmd.y,
+        cmd.arg,
+        cmd.tx ?? 0,
+        cmd.ty ?? 0,
+      );
+    }
   }
 
   private replaceIslandBbs(islandId: number, bbs: string[]): void {

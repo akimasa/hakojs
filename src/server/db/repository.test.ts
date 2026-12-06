@@ -5,6 +5,7 @@ import Hakojima from "../../core/Hakojima";
 import { lands as LandKind } from "../../core/Island";
 import { createNewIsland } from "../../core/islandActions";
 import { getIsland } from "../../core/queries";
+import { applyRuleset, resetSettingsToDefaults } from "../../core/settings";
 import { turnMain } from "../../core/turn/engine";
 import { formatHistoryText, getLocale } from "../../i18n";
 import { NodeSqliteDriver, openNodeRepository } from "./node-driver";
@@ -25,6 +26,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
   }
 
   afterEach(() => {
+    resetSettingsToDefaults();
     while (repos.length > 0) {
       repos.pop()?.close();
     }
@@ -261,17 +263,19 @@ describe("GameRepository (SQLite with lands_json)", () => {
   it("tracks schema_version, runs incremental migrations atomically, and stays forward-compatible", () => {
     const repo = openMemoryRepo();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
-    expect(repo.listAppliedMigrations().map((m) => m.version)).toEqual([1, 2]);
+    expect(repo.listAppliedMigrations().map((m) => m.version)).toEqual([
+      1, 2, 3,
+    ]);
 
     // Idempotent re-run
     repo.initSchema();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
 
-    // Incremental v3 migration
+    // Incremental v4 migration
     const customMigrations: Migration[] = [
       ...DEFAULT_MIGRATIONS,
       {
-        version: 3,
+        version: 4,
         name: "add_test_meta_table",
         up: (driver) => {
           driver.exec(
@@ -282,7 +286,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       },
     ];
     repo.runMigrations(customMigrations);
-    expect(repo.getSchemaVersion()).toBe(3);
+    expect(repo.getSchemaVersion()).toBe(4);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -290,11 +294,11 @@ describe("GameRepository (SQLite with lands_json)", () => {
       )?.v,
     ).toBe("1");
 
-    // Failed v4 migration rolls back both DDL/DML and schema_version insert
+    // Failed v5 migration rolls back both DDL/DML and schema_version insert
     const failingMigrations: Migration[] = [
       ...customMigrations,
       {
-        version: 4,
+        version: 5,
         name: "failing_migration",
         up: (driver) => {
           driver.run("INSERT INTO test_meta (k, v) VALUES (?, ?)", "bad", "1");
@@ -305,7 +309,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(() => repo.runMigrations(failingMigrations)).toThrow(
       "simulated migration failure",
     );
-    expect(repo.getSchemaVersion()).toBe(3);
+    expect(repo.getSchemaVersion()).toBe(4);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -380,5 +384,72 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(repo.loadInto(restored)).toBe(true);
     expect(restored.islands).toHaveLength(1);
     expect(restored.islands[0]?.name).toBe("CustomDriverIsland");
+  });
+
+  it("round-trips 5-layer cells, command tx/ty, island meta_json, and delayed_commands", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "MetaIsland",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("failed");
+    const isl = getIsland(hako, res.id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.lands[14][15] = {
+      kind: LandKind.Town,
+      value: 30,
+      kind2: LandKind.Plains,
+      value2: 5,
+      nation: 2,
+    };
+    isl.commands[0] = {
+      kind: coms.coms.prepare.id,
+      target: res.id,
+      x: 1,
+      y: 2,
+      arg: 0,
+      tx: 10,
+      ty: 11,
+    };
+    isl.ownerName = "Tester";
+    isl.ally = 3;
+    isl.predelete = true;
+    hako.delayedCommands.push({
+      executeTurn: 10,
+      islandId: res.id,
+      kind: coms.coms.prepare.id,
+      target: res.id,
+      x: 3,
+      y: 4,
+      arg: 0,
+      tx: 12,
+      ty: 13,
+    });
+
+    repo.saveAll(hako);
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    const restoredIsl = getIsland(restored, res.id);
+    expect(restoredIsl?.lands[14]?.[15]).toEqual({
+      kind: LandKind.Town,
+      value: 30,
+      kind2: LandKind.Plains,
+      value2: 5,
+      nation: 2,
+    });
+    expect(restoredIsl?.commands[0]?.tx).toBe(10);
+    expect(restoredIsl?.commands[0]?.ty).toBe(11);
+    expect(restoredIsl?.ownerName).toBe("Tester");
+    expect(restoredIsl?.ally).toBe(3);
+    expect(restoredIsl?.predelete).toBe(true);
+    expect(restored.delayedCommands).toHaveLength(1);
+    expect(restored.delayedCommands[0]?.tx).toBe(12);
+    expect(restored.delayedCommands[0]?.ty).toBe(13);
   });
 });
