@@ -329,6 +329,16 @@ interface IslandMetaJson {
   startTurn?: number;
   predelete?: boolean;
   commentLabels?: string[];
+  ore?: number;
+  oil?: number;
+  weapon?: number;
+  weather?: number;
+  weatherHistory?: number[];
+  presents?: number[];
+  vprizes?: number[];
+  rankPoint?: number;
+  rocketLevel?: number;
+  disasterCount?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -343,6 +353,17 @@ function serializeIslandMeta(island: Island): string {
   if (island.predelete) meta.predelete = island.predelete;
   if (island.commentLabels.length > 0)
     meta.commentLabels = island.commentLabels;
+  if (island.ore) meta.ore = island.ore;
+  if (island.oil) meta.oil = island.oil;
+  if (island.weapon) meta.weapon = island.weapon;
+  if (island.weather !== 1114) meta.weather = island.weather;
+  if (island.weatherHistory.length > 0)
+    meta.weatherHistory = island.weatherHistory;
+  if (island.presents.some((v) => v !== 0)) meta.presents = island.presents;
+  if (island.vprizes.some((v) => v !== 0)) meta.vprizes = island.vprizes;
+  if (island.rankPoint) meta.rankPoint = island.rankPoint;
+  if (island.rocketLevel) meta.rocketLevel = island.rocketLevel;
+  if (island.disasterCount) meta.disasterCount = island.disasterCount;
   return JSON.stringify(meta);
 }
 
@@ -361,6 +382,19 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.predelete === "boolean") island.predelete = meta.predelete;
     if (Array.isArray(meta.commentLabels))
       island.commentLabels = meta.commentLabels;
+    if (typeof meta.ore === "number") island.ore = meta.ore;
+    if (typeof meta.oil === "number") island.oil = meta.oil;
+    if (typeof meta.weapon === "number") island.weapon = meta.weapon;
+    if (typeof meta.weather === "number") island.weather = meta.weather;
+    if (Array.isArray(meta.weatherHistory))
+      island.weatherHistory = meta.weatherHistory;
+    if (Array.isArray(meta.presents)) island.presents = meta.presents;
+    if (Array.isArray(meta.vprizes)) island.vprizes = meta.vprizes;
+    if (typeof meta.rankPoint === "number") island.rankPoint = meta.rankPoint;
+    if (typeof meta.rocketLevel === "number")
+      island.rocketLevel = meta.rocketLevel;
+    if (typeof meta.disasterCount === "number")
+      island.disasterCount = meta.disasterCount;
   } catch {
     // ignore malformed meta
   }
