@@ -8,25 +8,47 @@ import {
   POPUP_ATTACK_IDS,
   POPUP_BUILD_IDS,
   POPUP_DEVELOP_IDS,
+  POPUP_OCEAN_IDS,
+  POPUP_QHAKO_ATTACK_IDS,
+  POPUP_QHAKO_BUILD_IDS,
+  POPUP_QHAKO_DEVELOP_IDS,
+  POPUP_QHAKO_MISSILE_IDS,
+  POPUP_SPACE_IDS,
 } from "../lib/commandEditor";
+
+export type PopupMenuMode =
+  | "owner"
+  | "present"
+  | "target"
+  | "underground"
+  | "space"
+  | "ocean";
 
 interface CommandPopupMenuProps {
   anchor: { clientX: number; clientY: number };
   point?: { x: number; y: number };
-  mode: "owner" | "target";
+  point2?: { tx: number; ty: number };
+  mode: PopupMenuMode;
+  ruleset?: string;
+  presents?: number[];
   commandsMap: CommandDefMap;
-  onSelectCommand: (cmdId: number) => void;
+  onSelectCommand: (cmdId: number, overrideArg?: number) => void;
   onSelectAutoWaste?: (targetKind: number) => void;
+  onSelectAutoCut?: () => void;
   onClose: () => void;
 }
 
 export function CommandPopupMenu({
   anchor,
   point,
+  point2,
   mode,
+  ruleset = "qhako",
+  presents,
   commandsMap,
   onSelectCommand,
   onSelectAutoWaste,
+  onSelectAutoCut,
   onClose,
 }: CommandPopupMenuProps) {
   const { locale } = useI18n();
@@ -35,6 +57,8 @@ export function CommandPopupMenu({
     left: anchor.clientX + 12,
     top: anchor.clientY + 8,
   });
+
+  const isQhako = ruleset === "qhako";
 
   const defsById = new Map<number, CommandDef>(
     Object.values(commandsMap).map((def) => [def.id, def]),
@@ -118,7 +142,35 @@ export function CommandPopupMenu({
   const headerTitle =
     mode === "owner"
       ? locale.ui.loginPage.popupDevelopTitle
-      : locale.ui.loginPage.popupAttackTitle;
+      : mode === "present"
+        ? locale.ui.loginPage.popupPresentTitle
+        : mode === "underground"
+          ? locale.ui.loginPage.popupUndergroundTitle
+          : mode === "space"
+            ? locale.ui.loginPage.popupSpaceTitle
+            : mode === "ocean"
+              ? locale.ui.loginPage.popupOceanTitle
+              : locale.ui.loginPage.popupAttackTitle;
+
+  const coordText = point
+    ? point2
+      ? `(${point.x}, ${point.y}) → (${point2.tx}, ${point2.ty})`
+      : `(${point.x}, ${point.y})`
+    : headerTitle;
+
+  const developIds = isQhako ? POPUP_QHAKO_DEVELOP_IDS : POPUP_DEVELOP_IDS;
+  const buildIds = isQhako ? POPUP_QHAKO_BUILD_IDS : POPUP_BUILD_IDS;
+  const buildCol1 = isQhako ? buildIds.slice(0, 12) : buildIds;
+  const buildCol2 = isQhako ? buildIds.slice(12) : [];
+
+  const presentEntries = (presents ?? [])
+    .slice(0, locale.ui.loginPage.presentNames.length)
+    .map((count, idx) => ({
+      idx,
+      count,
+      name: locale.ui.loginPage.presentNames[idx] ?? `#${idx}`,
+    }))
+    .filter((entry) => entry.count > 0);
 
   const content = (
     <div
@@ -129,9 +181,7 @@ export function CommandPopupMenu({
       aria-label={headerTitle}
     >
       <div className="popup-menu-header">
-        <span className="popup-menu-title">
-          {point ? `(${point.x}, ${point.y})` : headerTitle}
-        </span>
+        <span className="popup-menu-title">{coordText}</span>
         <button
           type="button"
           onClick={onClose}
@@ -142,17 +192,21 @@ export function CommandPopupMenu({
           ×
         </button>
       </div>
-      {mode === "owner" ? (
+
+      {mode === "owner" && (
         <div className="popup-menu-columns">
           <div className="popup-menu-col">
             <div className="popup-menu-heading">
               {locale.ui.loginPage.popupDevelopTitle}
             </div>
-            {POPUP_DEVELOP_IDS.map((cmdId) => {
-              const showAll =
+            {developIds.map((cmdId) => {
+              const showAllWaste =
                 cmdId === commandsMap.prepare.id ||
                 cmdId === commandsMap.prepare2.id;
-              if (!showAll) {
+              const showAllCut =
+                isQhako && cmdId === commandsMap.selltree.id && onSelectAutoCut;
+
+              if (!showAllWaste && !showAllCut) {
                 return renderCmdButton(cmdId);
               }
               const def = defsById.get(cmdId);
@@ -172,7 +226,7 @@ export function CommandPopupMenu({
                       <kbd className="popup-menu-kbd">{shortcut}</kbd>
                     )}
                   </button>
-                  {onSelectAutoWaste && (
+                  {showAllWaste && onSelectAutoWaste && (
                     <button
                       type="button"
                       title={formatCostTitle(def)}
@@ -180,6 +234,16 @@ export function CommandPopupMenu({
                       className="popup-menu-all"
                     >
                       {locale.ui.loginPage.allWasteShort}
+                    </button>
+                  )}
+                  {showAllCut && (
+                    <button
+                      type="button"
+                      title={formatCostTitle(def)}
+                      onClick={() => onSelectAutoCut()}
+                      className="popup-menu-all"
+                    >
+                      {locale.ui.loginPage.allForestShort}
                     </button>
                   )}
                 </div>
@@ -190,17 +254,123 @@ export function CommandPopupMenu({
             <div className="popup-menu-heading">
               {locale.ui.loginPage.popupBuildTitle}
             </div>
-            {POPUP_BUILD_IDS.map((cmdId) => renderCmdButton(cmdId))}
+            {buildCol1.map((cmdId) => renderCmdButton(cmdId))}
           </div>
-        </div>
-      ) : (
-        <div className="popup-menu-col">
-          <div className="popup-menu-heading">
-            {locale.ui.loginPage.popupAttackTitle}
-          </div>
-          {POPUP_ATTACK_IDS.map((cmdId) => renderCmdButton(cmdId))}
+          {buildCol2.length > 0 && (
+            <div className="popup-menu-col">
+              <div className="popup-menu-heading">
+                {locale.ui.loginPage.popupBuildTitle} (2)
+              </div>
+              {buildCol2.map((cmdId) => renderCmdButton(cmdId))}
+            </div>
+          )}
         </div>
       )}
+
+      {mode === "present" && (
+        <div className="popup-menu-col">
+          <div className="popup-menu-heading">
+            {locale.ui.loginPage.popupPresentTitle}
+          </div>
+          {presentEntries.length === 0 ? (
+            <div className="px-2 py-1 text-xs text-[#666666]">
+              {locale.ui.loginPage.noPresents}
+            </div>
+          ) : (
+            presentEntries.map((entry) => (
+              <div key={`present-${entry.idx}`} className="popup-menu-row">
+                <button
+                  type="button"
+                  onClick={() => onSelectCommand(20, entry.idx)}
+                  className="popup-menu-item flex-1"
+                >
+                  <span>
+                    {entry.name} {locale.ui.loginPage.presentBuild} (
+                    {entry.count})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectCommand(98, entry.idx)}
+                  className="popup-menu-all"
+                >
+                  {locale.ui.loginPage.presentAid}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {mode === "target" &&
+        (isQhako ? (
+          <div className="popup-menu-columns">
+            <div className="popup-menu-col">
+              <div className="popup-menu-heading">
+                {locale.ui.loginPage.popupMissileTitle}
+              </div>
+              {POPUP_QHAKO_MISSILE_IDS.map((cmdId) => renderCmdButton(cmdId))}
+            </div>
+            <div className="popup-menu-col">
+              <div className="popup-menu-heading">
+                {locale.ui.loginPage.popupAttackTitle}
+              </div>
+              {POPUP_QHAKO_ATTACK_IDS.map((cmdId) => renderCmdButton(cmdId))}
+            </div>
+          </div>
+        ) : (
+          <div className="popup-menu-col">
+            <div className="popup-menu-heading">
+              {locale.ui.loginPage.popupAttackTitle}
+            </div>
+            {POPUP_ATTACK_IDS.map((cmdId) => renderCmdButton(cmdId))}
+          </div>
+        ))}
+
+      {mode === "underground" && (
+        <div className="popup-menu-col">
+          <div className="popup-menu-heading">
+            {locale.ui.loginPage.popupUndergroundTitle}
+          </div>
+          {locale.ui.loginPage.ugFacilityNames.map((fName, idx) => (
+            <button
+              key={`ug-fac-${idx}`}
+              type="button"
+              onClick={() => onSelectCommand(86, idx)}
+              className="popup-menu-item"
+            >
+              <span>{fName}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode === "space" && (
+        <div className="popup-menu-columns">
+          <div className="popup-menu-col">
+            <div className="popup-menu-heading">
+              {locale.ui.loginPage.popupSpaceTitle}
+            </div>
+            {POPUP_SPACE_IDS.slice(0, 7).map((cmdId) => renderCmdButton(cmdId))}
+          </div>
+          <div className="popup-menu-col">
+            <div className="popup-menu-heading">
+              {locale.ui.loginPage.popupSpaceTitle} (2)
+            </div>
+            {POPUP_SPACE_IDS.slice(7).map((cmdId) => renderCmdButton(cmdId))}
+          </div>
+        </div>
+      )}
+
+      {mode === "ocean" && (
+        <div className="popup-menu-col">
+          <div className="popup-menu-heading">
+            {locale.ui.loginPage.popupOceanTitle}
+          </div>
+          {POPUP_OCEAN_IDS.map((cmdId) => renderCmdButton(cmdId))}
+        </div>
+      )}
+
       <div className="popup-menu-footer">
         <button type="button" onClick={onClose} className="popup-menu-close">
           {locale.ui.loginPage.closeMenu}

@@ -2,10 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CommandDef } from "../../core/coms";
 import { useI18n } from "../i18n/I18nContext";
 import type { CommandDefMap, CommandItem } from "../lib/api";
+import { isMissileCommand } from "../lib/commandEditor";
 import { renderLogParts } from "./LogList";
 
-const MISSILE_KINDS = new Set([31, 32, 33, 34]);
 const DRAG_THRESHOLD_PX = 5;
+
+const TARGET_POINT_ATTACK_IDS = new Set([65, 66, 67, 68, 70, 71]);
+const TARGET_ISLAND_ONLY_IDS = new Set([
+  35, 43, 44, 69, 98, 102, 104, 106, 113, 115, 116,
+]);
+const NO_COORD_IDS = new Set([
+  41, 42, 45, 46, 82, 101, 103, 105, 110, 111, 112, 114, 117,
+]);
+const TWO_COORD_IDS = new Set([36, 70, 71, 81, 86]);
 
 interface DragState {
   fromIndex: number;
@@ -55,14 +64,17 @@ export function CommandListPanel({
   const [drag, setDrag] = useState<DragState | null>(null);
 
   const commandDefs = useMemo(() => Object.values(commandsMap), [commandsMap]);
-  const autoCommands = useMemo(
-    () => [
+  const autoCommands = useMemo(() => {
+    const list = [
       commandsMap.autoPrepare,
       commandsMap.autoPrepare2,
       commandsMap.autoDelete,
-    ],
-    [commandsMap],
-  );
+    ];
+    if ("autoCut" in commandsMap && commandsMap.autoCut) {
+      list.push(commandsMap.autoCut);
+    }
+    return list;
+  }, [commandsMap]);
 
   const getCommandDef = useCallback(
     (cmdId: number): CommandDef | undefined =>
@@ -228,7 +240,16 @@ export function CommandListPanel({
       <div ref={listRef} className="command-list-items select-none">
         {commands.map((c, idx) => {
           const isSelected = slotNumber === idx + 1;
-          const isMissile = MISSILE_KINDS.has(c.kind);
+          const isMissile = isMissileCommand(c.kind);
+          const isOceanOrSpaceMissile =
+            c.kind === 127 || (c.kind >= 140 && c.kind <= 142);
+          const isTargetPointAttack = TARGET_POINT_ATTACK_IDS.has(c.kind);
+          const isTargetOnly = TARGET_ISLAND_ONLY_IDS.has(c.kind);
+          const isNoCoord = NO_COORD_IDS.has(c.kind);
+          const hasCoord2 =
+            TWO_COORD_IDS.has(c.kind) &&
+            c.tx !== undefined &&
+            c.ty !== undefined;
           const cmdDef = getCommandDef(c.kind);
           const cmdName = getCommandLabel(c.kind, cmdDef?.name);
           const rawCost = cmdDef?.cost ?? 0;
@@ -242,6 +263,15 @@ export function CommandListPanel({
             !drag.isOutside &&
             idx === commands.length - 1 &&
             drag.insertIndex === commands.length;
+
+          const presentName =
+            c.kind === 20 || c.kind === 98
+              ? locale.ui.loginPage.presentNames[c.arg]
+              : undefined;
+          const ugFacName =
+            c.kind === 86
+              ? locale.ui.loginPage.ugFacilityNames[c.arg]
+              : undefined;
 
           return (
             <div
@@ -284,43 +314,58 @@ export function CommandListPanel({
                 }`}
               >
                 {slotStr}:{" "}
-                {isMissile
+                {isOceanOrSpaceMissile
                   ? renderLogParts(
-                      locale.ui.loginPage.formatSlotMissile(
-                        getIslandDisplayName(c.target),
-                        c.x,
-                        c.y,
-                        cmdName,
-                      ),
+                      locale.ui.loginPage.formatSlotPoint(c.x, c.y, cmdName),
                     )
-                  : c.kind === commandsMap.sendmonster.id ||
-                      c.kind === commandsMap.money.id ||
-                      c.kind === commandsMap.food.id
+                  : isMissile || isTargetPointAttack
                     ? renderLogParts(
-                        locale.ui.loginPage.formatSlotTarget(
+                        locale.ui.loginPage.formatSlotMissile(
                           getIslandDisplayName(c.target),
+                          c.x,
+                          c.y,
                           cmdName,
                         ),
                       )
-                    : c.kind === commandsMap.donothing.id ||
-                        c.kind === commandsMap.giveup.id ||
-                        c.kind === commandsMap.propaganda.id ||
-                        c.kind === commandsMap.sell.id
-                      ? cmdName
-                      : renderLogParts(
-                          locale.ui.loginPage.formatSlotPoint(
-                            c.x,
-                            c.y,
+                    : isTargetOnly
+                      ? renderLogParts(
+                          locale.ui.loginPage.formatSlotTarget(
+                            getIslandDisplayName(c.target),
                             cmdName,
                           ),
-                        )}
+                        )
+                      : isNoCoord
+                        ? cmdName
+                        : hasCoord2 && c.tx !== undefined && c.ty !== undefined
+                          ? renderLogParts(
+                              locale.ui.loginPage.formatSlotPoint2(
+                                c.x,
+                                c.y,
+                                c.tx,
+                                c.ty,
+                                cmdName,
+                              ),
+                            )
+                          : renderLogParts(
+                              locale.ui.loginPage.formatSlotPoint(
+                                c.x,
+                                c.y,
+                                cmdName,
+                              ),
+                            )}
                 {isMissile ? (
                   <> ({locale.format.missileArg(c.arg)})</>
+                ) : presentName ? (
+                  <> ({presentName})</>
+                ) : ugFacName ? (
+                  <> ({ugFacName})</>
                 ) : c.kind === commandsMap.sell.id ||
                   c.kind === commandsMap.food.id ? (
                   <> ({locale.format.food(totalAmount)})</>
                 ) : c.kind === commandsMap.money.id ? (
                   <> ({locale.format.money(totalAmount)})</>
+                ) : c.kind >= 101 && c.kind <= 106 ? (
+                  <> ({(c.arg === 0 ? 1 : c.arg) * 10})</>
                 ) : c.kind === commandsMap.destroy.id && c.arg > 0 ? (
                   <> ({locale.format.budget(c.arg * rawCost)})</>
                 ) : (c.kind === commandsMap.farm.id ||
@@ -328,6 +373,14 @@ export function CommandListPanel({
                     c.kind === commandsMap.mountain.id) &&
                   c.arg > 0 ? (
                   <> ({locale.format.repeatCount(c.arg)})</>
+                ) : c.arg > 0 &&
+                  (c.kind === 80 ||
+                    c.kind === 81 ||
+                    c.kind === 82 ||
+                    c.kind === 65 ||
+                    c.kind === 66 ||
+                    c.kind === 69) ? (
+                  <> (#{c.arg})</>
                 ) : null}
               </button>
             </div>

@@ -7,8 +7,12 @@ export type CommandCategory =
   | "all"
   | "develop"
   | "build"
+  | "missile"
   | "attack"
   | "manage"
+  | "monster"
+  | "space"
+  | "ocean"
   | "auto";
 
 export interface CommandEditResult {
@@ -24,6 +28,35 @@ export const QUANTITY_OPTIONS: readonly number[] = [
 export const POPUP_DEVELOP_IDS = [1, 2, 3, 4, 5] as const;
 export const POPUP_BUILD_IDS = [11, 12, 13, 14, 15, 16, 17, 18, 19] as const;
 export const POPUP_ATTACK_IDS = [31, 32, 33, 34, 35] as const;
+
+export const POPUP_QHAKO_DEVELOP_IDS = [
+  1, 2, 3, 6, 4, 7, 5, 8, 9, 10, 40, 80,
+] as const;
+
+export const POPUP_QHAKO_BUILD_IDS = [
+  11, 12, 13, 14, 49, 15, 16, 17, 18, 38, 48, 21, 22, 23, 24, 25, 26, 27, 28,
+  29, 30, 36, 37, 47, 85,
+] as const;
+
+export const POPUP_QHAKO_MISSILE_IDS = [
+  31, 32, 33, 34, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+] as const;
+
+export const POPUP_QHAKO_ATTACK_IDS = [35, 65, 66, 67, 68, 69, 70, 71] as const;
+
+export const POPUP_SPACE_IDS = [
+  120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134,
+] as const;
+
+export const POPUP_OCEAN_IDS = [140, 141, 142] as const;
+
+export const MISSILE_COMMAND_IDS = new Set<number>([
+  31, 32, 33, 34, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 127, 140, 141, 142,
+]);
+
+export function isMissileCommand(cmdId: number): boolean {
+  return MISSILE_COMMAND_IDS.has(cmdId);
+}
 
 export const SHORTCUT_KEY_TO_COMMAND_ID: Readonly<Record<string, number>> = {
   Z: 2, // 地ならし
@@ -57,16 +90,26 @@ export function getCommandCategory(
     (cmdId >= 11 && cmdId <= 30) ||
     (cmdId >= 36 && cmdId <= 40) ||
     (cmdId >= 47 && cmdId <= 49) ||
-    cmdId === 80
-  )
+    cmdId === 80 ||
+    cmdId === 85 ||
+    cmdId === 86
+  ) {
     return "build";
+  }
+  if ((cmdId >= 31 && cmdId <= 34) || (cmdId >= 50 && cmdId <= 59)) {
+    return "missile";
+  }
   if (
-    (cmdId >= 31 && cmdId <= 35) ||
-    (cmdId >= 50 && cmdId <= 59) ||
-    (cmdId >= 65 && cmdId <= 71)
-  )
+    cmdId === 35 ||
+    (cmdId >= 65 && cmdId <= 71) ||
+    (cmdId >= 81 && cmdId <= 83)
+  ) {
     return "attack";
-  if (cmdId >= 61 && cmdId <= 63) return "auto";
+  }
+  if (cmdId >= 61 && cmdId <= 64) return "auto";
+  if (cmdId >= 110 && cmdId <= 117) return "monster";
+  if (cmdId >= 120 && cmdId <= 134) return "space";
+  if (cmdId >= 140 && cmdId <= 142) return "ocean";
   return "manage";
 }
 
@@ -76,6 +119,82 @@ export function filterCommandsByCategory(
 ): CommandDef[] {
   if (category === "all") return commands;
   return commands.filter((cmd) => getCommandCategory(cmd.id) === category);
+}
+
+export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
+  if (isMissileCommand(cmdId)) {
+    return isJa
+      ? "目標の島と座標(x,y)を指定。数量=発射数(0で無制限)。"
+      : "Set target island & (x,y). Qty = shots (0 = unlimited).";
+  }
+  if (cmdId === 20 || cmdId === 98) {
+    return isJa
+      ? "数量=プレゼント種別(0..11)。プレゼントポップアップから選ぶと簡単です。"
+      : "Qty = present type (0..11). Use the Presents popup toggle for quick selection.";
+  }
+  if (cmdId === 36) {
+    return isJa
+      ? "座標1に転移装置を作成。目標の島・座標2で転移先を指定。"
+      : "Build warp gate at Coord 1; set target island / Coord 2 for destination.";
+  }
+  if (cmdId === 80) {
+    return isJa
+      ? "海マスを指定して造船。数量で艦種を選択します。"
+      : "Select a sea tile to build a ship. Qty selects the ship class.";
+  }
+  if (cmdId === 81) {
+    return isJa
+      ? "座標1の艦船へ指令変更。座標2で移動先・数量で指令種別を指定。"
+      : "Change ship orders at Coord 1. Use Coord 2 for destination & Qty for order.";
+  }
+  if (cmdId === 85) {
+    return isJa
+      ? "平地に地下入口(土管)を建設します。"
+      : "Build an underground tunnel entrance on plains.";
+  }
+  if (cmdId === 86) {
+    return isJa
+      ? "座標1=土管位置、座標2=地下マス(0..2,0..2)、数量=施設種別(0..4)。"
+      : "Coord 1 = tunnel, Coord 2 = underground cell (0..2), Qty = facility (0..4).";
+  }
+  if (cmdId === 70 || cmdId === 71) {
+    return isJa
+      ? "目標島の座標1の怪獣を座標2方向へ操作します。"
+      : "Direct monster at Coord 1 toward Coord 2 on target island.";
+  }
+  if (cmdId === 65) {
+    return isJa
+      ? "目標の島へコロニー落し。数量1,2でSSS防衛発動。"
+      : "Colony drop on target island. Qty 1/2 activates SSS shield.";
+  }
+  if (cmdId >= 101 && cmdId <= 106) {
+    return isJa
+      ? "数量=取引量(10単位)。援助系は目標の島を指定します。"
+      : "Qty = resource units (x10). Aid commands require a target island.";
+  }
+  if (cmdId >= 120 && cmdId <= 134) {
+    return isJa
+      ? "宇宙マップ(16×16)の座標を指定。目標捕捉の「宇宙」タブからも入力可能です。"
+      : "Target coordinates on the 16x16 Space map (also available via Target Map > Space).";
+  }
+  if (cmdId >= 110 && cmdId <= 117) {
+    return isJa
+      ? "育成怪獣コマンド。遠征/譲渡系は目標の島を指定します。"
+      : "Pet monster action. Expedition and gift actions use target island.";
+  }
+  if (cmdId === 12 || cmdId === 13 || cmdId === 14) {
+    return isJa
+      ? "座標(x,y)に建設・拡張。数量=連続実行回数(0で1回)。"
+      : "Build/upgrade at (x,y). Qty = repeat count (0 = once).";
+  }
+  if (cmdId === 4) {
+    return isJa
+      ? "座標(x,y)を掘削。海で実行すると数量×コストの予算で油田調査。"
+      : "Excavate at (x,y). On sea, Qty sets oil-drilling budget.";
+  }
+  return isJa
+    ? "座標(x,y)を指定して実行します。"
+    : "Specify coordinates (x,y) and insert into your plan queue.";
 }
 
 function clampSlotIndex(index: number, length: number): number {
@@ -208,7 +327,7 @@ export function updateCommandArg(
 ): CommandEditResult {
   if (commands.length === 0) return { commands: [], nextIndex: 0 };
   const idx = clampSlotIndex(index, commands.length);
-  const clampedArg = Math.max(0, Math.min(Math.floor(arg), 99));
+  const clampedArg = Math.max(0, Math.min(Math.floor(arg), 950));
   const updated = commands.map((cmd, i) =>
     i === idx ? { ...cmd, arg: clampedArg } : cmd,
   );
@@ -263,6 +382,51 @@ export function applyAutoWasteCommand(
   };
 }
 
+export function applyAutoCutCommand(
+  commands: CommandItem[],
+  index: number,
+  lands: LandCell[][],
+  islandSize: number,
+  selltreeKind: number,
+  random: () => number = Math.random,
+): CommandEditResult {
+  if (commands.length === 0) return { commands: [], nextIndex: 0 };
+  const idx = clampSlotIndex(index, commands.length);
+
+  const forestPoints: Array<{ x: number; y: number }> = [];
+  for (let px = 0; px < islandSize; px++) {
+    for (let py = 0; py < islandSize; py++) {
+      if (lands[px]?.[py]?.kind === Lands.Forest) {
+        forestPoints.push({ x: px, y: py });
+      }
+    }
+  }
+
+  for (let i = forestPoints.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    const tmp = forestPoints[i];
+    forestPoints[i] = forestPoints[j];
+    forestPoints[j] = tmp;
+  }
+
+  const generated: CommandItem[] = forestPoints.map((pt) => ({
+    kind: selltreeKind,
+    target: 0,
+    x: pt.x,
+    y: pt.y,
+    arg: 0,
+  }));
+
+  const head = commands.slice(0, idx);
+  const tail = commands.slice(idx);
+  const updated = [...head, ...generated, ...tail].slice(0, commands.length);
+
+  return {
+    commands: updated,
+    nextIndex: idx,
+  };
+}
+
 export function applyAutoDeleteCommand(
   commands: CommandItem[],
   index: number,
@@ -293,9 +457,17 @@ export function formatCellCommands(
   const parts: string[] = [];
 
   commands.forEach((cmd, idx) => {
-    if (cmd.x !== x || cmd.y !== y || cmd.kind >= 50) return;
-    if (cmd.kind >= 31 && cmd.kind <= 35) return;
-    if (cmd.kind >= 41 && cmd.kind <= 46) return;
+    if (cmd.x !== x || cmd.y !== y) return;
+    const isSelfMapCommand =
+      (cmd.kind >= 1 && cmd.kind <= 30) ||
+      (cmd.kind >= 36 && cmd.kind <= 40) ||
+      (cmd.kind >= 47 && cmd.kind <= 49) ||
+      cmd.kind === 80 ||
+      cmd.kind === 81 ||
+      cmd.kind === 83 ||
+      cmd.kind === 85 ||
+      cmd.kind === 86;
+    if (!isSelfMapCommand) return;
     const def = defs.find((item) => item.id === cmd.kind);
     if (!def) return;
     const cmdName = locale.commands[def.id] ?? def.name;
@@ -309,6 +481,12 @@ export function formatCellCommands(
       cmd.arg > 0
     ) {
       detail = `(${locale.format.repeatCount(cmd.arg)})`;
+    } else if (cmd.kind === 20) {
+      const pName = locale.ui.loginPage.presentNames[cmd.arg];
+      if (pName) detail = `(${pName})`;
+    } else if (cmd.kind === 86) {
+      const fName = locale.ui.loginPage.ugFacilityNames[cmd.arg];
+      if (fName) detail = `(${fName})`;
     }
     parts.push(`[${idx + 1}]${cmdName}${detail}`);
   });

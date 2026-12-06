@@ -5,9 +5,12 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { CommandListPanel } from "../components/CommandListPanel";
-import { CommandPopupMenu } from "../components/CommandPopupMenu";
+import {
+  CommandPopupMenu,
+  type PopupMenuMode,
+} from "../components/CommandPopupMenu";
 import { IslandHeader } from "../components/IslandHeader";
 import {
   type HoveredCellInfo,
@@ -30,12 +33,14 @@ import {
   type SummarySettings,
 } from "../lib/api";
 import {
+  applyAutoCutCommand,
   applyAutoDeleteCommand,
   applyAutoWasteCommand,
   type CommandCategory,
   type CommandEditResult,
   deleteCommand,
   filterCommandsByCategory,
+  getCommandUsageHint,
   insertCommand,
   moveCommandDown,
   moveCommandTo,
@@ -79,7 +84,7 @@ function readStoredInt(key: string): number | null {
 export function LoginPage() {
   const location = useLocation();
   const state = (location.state as LoginLocationState | null) ?? null;
-  const { locale, resolveApiError } = useI18n();
+  const { locale, localeCode, resolveApiError } = useI18n();
 
   const initialId =
     state?.id !== undefined
@@ -110,6 +115,17 @@ export function LoginPage() {
   const [kind, setKind] = useState(() => readStoredInt(STORAGE_LAST_KIND) ?? 1);
   const [x, setX] = useState(() => readStoredInt(STORAGE_LAST_X) ?? 0);
   const [y, setY] = useState(() => readStoredInt(STORAGE_LAST_Y) ?? 0);
+  const [tx, setTx] = useState(0);
+  const [ty, setTy] = useState(0);
+  const [lockCoord1, setLockCoord1] = useState(true);
+  const [lockCoord2, setLockCoord2] = useState(false);
+  const [presentPopupMode, setPresentPopupMode] = useState(false);
+  const [popupMode, setPopupMode] = useState<PopupMenuMode>("owner");
+  const [exchangeOfferCount, setExchangeOfferCount] = useState(0);
+  const [petNameInput, setPetNameInput] = useState("");
+  const [petImageInput, setPetImageInput] = useState("");
+  const [petSaving, setPetSaving] = useState(false);
+  const [petSavedMsg, setPetSavedMsg] = useState<string | null>(null);
   const [arg, setArg] = useState(0);
   const [target, setTarget] = useState<number>(
     () => Number.parseInt(initialId, 10) || 1,
@@ -205,7 +221,19 @@ export function LoginPage() {
         setOrderFlags(islAny.orderFlags ?? 0);
         setOwnerNameInput(islAny.ownerName ?? "");
         setCommentLabelsInput((islAny.commentLabels ?? []).join(", "));
+        setPetNameInput(payload.island.petMonster?.name ?? "");
+        setPetImageInput(payload.island.petMonster?.imageUrl ?? "");
+        setPetSavedMsg(null);
         setSettingsMsg(null);
+        void apiClient.api.exchange
+          .$get()
+          .then(async (exRes) => {
+            if (exRes.ok) {
+              const exJson = (await exRes.json()) as { offers?: unknown[] };
+              setExchangeOfferCount(exJson.offers?.length ?? 0);
+            }
+          })
+          .catch(() => {});
         setTurn(payload.turn);
         setOwnerLogs(payload.logs);
         setTarget(payload.island.id);
@@ -219,6 +247,8 @@ export function LoginPage() {
         const maxCoord = Math.max(0, loadedSettings.islandSize - 1);
         setX((prev) => Math.max(0, Math.min(prev, maxCoord)));
         setY((prev) => Math.max(0, Math.min(prev, maxCoord)));
+        setTx((prev) => Math.max(0, Math.min(prev, maxCoord)));
+        setTy((prev) => Math.max(0, Math.min(prev, maxCoord)));
 
         const allCmdIds = new Set(Object.values(cmds).map((item) => item.id));
         setKind((prev) => (allCmdIds.has(prev) ? prev : cmds.prepare.id));
@@ -328,6 +358,22 @@ export function LoginPage() {
         );
         return;
       }
+      if (
+        "autoCut" in commandsMap &&
+        commandsMap.autoCut &&
+        autoKind === commandsMap.autoCut.id
+      ) {
+        commitEditResult(
+          applyAutoCutCommand(
+            islandData.commands,
+            baseSlotIndex,
+            islandData.lands,
+            settings.islandSize,
+            commandsMap.selltree.id,
+          ),
+        );
+        return;
+      }
       if (autoKind === commandsMap.autoDelete.id) {
         commitEditResult(
           applyAutoDeleteCommand(
@@ -347,6 +393,9 @@ export function LoginPage() {
       overrideKind?: number,
       overrideX?: number,
       overrideY?: number,
+      overrideArg?: number,
+      overrideTx?: number,
+      overrideTy?: number,
     ) => {
       if (!islandData || !commandsMap || !settings) return;
       const activeKind = overrideKind ?? kind;
@@ -355,19 +404,35 @@ export function LoginPage() {
       if (
         activeKind === commandsMap.autoPrepare.id ||
         activeKind === commandsMap.autoPrepare2.id ||
-        activeKind === commandsMap.autoDelete.id
+        activeKind === commandsMap.autoDelete.id ||
+        ("autoCut" in commandsMap &&
+          commandsMap.autoCut &&
+          activeKind === commandsMap.autoCut.id)
       ) {
         executeAutoCommand(activeKind, insertIdx);
         setPopupAnchor(null);
         return;
       }
 
+      const nextTx = overrideTx ?? tx;
+      const nextTy = overrideTy ?? ty;
+      const includeCoord2 =
+        overrideTx !== undefined ||
+        overrideTy !== undefined ||
+        lockCoord2 ||
+        activeKind === 36 ||
+        activeKind === 70 ||
+        activeKind === 71 ||
+        activeKind === 81 ||
+        activeKind === 86;
+
       const nextCmd: CommandItem = {
         kind: activeKind,
         x: overrideX ?? x,
         y: overrideY ?? y,
         target,
-        arg,
+        arg: overrideArg ?? arg,
+        ...(includeCoord2 ? { tx: nextTx, ty: nextTy } : {}),
       };
       const result =
         mode === "insert"
@@ -383,9 +448,12 @@ export function LoginPage() {
       executeAutoCommand,
       islandData,
       kind,
+      lockCoord2,
       settings,
       slotNumber,
       target,
+      tx,
+      ty,
       x,
       y,
     ],
@@ -563,6 +631,39 @@ export function LoginPage() {
     }
   }
 
+  async function handleSavePetMonster(e: FormEvent) {
+    e.preventDefault();
+    if (!islandData) return;
+    setPetSaving(true);
+    setPetSavedMsg(null);
+    try {
+      const res = await apiClient.api.island[":id"].monster.profile.$post({
+        param: { id: String(islandData.id) },
+        json: {
+          password,
+          name: petNameInput,
+          imageUrl: petImageInput,
+        },
+      });
+      if (res.ok) {
+        const body = (await res.json()) as {
+          monster?: OwnerLoginResponse["island"]["petMonster"];
+        };
+        const updatedMonster = body.monster;
+        if (updatedMonster) {
+          setIslandData((prev) =>
+            prev ? { ...prev, petMonster: updatedMonster } : prev,
+          );
+        }
+        setPetSavedMsg(locale.ui.loginPage.petMonsterSaved);
+      } else {
+        setPetSavedMsg(locale.ui.loginPage.submitFailed);
+      }
+    } finally {
+      setPetSaving(false);
+    }
+  }
+
   async function handleSubmitCommand(e: FormEvent) {
     e.preventDefault();
     if (!islandData) return;
@@ -689,6 +790,13 @@ export function LoginPage() {
       <div className="mb-2 flex justify-center">
         <IslandHeader island={islandData} settings={settings} />
       </div>
+      {settings.ruleset === "qhako" && exchangeOfferCount > 0 && (
+        <div className="mb-2 text-center text-xs">
+          <Link to="/exchange">
+            {locale.ui.loginPage.exchangeNotice(exchangeOfferCount)}
+          </Link>
+        </div>
+      )}
       <div className="main">
         <div className="input">
           <form onSubmit={handleSubmitCommand}>
@@ -707,7 +815,7 @@ export function LoginPage() {
               )}
             </select>
             <hr />
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <span>{locale.ui.loginPage.commandField}</span>
               <label className="text-xs font-normal inline-flex items-center gap-1 cursor-pointer">
                 <input
@@ -720,6 +828,16 @@ export function LoginPage() {
                 />
                 {locale.ui.loginPage.hidePopupLabel}
               </label>
+              {settings.ruleset === "qhako" && (
+                <label className="text-xs font-normal inline-flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={presentPopupMode}
+                    onChange={(e) => setPresentPopupMode(e.target.checked)}
+                  />
+                  {locale.ui.loginPage.presentPopupLabel}
+                </label>
+              )}
             </div>
             <div className="mt-1">
               <select
@@ -747,12 +865,28 @@ export function LoginPage() {
                 <option value="build">
                   {locale.ui.loginPage.categoryBuild}
                 </option>
+                <option value="missile">
+                  {locale.ui.loginPage.categoryMissile}
+                </option>
                 <option value="attack">
                   {locale.ui.loginPage.categoryAttack}
                 </option>
                 <option value="manage">
                   {locale.ui.loginPage.categoryManage}
                 </option>
+                {settings.ruleset === "qhako" && (
+                  <>
+                    <option value="monster">
+                      {locale.ui.loginPage.categoryMonster}
+                    </option>
+                    <option value="space">
+                      {locale.ui.loginPage.categorySpace}
+                    </option>
+                    <option value="ocean">
+                      {locale.ui.loginPage.categoryOcean}
+                    </option>
+                  </>
+                )}
                 <option value="auto">{locale.ui.loginPage.categoryAuto}</option>
               </select>
             </div>
@@ -798,7 +932,19 @@ export function LoginPage() {
               </button>
             </div>
             <hr />
-            <div>{locale.ui.loginPage.pointField}</div>
+            <div className="flex items-center justify-center gap-2">
+              <span>{locale.ui.loginPage.pointField}</span>
+              {settings.ruleset === "qhako" && (
+                <label className="text-xs font-normal inline-flex items-center gap-0.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={lockCoord1}
+                    onChange={(e) => setLockCoord1(e.target.checked)}
+                  />
+                  {locale.ui.loginPage.lockCoord1}
+                </label>
+              )}
+            </div>
             <select
               name="x"
               value={x}
@@ -822,6 +968,44 @@ export function LoginPage() {
                 </option>
               ))}
             </select>
+            {settings.ruleset === "qhako" && (
+              <div className="mt-1">
+                <div className="flex items-center justify-center gap-2">
+                  <span>{locale.ui.loginPage.point2Field}</span>
+                  <label className="text-xs font-normal inline-flex items-center gap-0.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={lockCoord2}
+                      onChange={(e) => setLockCoord2(e.target.checked)}
+                    />
+                    {locale.ui.loginPage.lockCoord2}
+                  </label>
+                </div>
+                <select
+                  name="tx"
+                  value={tx}
+                  onChange={(e) => setTx(Number(e.target.value))}
+                >
+                  {Array.from({ length: settings.islandSize }, (_, n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                ,&nbsp;
+                <select
+                  name="ty"
+                  value={ty}
+                  onChange={(e) => setTy(Number(e.target.value))}
+                >
+                  {Array.from({ length: settings.islandSize }, (_, n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="mt-1">{locale.ui.loginPage.amountField}</div>
             <select
               name="amount"
@@ -950,6 +1134,9 @@ export function LoginPage() {
                   <div>
                     ID #{selDef.id} / Cost: {costLabel}
                   </div>
+                  <div className="mt-0.5 text-[11px] opacity-90">
+                    {getCommandUsageHint(selDef.id, localeCode === "ja")}
+                  </div>
                 </div>
               );
             })()}
@@ -985,9 +1172,16 @@ export function LoginPage() {
               }
             }}
             onSelectPoint={(nx, ny, anchor) => {
-              setX(nx);
-              setY(ny);
+              if (lockCoord1 || settings.ruleset !== "qhako") {
+                setX(nx);
+                setY(ny);
+              }
+              if (lockCoord2 && settings.ruleset === "qhako") {
+                setTx(nx);
+                setTy(ny);
+              }
               if (!hidePopup && anchor) {
+                setPopupMode(presentPopupMode ? "present" : "owner");
                 setPopupAnchor(anchor);
               }
             }}
@@ -1017,15 +1211,26 @@ export function LoginPage() {
         <CommandPopupMenu
           anchor={popupAnchor}
           point={{ x, y }}
-          mode="owner"
+          point2={popupMode === "underground" ? { tx, ty } : undefined}
+          mode={popupMode}
+          ruleset={settings.ruleset}
+          presents={islandData.presents}
           commandsMap={commandsMap}
-          onSelectCommand={(cmdId) => applyCommandEdit("insert", cmdId)}
+          onSelectCommand={(cmdId, overrideArg) =>
+            applyCommandEdit("insert", cmdId, undefined, undefined, overrideArg)
+          }
           onSelectAutoWaste={(targetKind) => {
             const autoId =
               targetKind === commandsMap.prepare.id
                 ? commandsMap.autoPrepare.id
                 : commandsMap.autoPrepare2.id;
             executeAutoCommand(autoId, slotNumber - 1);
+            setPopupAnchor(null);
+          }}
+          onSelectAutoCut={() => {
+            if ("autoCut" in commandsMap && commandsMap.autoCut) {
+              executeAutoCommand(commandsMap.autoCut.id, slotNumber - 1);
+            }
             setPopupAnchor(null);
           }}
           onClose={() => setPopupAnchor(null)}
@@ -1048,13 +1253,17 @@ export function LoginPage() {
           ownTurn={turn}
           settings={settings}
           commandsMap={commandsMap}
-          onPickPoint={(nx, ny) => {
+          onPickPoint={(nx, ny, ntx, nty) => {
             setX(nx);
             setY(ny);
+            if (ntx !== undefined && nty !== undefined) {
+              setTx(ntx);
+              setTy(nty);
+            }
           }}
-          onQuickInsertAttack={(cmdId, nx, ny) => {
+          onQuickInsertAttack={(cmdId, nx, ny, overrideArg, ntx, nty) => {
             const usedSlot = slotNumber;
-            applyCommandEdit("insert", cmdId, nx, ny);
+            applyCommandEdit("insert", cmdId, nx, ny, overrideArg, ntx, nty);
             const def = commandList.find((item) => item.id === cmdId);
             const cmdName = getCommandLabel(cmdId, def?.name);
             return locale.ui.loginPage.targetMapAdded(
@@ -1066,6 +1275,106 @@ export function LoginPage() {
           }}
           onClose={() => setTargetMapOpen(false)}
         />
+      )}
+
+      {islandData.underground && islandData.underground.length > 0 && (
+        <>
+          <hr />
+          <div className="center my-2">
+            <div className="big mb-2">
+              {locale.ui.loginPage.undergroundHeading}
+            </div>
+            <div className="flex flex-wrap justify-center gap-4">
+              {islandData.underground.map((slot, sIdx) => (
+                <div
+                  key={`owner-ug-${sIdx}`}
+                  className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
+                >
+                  <div className="mb-1 text-center font-mono">
+                    ({slot.x}, {slot.y})
+                  </div>
+                  {slot.grid.map((row, rx) => (
+                    <div key={`oug-r-${rx}`} className="flex">
+                      {row.map((cell, ry) => (
+                        <button
+                          key={`oug-c-${rx}-${ry}`}
+                          type="button"
+                          onClick={(e) => {
+                            setX(slot.x);
+                            setY(slot.y);
+                            setTx(rx);
+                            setTy(ry);
+                            if (!hidePopup) {
+                              setPopupMode("underground");
+                              setPopupAnchor({
+                                clientX: e.clientX,
+                                clientY: e.clientY,
+                              });
+                            }
+                          }}
+                          className="w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer"
+                        >
+                          {cell.kind === 0
+                            ? "·"
+                            : cell.kind === 1
+                              ? "出"
+                              : `F${cell.kind}`}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {islandData.petMonster && (
+        <>
+          <hr />
+          <div className="center my-2">
+            <div className="big mb-1">
+              {locale.ui.loginPage.petMonsterHeading}
+            </div>
+            <div className="text-xs mb-1">
+              HP {islandData.petMonster.hp}/{islandData.petMonster.maxHp} | ATK{" "}
+              {islandData.petMonster.atk} / DEF {islandData.petMonster.def} /
+              SPD {islandData.petMonster.spd} | Wins{" "}
+              {islandData.petMonster.wins}
+            </div>
+            {petSavedMsg && <p className="text-sm">{petSavedMsg}</p>}
+            <form
+              onSubmit={handleSavePetMonster}
+              className="flex flex-wrap items-center justify-center gap-2 text-sm"
+            >
+              <label>
+                {locale.ui.loginPage.petMonsterNameLabel}:{" "}
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={petNameInput}
+                  onChange={(e) => setPetNameInput(e.target.value)}
+                />
+              </label>
+              <label>
+                {locale.ui.loginPage.petMonsterImageLabel}:{" "}
+                <input
+                  type="text"
+                  maxLength={200}
+                  size={30}
+                  value={petImageInput}
+                  onChange={(e) => setPetImageInput(e.target.value)}
+                />
+              </label>
+              <input
+                type="submit"
+                value={locale.ui.loginPage.petMonsterSave}
+                disabled={petSaving}
+              />
+            </form>
+          </div>
+        </>
       )}
 
       <hr />
