@@ -6,14 +6,29 @@ import type {
   LandCell,
   SummarySettings,
 } from "../lib/api";
+import { formatCellCommands } from "../lib/commandEditor";
 import { getLandMeta } from "../lib/landMeta";
+
+export interface MapPointAnchor {
+  clientX: number;
+  clientY: number;
+}
+
+export interface HoveredCellInfo {
+  x: number;
+  y: number;
+  landText: string;
+  commandsText: string;
+}
 
 interface IslandMapProps {
   lands: LandCell[][];
   settings: SummarySettings;
   turn?: number;
   selectedPoint?: { x: number; y: number };
-  onSelectPoint?: (x: number, y: number) => void;
+  onSelectPoint?: (x: number, y: number, anchor?: MapPointAnchor) => void;
+  onHoverCell?: (info: HoveredCellInfo | null) => void;
+  showBottomNavi?: boolean;
   commands?: CommandItem[];
   commandsMap?: CommandDefMap | null;
 }
@@ -24,6 +39,8 @@ export function IslandMap({
   turn,
   selectedPoint,
   onSelectPoint,
+  onHoverCell,
+  showBottomNavi = true,
   commands,
   commandsMap,
 }: IslandMapProps) {
@@ -36,19 +53,22 @@ export function IslandMap({
   const commandHints = useMemo(() => {
     const map = new Map<string, string>();
     if (!commands || !commandsMap) return map;
-    const defs = Object.values(commandsMap);
-    commands.forEach((cmd, idx) => {
-      if (cmd.kind < 20) {
-        const def = defs.find((item) => item.id === cmd.kind);
-        if (!def) return;
-        const cmdName = locale.commands[def.id] ?? def.name;
-        const key = `${cmd.x},${cmd.y}`;
-        const prev = map.get(key) ?? "";
-        map.set(key, `${prev} [${idx + 1}]${cmdName}`);
+    for (let px = 0; px < size; px++) {
+      for (let py = 0; py < size; py++) {
+        const formatted = formatCellCommands(
+          commands,
+          commandsMap,
+          px,
+          py,
+          locale,
+        );
+        if (formatted) {
+          map.set(`${px},${py}`, formatted);
+        }
       }
-    });
+    }
     return map;
-  }, [commands, commandsMap, locale]);
+  }, [commands, commandsMap, locale, size]);
 
   if (!lands || lands.length !== size) {
     return <div>{locale.ui.map.loading}</div>;
@@ -117,7 +137,8 @@ export function IslandMap({
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
               const meta = getLandMeta(cell, settings, locale, turn);
               const cmdHint = commandHints.get(`${x},${y}`) ?? "";
-              const tooltip = `(${x}, ${y}) ${meta.alt}${cmdHint}`;
+              const landText = `(${x}, ${y}) ${meta.alt}`;
+              const tooltip = cmdHint ? `${landText} ${cmdHint}` : landText;
               const isSelected =
                 selectedPoint !== undefined &&
                 selectedPoint.x === x &&
@@ -129,9 +150,25 @@ export function IslandMap({
                   key={`cell-${x}-${y}`}
                   type="button"
                   title={tooltip}
-                  onClick={() => onSelectPoint?.(x, y)}
-                  onMouseEnter={() => setNaviText(tooltip)}
-                  onMouseLeave={() => setNaviText("")}
+                  onClick={(e) =>
+                    onSelectPoint?.(x, y, {
+                      clientX: e.clientX,
+                      clientY: e.clientY,
+                    })
+                  }
+                  onMouseEnter={() => {
+                    setNaviText(tooltip);
+                    onHoverCell?.({
+                      x,
+                      y,
+                      landText,
+                      commandsText: cmdHint,
+                    });
+                  }}
+                  onMouseLeave={() => {
+                    setNaviText("");
+                    onHoverCell?.(null);
+                  }}
                   className={`p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
                     onSelectPoint ? "cursor-pointer" : "cursor-default"
                   } ${isSelected ? "outline-2 outline-[#ff0000] -outline-offset-2 relative z-10" : ""}`}
@@ -166,9 +203,11 @@ export function IslandMap({
           </div>
         );
       })}
-      <div id="navi" className="min-h-5 text-sm text-[#333333] mt-1">
-        {naviText}
-      </div>
+      {showBottomNavi && (
+        <div id="navi" className="min-h-5 text-sm text-[#333333] mt-1">
+          {naviText}
+        </div>
+      )}
     </div>
   );
 }

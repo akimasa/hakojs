@@ -6,11 +6,18 @@ import {
   useState,
 } from "react";
 import { useLocation } from "react-router";
-import { lands as Lands } from "../../core/lands";
+import { CommandListPanel } from "../components/CommandListPanel";
+import { CommandPopupMenu } from "../components/CommandPopupMenu";
 import { IslandHeader } from "../components/IslandHeader";
-import { IslandMap } from "../components/IslandMap";
+import {
+  type HoveredCellInfo,
+  IslandMap,
+  type MapPointAnchor,
+} from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
+import { QuantityPopup } from "../components/QuantityPopup";
+import { TargetMapModal } from "../components/TargetMapModal";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -22,6 +29,21 @@ import {
   type OwnerLoginResponse,
   type SummarySettings,
 } from "../lib/api";
+import {
+  applyAutoDeleteCommand,
+  applyAutoWasteCommand,
+  type CommandCategory,
+  type CommandEditResult,
+  deleteCommand,
+  filterCommandsByCategory,
+  insertCommand,
+  moveCommandDown,
+  moveCommandTo,
+  moveCommandUp,
+  overwriteCommand,
+  SHORTCUT_KEY_TO_COMMAND_ID,
+  updateCommandArg,
+} from "../lib/commandEditor";
 
 interface LoginLocationState {
   id?: string | number;
@@ -40,7 +62,18 @@ interface ApiFeedback {
     | "commentUpdateFailed";
 }
 
-const MISSILE_KINDS = new Set([31, 32, 33, 34]);
+const STORAGE_HIDE_POPUP = "hakojs_hide_popup";
+const STORAGE_PREV_TARGET = "hakojs_prev_target";
+const STORAGE_LAST_KIND = "hakojs_last_kind";
+const STORAGE_LAST_X = "hakojs_last_x";
+const STORAGE_LAST_Y = "hakojs_last_y";
+
+function readStoredInt(key: string): number | null {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isNaN(parsed) ? null : parsed;
+}
 
 export function LoginPage() {
   const location = useLocation();
@@ -72,13 +105,31 @@ export function LoginPage() {
   );
 
   const [slotNumber, setSlotNumber] = useState(1);
-  const [kind, setKind] = useState(1);
-  const [x, setX] = useState(0);
-  const [y, setY] = useState(0);
+  const [category, setCategory] = useState<CommandCategory>("all");
+  const [kind, setKind] = useState(() => readStoredInt(STORAGE_LAST_KIND) ?? 1);
+  const [x, setX] = useState(() => readStoredInt(STORAGE_LAST_X) ?? 0);
+  const [y, setY] = useState(() => readStoredInt(STORAGE_LAST_Y) ?? 0);
   const [arg, setArg] = useState(0);
   const [target, setTarget] = useState<number>(
     () => Number.parseInt(initialId, 10) || 1,
   );
+  const [prevTargetId, setPrevTargetId] = useState<number | null>(() =>
+    readStoredInt(STORAGE_PREV_TARGET),
+  );
+  const [hidePopup, setHidePopup] = useState<boolean>(
+    () => localStorage.getItem(STORAGE_HIDE_POPUP) === "1",
+  );
+  const [popupAnchor, setPopupAnchor] = useState<MapPointAnchor | null>(null);
+  const [qtyPopup, setQtyPopup] = useState<{
+    index: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
+  const [targetMapOpen, setTargetMapOpen] = useState(false);
+  const [hoveredStatus, setHoveredStatus] = useState<HoveredCellInfo | null>(
+    null,
+  );
+
   const [commandsDirty, setCommandsDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitFeedback, setSubmitFeedback] = useState<ApiFeedback | null>(
@@ -142,7 +193,19 @@ export function LoginPage() {
         setTurn(payload.turn);
         setOwnerLogs(payload.logs);
         setTarget(payload.island.id);
+        setSlotNumber(1);
+        setPopupAnchor(null);
+        setQtyPopup(null);
+        setTargetMapOpen(false);
+        setHoveredStatus(null);
         setCommandsDirty(false);
+
+        const maxCoord = Math.max(0, loadedSettings.islandSize - 1);
+        setX((prev) => Math.max(0, Math.min(prev, maxCoord)));
+        setY((prev) => Math.max(0, Math.min(prev, maxCoord)));
+
+        const allCmdIds = new Set(Object.values(cmds).map((item) => item.id));
+        setKind((prev) => (allCmdIds.has(prev) ? prev : cmds.prepare.id));
       } catch {
         setAuthErrorState({ fallbackKey: "loginFailed" });
       } finally {
@@ -156,10 +219,43 @@ export function LoginPage() {
     void loadOwnerSession(initialId, initialPassword);
   }, [initialId, initialPassword, loadOwnerSession]);
 
+  useEffect(() => {
+    localStorage.setItem(STORAGE_LAST_KIND, String(kind));
+  }, [kind]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_LAST_X, String(x));
+  }, [x]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_LAST_Y, String(y));
+  }, [y]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_HIDE_POPUP, hidePopup ? "1" : "0");
+  }, [hidePopup]);
+
+  useEffect(() => {
+    if (!commandsDirty) return;
+    function handleBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = locale.ui.loginPage.unsavedLeaveWarning;
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [commandsDirty, locale.ui.loginPage.unsavedLeaveWarning]);
+
   const commandList = useMemo(() => {
     if (!commandsMap) return [];
     return Object.values(commandsMap);
   }, [commandsMap]);
+
+  const filteredCommands = useMemo(
+    () => filterCommandsByCategory(commandList, category),
+    [category, commandList],
+  );
 
   function resolveFeedback(fb: ApiFeedback | null): string | null {
     if (!fb) return null;
@@ -167,132 +263,238 @@ export function LoginPage() {
     return resolveApiError(fb, fallback);
   }
 
-  function getCommandLabel(cmdId: number, fallbackName?: string): string {
-    return (
+  const getCommandLabel = useCallback(
+    (cmdId: number, fallbackName?: string): string =>
       locale.commands[cmdId] ??
       fallbackName ??
-      locale.ui.loginPage.unknownCommand(cmdId)
+      locale.ui.loginPage.unknownCommand(cmdId),
+    [locale],
+  );
+
+  const getIslandDisplayName = useCallback(
+    (id: number): string => {
+      const raw = islandsNames.find((item) => item.id === id)?.name;
+      return raw
+        ? locale.format.islandName(raw)
+        : locale.ui.loginPage.uninhabited;
+    },
+    [islandsNames, locale],
+  );
+
+  const commitEditResult = useCallback((result: CommandEditResult) => {
+    setIslandData((prev) =>
+      prev ? { ...prev, commands: result.commands } : prev,
     );
-  }
+    setSlotNumber(result.nextIndex + 1);
+    setCommandsDirty(true);
+    setSubmitFeedback(null);
+  }, []);
 
-  function getIslandDisplayName(id: number): string {
-    const raw = islandsNames.find((item) => item.id === id)?.name;
-    return raw
-      ? locale.format.islandName(raw)
-      : locale.ui.loginPage.uninhabited;
-  }
+  const executeAutoCommand = useCallback(
+    (autoKind: number, baseSlotIndex: number) => {
+      if (!islandData || !commandsMap || !settings) return;
+      if (
+        autoKind === commandsMap.autoPrepare.id ||
+        autoKind === commandsMap.autoPrepare2.id
+      ) {
+        const targetKind =
+          autoKind === commandsMap.autoPrepare.id
+            ? commandsMap.prepare.id
+            : commandsMap.prepare2.id;
+        commitEditResult(
+          applyAutoWasteCommand(
+            islandData.commands,
+            baseSlotIndex,
+            islandData.lands,
+            settings.islandSize,
+            targetKind,
+          ),
+        );
+        return;
+      }
+      if (autoKind === commandsMap.autoDelete.id) {
+        commitEditResult(
+          applyAutoDeleteCommand(
+            islandData.commands,
+            baseSlotIndex,
+            commandsMap.donothing.id,
+          ),
+        );
+      }
+    },
+    [commandsMap, commitEditResult, islandData, settings],
+  );
 
-  function getCommandDef(cmdId: number) {
-    return commandList.find((item) => item.id === cmdId);
-  }
+  const applyCommandEdit = useCallback(
+    (
+      mode: "insert" | "overwrite",
+      overrideKind?: number,
+      overrideX?: number,
+      overrideY?: number,
+    ) => {
+      if (!islandData || !commandsMap || !settings) return;
+      const activeKind = overrideKind ?? kind;
+      const insertIdx = slotNumber - 1;
 
-  function applyCommandEdit(mode: "insert" | "overwrite") {
+      if (
+        activeKind === commandsMap.autoPrepare.id ||
+        activeKind === commandsMap.autoPrepare2.id ||
+        activeKind === commandsMap.autoDelete.id
+      ) {
+        executeAutoCommand(activeKind, insertIdx);
+        setPopupAnchor(null);
+        return;
+      }
+
+      const nextCmd: CommandItem = {
+        kind: activeKind,
+        x: overrideX ?? x,
+        y: overrideY ?? y,
+        target,
+        arg,
+      };
+      const result =
+        mode === "insert"
+          ? insertCommand(islandData.commands, insertIdx, nextCmd)
+          : overwriteCommand(islandData.commands, insertIdx, nextCmd);
+      commitEditResult(result);
+      setPopupAnchor(null);
+    },
+    [
+      arg,
+      commandsMap,
+      commitEditResult,
+      executeAutoCommand,
+      islandData,
+      kind,
+      settings,
+      slotNumber,
+      target,
+      x,
+      y,
+    ],
+  );
+
+  const handleDeleteAt = useCallback(
+    (index: number) => {
+      if (!islandData || !commandsMap) return;
+      commitEditResult(
+        deleteCommand(islandData.commands, index, commandsMap.donothing.id),
+      );
+    },
+    [commandsMap, commitEditResult, islandData],
+  );
+
+  const handleMoveUp = useCallback(() => {
+    if (!islandData) return;
+    const result = moveCommandUp(islandData.commands, slotNumber - 1);
+    if (result.commands === islandData.commands) return;
+    commitEditResult(result);
+  }, [commitEditResult, islandData, slotNumber]);
+
+  const handleMoveDown = useCallback(() => {
+    if (!islandData) return;
+    const result = moveCommandDown(islandData.commands, slotNumber - 1);
+    if (result.commands === islandData.commands) return;
+    commitEditResult(result);
+  }, [commitEditResult, islandData, slotNumber]);
+
+  const handleMoveTo = useCallback(
+    (fromIndex: number, targetInsertIndex: number) => {
+      if (!islandData) return;
+      const result = moveCommandTo(
+        islandData.commands,
+        fromIndex,
+        targetInsertIndex,
+      );
+      if (result.commands === islandData.commands) return;
+      commitEditResult(result);
+    },
+    [commitEditResult, islandData],
+  );
+
+  const handleUpdateArgAt = useCallback(
+    (index: number, nextArg: number) => {
+      if (!islandData) return;
+      commitEditResult(updateCommandArg(islandData.commands, index, nextArg));
+    },
+    [commitEditResult, islandData],
+  );
+
+  const selectTargetIsland = useCallback(
+    (nextTargetId: number) => {
+      if (nextTargetId !== target) {
+        setPrevTargetId(target);
+        localStorage.setItem(STORAGE_PREV_TARGET, String(target));
+      }
+      setTarget(nextTargetId);
+    },
+    [target],
+  );
+
+  useEffect(() => {
     if (!islandData || !commandsMap || !settings) return;
-    const cmds = islandData.commands;
-    const insertIdx = slotNumber - 1;
+    const activeCommandsMap = commandsMap;
 
-    if (
-      kind === commandsMap.autoPrepare.id ||
-      kind === commandsMap.autoPrepare2.id
-    ) {
-      // フル整地、フル地ならし
-      const targetKind =
-        kind === commandsMap.autoPrepare.id
-          ? commandsMap.prepare.id
-          : commandsMap.prepare2.id;
-      const wastePoints: Array<{ x: number; y: number }> = [];
-      for (let px = 0; px < settings.islandSize; px++) {
-        for (let py = 0; py < settings.islandSize; py++) {
-          if (islandData.lands[px]?.[py]?.kind === Lands.Waste) {
-            wastePoints.push({ x: px, y: py });
-          }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName?.toUpperCase() ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return;
+      }
+
+      if (targetMapOpen) {
+        return;
+      }
+
+      if (e.key >= "0" && e.key <= "9") {
+        setArg(Number(e.key));
+        return;
+      }
+
+      if (e.key === "Delete") {
+        e.preventDefault();
+        handleDeleteAt(slotNumber - 1);
+        return;
+      }
+
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        if (slotNumber > 1) {
+          handleDeleteAt(slotNumber - 2);
         }
-      }
-      for (let i = wastePoints.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = wastePoints[i];
-        wastePoints[i] = wastePoints[j];
-        wastePoints[j] = tmp;
+        return;
       }
 
-      const generated: CommandItem[] = wastePoints.map((pt) => ({
-        kind: targetKind,
-        target: 0,
-        x: pt.x,
-        y: pt.y,
-        arg: 0,
-      }));
-      const head = cmds.slice(0, insertIdx);
-      const tail = cmds.slice(insertIdx);
-      const updated = [...head, ...generated, ...tail].slice(0, cmds.length);
-      setIslandData({ ...islandData, commands: updated });
-      setCommandsDirty(true);
-      setSubmitFeedback(null);
-      return;
+      if (e.key === "Insert") {
+        e.preventDefault();
+        applyCommandEdit("insert", activeCommandsMap.donothing.id);
+        return;
+      }
+
+      const upper = e.key.toUpperCase();
+      const mappedId = SHORTCUT_KEY_TO_COMMAND_ID[upper];
+      if (mappedId !== undefined) {
+        e.preventDefault();
+        applyCommandEdit("insert", mappedId);
+      }
     }
 
-    if (kind === commandsMap.autoDelete.id) {
-      // 全消し
-      const head = cmds.slice(0, insertIdx);
-      const clearedCount = cmds.length - insertIdx;
-      const fillers: CommandItem[] = Array.from(
-        { length: clearedCount },
-        () => ({
-          kind: commandsMap.donothing.id,
-          x: 0,
-          y: 0,
-          target: 0,
-          arg: 0,
-        }),
-      );
-      setIslandData({ ...islandData, commands: [...head, ...fillers] });
-      setCommandsDirty(true);
-      setSubmitFeedback(null);
-      return;
-    }
-
-    // 挿入・上書き（コマンドを登録）
-    const nextCmd: CommandItem = { kind, x, y, target, arg };
-    if (mode === "insert") {
-      const head = cmds.slice(0, insertIdx);
-      const tail = cmds.slice(insertIdx, cmds.length - 1);
-      setIslandData({ ...islandData, commands: [...head, nextCmd, ...tail] });
-      setSlotNumber((prev) => Math.min(prev + 1, cmds.length));
-    } else {
-      const updated = cmds.map((cmd, idx) =>
-        idx === insertIdx ? nextCmd : cmd,
-      );
-      setIslandData({ ...islandData, commands: updated });
-    }
-    setCommandsDirty(true);
-    setSubmitFeedback(null);
-  }
-
-  function handleAddCommand() {
-    applyCommandEdit("insert");
-  }
-
-  function handleOverwriteCommand() {
-    applyCommandEdit("overwrite");
-  }
-
-  // コマンドを前にずらし、最後に資金繰り
-  function handleDeleteCommand() {
-    if (!islandData || !commandsMap) return;
-    const cmds = islandData.commands;
-    const head = cmds.slice(0, slotNumber - 1);
-    const tail = cmds.slice(slotNumber);
-    const filler: CommandItem = {
-      kind: commandsMap.donothing.id,
-      x: 0,
-      y: 0,
-      target: 0,
-      arg: 0,
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
     };
-    setIslandData({ ...islandData, commands: [...head, ...tail, filler] });
-    setCommandsDirty(true);
-    setSubmitFeedback(null);
-  }
+  }, [
+    applyCommandEdit,
+    commandsMap,
+    handleDeleteAt,
+    islandData,
+    settings,
+    slotNumber,
+    targetMapOpen,
+  ]);
 
   async function handleSubmitCommand(e: FormEvent) {
     e.preventDefault();
@@ -407,6 +609,10 @@ export function LoginPage() {
   }
 
   const formattedIslandName = locale.format.islandName(islandData.name);
+  const canSelectPrevTarget =
+    prevTargetId !== null &&
+    prevTargetId !== target &&
+    islandsNames.some((item) => item.id === prevTargetId);
 
   return (
     <div className="login">
@@ -419,24 +625,6 @@ export function LoginPage() {
       <div className="main">
         <div className="input">
           <form onSubmit={handleSubmitCommand}>
-            <input
-              type="submit"
-              value={
-                submitting
-                  ? locale.ui.loginPage.submittingPlan
-                  : locale.ui.loginPage.submitPlan
-              }
-              disabled={submitting}
-            />
-            {submitMessage && <p className="err">{submitMessage}</p>}
-            <hr />
-            <div>{locale.ui.loginPage.passwordField}</div>
-            <input
-              type="password"
-              name="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
             <div>{locale.ui.loginPage.slotField}</div>
             <select
               name="number"
@@ -452,45 +640,97 @@ export function LoginPage() {
               )}
             </select>
             <hr />
-            <div>{locale.ui.loginPage.commandField}</div>
-            <select
-              name="command"
-              value={kind}
-              onChange={(e) => setKind(Number(e.target.value))}
-            >
-              {commandList.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {locale.format.commandWithCost(
-                    getCommandLabel(item.id, item.name),
-                    item.cost,
-                  )}
+            <div className="flex items-center justify-center gap-2">
+              <span>{locale.ui.loginPage.commandField}</span>
+              <label className="text-xs font-normal inline-flex items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hidePopup}
+                  onChange={(e) => {
+                    setHidePopup(e.target.checked);
+                    if (e.target.checked) setPopupAnchor(null);
+                  }}
+                />
+                {locale.ui.loginPage.hidePopupLabel}
+              </label>
+            </div>
+            <div className="mt-1">
+              <select
+                aria-label={locale.ui.loginPage.commandField}
+                value={category}
+                onChange={(e) => {
+                  const nextCat = e.target.value as CommandCategory;
+                  setCategory(nextCat);
+                  const nextList = filterCommandsByCategory(
+                    commandList,
+                    nextCat,
+                  );
+                  if (
+                    nextList.length > 0 &&
+                    !nextList.some((item) => item.id === kind)
+                  ) {
+                    setKind(nextList[0].id);
+                  }
+                }}
+              >
+                <option value="all">{locale.ui.loginPage.categoryAll}</option>
+                <option value="develop">
+                  {locale.ui.loginPage.categoryDevelop}
                 </option>
-              ))}
-            </select>
+                <option value="build">
+                  {locale.ui.loginPage.categoryBuild}
+                </option>
+                <option value="attack">
+                  {locale.ui.loginPage.categoryAttack}
+                </option>
+                <option value="manage">
+                  {locale.ui.loginPage.categoryManage}
+                </option>
+                <option value="auto">{locale.ui.loginPage.categoryAuto}</option>
+              </select>
+            </div>
+            <div className="mt-1">
+              <select
+                name="command"
+                value={kind}
+                onChange={(e) => setKind(Number(e.target.value))}
+              >
+                {filteredCommands.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {locale.format.commandWithCost(
+                      getCommandLabel(item.id, item.name),
+                      item.cost,
+                    )}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <hr />
             <div>{locale.ui.loginPage.commandInputField}</div>
-            <div className="space-x-2">
+            <div className="space-x-2 mt-1">
               <button
                 type="button"
                 className="classic-btn"
-                onClick={handleAddCommand}
+                onClick={() => applyCommandEdit("insert")}
               >
                 {locale.ui.loginPage.addButton}
               </button>
               <button
                 type="button"
                 className="classic-btn"
-                onClick={handleOverwriteCommand}
+                onClick={() => applyCommandEdit("overwrite")}
               >
                 {locale.ui.loginPage.overwriteButton}
               </button>
               <button
                 type="button"
                 className="classic-btn"
-                onClick={handleDeleteCommand}
+                onClick={() => handleDeleteAt(slotNumber - 1)}
               >
                 {locale.ui.loginPage.deleteButton}
               </button>
             </div>
+            <hr />
             <div>{locale.ui.loginPage.pointField}</div>
             <select
               name="x"
@@ -515,7 +755,7 @@ export function LoginPage() {
                 </option>
               ))}
             </select>
-            <div>{locale.ui.loginPage.amountField}</div>
+            <div className="mt-1">{locale.ui.loginPage.amountField}</div>
             <select
               name="amount"
               value={arg}
@@ -527,11 +767,46 @@ export function LoginPage() {
                 </option>
               ))}
             </select>
+            <hr />
             <div>{locale.ui.loginPage.targetField}</div>
+            <div className="text-xs font-normal space-x-1 my-1">
+              <span>[</span>
+              <button
+                type="button"
+                className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
+                onClick={() => {
+                  setPopupAnchor(null);
+                  setTargetMapOpen(true);
+                }}
+              >
+                {locale.ui.loginPage.showTargetMap}
+              </button>
+              <span>/</span>
+              <button
+                type="button"
+                className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
+                onClick={() => selectTargetIsland(islandData.id)}
+              >
+                {locale.ui.loginPage.selectOwnIsland}
+              </button>
+              {canSelectPrevTarget && prevTargetId !== null && (
+                <>
+                  <span>/</span>
+                  <button
+                    type="button"
+                    className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
+                    onClick={() => selectTargetIsland(prevTargetId)}
+                  >
+                    {locale.ui.loginPage.selectPrevTarget}
+                  </button>
+                </>
+              )}
+              <span>]</span>
+            </div>
             <select
               name="target"
               value={target}
-              onChange={(e) => setTarget(Number(e.target.value))}
+              onChange={(e) => selectTargetIsland(Number(e.target.value))}
             >
               {islandsNames.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -539,10 +814,75 @@ export function LoginPage() {
                 </option>
               ))}
             </select>
+            <hr />
+            <div>{locale.ui.loginPage.moveCommandField}</div>
+            <div className="space-x-2 mt-1">
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={slotNumber <= 1}
+                onClick={handleMoveUp}
+              >
+                {locale.ui.loginPage.moveUpLabel}
+              </button>
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={slotNumber >= islandData.commands.length}
+                onClick={handleMoveDown}
+              >
+                {locale.ui.loginPage.moveDownLabel}
+              </button>
+            </div>
+            <hr />
+            <input
+              type="submit"
+              value={
+                submitting
+                  ? locale.ui.loginPage.submittingPlan
+                  : locale.ui.loginPage.submitPlan
+              }
+              disabled={!commandsDirty || submitting}
+            />
+            <div className="text-xs font-normal mt-1 text-[#cc0000]">
+              {locale.ui.loginPage.submitReminder}
+            </div>
+            {submitMessage && <p className="err">{submitMessage}</p>}
+            <hr />
+            <div>{locale.ui.loginPage.passwordField}</div>
+            <input
+              type="password"
+              name="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <hr />
+            <div className="text-left text-xs font-normal leading-snug">
+              <div className="font-bold mb-0.5">
+                {locale.ui.loginPage.shortcutHeading}
+              </div>
+              {locale.ui.loginPage.shortcutLines.map((line, i) => (
+                <div key={`sc-${i}`}>{line}</div>
+              ))}
+            </div>
           </form>
         </div>
 
         <div>
+          <div className="map-status" aria-live="polite">
+            {hoveredStatus ? (
+              <>
+                <div className="font-bold">{hoveredStatus.landText}</div>
+                <div className="text-[#006600]">
+                  {hoveredStatus.commandsText || "\u00a0"}
+                </div>
+              </>
+            ) : (
+              <div className="text-[#666666]">
+                {locale.ui.loginPage.mapStatusPlaceholder}
+              </div>
+            )}
+          </div>
           <IslandMap
             lands={islandData.lands}
             settings={settings}
@@ -550,95 +890,95 @@ export function LoginPage() {
             selectedPoint={{ x, y }}
             commands={islandData.commands}
             commandsMap={commandsMap}
-            onSelectPoint={(nx, ny) => {
+            showBottomNavi={false}
+            onHoverCell={(info) => {
+              if (info) {
+                setHoveredStatus(info);
+              }
+            }}
+            onSelectPoint={(nx, ny, anchor) => {
               setX(nx);
               setY(ny);
+              if (!hidePopup && anchor) {
+                setPopupAnchor(anchor);
+              }
             }}
           />
         </div>
 
-        <div className={`commands ${commandsDirty ? "dirty" : ""}`}>
-          {commandsDirty ? (
-            <div className="notsent">{locale.ui.loginPage.unsentBanner}</div>
-          ) : (
-            <div className="sent">{locale.ui.loginPage.sentBanner}</div>
-          )}
-
-          {islandData.commands.map((c, idx) => {
-            const isSelected = slotNumber === idx + 1;
-            const isMissile = MISSILE_KINDS.has(c.kind);
-            const cmdDef = getCommandDef(c.kind);
-            const cmdName = getCommandLabel(c.kind, cmdDef?.name);
-            const rawCost = cmdDef?.cost ?? 0;
-            const totalAmount = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
-
-            return (
-              <div key={`slot-${idx + 1}`}>
-                <button
-                  type="button"
-                  onClick={() => setSlotNumber(idx + 1)}
-                  className={`command w-full text-left border-0 bg-transparent ${
-                    isSelected ? "selected" : ""
-                  }`}
-                >
-                  {idx + 1}.{" "}
-                  {isMissile
-                    ? renderLogParts(
-                        locale.ui.loginPage.formatSlotMissile(
-                          getIslandDisplayName(c.target),
-                          c.x,
-                          c.y,
-                          cmdName,
-                        ),
-                      )
-                    : c.kind === commandsMap.sendmonster.id ||
-                        c.kind === commandsMap.money.id ||
-                        c.kind === commandsMap.food.id
-                      ? renderLogParts(
-                          locale.ui.loginPage.formatSlotTarget(
-                            getIslandDisplayName(c.target),
-                            cmdName,
-                          ),
-                        )
-                      : c.kind === commandsMap.donothing.id ||
-                          c.kind === commandsMap.giveup.id ||
-                          c.kind === commandsMap.propaganda.id ||
-                          c.kind === commandsMap.sell.id
-                        ? cmdName
-                        : renderLogParts(
-                            locale.ui.loginPage.formatSlotPoint(
-                              c.x,
-                              c.y,
-                              cmdName,
-                            ),
-                          )}
-                  {isMissile ? (
-                    <> ({locale.format.missileArg(c.arg)})</>
-                  ) : c.kind === commandsMap.sell.id ||
-                    c.kind === commandsMap.food.id ? (
-                    <> ({locale.format.food(totalAmount)})</>
-                  ) : c.kind === commandsMap.money.id ? (
-                    <> ({locale.format.money(totalAmount)})</>
-                  ) : c.kind === commandsMap.destroy.id && c.arg > 0 ? (
-                    <> ({locale.format.budget(c.arg * rawCost)})</>
-                  ) : (c.kind === commandsMap.farm.id ||
-                      c.kind === commandsMap.factory.id ||
-                      c.kind === commandsMap.mountain.id) &&
-                    c.arg > 0 ? (
-                    <> ({locale.format.repeatCount(c.arg)})</>
-                  ) : null}
-                </button>
-              </div>
-            );
-          })}
-
-          {commandsDirty ? (
-            <div className="notsent">{locale.ui.loginPage.unsentBanner}</div>
-          ) : (
-            <div className="sent">{locale.ui.loginPage.sentBanner}</div>
-          )}
-        </div>
+        <CommandListPanel
+          commands={islandData.commands}
+          commandsMap={commandsMap}
+          slotNumber={slotNumber}
+          commandsDirty={commandsDirty}
+          getIslandDisplayName={getIslandDisplayName}
+          onSelectSlot={setSlotNumber}
+          onOpenQuantityPopup={(idx, anchor) => {
+            setPopupAnchor(null);
+            setQtyPopup({ index: idx, ...anchor });
+          }}
+          onMoveCommand={handleMoveTo}
+          onDeleteCommandAt={handleDeleteAt}
+          onExecuteAutoCommand={(autoKind) =>
+            executeAutoCommand(autoKind, slotNumber - 1)
+          }
+        />
       </div>
+
+      {popupAnchor && (
+        <CommandPopupMenu
+          anchor={popupAnchor}
+          point={{ x, y }}
+          mode="owner"
+          commandsMap={commandsMap}
+          onSelectCommand={(cmdId) => applyCommandEdit("insert", cmdId)}
+          onSelectAutoWaste={(targetKind) => {
+            const autoId =
+              targetKind === commandsMap.prepare.id
+                ? commandsMap.autoPrepare.id
+                : commandsMap.autoPrepare2.id;
+            executeAutoCommand(autoId, slotNumber - 1);
+            setPopupAnchor(null);
+          }}
+          onClose={() => setPopupAnchor(null)}
+        />
+      )}
+
+      {qtyPopup && (
+        <QuantityPopup
+          anchor={{ clientX: qtyPopup.clientX, clientY: qtyPopup.clientY }}
+          currentArg={islandData.commands[qtyPopup.index]?.arg ?? 0}
+          onSelect={(nextArg) => handleUpdateArgAt(qtyPopup.index, nextArg)}
+          onClose={() => setQtyPopup(null)}
+        />
+      )}
+
+      {targetMapOpen && (
+        <TargetMapModal
+          targetIslandId={target}
+          ownIsland={islandData}
+          ownTurn={turn}
+          settings={settings}
+          commandsMap={commandsMap}
+          onPickPoint={(nx, ny) => {
+            setX(nx);
+            setY(ny);
+          }}
+          onQuickInsertAttack={(cmdId, nx, ny) => {
+            const usedSlot = slotNumber;
+            applyCommandEdit("insert", cmdId, nx, ny);
+            const def = commandList.find((item) => item.id === cmdId);
+            const cmdName = getCommandLabel(cmdId, def?.name);
+            return locale.ui.loginPage.targetMapAdded(
+              usedSlot,
+              cmdName,
+              nx,
+              ny,
+            );
+          }}
+          onClose={() => setTargetMapOpen(false)}
+        />
+      )}
 
       <hr />
       <div className="center">
