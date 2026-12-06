@@ -1,4 +1,9 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
+import {
+  processExchangeTurn,
+  recordCampShareHistory,
+  updateRankingsOnTurn,
+} from "../community";
 import type Hakojima from "../Hakojima";
 import { estimateIsland } from "../hex";
 import type { LogMode } from "../Log";
@@ -303,6 +308,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       processPetMonsterBattles(ctx, hako, randomFn);
       checkPossessVictory(ctx, hako);
       evaluateDepartmentPrizes(ctx, hako);
+      processExchangeTurn(hako);
+      updateRankingsOnTurn(hako);
+      recordCampShareHistory(hako);
     }
 
     // ターン杯処理

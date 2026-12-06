@@ -10,6 +10,12 @@ import {
   parseHistoryEvent,
   parseLogEvent,
 } from "../i18n";
+import {
+  applyAdminPunish,
+  bidExchangeOffer,
+  createExchangeOffer,
+  settleExchangeOffer,
+} from "./community";
 import coms from "./coms";
 import Hakojima from "./Hakojima";
 import {
@@ -1563,5 +1569,50 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     turnMain(hako, { random: safeRandom });
     expect(islA.petMonster?.wins).toBeGreaterThanOrEqual(1);
     expect(islA.rankPoint).toBeGreaterThanOrEqual(30);
+  });
+});
+
+describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("handles 2-stage exchange bidding, settlement, default sanction, and admin punish", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Seller");
+    const idB = await mustCreateIsland(hako, "Buyer");
+    const seller = getIsland(hako, idA);
+    const buyer = getIsland(hako, idB);
+    expect(seller && buyer).toBeTruthy();
+    if (!seller || !buyer) return;
+
+    seller.ore = 100;
+    buyer.money = 1000;
+
+    // 出品 -> 2段階競り上げ -> 精算
+    const offer = createExchangeOffer(hako, idA, "ore", 40, "money", 100, 10);
+    expect(bidExchangeOffer(hako, offer.id, idB, 100).ok).toBe(true);
+    expect(bidExchangeOffer(hako, offer.id, idB, 120).ok).toBe(true);
+    expect(bidExchangeOffer(hako, offer.id, idB, 150).ok).toBe(false); // 2段階上限
+
+    const settled = settleExchangeOffer(hako, offer.id);
+    expect(settled.ok).toBe(true);
+    expect(seller.ore).toBe(60);
+    expect(buyer.ore).toBe(40);
+    expect(buyer.money).toBe(880);
+
+    // 不履行時の取引委員会制裁
+    const offer2 = createExchangeOffer(hako, idA, "oil", 500, "money", 100, 10);
+    bidExchangeOffer(hako, offer2.id, idB, 100);
+    const sellerMoneyBefore = seller.money;
+    const defaulted = settleExchangeOffer(hako, offer2.id);
+    expect(defaulted).toEqual({ ok: false, reason: "SELLER_DEFAULTED" });
+    expect(seller.money).toBeLessThanOrEqual(Math.floor(sellerMoneyBefore / 2));
+
+    // 管理人制裁11種（例: 10=汚染）
+    buyer.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    applyAdminPunish(hako, buyer, 10);
+    expect(buyer.disasterCount).toBeGreaterThan(0);
   });
 });

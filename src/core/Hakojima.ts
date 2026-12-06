@@ -1,3 +1,7 @@
+import {
+  createDefaultCommunityState,
+  type WorldCommunityState,
+} from "./community";
 import * as Island from "./Island";
 import Log, { type HistoryData, type LogData } from "./Log";
 import settings from "./settings";
@@ -23,6 +27,7 @@ export interface HakojimaSnapshot {
   delayedCommands: Island.DelayedCommand[];
   oceanMap?: Island.SubmapState;
   spaceMap?: Island.SubmapState;
+  community?: WorldCommunityState;
 }
 
 export interface HakojimaSnapshotInput {
@@ -35,6 +40,7 @@ export interface HakojimaSnapshotInput {
   delayedCommands?: Island.DelayedCommand[];
   oceanMap?: Island.SubmapState;
   spaceMap?: Island.SubmapState;
+  community?: WorldCommunityState;
 }
 
 export class Hakojima {
@@ -47,6 +53,7 @@ export class Hakojima {
   public delayedCommands: Island.DelayedCommand[]; // 遅延実行キュー
   public oceanMap: Island.SubmapState; // 共通海域マップ (12x12)
   public spaceMap: Island.SubmapState; // 宇宙マップ (16x16)
+  public community: WorldCommunityState; // 取引所・陣営・ランキング・プロフィール・解析
 
   constructor() {
     const unitMs = settings.unitTime * 1000;
@@ -60,6 +67,7 @@ export class Hakojima {
     this.delayedCommands = [];
     this.oceanMap = createSubmap(12);
     this.spaceMap = createSubmap(16);
+    this.community = createDefaultCommunityState();
   }
 }
 

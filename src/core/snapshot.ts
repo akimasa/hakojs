@@ -1,3 +1,4 @@
+import { createDefaultCommunityState } from "./community";
 import Hakojima, {
   createSubmap,
   type HakojimaSnapshot,
@@ -21,6 +22,7 @@ export function resetWorld(hako: Hakojima, now = Date.now()): void {
   hako.delayedCommands = [];
   hako.oceanMap = createSubmap(12);
   hako.spaceMap = createSubmap(16);
+  hako.community = createDefaultCommunityState();
 }
 
 export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
@@ -34,6 +36,7 @@ export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
     delayedCommands: hako.delayedCommands,
     oceanMap: hako.oceanMap,
     spaceMap: hako.spaceMap,
+    community: hako.community,
   };
 }
 
@@ -134,4 +137,5 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
     : [];
   hako.oceanMap = json.oceanMap ?? createSubmap(12);
   hako.spaceMap = json.spaceMap ?? createSubmap(16);
+  hako.community = json.community ?? createDefaultCommunityState();
 }
