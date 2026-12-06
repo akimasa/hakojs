@@ -640,6 +640,28 @@ export type LogEvent =
       point: Point;
       bases: number;
       traps: number;
+    }
+  | {
+      v: 1;
+      kind: "qhako.oceanEvent";
+      island: string;
+      eventKey: string;
+      point?: Point;
+    }
+  | {
+      v: 1;
+      kind: "qhako.spaceEvent";
+      island: string;
+      eventKey: string;
+      point?: Point;
+    }
+  | {
+      v: 1;
+      kind: "qhako.monsterBattle";
+      island: string;
+      target?: string;
+      eventKey: string;
+      monsterName: string;
     };
 
 export type HistoryEvent =
@@ -732,6 +754,9 @@ export interface LocaleBundle {
     layout: {
       backToTop: string;
       maintenance: string;
+      oceanMap: string;
+      spaceMap: string;
+      monsterList: string;
       languageLabel: string;
     };
     header: {

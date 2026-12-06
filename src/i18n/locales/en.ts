@@ -97,6 +97,33 @@ const commands: Record<number, string> = {
   81: "Set Ship Order",
   82: "Set All Ships Order",
   83: "Sell Ship",
+  85: "Build Pipe (Underground)",
+  86: "Build Underground Facility",
+  110: "Buy Monster Egg",
+  111: "Train Monster",
+  112: "Feed Monster",
+  113: "Send Monster Expedition",
+  114: "Retreat Monster",
+  115: "Send Monster Feed",
+  116: "Transfer Pet Monster",
+  117: "Sell Pet Monster",
+  120: "Launch to Space",
+  121: "Build Space City",
+  122: "Build Space Farm",
+  124: "Build Space Factory",
+  125: "Build Space Base",
+  126: "Build Space Defense",
+  127: "Fire Space Missile",
+  128: "Launch Weather Sat",
+  129: "Launch Recon Sat",
+  130: "Launch Intercept Sat",
+  131: "Launch Military Sat",
+  132: "Launch Defense Sat",
+  133: "Space Transport",
+  134: "Control Satellites",
+  140: "Ocean Missile",
+  141: "Ocean PP Missile",
+  142: "Ocean Stealth Missile",
   98: "Transfer Present",
   101: "Sell Ore",
   102: "Send Ore",
@@ -229,6 +256,17 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.CoupleRock) return "Couple Rock";
   if (kind === lands.Titanic) return "Luxury Liner";
   if (kind === lands.BalloonS) return "Sea Balloon";
+  if (kind === lands.OceanIsland) return "Uninhabited Island";
+  if (kind === lands.OceanPlayer) return "Player Island";
+  if (kind === lands.OceanMonster) return "Ocean Monster";
+  if (kind === lands.SpaceEarth) return "Earth";
+  if (kind === lands.SpaceUnit) return "Space Unit";
+  if (kind === lands.SpaceCity) return "Space City";
+  if (kind === lands.SpaceFarm) return "Space Farm";
+  if (kind === lands.SpaceFactory) return "Space Factory";
+  if (kind === lands.SpaceBase) return "Space Base";
+  if (kind === lands.SpaceDefence) return "Space Defense";
+  if (kind === lands.SpaceSatellite) return "Satellite";
   return "Unknown";
 }
 
@@ -1044,6 +1082,23 @@ export const en = {
       pPt(fmtPoint(e.point)),
       ` (bases ${e.bases}, traps ${e.traps}).`,
     ],
+    "qhako.oceanEvent": (e) => [
+      pName(fmtIsland(e.island)),
+      ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
+      `: Ocean event (${e.eventKey}).`,
+    ],
+    "qhako.spaceEvent": (e) => [
+      pName(fmtIsland(e.island)),
+      ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
+      `: Space event (${e.eventKey}).`,
+    ],
+    "qhako.monsterBattle": (e) => [
+      pName(fmtIsland(e.island)),
+      "'s pet monster ",
+      pBold(e.monsterName),
+      ...(e.target ? [" vs ", pName(fmtIsland(e.target))] : []),
+      ` (${e.eventKey})!`,
+    ],
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), " was discovered."],
@@ -1080,6 +1135,9 @@ export const en = {
     layout: {
       backToTop: "Back to Top",
       maintenance: "Maintenance",
+      oceanMap: "Ocean Map",
+      spaceMap: "Space Map",
+      monsterList: "Pet Monsters",
       languageLabel: "Language",
     },
     header: {

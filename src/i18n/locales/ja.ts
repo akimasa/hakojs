@@ -100,6 +100,33 @@ const commands: Record<number, string> = {
   81: "艦船指令変更",
   82: "艦船全体操作",
   83: "艦船売却",
+  85: "土管(地下)建設",
+  86: "地下建設",
+  110: "怪獣の卵購入",
+  111: "怪獣訓練",
+  112: "怪獣餌やり",
+  113: "怪獣遠征",
+  114: "怪獣撤退",
+  115: "怪獣餌援助",
+  116: "育成怪獣譲渡",
+  117: "育成怪獣売却",
+  120: "宇宙進出",
+  121: "宇宙都市建設",
+  122: "宇宙農場整備",
+  124: "宇宙工場建設",
+  125: "宇宙基地建設",
+  126: "宇宙防衛施設",
+  127: "宇宙ミサイル",
+  128: "気象衛星打上",
+  129: "観測衛星打上",
+  130: "迎撃衛星打上",
+  131: "軍事衛星打上",
+  132: "防衛衛星打上",
+  133: "宇宙輸送",
+  134: "衛星操作",
+  140: "海域ミサイル",
+  141: "海域PPミサイル",
+  142: "海域STミサイル",
   // 取引・譲渡系
   98: "プレゼント譲渡",
   101: "鉱石売却",
@@ -234,6 +261,17 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.CoupleRock) return "夫婦岩";
   if (kind === lands.Titanic) return "豪華客船";
   if (kind === lands.BalloonS) return "海風船";
+  if (kind === lands.OceanIsland) return "無人島";
+  if (kind === lands.OceanPlayer) return "プレイヤー島";
+  if (kind === lands.OceanMonster) return "海域怪獣";
+  if (kind === lands.SpaceEarth) return "地球";
+  if (kind === lands.SpaceUnit) return "宇宙ユニット";
+  if (kind === lands.SpaceCity) return "宇宙都市";
+  if (kind === lands.SpaceFarm) return "宇宙農場";
+  if (kind === lands.SpaceFactory) return "宇宙工場";
+  if (kind === lands.SpaceBase) return "宇宙ミサイル基地";
+  if (kind === lands.SpaceDefence) return "宇宙防衛施設";
+  if (kind === lands.SpaceSatellite) return "人工衛星";
   return "不明";
 }
 
@@ -1023,6 +1061,23 @@ export const ja = {
       pPt(fmtPoint(e.point)),
       `周辺を偵察（基地${e.bases} / 罠${e.traps}）。`,
     ],
+    "qhako.oceanEvent": (e) => [
+      pName(fmtIsland(e.island)),
+      ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+      `：海域イベント（${e.eventKey}）が発生。`,
+    ],
+    "qhako.spaceEvent": (e) => [
+      pName(fmtIsland(e.island)),
+      ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+      `：宇宙イベント（${e.eventKey}）が発生。`,
+    ],
+    "qhako.monsterBattle": (e) => [
+      pName(fmtIsland(e.island)),
+      "の育成怪獣",
+      pBold(e.monsterName),
+      ...(e.target ? ["が", pName(fmtIsland(e.target)), "に"] : ["が"]),
+      `（${e.eventKey}）！`,
+    ],
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), "が発見される。"],
@@ -1059,6 +1114,9 @@ export const ja = {
     layout: {
       backToTop: "トップへ戻る",
       maintenance: "メンテナンス",
+      oceanMap: "共通海域",
+      spaceMap: "宇宙マップ",
+      monsterList: "育成怪獣一覧",
       languageLabel: "言語",
     },
     header: {
