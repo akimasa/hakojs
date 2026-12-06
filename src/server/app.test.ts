@@ -4,7 +4,10 @@ import Hakojima from "../core/Hakojima";
 import { createNewIsland } from "../core/islandActions";
 import * as lib from "../core/lib";
 import { getIsland } from "../core/queries";
-import settings from "../core/settings";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../core/settings";
 import { turnMain } from "../core/turn/engine";
 import { formatHistoryText, formatLogText, getLocale } from "../i18n";
 import { createApp } from "./app";
@@ -42,6 +45,7 @@ describe("Hono API routes", () => {
   }
 
   afterEach(() => {
+    resetSettingsToDefaults();
     settings.debug = origDebug;
     settings.masterPassword = origMasterPassword;
     while (repos.length > 0) {
@@ -453,5 +457,50 @@ describe("Hono API routes", () => {
       body: JSON.stringify({ password: "secret-master" }),
     });
     expect(okRes.status).toBe(200);
+  });
+
+  it("accepts 16x16 coordinates, 30 command slots, and tx/ty in qhako ruleset", async () => {
+    applyRuleset("qhako");
+    const { app, hako, repo } = setupServer();
+    const id = await mustCreateIsland(hako, "QhakoApi", "pw");
+    repo.saveAll(hako);
+
+    const commands = Array.from({ length: 30 }, (_, idx) =>
+      idx === 0
+        ? {
+            kind: coms.coms.prepare.id,
+            target: id,
+            x: 15,
+            y: 15,
+            arg: 0,
+            tx: 14,
+            ty: 13,
+          }
+        : {
+            kind: coms.coms.donothing.id,
+            target: 0,
+            x: 0,
+            y: 0,
+            arg: 0,
+          },
+    );
+
+    const res = await app.request(`/api/island/${id}/command/update`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw", commands }),
+    });
+    expect(res.status).toBe(200);
+
+    const restored = new Hakojima();
+    repo.loadInto(restored);
+    const isl = getIsland(restored, id);
+    expect(isl?.commands).toHaveLength(30);
+    expect(isl?.commands[0]).toMatchObject({
+      x: 15,
+      y: 15,
+      tx: 14,
+      ty: 13,
+    });
   });
 });

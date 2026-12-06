@@ -36,25 +36,32 @@ const passwordSchema = z.object({
   password: z.string(),
 });
 
-const commandSchema = z.object({
-  kind: z.number().int(),
-  target: z.number().int(),
-  x: z
-    .number()
-    .int()
-    .min(0)
-    .max(settings.islandSize - 1),
-  y: z
-    .number()
-    .int()
-    .min(0)
-    .max(settings.islandSize - 1),
-  arg: z.number().int().min(0),
-});
+const commandSchema = z
+  .object({
+    kind: z.number().int(),
+    target: z.number().int(),
+    x: z.number().int().min(0),
+    y: z.number().int().min(0),
+    arg: z.number().int().min(0),
+    tx: z.number().int().min(0).optional(),
+    ty: z.number().int().min(0).optional(),
+  })
+  .refine(
+    (cmd) =>
+      cmd.x < settings.islandSize &&
+      cmd.y < settings.islandSize &&
+      (cmd.tx === undefined || cmd.tx < settings.islandSize) &&
+      (cmd.ty === undefined || cmd.ty < settings.islandSize),
+    { message: "Command coordinates out of bounds" },
+  );
 
 const updateCommandsSchema = z.object({
   password: z.string(),
-  commands: z.array(commandSchema).max(settings.commandMax),
+  commands: z
+    .array(commandSchema)
+    .refine((cmds) => cmds.length <= settings.commandMax, {
+      message: "Too many commands",
+    }),
 });
 
 const commentSchema = z.object({
