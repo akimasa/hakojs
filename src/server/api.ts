@@ -11,6 +11,7 @@ import {
   postIslandBbs,
   updateIslandComment,
 } from "../core/islandActions";
+import { verifyMasterPassword } from "../core/lib";
 import {
   authIsland,
   getCamouflagedIsland,
@@ -369,40 +370,48 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         },
       )
       // メンテナンスモード（現役・バックアップデータ管理）
-      .post("/maintenance/status", zValidator("json", passwordSchema), (c) => {
-        const { password } = c.req.valid("json");
-        if (password !== settings.masterPassword) {
-          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
-        }
-        return c.json(
-          {
-            islandTurn: hako.islandTurn,
-            islandLastTime: hako.islandLastTime,
-            islandCount: hako.islands.length,
-            backups: repo.listBackups(),
-          },
-          200,
-        );
-      })
-      .post("/maintenance/reset", zValidator("json", passwordSchema), (c) => {
-        const { password } = c.req.valid("json");
-        if (password !== settings.masterPassword) {
-          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
-        }
-        resetWorld(hako);
-        repo.saveAll(hako);
-        return c.json(
-          {
-            ok: true,
-            islandTurn: hako.islandTurn,
-            islandLastTime: hako.islandLastTime,
-          },
-          200,
-        );
-      })
-      .post("/maintenance/time", zValidator("json", timeSchema), (c) => {
+      .post(
+        "/maintenance/status",
+        zValidator("json", passwordSchema),
+        async (c) => {
+          const { password } = c.req.valid("json");
+          if (!(await verifyMasterPassword(password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          return c.json(
+            {
+              islandTurn: hako.islandTurn,
+              islandLastTime: hako.islandLastTime,
+              islandCount: hako.islands.length,
+              backups: repo.listBackups(),
+            },
+            200,
+          );
+        },
+      )
+      .post(
+        "/maintenance/reset",
+        zValidator("json", passwordSchema),
+        async (c) => {
+          const { password } = c.req.valid("json");
+          if (!(await verifyMasterPassword(password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          resetWorld(hako);
+          repo.saveAll(hako);
+          return c.json(
+            {
+              ok: true,
+              islandTurn: hako.islandTurn,
+              islandLastTime: hako.islandLastTime,
+            },
+            200,
+          );
+        },
+      )
+      .post("/maintenance/time", zValidator("json", timeSchema), async (c) => {
         const { password, islandLastTime } = c.req.valid("json");
-        if (password !== settings.masterPassword) {
+        if (!(await verifyMasterPassword(password))) {
           return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
         hako.islandLastTime = islandLastTime;
@@ -412,9 +421,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .post(
         "/maintenance/backup/create",
         zValidator("json", passwordSchema),
-        (c) => {
+        async (c) => {
           const { password } = c.req.valid("json");
-          if (password !== settings.masterPassword) {
+          if (!(await verifyMasterPassword(password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           repo.createBackup(hako, settings.backupTimes);
@@ -424,9 +433,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .post(
         "/maintenance/backup/restore",
         zValidator("json", backupSlotSchema),
-        (c) => {
+        async (c) => {
           const { password, slot } = c.req.valid("json");
-          if (password !== settings.masterPassword) {
+          if (!(await verifyMasterPassword(password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           if (!repo.restoreBackup(slot, hako)) {
@@ -445,9 +454,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .post(
         "/maintenance/backup/delete",
         zValidator("json", backupSlotSchema),
-        (c) => {
+        async (c) => {
           const { password, slot } = c.req.valid("json");
-          if (password !== settings.masterPassword) {
+          if (!(await verifyMasterPassword(password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           if (!repo.deleteBackup(slot)) {

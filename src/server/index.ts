@@ -2,7 +2,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { serve } from "@hono/node-server";
 import Hakojima from "../core/Hakojima";
-import { applySettingsOverrides, type Settings } from "../core/settings";
+import {
+  applySettingsOverrides,
+  isValidRuleset,
+  type Settings,
+} from "../core/settings";
 import { createApp } from "./app";
 import { openNodeRepository } from "./db/node-driver";
 
@@ -30,6 +34,9 @@ function loadNodeSettingsOverrides(): void {
     if (!Number.isNaN(debugVal)) {
       overrides.debug = debugVal;
     }
+  }
+  if (isValidRuleset(process.env.RULESET)) {
+    overrides.ruleset = process.env.RULESET;
   }
   if (Object.keys(overrides).length > 0) {
     applySettingsOverrides(overrides);

@@ -1,6 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import Hakojima from "../core/Hakojima";
-import { applySettingsOverrides, type Settings } from "../core/settings";
+import {
+  applySettingsOverrides,
+  isValidRuleset,
+  type Settings,
+} from "../core/settings";
 import { createApiRoutes } from "./api";
 import { DurableObjectSqlDriver } from "./db/do-driver";
 import { GameRepository } from "./db/repository";
@@ -11,6 +15,7 @@ export interface Env {
   MASTER_PASSWORD?: string;
   SPECIAL_PASSWORD?: string;
   DEBUG?: string;
+  RULESET?: string;
 }
 
 function applyEnvSettings(env: Env): void {
@@ -26,6 +31,9 @@ function applyEnvSettings(env: Env): void {
     if (!Number.isNaN(debugVal)) {
       overrides.debug = debugVal;
     }
+  }
+  if (isValidRuleset(env.RULESET)) {
+    overrides.ruleset = env.RULESET;
   }
   if (Object.keys(overrides).length > 0) {
     applySettingsOverrides(overrides);

@@ -12,6 +12,24 @@ export function createApp(hako: Hakojima, repo: GameRepository): Hono {
   const app = new Hono();
   const api = createApiRoutes(hako, repo);
 
+  // PBKDF2 等の非同期処理中に複数リクエストが競合して不整合や SQLite ロックを起こさないよう、
+  // /api 以下のリクエストを FIFO キューで単一直列化する（worker.ts の HakojimaWorld と同等の排他制御）。
+  let apiQueue: Promise<void> = Promise.resolve();
+  app.use("/api/*", async (_c, next) => {
+    let release!: () => void;
+    const nextTurn = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const prev = apiQueue;
+    apiQueue = nextTurn;
+    await prev;
+    try {
+      await next();
+    } finally {
+      release();
+    }
+  });
+
   app.route("/", api);
 
   app.use("/img/*", serveStatic({ root: "./static" }));

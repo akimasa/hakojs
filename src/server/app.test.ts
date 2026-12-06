@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import coms from "../core/coms";
 import Hakojima from "../core/Hakojima";
 import { createNewIsland } from "../core/islandActions";
+import * as lib from "../core/lib";
 import { getIsland } from "../core/queries";
 import settings from "../core/settings";
 import { turnMain } from "../core/turn/engine";
@@ -29,6 +30,7 @@ async function mustCreateIsland(
 describe("Hono API routes", () => {
   const repos: GameRepository[] = [];
   const origDebug = settings.debug;
+  const origMasterPassword = settings.masterPassword;
 
   function setupServer() {
     const repo = openNodeRepository(":memory:");
@@ -41,6 +43,7 @@ describe("Hono API routes", () => {
 
   afterEach(() => {
     settings.debug = origDebug;
+    settings.masterPassword = origMasterPassword;
     while (repos.length > 0) {
       repos.pop()?.close();
     }
@@ -336,5 +339,119 @@ describe("Hono API routes", () => {
     });
     expect(resetRes.status).toBe(200);
     expect(hako.islands).toHaveLength(0);
+  });
+
+  it("serializes concurrent /api/island/new requests with the same name so only one succeeds", async () => {
+    const { app, hako, repo } = setupServer();
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, (_, idx) =>
+        app.request("/api/island/new", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: "RaceIsland",
+            password: `pw-${idx}`,
+            password2: `pw-${idx}`,
+          }),
+        }),
+      ),
+    );
+
+    const statuses = responses.map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 400)).toHaveLength(4);
+
+    const bodies = await Promise.all(
+      responses.map(
+        (r) => r.json() as Promise<{ id?: number; errCode?: string }>,
+      ),
+    );
+    expect(
+      bodies.filter((b) => b.errCode === "ISLAND_NAME_TAKEN"),
+    ).toHaveLength(4);
+    expect(hako.islands).toHaveLength(1);
+
+    const restored = new Hakojima();
+    repo.loadInto(restored);
+    expect(restored.islands).toHaveLength(1);
+    expect(restored.islands[0]?.name).toBe("RaceIsland");
+  });
+
+  it("serializes concurrent distinct island creations and command/debug writes without conflicts", async () => {
+    const { app, hako, repo } = setupServer();
+    settings.debug = 1;
+
+    const createResponses = await Promise.all([
+      app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "One", password: "pw", password2: "pw" }),
+      }),
+      app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Two", password: "pw", password2: "pw" }),
+      }),
+      app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Three",
+          password: "pw",
+          password2: "pw",
+        }),
+      }),
+    ]);
+
+    expect(createResponses.every((r) => r.status === 200)).toBe(true);
+    const createdBodies = await Promise.all(
+      createResponses.map((r) => r.json() as Promise<{ id: number }>),
+    );
+    expect(createdBodies.map((b) => b.id).sort((a, b) => a - b)).toEqual([
+      1, 2, 3,
+    ]);
+
+    const [cmdRes, debugRes] = await Promise.all([
+      app.request("/api/island/1/command/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: "pw",
+          commands: [
+            { kind: coms.coms.prepare.id, target: 1, x: 1, y: 1, arg: 1 },
+          ],
+        }),
+      }),
+      app.request("/api/debug"),
+    ]);
+
+    expect(cmdRes.status).toBe(200);
+    expect(debugRes.status).toBe(200);
+    expect(hako.islandTurn).toBe(2);
+
+    const restored = new Hakojima();
+    repo.loadInto(restored);
+    expect(restored.islands).toHaveLength(3);
+    expect(restored.islandTurn).toBe(2);
+  });
+
+  it("authenticates maintenance endpoints when masterPassword is pbkdf2-hashed", async () => {
+    const { app } = setupServer();
+    settings.masterPassword = await lib.encodeSecretPassword("secret-master");
+
+    const failRes = await app.request("/api/maintenance/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "wrong" }),
+    });
+    expect(failRes.status).toBe(403);
+
+    const okRes = await app.request("/api/maintenance/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "secret-master" }),
+    });
+    expect(okRes.status).toBe(200);
   });
 });
