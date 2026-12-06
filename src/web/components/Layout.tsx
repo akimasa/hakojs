@@ -14,6 +14,9 @@ export function Layout({ children }: LayoutProps) {
       <div className="flex items-center justify-between gap-4">
         <div className="space-x-4">
           <Link to="/">{locale.ui.layout.backToTop}</Link>
+          <Link to="/ocean">{locale.ui.layout.oceanMap}</Link>
+          <Link to="/space">{locale.ui.layout.spaceMap}</Link>
+          <Link to="/monsters">{locale.ui.layout.monsterList}</Link>
           <Link to="/maintenance">{locale.ui.layout.maintenance}</Link>
         </div>
         <label className="text-sm">

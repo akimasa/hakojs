@@ -146,6 +146,37 @@ export function IslandPage() {
         />
       </div>
 
+      {data.island.underground && data.island.underground.length > 0 && (
+        <div className="my-3 flex flex-wrap justify-center gap-4">
+          {data.island.underground.map((slot, sIdx) => (
+            <div
+              key={`ug-slot-${sIdx}`}
+              className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
+            >
+              <div className="mb-1 text-center">
+                {slot.x < 0 ? "(?, ?)" : `(${slot.x}, ${slot.y})`}
+              </div>
+              {slot.grid.map((row, rx) => (
+                <div key={`ug-r-${rx}`} className="flex">
+                  {row.map((cell, ry) => (
+                    <div
+                      key={`ug-c-${rx}-${ry}`}
+                      className="w-7 h-7 border border-[#553311] flex items-center justify-center"
+                    >
+                      {cell.kind === 0
+                        ? "·"
+                        : cell.kind === 1
+                          ? "出"
+                          : `F${cell.kind}`}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
       <LocalBbs
         islandId={data.island.id}
         islandName={data.island.name}
