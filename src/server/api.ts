@@ -1,17 +1,28 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
+import {
+  applyAdminPunish,
+  bidExchangeOffer,
+  createExchangeOffer,
+  deleteExchangeOffer,
+  type ResourceKey,
+  recordAccessStat,
+  settleExchangeOffer,
+} from "../core/community";
 import coms from "../core/coms";
 import type Hakojima from "../core/Hakojima";
-import type { Island } from "../core/Island";
+import type { Island, lands as LandKind } from "../core/Island";
 import {
   changeIslandInfo,
+  createBattleField,
   createNewIsland,
   deleteIslandBbs,
   postIslandBbs,
   updateIslandComment,
 } from "../core/islandActions";
-import { verifyMasterPassword } from "../core/lib";
+import { verifyMasterPassword, verifySpecialPassword } from "../core/lib";
+import { parsePrize } from "../core/prize";
 import {
   authIsland,
   getCamouflagedIsland,
@@ -114,6 +125,112 @@ const monsterProfileSchema = z.object({
   imageUrl: z.string(),
 });
 
+const resourceKeySchema = z.enum(["money", "food", "ore", "oil", "weapon"]);
+
+const exchangeOfferSchema = z.object({
+  islandId: z.number().int().min(1),
+  password: z.string(),
+  sellResource: resourceKeySchema,
+  sellAmount: z.number().int().min(1),
+  wantResource: resourceKeySchema,
+  wantAmount: z.number().int().min(1),
+});
+
+const exchangeBidSchema = z.object({
+  offerId: z.number().int().min(1),
+  islandId: z.number().int().min(1),
+  password: z.string(),
+  bidAmount: z.number().int().min(1),
+});
+
+const exchangeActionSchema = z.object({
+  offerId: z.number().int().min(1),
+  islandId: z.number().int().min(1),
+  password: z.string(),
+});
+
+const campAuthSchema = z.object({
+  islandId: z.number().int().min(1),
+  password: z.string(),
+});
+
+const campBbsPostSchema = z.object({
+  islandId: z.number().int().min(1),
+  password: z.string(),
+  author: z.string(),
+  message: z.string(),
+});
+
+const historyLogsFilterSchema = z.object({
+  turn: z.number().int().min(1).optional(),
+  islandId: z.number().int().min(1).optional(),
+  password: z.string().optional(),
+});
+
+const profileUpdateSchema = z.object({
+  password: z.string(),
+  bio: z.string(),
+  myhomeImage: z.string(),
+  customBg: z.string(),
+  customCss: z.string(),
+  hideProfile: z.boolean(),
+});
+
+const lbbsQuerySchema = z.object({
+  masterPassword: z.string().optional(),
+});
+
+const lockSchema = z.object({
+  password: z.string(),
+  maintenanceLock: z.boolean(),
+  adminOnlyCreate: z.boolean().optional(),
+});
+
+const adminIslandTargetSchema = z.object({
+  password: z.string(),
+  islandId: z.number().int().min(1),
+});
+
+const adminPresentSchema = z.object({
+  password: z.string(),
+  islandId: z.number().int().min(1),
+  slot: z.number().int().min(0).max(13),
+  count: z.number().int().min(1).max(99).optional(),
+});
+
+const adminPunishSchema = z.object({
+  password: z.string(),
+  islandId: z.number().int().min(1),
+  kind: z.number().int().min(0).max(10),
+});
+
+const adminEditLandSchema = z.object({
+  password: z.string(),
+  islandId: z.number().int().min(1),
+  x: z.number().int().min(0),
+  y: z.number().int().min(0),
+  kind: z.number().int().min(0),
+  value: z.number().int().min(0),
+});
+
+const adminEditIslandSchema = z.object({
+  password: z.string(),
+  islandId: z.number().int().min(1),
+  money: z.number().int().optional(),
+  food: z.number().int().optional(),
+  ore: z.number().int().optional(),
+  oil: z.number().int().optional(),
+  weapon: z.number().int().optional(),
+  ally: z.number().int().optional(),
+  evil: z.number().int().optional(),
+  comment: z.string().optional(),
+});
+
+const adminBfSchema = z.object({
+  password: z.string(),
+  name: z.string(),
+});
+
 function apiErr(errCode: ErrorCode) {
   return { errCode, err: formatError(errCode) };
 }
@@ -140,6 +257,13 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .basePath("/api")
       .use("*", async (c, next) => {
         const reqPath = c.req.path;
+        recordAccessStat(hako, reqPath);
+        if (
+          hako.community.maintenanceLock &&
+          !reqPath.startsWith("/api/maintenance")
+        ) {
+          return c.json(apiErr("FORBIDDEN"), 503);
+        }
         if (
           !reqPath.startsWith("/api/maintenance") &&
           !reqPath.startsWith("/api/debug")
@@ -320,6 +444,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       )
       // 島の新規作成モード
       .post("/island/new", zValidator("json", newIslandSchema), async (c) => {
+        if (hako.community.adminOnlyCreate) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
         const body = c.req.valid("json");
         const ret = await createNewIsland(hako, body);
         if (ret.ok) {
@@ -607,6 +734,520 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           return c.json({ ok: true, backups: repo.listBackups() }, 200);
         },
       )
+      // 資源取引所 (/exchange)
+      .get("/exchange", (c) => {
+        return c.json(
+          { offers: hako.community.offers, turn: hako.islandTurn },
+          200,
+        );
+      })
+      .post(
+        "/exchange/offer",
+        zValidator("json", exchangeOfferSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          try {
+            await authIsland(hako, body.islandId, body.password);
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+          const offer = createExchangeOffer(
+            hako,
+            body.islandId,
+            body.sellResource as ResourceKey,
+            body.sellAmount,
+            body.wantResource as ResourceKey,
+            body.wantAmount,
+          );
+          repo.saveCommunity(hako);
+          return c.json({ ok: true, offer }, 200);
+        },
+      )
+      .post(
+        "/exchange/bid",
+        zValidator("json", exchangeBidSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          try {
+            await authIsland(hako, body.islandId, body.password);
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+          const res = bidExchangeOffer(
+            hako,
+            body.offerId,
+            body.islandId,
+            body.bidAmount,
+          );
+          if (!res.ok) {
+            return c.json({ ok: false, reason: res.reason }, 400);
+          }
+          repo.saveCommunity(hako);
+          return c.json({ ok: true, offer: res.offer }, 200);
+        },
+      )
+      .post(
+        "/exchange/settle",
+        zValidator("json", exchangeActionSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          try {
+            await authIsland(hako, body.islandId, body.password);
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+          const res = settleExchangeOffer(hako, body.offerId);
+          repo.saveAll(hako);
+          return c.json(res, res.ok ? 200 : 400);
+        },
+      )
+      .post(
+        "/exchange/delete",
+        zValidator("json", exchangeActionSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          try {
+            await authIsland(hako, body.islandId, body.password);
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+          const deleted = deleteExchangeOffer(
+            hako,
+            body.offerId,
+            body.islandId,
+          );
+          repo.saveCommunity(hako);
+          return c.json({ ok: deleted }, deleted ? 200 : 404);
+        },
+      )
+      // 陣営・同盟 (/camp)
+      .get("/camp", (c) => {
+        const camps = new Map<
+          number,
+          {
+            ally: number;
+            count: number;
+            totalPop: number;
+            totalArea: number;
+            islands: Array<{
+              id: number;
+              name: string;
+              pop: number;
+              area: number;
+            }>;
+          }
+        >();
+        for (const isl of hako.islands) {
+          const entry = camps.get(isl.ally) ?? {
+            ally: isl.ally,
+            count: 0,
+            totalPop: 0,
+            totalArea: 0,
+            islands: [],
+          };
+          entry.count++;
+          entry.totalPop += isl.pop;
+          entry.totalArea += isl.area;
+          entry.islands.push({
+            id: isl.id,
+            name: isl.name,
+            pop: isl.pop,
+            area: isl.area,
+          });
+          camps.set(isl.ally, entry);
+        }
+        return c.json(
+          {
+            camps: Array.from(camps.values()),
+            shareHistory: hako.community.campShareHistory,
+          },
+          200,
+        );
+      })
+      .post("/camp/hq", zValidator("json", campAuthSchema), async (c) => {
+        const { islandId, password } = c.req.valid("json");
+        try {
+          await authIsland(hako, islandId, password);
+        } catch {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
+        const viewer = getIsland(hako, islandId);
+        if (!viewer) {
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+        }
+        const allies = hako.islands
+          .filter((i) => i.ally === viewer.ally)
+          .map((i) => ({
+            id: i.id,
+            name: i.name,
+            money: i.money,
+            food: i.food,
+            ore: i.ore,
+            oil: i.oil,
+            weapon: i.weapon,
+            commands: i.commands.slice(0, 15),
+          }));
+        const bbs = hako.community.campBbs.filter(
+          (b) => b.ally === viewer.ally,
+        );
+        return c.json({ ally: viewer.ally, allies, bbs }, 200);
+      })
+      .post("/camp/bbs", zValidator("json", campBbsPostSchema), async (c) => {
+        const { islandId, password, author, message } = c.req.valid("json");
+        try {
+          await authIsland(hako, islandId, password);
+        } catch {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
+        const viewer = getIsland(hako, islandId);
+        if (!viewer) {
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+        }
+        hako.community.campBbs.unshift({
+          ally: viewer.ally,
+          turn: hako.islandTurn,
+          author: author.slice(0, 32),
+          message: message.slice(0, 200),
+        });
+        hako.community.campBbs = hako.community.campBbs.slice(0, 50);
+        repo.saveCommunity(hako);
+        return c.json(
+          {
+            ok: true,
+            bbs: hako.community.campBbs.filter((b) => b.ally === viewer.ally),
+          },
+          200,
+        );
+      })
+      // ランキング5種 (/ranking)
+      .get("/ranking", (c) => {
+        const monsterKills = hako.islands.map((isl) => {
+          const mask = parsePrize(isl.prize).monstersMask;
+          let count = 0;
+          for (let b = 0n; b < 37n; b++) {
+            if ((mask & (1n << b)) !== 0n) count++;
+          }
+          return { id: isl.id, name: isl.name, count };
+        });
+        const vprizes = hako.islands.map((isl) => ({
+          id: isl.id,
+          name: isl.name,
+          vprizes: isl.vprizes,
+          total: isl.vprizes.reduce((a, b) => a + b, 0),
+          rankPoint: isl.rankPoint,
+        }));
+        const maxPop = Object.entries(hako.community.rankings.maxPop).map(
+          ([id, rec]) => ({ id: Number(id), ...rec }),
+        );
+        return c.json(
+          {
+            monsterKills,
+            vprizes,
+            maxPop,
+            prizeMoney: hako.community.rankings.prizeMoney,
+            shipSinks: hako.community.rankings.shipSinks,
+          },
+          200,
+        );
+      })
+      // 統計・履歴 (/history, /stats)
+      .get("/stats", (c) => {
+        const islands = hako.islands.map((i) => ({
+          id: i.id,
+          name: i.name,
+          weather: i.weather,
+          weatherHistory: i.weatherHistory,
+          pop: i.pop,
+          area: i.area,
+          money: i.money,
+          food: i.food,
+          ore: i.ore,
+          oil: i.oil,
+          weapon: i.weapon,
+          farm: i.farm,
+          factory: i.factory,
+          mountain: i.mountain,
+          tower: i.tower,
+        }));
+        return c.json(
+          {
+            turn: hako.islandTurn,
+            islands,
+            delayedCommands: hako.delayedCommands,
+            shareHistory: hako.community.campShareHistory,
+          },
+          200,
+        );
+      })
+      .post(
+        "/history/logs",
+        zValidator("json", historyLogsFilterSchema),
+        async (c) => {
+          const { turn, islandId, password } = c.req.valid("json");
+          let includeSecret = false;
+          if (islandId !== undefined && password) {
+            try {
+              await authIsland(hako, islandId, password);
+              includeSecret = true;
+            } catch {
+              includeSecret = false;
+            }
+          }
+          const filtered = hako.logData.getLog().filter((entry) => {
+            if (entry.secret && !includeSecret) return false;
+            if (turn !== undefined && entry.turn !== turn) return false;
+            if (
+              islandId !== undefined &&
+              entry.id !== islandId &&
+              entry.targetId !== islandId
+            ) {
+              return false;
+            }
+            return true;
+          });
+          return c.json({ logs: filtered }, 200);
+        },
+      )
+      // オーナープロフィール (/profiles)
+      .get("/profiles", (c) => {
+        const list = hako.islands
+          .map((isl) => {
+            const p = hako.community.profiles[isl.id];
+            if (p?.hideProfile) return null;
+            return {
+              islandId: isl.id,
+              islandName: isl.name,
+              bio: p?.bio ?? "",
+              myhomeImage: p?.myhomeImage ?? "",
+              customBg: p?.customBg ?? "",
+              customCss: p?.customCss ?? "",
+            };
+          })
+          .filter((x) => x !== null);
+        return c.json({ profiles: list }, 200);
+      })
+      .post(
+        "/profiles/:id",
+        zValidator("json", profileUpdateSchema),
+        async (c) => {
+          const id = Number.parseInt(c.req.param("id"), 10);
+          if (Number.isNaN(id) || !getIsland(hako, id)) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const body = c.req.valid("json");
+          try {
+            await authIsland(hako, id, body.password);
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+          hako.community.profiles[id] = {
+            islandId: id,
+            bio: body.bio.slice(0, 300),
+            myhomeImage: body.myhomeImage.slice(0, 200),
+            customBg: body.customBg.slice(0, 100),
+            customCss: body.customCss.slice(0, 500),
+            hideProfile: body.hideProfile,
+          };
+          repo.saveCommunity(hako);
+          return c.json(
+            { ok: true, profile: hako.community.profiles[id] },
+            200,
+          );
+        },
+      )
+      // 横断BBS (/lbbs)
+      .post("/lbbs", zValidator("json", lbbsQuerySchema), async (c) => {
+        const { masterPassword } = c.req.valid("json");
+        const isMaster = masterPassword
+          ? await verifyMasterPassword(masterPassword)
+          : false;
+        const recentThreshold = Math.max(1, hako.islandTurn - 30);
+        const entries: Array<{
+          source: string;
+          turn: number;
+          isRecent: boolean;
+          secret: boolean;
+          raw: string;
+        }> = [];
+        for (const isl of hako.islands) {
+          for (const line of isl.bbs) {
+            if (!line || line === "0>>") continue;
+            const isSecret = line.startsWith("2>");
+            if (isSecret && !isMaster) continue;
+            const turnMatch = line.match(/^[0-9]+>([0-9]+)：/);
+            const postTurn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
+            entries.push({
+              source: isl.name,
+              turn: postTurn,
+              isRecent: postTurn >= recentThreshold,
+              secret: isSecret,
+              raw: line,
+            });
+          }
+        }
+        for (const line of hako.oceanMap.bbs) {
+          entries.push({
+            source: "Ocean",
+            turn: hako.islandTurn,
+            isRecent: true,
+            secret: false,
+            raw: line,
+          });
+        }
+        for (const line of hako.spaceMap.bbs) {
+          entries.push({
+            source: "Space",
+            turn: hako.islandTurn,
+            isRecent: true,
+            secret: false,
+            raw: line,
+          });
+        }
+        return c.json({ entries }, 200);
+      })
+      // 管理人室9機能拡張 & アクセス解析
+      .post("/maintenance/lock", zValidator("json", lockSchema), async (c) => {
+        const body = c.req.valid("json");
+        if (!(await verifyMasterPassword(body.password))) {
+          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+        }
+        hako.community.maintenanceLock = body.maintenanceLock;
+        if (body.adminOnlyCreate !== undefined) {
+          hako.community.adminOnlyCreate = body.adminOnlyCreate;
+        }
+        repo.saveCommunity(hako);
+        return c.json(
+          {
+            ok: true,
+            maintenanceLock: hako.community.maintenanceLock,
+            adminOnlyCreate: hako.community.adminOnlyCreate,
+          },
+          200,
+        );
+      })
+      .post(
+        "/maintenance/present",
+        zValidator("json", adminPresentSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const isl = getIsland(hako, body.islandId);
+          if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          isl.presents[body.slot] =
+            (isl.presents[body.slot] ?? 0) + (body.count ?? 1);
+          repo.saveIslandAndHistory(hako, isl);
+          return c.json({ ok: true, presents: isl.presents }, 200);
+        },
+      )
+      .post(
+        "/maintenance/freeze",
+        zValidator("json", adminIslandTargetSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const isl = getIsland(hako, body.islandId);
+          if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          if (isl.isBattleField) return c.json(apiErr("FORBIDDEN"), 400);
+          isl.predelete = !isl.predelete;
+          repo.saveIslandAndHistory(hako, isl);
+          return c.json({ ok: true, predelete: isl.predelete }, 200);
+        },
+      )
+      .post(
+        "/maintenance/punish",
+        zValidator("json", adminPunishSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const isl = getIsland(hako, body.islandId);
+          if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          applyAdminPunish(hako, isl, body.kind);
+          repo.saveAll(hako);
+          return c.json({ ok: true }, 200);
+        },
+      )
+      .post(
+        "/maintenance/edit-land",
+        zValidator("json", adminEditLandSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const isl = getIsland(hako, body.islandId);
+          if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          if (body.x >= settings.islandSize || body.y >= settings.islandSize) {
+            return c.json(apiErr("INVALID_COMMAND"), 400);
+          }
+          isl.lands[body.x][body.y] = {
+            kind: body.kind as LandKind,
+            value: body.value,
+          };
+          repo.saveIslandAndHistory(hako, isl);
+          return c.json({ ok: true }, 200);
+        },
+      )
+      .post(
+        "/maintenance/edit-island",
+        zValidator("json", adminEditIslandSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const isl = getIsland(hako, body.islandId);
+          if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          if (body.money !== undefined) isl.money = body.money;
+          if (body.food !== undefined) isl.food = body.food;
+          if (body.ore !== undefined) isl.ore = body.ore;
+          if (body.oil !== undefined) isl.oil = body.oil;
+          if (body.weapon !== undefined) isl.weapon = body.weapon;
+          if (body.ally !== undefined) isl.ally = body.ally;
+          if (body.evil !== undefined) isl.evil = body.evil;
+          if (body.comment !== undefined) isl.comment = body.comment;
+          repo.saveIslandAndHistory(hako, isl);
+          return c.json({ ok: true }, 200);
+        },
+      )
+      .post(
+        "/maintenance/force-delete",
+        zValidator("json", adminIslandTargetSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          const isOk =
+            (await verifyMasterPassword(body.password)) ||
+            (await verifySpecialPassword(body.password));
+          if (!isOk) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          hako.islands = hako.islands.filter((i) => i.id !== body.islandId);
+          repo.saveAll(hako);
+          return c.json({ ok: true }, 200);
+        },
+      )
+      .post("/maintenance/bf", zValidator("json", adminBfSchema), async (c) => {
+        const body = c.req.valid("json");
+        if (!(await verifyMasterPassword(body.password))) {
+          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+        }
+        const res = createBattleField(hako, body.name);
+        if (!res.ok) return c.json({ errCode: res.errCode, err: res.err }, 400);
+        repo.saveAll(hako);
+        return c.json({ ok: true, id: res.id }, 200);
+      })
+      .post("/analyzer", zValidator("json", passwordSchema), async (c) => {
+        const { password } = c.req.valid("json");
+        if (!(await verifyMasterPassword(password))) {
+          return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+        }
+        return c.json(hako.community.accessStats, 200);
+      })
   );
 }
 

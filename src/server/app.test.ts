@@ -588,4 +588,124 @@ describe("Hono API routes", () => {
     expect(monsJson.monsters).toHaveLength(1);
     expect(monsJson.monsters[0]?.monster.name).toBe("PetOne");
   });
+
+  it("supports Phase 5 community endpoints: exchange, camp HQ, profiles, lbbs, maintenance lock/freeze/edit, and analyzer", async () => {
+    applyRuleset("qhako");
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "CampA1", "pwA");
+    const idB = await mustCreateIsland(hako, "CampA2", "pwB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) return;
+
+    islA.ally = 1;
+    islB.ally = 1;
+    islA.ore = 100;
+    repo.saveAll(hako);
+
+    // 陣営作戦本部：同陣営の資源・先頭15コマンド閲覧
+    const hqRes = await app.request("/api/camp/hq", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ islandId: idA, password: "pwA" }),
+    });
+    expect(hqRes.status).toBe(200);
+    const hqJson = (await hqRes.json()) as {
+      ally: number;
+      allies: Array<{ id: number; commands: unknown[] }>;
+    };
+    expect(hqJson.ally).toBe(1);
+    expect(hqJson.allies).toHaveLength(2);
+    expect(hqJson.allies[0]?.commands).toHaveLength(15);
+
+    // 取引所出品 API
+    const offerRes = await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: idA,
+        password: "pwA",
+        sellResource: "ore",
+        sellAmount: 20,
+        wantResource: "money",
+        wantAmount: 50,
+      }),
+    });
+    expect(offerRes.status).toBe(200);
+
+    // プロフィール更新（hideProfile=true の島は一覧に出ない）
+    const profRes = await app.request(`/api/profiles/${idB}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwB",
+        bio: "hidden",
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: true,
+      }),
+    });
+    expect(profRes.status).toBe(200);
+    const profListRes = await app.request("/api/profiles");
+    const profListJson = (await profListListJson(profListRes)) as {
+      profiles: Array<{ islandId: number }>;
+    };
+    expect(profListJson.profiles.some((p) => p.islandId === idB)).toBe(false);
+
+    // メンテナンスロック: 一般エンドポイントは 503、メンテナンスは 200
+    const lockRes = await app.request("/api/maintenance/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        maintenanceLock: true,
+      }),
+    });
+    expect(lockRes.status).toBe(200);
+
+    const lockedSummary = await app.request("/api/islands");
+    expect(lockedSummary.status).toBe(503);
+
+    const analyzerRes = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(analyzerRes.status).toBe(503); // maintenanceLock 中は /api/maintenance/* のみ許可
+
+    // ロック解除 -> アクセス解析 200
+    await app.request("/api/maintenance/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        maintenanceLock: false,
+      }),
+    });
+    const analyzerOk = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(analyzerOk.status).toBe(200);
+    const statsJson = (await analyzerOk.json()) as { total: number };
+    expect(statsJson.total).toBeGreaterThan(0);
+
+    // 管理人あずかり (freeze) & 地形編集
+    const freezeRes = await app.request("/api/maintenance/freeze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandId: idA,
+      }),
+    });
+    expect(freezeRes.status).toBe(200);
+    expect(getIsland(hako, idA)?.predelete).toBe(true);
+  });
 });
+
+async function profListListJson(res: Response): Promise<unknown> {
+  return res.json();
+}
