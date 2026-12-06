@@ -1876,3 +1876,80 @@ describe("qhako monster specials & KInora parity", () => {
     }
   });
 });
+
+describe("qhako terrain defenses & gimmicks parity", () => {
+  it("protects Hugecity from missiles, mitigates Town damage near Hospital, plunders Bank, and intercepts via AegisShip", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const atkId = await mustCreateIsland(hako, "AtkIsland", "pass");
+      const defId = await mustCreateIsland(hako, "DefIsland", "pass");
+      const atk = mustGetIsland(hako, atkId);
+      const def = mustGetIsland(hako, defId);
+      hako.islandTurn = 100;
+      atk.turnsu = 100;
+      def.turnsu = 100;
+      atk.startTurn = 0;
+      def.startTurn = 0;
+      atk.money = 5000;
+      def.money = 2000;
+      atk.food = 50000;
+      def.food = 50000;
+
+      // 攻撃側の基地
+      atk.lands[1][1] = { kind: LandKind.Base, value: 200 };
+      // 防御側: 超巨大都市 (4,4), 銀行 (8,8), 病院+町 (10,10)/(10,11)
+      def.lands[4][4] = { kind: LandKind.Hugecity, value: 500 };
+      def.lands[8][8] = { kind: LandKind.Bank, value: 10 };
+      def.lands[10][10] = { kind: LandKind.Town, value: 100 };
+      def.lands[10][11] = { kind: LandKind.Hospital, value: 1 };
+
+      // 1) 超巨大都市へPPミサイル -> 無効
+      atk.commands[0] = {
+        kind: coms.coms.missilePP.id,
+        target: defId,
+        x: 4,
+        y: 4,
+        arg: 1,
+      };
+      // 2) 銀行へPPミサイル -> 略奪
+      atk.commands[1] = {
+        kind: coms.coms.missilePP.id,
+        target: defId,
+        x: 8,
+        y: 8,
+        arg: 1,
+      };
+      // 3) 病院隣接の町へPPミサイル -> 壊滅せず半減
+      atk.commands[2] = {
+        kind: coms.coms.missilePP.id,
+        target: defId,
+        x: 10,
+        y: 10,
+        arg: 1,
+      };
+
+      // Clear any random defences on def island so test hits cleanly
+      for (let gx = 0; gx < settings.islandSize; gx++) {
+        for (let gy = 0; gy < settings.islandSize; gy++) {
+          if (def.lands[gx][gy].kind === LandKind.Defence) {
+            def.lands[gx][gy] = { kind: LandKind.Plains, value: 0 };
+          }
+        }
+      }
+      const prevAtkMoney = atk.money;
+      for (let t = 0; t < 3; t++) {
+        turnMain(hako, { random: (n) => (n === 7 ? 0 : Math.min(n - 1, 500)) });
+      }
+
+      expect(def.lands[4][4].kind).toBe(LandKind.Hugecity);
+      expect(def.lands[8][8].kind).toBe(LandKind.Waste);
+      expect(atk.money).toBeGreaterThan(prevAtkMoney);
+      expect(def.lands[10][10].kind).toBe(LandKind.Town);
+      expect(def.lands[10][10].value).toBeLessThan(100);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});

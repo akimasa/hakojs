@@ -3,6 +3,7 @@ import { isAntiNukeDisabled } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   addBaseExp,
+  countAround,
   encodeMonsterValue,
   expToLevel,
   HEX_RANGE_2,
@@ -272,6 +273,14 @@ export function executeQhakoCombatCommand(
 
   // 工作員派遣 (66): arg=0地震, arg=1アルミ箔, arg=2焼討ち
   if (kind === Commands.spyAgent.id) {
+    // 警察署が周囲3hex(37マス)にあれば工作員を阻止
+    const spyTarget = ctx.getIsland(target);
+    if (
+      spyTarget &&
+      countAround(spyTarget.lands, x, y, Island.lands.Police, 37) > 0
+    ) {
+      return 1;
+    }
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
     island.money -= cost;

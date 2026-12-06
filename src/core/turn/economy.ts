@@ -1,3 +1,4 @@
+import { countAround } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 
@@ -10,10 +11,12 @@ function countBonusFacilities(island: Island.Island): {
   bigcityCount: number;
   hugecityCount: number;
   commerceBonus: number;
+  windmillFarmBonus: number;
 } {
   let bigcityCount = 0;
   let hugecityCount = 0;
   let commerceBonus = 0;
+  let windmillFarmBonus = 0;
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
       const cell = island.lands[x]?.[y];
@@ -22,6 +25,19 @@ function countBonusFacilities(island: Island.Island): {
         bigcityCount++;
       } else if (cell.kind === Island.lands.Hugecity) {
         hugecityCount++;
+      } else if (cell.kind === Island.lands.Farm) {
+        // 風車が周囲2hexにあれば農場生産力2倍
+        if (countAround(island.lands, x, y, Island.lands.Windmill, 19) > 0) {
+          windmillFarmBonus += Math.max(10, cell.value);
+        }
+      } else if (cell.kind === Island.lands.Tcity) {
+        commerceBonus += 25;
+      } else if (cell.kind === Island.lands.Fuji) {
+        commerceBonus += 30;
+      } else if (cell.kind === Island.lands.Flower) {
+        commerceBonus += 5;
+      } else if (cell.kind === Island.lands.Trump) {
+        commerceBonus += Math.min(20, cell.value);
       } else if (
         cell.kind === Island.lands.Stadium ||
         cell.kind === Island.lands.Amusement ||
@@ -35,7 +51,7 @@ function countBonusFacilities(island: Island.Island): {
       }
     }
   }
-  return { bigcityCount, hugecityCount, commerceBonus };
+  return { bigcityCount, hugecityCount, commerceBonus, windmillFarmBonus };
 }
 
 /**
@@ -44,11 +60,11 @@ function countBonusFacilities(island: Island.Island): {
  */
 export function applyQhakoIncome(island: Island.Island): void {
   let remainingPop = Math.max(0, island.pop);
-  const { bigcityCount, hugecityCount, commerceBonus } =
+  const { bigcityCount, hugecityCount, commerceBonus, windmillFarmBonus } =
     countBonusFacilities(island);
 
-  // 1. 食料生産（農場 + 海底農場）
-  const farmCap = (island.farm + island.sfarm) * 10;
+  // 1. 食料生産（農場 + 海底農場 + 風車周囲2hex農場2倍ボーナス）
+  const farmCap = (island.farm + island.sfarm + windmillFarmBonus) * 10;
   const farmLabor = Math.min(remainingPop, farmCap);
   island.food += farmLabor;
   remainingPop -= farmLabor;

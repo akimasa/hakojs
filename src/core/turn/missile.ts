@@ -155,11 +155,18 @@ export function executeMissileCommand(
       const tLv = tLand[tx][ty].value;
       const targetPoint: [number, number] = [tx, ty];
 
-      // 防衛施設判定（防衛施設自身への命中時は無効化しない）
+      // 防衛施設・イージス艦・迎撃衛星判定（施設自身への命中時は無効化しない）
       let defence = 0;
       if (
         tL !== Island.lands.Defence &&
         countAround(tLand, tx, ty, Island.lands.Defence, 19)
+      ) {
+        defence = 1;
+      } else if (
+        isQhakoRuleset() &&
+        ((tL !== Island.lands.AegisShip &&
+          countAround(tLand, tx, ty, Island.lands.AegisShip, 19) > 0) ||
+          ((tIsland.satellites[2] ?? 0) > 0 && ctx.random(3) === 0))
       ) {
         defence = 1;
       }
@@ -173,6 +180,45 @@ export function executeMissileCommand(
           point,
           targetPoint,
           comId: kind,
+        });
+        continue;
+      }
+
+      // qhako: 超巨大都市はミサイル無効、転移装置は他島へ転送
+      if (isQhakoRuleset() && tL === Island.lands.Hugecity) {
+        logMissileResult({
+          v: 1,
+          kind: "missile.noDamage",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
+        continue;
+      }
+      if (isQhakoRuleset() && tL === Island.lands.Warp && tLv > 0) {
+        const warpTarget = ctx.getIsland(tLv);
+        if (warpTarget && inBounds(tx, ty)) {
+          const wCell = warpTarget.lands[tx][ty];
+          if (
+            !isSeaKind(wCell.kind) &&
+            wCell.kind !== Island.lands.Mountain &&
+            wCell.kind !== Island.lands.Hugecity
+          ) {
+            warpTarget.lands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+          }
+        }
+        logMissileResult({
+          v: 1,
+          kind: "missile.noDamage",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
         });
         continue;
       }
@@ -446,6 +492,41 @@ export function executeMissileCommand(
           }
         } else {
           // 通常地形
+          if (
+            isQhakoRuleset() &&
+            tL === Island.lands.Town &&
+            tLv > 20 &&
+            countAround(tLand, tx, ty, Island.lands.Hospital, 19) > 0
+          ) {
+            // 病院が周囲2hexにあれば町の壊滅を人口半減に軽減
+            tLand[tx][ty].value = Math.max(10, Math.floor(tLv / 2));
+            logMissileResult({
+              v: 1,
+              kind: "missile.hit",
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              landKind: tL,
+              landValue: tLv,
+            });
+            continue;
+          }
+          if (
+            isQhakoRuleset() &&
+            tL === Island.lands.Bank &&
+            id !== target &&
+            tIsland.money > 0
+          ) {
+            // 銀行破壊時: 預金半額略奪（上限5000）
+            const plunder = Math.min(
+              tIsland.money,
+              Math.floor(tIsland.money / 2),
+              5000,
+            );
+            tIsland.money -= plunder;
+            island.money = Math.min(settings.maxMoney, island.money + plunder);
+          }
           logMissileResult({
             v: 1,
             kind: "missile.hit",
@@ -479,6 +560,49 @@ export function executeMissileCommand(
     }
     // カウント増やしとく
     count++;
+  }
+
+  // qhako: 地下ミサイル基地(kind=7)からの追加発射（1基につき1発）
+  if (isQhakoRuleset() && arg > 0 && island.underground.length > 0) {
+    const effectiveCost = Math.max(
+      1,
+      Math.floor(cost * getWeaponCostMultiplier()),
+    );
+    for (const slot of island.underground) {
+      for (const row of slot.grid) {
+        for (const ugCell of row) {
+          if (ugCell.kind !== 7 || arg <= 0 || island.money < effectiveCost) {
+            continue;
+          }
+          flag = 1;
+          arg--;
+          island.money -= effectiveCost;
+          const r = ctx.random(err);
+          const { sx: tx, sy: ty } = stepHex(x, y, r);
+          if (!inBounds(tx, ty)) continue;
+          const tCell = tLand[tx][ty];
+          if (
+            tCell.kind !== Island.lands.Hugecity &&
+            !isSeaKind(tCell.kind) &&
+            tCell.kind !== Island.lands.Mountain &&
+            countAround(tLand, tx, ty, Island.lands.Defence, 19) === 0 &&
+            countAround(tLand, tx, ty, Island.lands.AegisShip, 19) === 0
+          ) {
+            tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+            logMissileResult({
+              v: 1,
+              kind: "missile.hit",
+              target: tIsland.name,
+              point,
+              targetPoint: [tx, ty],
+              comId: kind,
+              landKind: tCell.kind,
+              landValue: tCell.value,
+            });
+          }
+        }
+      }
+    }
   }
 
   if (flag === 0) {

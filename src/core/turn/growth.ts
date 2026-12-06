@@ -7,7 +7,7 @@ import {
   wideDamage,
 } from "../hex";
 import * as Island from "../Island";
-import settings from "../settings";
+import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 
 // 成長および単ヘックス災害
@@ -257,11 +257,16 @@ export function processEachHex(
       landKind === Island.lands.Factory
     ) {
       if (ctx.random(1000) < settings.disFire) {
-        // 周囲の森と記念碑を数える
+        const qhakoFireGuard =
+          isQhakoRuleset() &&
+          (countAround(island.lands, x, y, Island.lands.Fire, 19) > 0 ||
+            countAround(island.lands, x, y, Island.lands.Windmill, 7) > 0);
+        // 周囲の森と記念碑を数える（qhako: 消防署2hex・風車1hexでも防災）
         if (
+          !qhakoFireGuard &&
           countAround(island.lands, x, y, Island.lands.Forest, 7) +
             countAround(island.lands, x, y, Island.lands.Monument, 7) ===
-          0
+            0
         ) {
           // 無かった場合、火災で壊滅
           ctx.logEvent(

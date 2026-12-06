@@ -9,7 +9,7 @@ import {
 } from "../hex";
 import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
-import settings from "../settings";
+import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 
 export function processIslandDisastersAndPrizes(
@@ -24,8 +24,25 @@ export function processIslandDisastersAndPrizes(
   const memo = ctx.islandMemo[id];
   const totalPoints = settings.islandSize * settings.islandSize;
 
-  // 1. 地震判定
-  if (ctx.random(1000) < (memo.prepare2 + 1) * settings.disEarthquake) {
+  // 1. 地震判定（qhako: 遊園地で軽減）
+  let amusementCount = 0;
+  let zooCount = 0;
+  if (isQhakoRuleset()) {
+    for (let cx = 0; cx < settings.islandSize; cx++) {
+      for (let cy = 0; cy < settings.islandSize; cy++) {
+        const ck = lands[cx][cy].kind;
+        if (ck === Island.lands.Amusement) amusementCount++;
+        if (ck === Island.lands.Zoo) zooCount++;
+      }
+    }
+  }
+  const eqThreshold = isQhakoRuleset()
+    ? Math.max(
+        1,
+        (memo.prepare2 + 1) * settings.disEarthquake - amusementCount * 2,
+      )
+    : (memo.prepare2 + 1) * settings.disEarthquake;
+  if (ctx.random(1000) < eqThreshold) {
     // 地震発生
     ctx.logEvent({ v: 1, kind: "disaster.earthquakeStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
@@ -137,7 +154,12 @@ export function processIslandDisastersAndPrizes(
   let pop = island.pop;
   do {
     if (
-      (rMon < settings.disMonster * island.area &&
+      (rMon <
+        Math.max(
+          1,
+          settings.disMonster * island.area -
+            (isQhakoRuleset() ? zooCount * 5 : 0),
+        ) &&
         pop >= settings.disMonsBorder1) ||
       memo.monstersend > 0
     ) {
