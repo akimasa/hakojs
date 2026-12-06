@@ -162,7 +162,7 @@ export async function changeIslandInfo(
   }
 
   // パスワードチェック
-  const isSpecial = arg.oldPassword === settings.specialPassword;
+  const isSpecial = await lib.verifySpecialPassword(arg.oldPassword);
   if (isSpecial) {
     // 特殊パスワード
     island.money = 9999;

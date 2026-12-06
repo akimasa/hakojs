@@ -1,4 +1,5 @@
 {
+    "ruleset": "classic",
     "masterPassword": "masterpassword",
     "passwordIterations": 8000,
   "unitTime": 21600,
@@ -15,7 +16,7 @@
   "islandSize": 12,
   "hideMoneyMode": 2,
   "specialPassword": "specialpassword",
-  "debug": 1,
+  "debug": 0,
   "initialMoney": 100,
   "initialFood": 100,
     "unitMoney": "億円",
@@ -146,8 +147,8 @@
     ],
     "monumentImage": [
         "monument0.gif",
-        "monument0.gif",
-        "monument0.gif"
+        "monument1.gif",
+        "monument2.gif"
     ],
     "turnPrizeUnit": 100,
     "prize": [

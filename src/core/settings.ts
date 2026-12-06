@@ -1,6 +1,11 @@
 import rawSettings from "../../settings.json";
 
+export type Ruleset = "classic" | "qhako";
+
 export interface Settings {
+  // ルールセット
+  ruleset: Ruleset;
+
   // パスワード設定
   /** マスターパスワード（すべての島のパスワードを代用可能。例: 他の島のパスワード変更等） */
   masterPassword: string;
@@ -112,9 +117,48 @@ export interface Settings {
   landHaribote: number; // ハリボテ
 }
 
-const settings: Settings = structuredClone(rawSettings) as Settings;
+export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
+  classic: {},
+  qhako: {},
+};
+
+const defaultSettings: Settings = structuredClone(rawSettings) as Settings;
+const settings: Settings = structuredClone(defaultSettings);
+
+export function isValidRuleset(value: unknown): value is Ruleset {
+  return value === "classic" || value === "qhako";
+}
+
+export function getRuleset(): Ruleset {
+  return settings.ruleset;
+}
+
+export function isQhakoRuleset(): boolean {
+  return settings.ruleset === "qhako";
+}
+
+export function resetSettingsToDefaults(): void {
+  Object.assign(settings, structuredClone(defaultSettings));
+}
+
+export function applyRuleset(
+  ruleset: Ruleset,
+  overrides?: Partial<Settings>,
+): void {
+  Object.assign(settings, structuredClone(RULESET_PRESETS[ruleset]));
+  settings.ruleset = ruleset;
+  if (overrides) {
+    Object.assign(settings, overrides);
+  }
+}
 
 export function applySettingsOverrides(overrides: Partial<Settings>): void {
+  if (isValidRuleset(overrides.ruleset)) {
+    Object.assign(
+      settings,
+      structuredClone(RULESET_PRESETS[overrides.ruleset]),
+    );
+  }
   Object.assign(settings, overrides);
 }
 

@@ -106,6 +106,7 @@ export function getSummary(hako: Hakojima) {
     islandTurn: hako.islandTurn,
     islands: getIslandsCamouflagedSummary(hako),
     settings: {
+      ruleset: settings.ruleset,
       unitArea: settings.unitArea,
       unitFood: settings.unitFood,
       unitMoney: settings.unitMoney,

@@ -29,7 +29,14 @@ import {
   getCamouflagedIsland,
   getIsland,
 } from "./queries";
-import settings from "./settings";
+import settings, {
+  applyRuleset,
+  applySettingsOverrides,
+  getRuleset,
+  isQhakoRuleset,
+  isValidRuleset,
+  resetSettingsToDefaults,
+} from "./settings";
 import {
   getDebugSnapshotJson,
   loadSnapshot,
@@ -708,5 +715,81 @@ describe("coms definitions", () => {
     expect(coms.isExecutableCommand(61)).toBe(false);
     expect(coms.isExecutableCommand(1)).toBe(true);
     expect(coms.comFromId(999)).toBeUndefined();
+  });
+});
+
+describe("Phase 0: settings, ruleset presets, and secret password hashing", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("uses secure defaults for debug, monumentImage, and ruleset", () => {
+    expect(settings.debug).toBe(0);
+    expect(settings.ruleset).toBe("classic");
+    expect(settings.monumentImage).toEqual([
+      "monument0.gif",
+      "monument1.gif",
+      "monument2.gif",
+    ]);
+    expect(isValidRuleset("classic")).toBe(true);
+    expect(isValidRuleset("qhako")).toBe(true);
+    expect(isValidRuleset("other")).toBe(false);
+  });
+
+  it("switches ruleset presets cleanly and resets to defaults", () => {
+    expect(getRuleset()).toBe("classic");
+    expect(isQhakoRuleset()).toBe(false);
+
+    applyRuleset("qhako");
+    expect(getRuleset()).toBe("qhako");
+    expect(isQhakoRuleset()).toBe(true);
+
+    applySettingsOverrides({ ruleset: "classic", debug: 1 });
+    expect(getRuleset()).toBe("classic");
+    expect(settings.debug).toBe(1);
+
+    resetSettingsToDefaults();
+    expect(getRuleset()).toBe("classic");
+    expect(settings.debug).toBe(0);
+  });
+
+  it("verifies masterPassword and specialPassword in both plaintext and pbkdf2: hash formats", async () => {
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SecretCheck", "owner-pw");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    const hashedMaster = await lib.encodeSecretPassword("hashed-master");
+    const hashedSpecial = await lib.encodeSecretPassword("hashed-special");
+    expect(hashedMaster.startsWith("pbkdf2:")).toBe(true);
+    expect(hashedSpecial.startsWith("pbkdf2:")).toBe(true);
+
+    applySettingsOverrides({
+      masterPassword: hashedMaster,
+      specialPassword: hashedSpecial,
+    });
+
+    await expect(lib.verifyMasterPassword("hashed-master")).resolves.toBe(true);
+    await expect(lib.verifyMasterPassword("wrong")).resolves.toBe(false);
+    await expect(lib.verifySpecialPassword("hashed-special")).resolves.toBe(
+      true,
+    );
+    await expect(lib.verifySpecialPassword("wrong")).resolves.toBe(false);
+
+    await expect(
+      lib.checkPassword(isl.password, "hashed-master"),
+    ).resolves.toBeUndefined();
+
+    const changeRes = await changeIslandInfo(hako, {
+      id,
+      name: "",
+      oldPassword: "hashed-special",
+      password: "",
+      password2: "",
+    });
+    expect(changeRes).toEqual({ ok: true });
+    expect(isl.money).toBe(9999);
+    expect(isl.food).toBe(9999);
   });
 });

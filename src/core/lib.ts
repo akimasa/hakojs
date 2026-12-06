@@ -43,11 +43,77 @@ async function derivePbkdf2(
   return new Uint8Array(bits);
 }
 
+function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function verifyPbkdf2Hash(
+  saved: string,
+  input: string,
+): Promise<boolean> {
+  const parts = saved.split(":");
+  if (parts.length !== 2) {
+    return false;
+  }
+  let salt: Uint8Array<ArrayBuffer>;
+  let expected: Uint8Array<ArrayBuffer>;
+  try {
+    salt = base64ToBytes(parts[0]);
+    expected = base64ToBytes(parts[1]);
+  } catch {
+    return false;
+  }
+
+  const actual = await derivePbkdf2(input, salt);
+  return constantTimeEqualBytes(expected, actual);
+}
+
 // パスワードエンコード
 export async function encodepass(pass: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
   const key = await derivePbkdf2(pass, salt);
   return `${bytesToBase64(salt)}:${bytesToBase64(key)}`;
+}
+
+// 設定パスワード（マスター・特殊パスワード）のハッシュ化
+export async function encodeSecretPassword(pass: string): Promise<string> {
+  return `pbkdf2:${await encodepass(pass)}`;
+}
+
+// 設定パスワード（平文または pbkdf2: ハッシュ）の定数時間検証
+export async function verifyConfiguredPassword(
+  configured: string,
+  input: string,
+): Promise<boolean> {
+  if (!configured || !input) {
+    return false;
+  }
+  if (configured.startsWith("pbkdf2:")) {
+    return verifyPbkdf2Hash(configured.slice("pbkdf2:".length), input);
+  }
+  const [configuredDigest, inputDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", textEncoder.encode(configured)),
+    crypto.subtle.digest("SHA-256", textEncoder.encode(input)),
+  ]);
+  return constantTimeEqualBytes(
+    new Uint8Array(configuredDigest),
+    new Uint8Array(inputDigest),
+  );
+}
+
+export function verifyMasterPassword(input: string): Promise<boolean> {
+  return verifyConfiguredPassword(settings.masterPassword, input);
+}
+
+export function verifySpecialPassword(input: string): Promise<boolean> {
+  return verifyConfiguredPassword(settings.specialPassword, input);
 }
 
 // パスワードチェック
@@ -60,32 +126,11 @@ export async function checkPassword(
     throw new Error("blank password input");
   }
   // マスターパスワードチェック
-  if (input === settings.masterPassword) {
+  if (await verifyMasterPassword(input)) {
     return;
   }
   // 本来のチェック
-  const parts = saved.split(":");
-  if (parts.length !== 2) {
-    throw new Error("invalid password format");
-  }
-  let salt: Uint8Array<ArrayBuffer>;
-  let expected: Uint8Array<ArrayBuffer>;
-  try {
-    salt = base64ToBytes(parts[0]);
-    expected = base64ToBytes(parts[1]);
-  } catch {
-    throw new Error("invalid password format");
-  }
-
-  const actual = await derivePbkdf2(input, salt);
-  if (actual.length !== expected.length) {
-    throw new Error("password check failed");
-  }
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) {
-    diff |= expected[i] ^ actual[i];
-  }
-  if (diff !== 0) {
+  if (!(await verifyPbkdf2Hash(saved, input))) {
     throw new Error("password check failed");
   }
 }
