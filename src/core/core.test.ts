@@ -747,7 +747,9 @@ describe("coms definitions", () => {
     expect(coms.comFromId(1)?.name).toBe("整地");
     expect(coms.comFromId(61)?.name).toBe("整地自動入力");
     expect(coms.isAutoCommand(61)).toBe(true);
+    expect(coms.isAutoCommand(64)).toBe(true);
     expect(coms.isExecutableCommand(61)).toBe(false);
+    expect(coms.isExecutableCommand(64)).toBe(false);
     expect(coms.isExecutableCommand(1)).toBe(true);
     expect(coms.comFromId(999)).toBeUndefined();
   });

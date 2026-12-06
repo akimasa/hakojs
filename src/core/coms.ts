@@ -626,6 +626,12 @@ const commandDefs = {
     cost: 0,
     id: 63,
   },
+  autoCut: {
+    name: "伐採自動入力",
+    cost: 0,
+    id: 64,
+    qhakoOnly: true,
+  },
 } satisfies Record<string, CommandDef>;
 
 export type CommandMap = typeof commandDefs;
@@ -634,7 +640,8 @@ export function isAutoCommand(id: number): boolean {
   return (
     id === commandDefs.autoPrepare.id ||
     id === commandDefs.autoPrepare2.id ||
-    id === commandDefs.autoDelete.id
+    id === commandDefs.autoDelete.id ||
+    id === commandDefs.autoCut.id
   );
 }
 
