@@ -17,6 +17,12 @@ import {
   settleExchangeOffer,
 } from "./community";
 import coms from "./coms";
+import {
+  getEffectiveUnitTime,
+  getWeaponCostMultiplier,
+  isAntiNukeDisabled,
+  isGameEnded,
+} from "./gameMode";
 import Hakojima from "./Hakojima";
 import {
   AX,
@@ -67,7 +73,7 @@ import {
   resetWorld,
   serializeSnapshot,
 } from "./snapshot";
-import { turnMain } from "./turn/engine";
+import { checkAndAdvanceTurn, turnMain } from "./turn/engine";
 
 function loadFixtureHakojima(): Hakojima {
   const fixturePath = path.resolve(process.cwd(), "src/test/test.json.gz");
@@ -1614,5 +1620,68 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     buyer.lands[5][5] = { kind: LandKind.Plains, value: 0 };
     applyAdminPunish(hako, buyer, 10);
     expect(buyer.disasterCount).toBeGreaterThan(0);
+  });
+
+  it("handles lastTurn, flexTime, repeatTurn, war mode, survival, and tournament modes", async () => {
+    applyRuleset("qhako", {
+      gameMode: "war",
+      flexTime: [{ startHour: 0, endHour: 24, unitTime: 60 }],
+      lastTurn: 5,
+      repeatTurn: 2,
+    });
+    expect(getEffectiveUnitTime()).toBe(60);
+    expect(getWeaponCostMultiplier()).toBe(0.1);
+    expect(isAntiNukeDisabled()).toBe(true);
+
+    const warHako = new Hakojima();
+    const warId = await mustCreateIsland(warHako, "WarIsl");
+    const warIsl = getIsland(warHako, warId);
+    expect(warIsl?.money).toBe(settings.initialMoney * 2);
+    expect(warIsl?.food).toBe(settings.initialFood * 2);
+
+    // repeatTurn=2 & lastTurn=5
+    warHako.islandLastTime = 0;
+    expect(checkAndAdvanceTurn(warHako, 120_000, { random: () => 999 })).toBe(
+      true,
+    );
+    expect(warHako.islandTurn).toBe(3);
+    warHako.islandTurn = 5;
+    expect(isGameEnded(warHako)).toBe(true);
+    expect(checkAndAdvanceTurn(warHako, 240_000, { random: () => 999 })).toBe(
+      false,
+    );
+
+    // 簡易サバイバル: 最下位沈没・残り1島優勝
+    resetSettingsToDefaults();
+    applyRuleset("qhako", {
+      gameMode: "survival",
+      survivalInterval: 2,
+      survivalPrize: 20000,
+    });
+    const survHako = new Hakojima();
+    const s1 = await mustCreateIsland(survHako, "Surv1");
+    const s2 = await mustCreateIsland(survHako, "Surv2");
+    const i1 = getIsland(survHako, s1);
+    const i2 = getIsland(survHako, s2);
+    if (!i1 || !i2) return;
+    i1.lands[3][3] = { kind: LandKind.Megacity, value: 2000 };
+    i1.food = 50000;
+    i2.food = 50000;
+    survHako.islandTurn = 1; // 次のターンで Turn=2 になり沈没判定
+    turnMain(survHako, { random: () => 999 });
+    expect(survHako.islands).toHaveLength(1);
+    expect(survHako.community.gameEnded).toBe(true);
+    expect(survHako.community.gameWinnerName).toBe("Surv1");
+
+    // 簡易トーナメント: フェーズ進行
+    resetSettingsToDefaults();
+    applyRuleset("qhako", { gameMode: "tournament_monster" });
+    const tHako = new Hakojima();
+    await mustCreateIsland(tHako, "TourA");
+    await mustCreateIsland(tHako, "TourB");
+    tHako.islandTurn = 4; // T5でqualifying -> develop
+    turnMain(tHako, { random: () => 999 });
+    expect(tHako.community.tournament.phase).toBe("develop");
+    expect(tHako.community.tournament.pairs).toHaveLength(1);
   });
 });

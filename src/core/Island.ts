@@ -222,6 +222,16 @@ export interface CamouflagedIsland {
   underground?: UndergroundSlot[];
   satellites?: number[];
   petMonster?: PetMonster | null;
+  ownerName?: string;
+  commentLabels?: string[];
+  evil?: number;
+  predelete?: boolean;
+  ally?: number;
+  orderFlags?: number;
+  presents?: number[];
+  monsterCount?: number;
+  warExp?: number;
+  tournamentOpponentName?: string;
 }
 
 export interface IslandSummary {
@@ -260,4 +270,14 @@ export interface IslandSummary {
   underground?: UndergroundSlot[];
   satellites?: number[];
   petMonster?: PetMonster | null;
+  ownerName?: string;
+  commentLabels?: string[];
+  evil?: number;
+  predelete?: boolean;
+  ally?: number;
+  orderFlags?: number;
+  presents?: number[];
+  monsterCount?: number;
+  warExp?: number;
+  tournamentOpponentName?: string;
 }

@@ -1,6 +1,18 @@
 import rawSettings from "../../settings.json";
 
 export type Ruleset = "classic" | "qhako";
+export type GameMode =
+  | "normal"
+  | "war"
+  | "survival"
+  | "tournament"
+  | "tournament_monster";
+
+export interface FlexTimeSlot {
+  startHour: number;
+  endHour: number;
+  unitTime: number;
+}
 
 export interface Settings {
   // ルールセット
@@ -15,6 +27,12 @@ export interface Settings {
 
   // ゲームの進行やファイルなど
   unitTime: number; // 1ターンが何秒か
+  flexTime: FlexTimeSlot[]; // 時間帯別更新間隔
+  lastTurn: number; // 終了ターン上限 (0で無制限)
+  repeatTurn: number; // 1回の更新で進めるターン数
+  gameMode: GameMode; // ゲームモード
+  survivalInterval: number; // 簡易サバイバル沈没間隔ターン
+  survivalPrize: number; // 簡易サバイバル優勝賞金
   maxIsland: number; // 島の最大数
   topLogTurn: number; // トップページに表示するログのターン数
   logMax: number; // ログ保持ターン数

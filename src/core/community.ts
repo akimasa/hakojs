@@ -48,6 +48,29 @@ export interface AccessLogStats {
   recent: Array<{ path: string; category: string; at: number }>;
 }
 
+export interface TournamentPair {
+  islandAId: number;
+  islandBId: number;
+  winnerId?: number;
+}
+
+export type TournamentPhase =
+  | "idle"
+  | "qualifying"
+  | "develop"
+  | "battle"
+  | "repechage"
+  | "final"
+  | "finished";
+
+export interface TournamentState {
+  phase: TournamentPhase;
+  round: number;
+  pairs: TournamentPair[];
+  eliminatedIds: number[];
+  logs: string[];
+}
+
 export interface WorldCommunityState {
   maintenanceLock: boolean;
   adminOnlyCreate: boolean;
@@ -58,6 +81,20 @@ export interface WorldCommunityState {
   profiles: Record<number, OwnerProfile>;
   rankings: RankingStats;
   accessStats: AccessLogStats;
+  gameEnded: boolean;
+  gameWinnerId: number | null;
+  gameWinnerName: string;
+  tournament: TournamentState;
+}
+
+export function createDefaultTournamentState(): TournamentState {
+  return {
+    phase: "idle",
+    round: 0,
+    pairs: [],
+    eliminatedIds: [],
+    logs: [],
+  };
 }
 
 export function createDefaultCommunityState(): WorldCommunityState {
@@ -80,6 +117,10 @@ export function createDefaultCommunityState(): WorldCommunityState {
       byCategory: {},
       recent: [],
     },
+    gameEnded: false,
+    gameWinnerId: null,
+    gameWinnerName: "",
+    tournament: createDefaultTournamentState(),
   };
 }
 

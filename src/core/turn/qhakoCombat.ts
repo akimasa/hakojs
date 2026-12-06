@@ -1,4 +1,5 @@
 import coms from "../coms";
+import { isAntiNukeDisabled } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   addBaseExp,
@@ -183,7 +184,9 @@ function applyMissileImpact(
       }
     }
     attacker.evil += 50;
-    defender.antiNuke++;
+    if (!isAntiNukeDisabled()) {
+      defender.antiNuke++;
+    }
     return "hit";
   }
 

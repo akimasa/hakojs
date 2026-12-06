@@ -137,5 +137,12 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
     : [];
   hako.oceanMap = json.oceanMap ?? createSubmap(12);
   hako.spaceMap = json.spaceMap ?? createSubmap(16);
-  hako.community = json.community ?? createDefaultCommunityState();
+  const defaultCommunity = createDefaultCommunityState();
+  hako.community = json.community
+    ? {
+        ...defaultCommunity,
+        ...json.community,
+        tournament: json.community.tournament ?? defaultCommunity.tournament,
+      }
+    : defaultCommunity;
 }

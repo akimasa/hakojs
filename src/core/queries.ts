@@ -4,9 +4,10 @@ import {
   type HistoryEvent,
   type PublicMoney,
 } from "../i18n";
+import { getEffectiveUnitTime, isGameEnded } from "./gameMode";
 import type Hakojima from "./Hakojima";
 import { camouflageLands } from "./hex";
-import type * as Island from "./Island";
+import * as Island from "./Island";
 import * as lib from "./lib";
 import settings, { isQhakoRuleset } from "./settings";
 import { parseWeather, WEATHER_FOG } from "./weather";
@@ -115,40 +116,83 @@ export function getCamouflagedIsland(
 export function getIslandsCamouflagedSummary(
   hako: Hakojima,
 ): Island.IslandSummary[] {
-  return hako.islands.map((island, idx) => ({
-    rank: idx + 1,
-    name: island.name,
-    id: island.id,
-    prize: island.prize,
-    absent: island.absent,
-    comment: island.comment,
-    money: toPublicMoney(island.money),
-    food: island.food,
-    pop: island.pop,
-    area: island.area,
-    farm: island.farm,
-    factory: island.factory,
-    mountain: island.mountain,
-    ore: island.ore,
-    oil: island.oil,
-    weapon: island.weapon,
-    weather: island.weather,
-    weatherHistory: island.weatherHistory,
-    vprizes: island.vprizes,
-    rankPoint: island.rankPoint,
-    sfarm: island.sfarm,
-    tower: island.tower,
-    seisei: island.seisei,
-    bank: island.bank,
-    port: island.port,
-    forest: island.forest,
-    fireStation: island.fireStation,
-    police: island.police,
-    hospital: island.hospital,
-    windmill: island.windmill,
-    school: island.school,
-    isBattleField: island.isBattleField,
-  }));
+  const tournament = hako.community.tournament;
+  return hako.islands.map((island, idx) => {
+    let monsterCount = 0;
+    let warExp = 0;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = island.lands[x]?.[y];
+        if (!cell) continue;
+        if (
+          cell.kind === Island.lands.Monster ||
+          cell.kind === Island.lands.KInora
+        ) {
+          monsterCount++;
+        } else if (
+          cell.kind === Island.lands.Base ||
+          cell.kind === Island.lands.Sbase
+        ) {
+          warExp += cell.value;
+        }
+      }
+    }
+    const pair = tournament.pairs.find(
+      (p) => p.islandAId === island.id || p.islandBId === island.id,
+    );
+    const opponentId = pair
+      ? pair.islandAId === island.id
+        ? pair.islandBId
+        : pair.islandAId
+      : undefined;
+    const opponent =
+      opponentId !== undefined ? getIsland(hako, opponentId) : undefined;
+
+    return {
+      rank: idx + 1,
+      name: island.name,
+      id: island.id,
+      prize: island.prize,
+      absent: island.absent,
+      comment: island.comment,
+      money: toPublicMoney(island.money),
+      food: island.food,
+      pop: island.pop,
+      area: island.area,
+      farm: island.farm,
+      factory: island.factory,
+      mountain: island.mountain,
+      ore: island.ore,
+      oil: island.oil,
+      weapon: island.weapon,
+      weather: island.weather,
+      weatherHistory: island.weatherHistory,
+      vprizes: island.vprizes,
+      rankPoint: island.rankPoint,
+      sfarm: island.sfarm,
+      tower: island.tower,
+      seisei: island.seisei,
+      bank: island.bank,
+      port: island.port,
+      forest: island.forest,
+      fireStation: island.fireStation,
+      police: island.police,
+      hospital: island.hospital,
+      windmill: island.windmill,
+      school: island.school,
+      isBattleField: island.isBattleField,
+      ownerName: island.ownerName,
+      commentLabels: island.commentLabels,
+      evil: island.evil,
+      predelete: island.predelete,
+      ally: island.ally,
+      orderFlags: island.orderFlags,
+      presents: island.presents,
+      monsterCount,
+      warExp,
+      tournamentOpponentName: opponent?.name ?? "",
+    };
+  });
 }
 
 export function getSummary(hako: Hakojima) {
@@ -156,9 +200,19 @@ export function getSummary(hako: Hakojima) {
     nextId: hako.nextId,
     islandLastTime: hako.islandLastTime,
     islandTurn: hako.islandTurn,
+    effectiveUnitTime: getEffectiveUnitTime(),
+    gameEnded: isGameEnded(hako),
+    gameWinnerName: hako.community.gameWinnerName,
+    tournament: hako.community.tournament,
     islands: getIslandsCamouflagedSummary(hako),
     settings: {
       ruleset: settings.ruleset,
+      gameMode: settings.gameMode,
+      lastTurn: settings.lastTurn,
+      repeatTurn: settings.repeatTurn,
+      survivalInterval: settings.survivalInterval,
+      survivalPrize: settings.survivalPrize,
+      unProtectionTurns: settings.unProtectionTurns,
       unitArea: settings.unitArea,
       unitFood: settings.unitFood,
       unitMoney: settings.unitMoney,

@@ -4,6 +4,11 @@ import {
   recordCampShareHistory,
   updateRankingsOnTurn,
 } from "../community";
+import {
+  getEffectiveUnitTime,
+  isGameEnded,
+  processGameModeTurnEnd,
+} from "../gameMode";
 import type Hakojima from "../Hakojima";
 import { estimateIsland } from "../hex";
 import type { LogMode } from "../Log";
@@ -313,6 +318,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       recordCampShareHistory(hako);
     }
 
+    processGameModeTurnEnd(hako, randomFn);
+
     // ターン杯処理
     if (
       hako.islands.length > 0 &&
@@ -340,8 +347,16 @@ export function checkAndAdvanceTurn(
   now = Date.now(),
   options?: TurnOptions,
 ): boolean {
-  if (now - hako.islandLastTime >= settings.unitTime * 1000) {
-    turnMain(hako, options);
+  if (isGameEnded(hako)) {
+    return false;
+  }
+  const unitSec = getEffectiveUnitTime(now);
+  if (now - hako.islandLastTime >= unitSec * 1000) {
+    const repeats = Math.max(1, settings.repeatTurn || 1);
+    for (let r = 0; r < repeats; r++) {
+      if (isGameEnded(hako)) break;
+      turnMain(hako, options);
+    }
     return true;
   }
   return false;
@@ -351,8 +366,12 @@ export function debugAdvanceTurn(
   hako: Hakojima,
   options?: TurnOptions,
 ): boolean {
-  if (settings.debug) {
-    turnMain(hako, options);
+  if (settings.debug && !isGameEnded(hako)) {
+    const repeats = Math.max(1, settings.repeatTurn || 1);
+    for (let r = 0; r < repeats; r++) {
+      if (isGameEnded(hako)) break;
+      turnMain(hako, options);
+    }
     return true;
   }
   return false;

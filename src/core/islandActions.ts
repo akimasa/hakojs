@@ -1,5 +1,6 @@
 import { type ErrorCode, formatError } from "../i18n";
 import coms from "./coms";
+import { applyWarModeToNewIsland } from "./gameMode";
 import type Hakojima from "./Hakojima";
 import { estimateIsland, makeNewLand } from "./hex";
 import * as Island from "./Island";
@@ -145,6 +146,7 @@ export async function createNewIsland(
   island.startTurn = hako.islandTurn;
   island.turnsu = 0;
   island.evil = isQhakoRuleset() ? 1 : 0;
+  applyWarModeToNewIsland(island);
   // 初期掲示板を作成
   island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
   // 初期コマンドを生成

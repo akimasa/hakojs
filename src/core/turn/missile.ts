@@ -1,5 +1,6 @@
 import type { LogEvent } from "../../i18n";
 import coms from "../coms";
+import { getWeaponCostMultiplier } from "../gameMode";
 import {
   addBaseExp,
   countAround,
@@ -117,13 +118,17 @@ export function executeMissileCommand(
     flag = 1;
     // 基地のレベルを算出
     let level = expToLevel(island.lands[bx][by]);
+    const effectiveCost = Math.max(
+      1,
+      Math.floor(cost * getWeaponCostMultiplier()),
+    );
 
     // 基地内でループ
-    while (level > 0 && arg > 0 && island.money > cost) {
+    while (level > 0 && arg > 0 && island.money > effectiveCost) {
       // 撃ったのが確定なので、各値を消耗させる
       level--;
       arg--;
-      island.money -= cost;
+      island.money -= effectiveCost;
 
       // 着弾点算出
       const r = ctx.random(err);
