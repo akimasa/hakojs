@@ -9,6 +9,7 @@ export interface Land {
   kind2?: lands;
   value2?: number;
   nation?: number;
+  fog?: boolean;
 }
 
 export interface Command {
@@ -232,6 +233,20 @@ export interface CamouflagedIsland {
   monsterCount?: number;
   warExp?: number;
   tournamentOpponentName?: string;
+  fogActive?: boolean;
+  militaryPower?: number;
+  shipCount?: number;
+  spacePop?: number;
+  forestRate?: number;
+  seaRate?: number;
+  profile?: {
+    bio: string;
+    myhomeImage: string;
+    customBg: string;
+    customCss: string;
+    useBgImage?: boolean;
+    hideProfile?: boolean;
+  } | null;
 }
 
 export interface IslandSummary {
@@ -280,4 +295,18 @@ export interface IslandSummary {
   monsterCount?: number;
   warExp?: number;
   tournamentOpponentName?: string;
+  fogActive?: boolean;
+  militaryPower?: number;
+  shipCount?: number;
+  spacePop?: number;
+  forestRate?: number;
+  seaRate?: number;
+  profile?: {
+    bio: string;
+    myhomeImage: string;
+    customBg: string;
+    customCss: string;
+    useBgImage?: boolean;
+    hideProfile?: boolean;
+  } | null;
 }

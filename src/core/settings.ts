@@ -23,6 +23,7 @@ export interface Settings {
   masterPassword: string;
   /** 特殊パスワード（名前変更を行うと、その島の資金・食料が最大値になる。実際に名前を変える必要はない） */
   specialPassword: string;
+  guestPassword?: string;
   passwordIterations: number;
 
   // ゲームの進行やファイルなど
@@ -165,6 +166,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     initialBase: 1,
     possessThreshold: 0,
     unProtectionTurns: 0,
+    guestPassword: "guest",
     monsterLevel: [2, 5, 7],
     monsterName: [
       "メカいのら",
@@ -212,6 +214,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     initialBase: 1,
     possessThreshold: 70,
     unProtectionTurns: 50,
+    guestPassword: "guest",
     monsterLevel: [7, 14, 21, 28, 35],
     monsterName: Array.from(
       { length: 36 },

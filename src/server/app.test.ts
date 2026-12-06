@@ -741,6 +741,162 @@ describe("Hono API routes", () => {
     expect(isl?.ownerName).toBe("Tester");
     expect(isl?.commentLabels).toEqual(["VIP", "Test"]);
   });
+
+  it("supports advanced BBS (public/secret/ally_secret/anon, foreigner auth & self-delete, GUEST/admin), detailed profile sanitization, ownerName, and top/island metrics", async () => {
+    applyRuleset("qhako");
+    const { app, hako } = setupServer();
+
+    // Create islands with ownerName
+    const createA = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Alpha",
+        password: "pw-a",
+        password2: "pw-a",
+        ownerName: "OwnerA",
+      }),
+    });
+    expect(createA.status).toBe(200);
+    const { id: idA } = (await createA.json()) as { id: number };
+    const idB = await mustCreateIsland(hako, "Beta", "pw-b");
+    const idC = await mustCreateIsland(hako, "Gamma", "pw-c");
+
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const islC = getIsland(hako, idC);
+    expect(islA?.ownerName).toBe("OwnerA");
+    if (islA && islB && islC) {
+      islA.ally = 1;
+      islB.ally = 1;
+      islC.ally = 2;
+      islA.weather = 1134; // today = 3 (WEATHER_FOG)
+    }
+
+    // Foreigner secret post by Beta on Alpha's BBS
+    const postSecret = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "foreigner",
+        postType: "secret",
+        name: "BetaOwner",
+        message: "Top Secret Plan",
+        foreignerId: idB,
+        password: "pw-b",
+      }),
+    });
+    expect(postSecret.status).toBe(200);
+
+    // Foreigner ally_secret post by Beta on Alpha's BBS
+    const postAlly = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "foreigner",
+        postType: "ally_secret",
+        name: "BetaOwner",
+        message: "Camp Only Msg",
+        foreignerId: idB,
+        password: "pw-b",
+      }),
+    });
+    expect(postAlly.status).toBe(200);
+
+    // GUEST post & Anon post
+    const postGuest = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "foreigner",
+        postType: "public",
+        name: "Visitor",
+        message: "Hello Guest",
+        password: settings.guestPassword ?? "guest",
+      }),
+    });
+    expect(postGuest.status).toBe(200);
+
+    const postAnon = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "tourist",
+        postType: "anon",
+        name: "",
+        message: "Secretive Anon",
+      }),
+    });
+    expect(postAnon.status).toBe(200);
+
+    // Unauthenticated tourist cannot see secret or ally_secret content
+    const publicView = await app.request(`/api/island/${idA}`);
+    const publicJson = (await publicView.json()) as {
+      island: { bbs: string[]; fogActive?: boolean; militaryPower?: number };
+    };
+    expect(publicJson.island.fogActive).toBe(true);
+    expect(typeof publicJson.island.militaryPower).toBe("number");
+    expect(publicJson.island.bbs.join("\n")).not.toContain("Top Secret Plan");
+    expect(publicJson.island.bbs.join("\n")).not.toContain("Camp Only Msg");
+    expect(publicJson.island.bbs.join("\n")).toContain("Hello Guest");
+
+    // Gamma (different ally) cannot see Beta's secret or ally_secret, and cannot delete Beta's post
+    const delFail = await app.request(`/api/island/${idA}/bbs/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 2, password: "pw-c", foreignerId: idC }),
+    });
+    expect(delFail.status).toBe(403);
+
+    // Beta (author) CAN delete own post (index 2 = ally_secret)
+    const delOwn = await app.request(`/api/island/${idA}/bbs/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 2, password: "pw-b", foreignerId: idB }),
+    });
+    expect(delOwn.status).toBe(200);
+
+    // Profile with CSS sanitization & detailed fields
+    const profRes = await app.request(`/api/profiles/${idA}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pw-a",
+        bio: "Hello",
+        myhomeImage: "/img/land37.gif",
+        customBg: "",
+        customCss:
+          "body { color: navy; } <script>alert(1)</script> @import url(x);",
+        hideProfile: false,
+        age: "28",
+        sex: "other",
+        webTitle: "My Site",
+        webAddress: "https://example.com",
+        bestWebsites: ["https://example.org", "javascript:alert(1)"],
+      }),
+    });
+    expect(profRes.status).toBe(200);
+    const profJson = (await profRes.json()) as {
+      profile: { customCss: string; bestWebsites: string[] };
+    };
+    expect(profJson.profile.customCss).toContain("color: navy");
+    expect(profJson.profile.customCss).not.toContain("<script");
+    expect(profJson.profile.customCss).not.toContain("@import");
+    expect(profJson.profile.bestWebsites).toEqual(["https://example.org"]);
+
+    // Top summary includes seasonMonth, solarWind, disasterHalfLife, campSummary
+    const sumRes = await app.request("/api/islands");
+    const sumJson = (await sumRes.json()) as {
+      seasonMonth: number;
+      solarWind: { active: boolean; nextTurn: number };
+      disasterHalfLife: boolean;
+      campSummary: Array<{ ally: number; islandCount: number }>;
+    };
+    expect(sumJson.seasonMonth).toBeGreaterThanOrEqual(1);
+    expect(sumJson.solarWind).toBeDefined();
+    expect(typeof sumJson.disasterHalfLife).toBe("boolean");
+    expect(sumJson.campSummary.length).toBeGreaterThanOrEqual(2);
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {

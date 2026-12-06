@@ -8,17 +8,23 @@ import {
   deleteExchangeOffer,
   type ResourceKey,
   recordAccessStat,
+  sanitizeCustomCss,
+  sanitizeSafeUrl,
   settleExchangeOffer,
 } from "../core/community";
 import coms from "../core/coms";
 import { getEffectiveUnitTime } from "../core/gameMode";
 import type Hakojima from "../core/Hakojima";
+import { computeIslandMetrics } from "../core/hex";
 import type { Island, lands as LandKind } from "../core/Island";
 import {
+  canViewBbsEntry,
   changeIslandInfo,
   createBattleField,
   createNewIsland,
   deleteIslandBbs,
+  maskBbsForViewer,
+  parseBbsEntry,
   postIslandBbs,
   updateIslandComment,
 } from "../core/islandActions";
@@ -30,6 +36,7 @@ import {
   getIsland,
   getIslandNames,
   getIslandRank,
+  getPublicProfile,
   getSummary,
 } from "../core/queries";
 import settings from "../core/settings";
@@ -42,6 +49,7 @@ const newIslandSchema = z.object({
   name: z.string(),
   password: z.string(),
   password2: z.string(),
+  ownerName: z.string().max(40).optional(),
 });
 
 const islandSettingsSchema = z.object({
@@ -93,18 +101,22 @@ const changeIslandSchema = z.object({
   oldPassword: z.string(),
   password: z.string(),
   password2: z.string(),
+  ownerName: z.string().max(40).optional(),
 });
 
 const postBbsSchema = z.object({
-  mode: z.enum(["tourist", "owner"]),
+  mode: z.enum(["tourist", "owner", "foreigner"]),
+  postType: z.enum(["public", "secret", "ally_secret", "anon"]).optional(),
   name: z.string(),
   message: z.string(),
   password: z.string().optional(),
+  foreignerId: z.number().int().min(1).optional(),
 });
 
 const deleteBbsSchema = z.object({
   index: z.number().int().min(0),
   password: z.string(),
+  foreignerId: z.number().int().min(1).optional(),
 });
 
 const timeSchema = z.object({
@@ -182,10 +194,22 @@ const profileUpdateSchema = z.object({
   customBg: z.string(),
   customCss: z.string(),
   hideProfile: z.boolean(),
+  address: z.string().max(80).optional(),
+  age: z.string().max(16).optional(),
+  sex: z.enum(["male", "female", "other", ""]).optional(),
+  job: z.string().max(80).optional(),
+  email: z.string().max(100).optional(),
+  webTitle: z.string().max(80).optional(),
+  webAddress: z.string().max(200).optional(),
+  photo: z.string().max(200).optional(),
+  bestWebsites: z.array(z.string().max(200)).max(3).optional(),
+  useBgImage: z.boolean().optional(),
 });
 
 const lbbsQuerySchema = z.object({
   masterPassword: z.string().optional(),
+  viewerIslandId: z.number().int().min(1).optional(),
+  password: z.string().optional(),
 });
 
 const lockSchema = z.object({
@@ -243,9 +267,15 @@ function apiErr(errCode: ErrorCode) {
   return { errCode, err: formatError(errCode) };
 }
 
-function toOwnerIsland(island: Island, rank: number) {
+function toOwnerIsland(hako: Hakojima, island: Island, rank: number) {
   const { password: _password, ...safeIsland } = island;
-  return { ...safeIsland, rank };
+  const metrics = computeIslandMetrics(island, hako.spaceMap);
+  return {
+    ...safeIsland,
+    rank,
+    ...metrics,
+    profile: getPublicProfile(hako, island.id),
+  };
 }
 
 // ターン処理判定およびバックアップターン処理
@@ -486,7 +516,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             const logs = hako.logData.getIslandLogs(id, true, minTurn);
             return c.json(
               {
-                island: toOwnerIsland(island, getIslandRank(hako, id)),
+                island: toOwnerIsland(hako, island, getIslandRank(hako, id)),
                 turn: hako.islandTurn,
                 logs,
               },
@@ -623,7 +653,20 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           return c.json({ errCode: res.errCode, err: res.err }, status);
         }
         repo.saveBbs(id, res.bbs);
-        return c.json({ ok: true, bbs: res.bbs }, 200);
+        const isMaster = body.password
+          ? await verifyMasterPassword(body.password)
+          : false;
+        const viewerIsland =
+          body.foreignerId !== undefined
+            ? getIsland(hako, body.foreignerId)
+            : undefined;
+        const visibleBbs = maskBbsForViewer(res.bbs, island, {
+          isOwner: body.mode === "owner",
+          isAdmin: isMaster,
+          viewerIslandId: body.foreignerId,
+          viewerAlly: viewerIsland?.ally,
+        });
+        return c.json({ ok: true, bbs: visibleBbs }, 200);
       })
       .post(
         "/island/:id/bbs/delete",
@@ -643,7 +686,25 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return c.json({ errCode: res.errCode, err: res.err }, 403);
           }
           repo.saveBbs(id, res.bbs);
-          return c.json({ ok: true, bbs: res.bbs }, 200);
+          const isMaster = await verifyMasterPassword(body.password);
+          let isOwner = false;
+          try {
+            await authIsland(hako, id, body.password);
+            isOwner = true;
+          } catch {
+            isOwner = false;
+          }
+          const viewerIsland =
+            body.foreignerId !== undefined
+              ? getIsland(hako, body.foreignerId)
+              : undefined;
+          const visibleBbs = maskBbsForViewer(res.bbs, island, {
+            isOwner,
+            isAdmin: isMaster,
+            viewerIslandId: body.foreignerId,
+            viewerAlly: viewerIsland?.ally,
+          });
+          return c.json({ ok: true, bbs: visibleBbs }, 200);
         },
       )
       // メンテナンスモード（現役・バックアップデータ管理）
@@ -1025,10 +1086,23 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return {
               islandId: isl.id,
               islandName: isl.name,
+              ownerName: isl.ownerName,
               bio: p?.bio ?? "",
-              myhomeImage: p?.myhomeImage ?? "",
-              customBg: p?.customBg ?? "",
-              customCss: p?.customCss ?? "",
+              myhomeImage: sanitizeSafeUrl(p?.myhomeImage ?? ""),
+              customBg: sanitizeSafeUrl(p?.customBg ?? ""),
+              customCss: sanitizeCustomCss(p?.customCss ?? ""),
+              address: p?.address ?? "",
+              age: p?.age ?? "",
+              sex: p?.sex ?? "",
+              job: p?.job ?? "",
+              email: p?.email ?? "",
+              webTitle: p?.webTitle ?? "",
+              webAddress: sanitizeSafeUrl(p?.webAddress ?? ""),
+              photo: sanitizeSafeUrl(p?.photo ?? ""),
+              bestWebsites: (p?.bestWebsites ?? [])
+                .map(sanitizeSafeUrl)
+                .filter(Boolean),
+              useBgImage: p?.useBgImage ?? false,
             };
           })
           .filter((x) => x !== null);
@@ -1050,11 +1124,24 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           hako.community.profiles[id] = {
             islandId: id,
-            bio: body.bio.slice(0, 300),
-            myhomeImage: body.myhomeImage.slice(0, 200),
-            customBg: body.customBg.slice(0, 100),
-            customCss: body.customCss.slice(0, 500),
+            bio: body.bio.slice(0, 500),
+            myhomeImage: sanitizeSafeUrl(body.myhomeImage),
+            customBg: sanitizeSafeUrl(body.customBg),
+            customCss: sanitizeCustomCss(body.customCss),
             hideProfile: body.hideProfile,
+            address: (body.address ?? "").trim().slice(0, 80),
+            age: (body.age ?? "").trim().slice(0, 16),
+            sex: body.sex ?? "",
+            job: (body.job ?? "").trim().slice(0, 80),
+            email: (body.email ?? "").trim().slice(0, 100),
+            webTitle: (body.webTitle ?? "").trim().slice(0, 80),
+            webAddress: sanitizeSafeUrl(body.webAddress ?? ""),
+            photo: sanitizeSafeUrl(body.photo ?? ""),
+            bestWebsites: (body.bestWebsites ?? [])
+              .slice(0, 3)
+              .map(sanitizeSafeUrl)
+              .filter(Boolean),
+            useBgImage: body.useBgImage ?? false,
           };
           repo.saveCommunity(hako);
           return c.json(
@@ -1065,30 +1152,56 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       )
       // 横断BBS (/lbbs)
       .post("/lbbs", zValidator("json", lbbsQuerySchema), async (c) => {
-        const { masterPassword } = c.req.valid("json");
+        const { masterPassword, viewerIslandId, password } =
+          c.req.valid("json");
         const isMaster = masterPassword
           ? await verifyMasterPassword(masterPassword)
           : false;
+        let verifiedViewerId: number | undefined;
+        let viewerAlly: number | undefined;
+        if (viewerIslandId !== undefined && password) {
+          try {
+            await authIsland(hako, viewerIslandId, password);
+            verifiedViewerId = viewerIslandId;
+            viewerAlly = getIsland(hako, viewerIslandId)?.ally;
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+        }
         const recentThreshold = Math.max(1, hako.islandTurn - 30);
         const entries: Array<{
           source: string;
+          sourceIslandId?: number;
           turn: number;
           isRecent: boolean;
           secret: boolean;
+          postType?: "public" | "secret" | "ally_secret" | "anon";
+          speakerName?: string;
+          speakerIslandId?: number;
           raw: string;
         }> = [];
         for (const isl of hako.islands) {
           for (const line of isl.bbs) {
-            if (!line || line === "0>>") continue;
-            const isSecret = line.startsWith("2>");
-            if (isSecret && !isMaster) continue;
-            const turnMatch = line.match(/^[0-9]+>([0-9]+)：/);
-            const postTurn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
+            const parsed = parseBbsEntry(line);
+            if (!parsed) continue;
+            const visible = canViewBbsEntry(parsed, isl.ally, {
+              isOwner: verifiedViewerId === isl.id,
+              isAdmin: isMaster,
+              viewerIslandId: verifiedViewerId,
+              viewerAlly,
+            });
+            if (!visible) continue;
+            const isSecret =
+              parsed.postType === "secret" || parsed.postType === "ally_secret";
             entries.push({
               source: isl.name,
-              turn: postTurn,
-              isRecent: postTurn >= recentThreshold,
+              sourceIslandId: isl.id,
+              turn: parsed.turn,
+              isRecent: parsed.turn >= recentThreshold,
               secret: isSecret,
+              postType: parsed.postType,
+              speakerName: parsed.speakerName,
+              speakerIslandId: parsed.speakerIslandId,
               raw: line,
             });
           }

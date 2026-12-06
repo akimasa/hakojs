@@ -481,12 +481,119 @@ export interface CamouflageOptions {
 }
 
 // 観光者向け地形偽装
+export interface IslandMetrics {
+  militaryPower: number;
+  shipCount: number;
+  spacePop: number;
+  forestRate: number;
+  seaRate: number;
+}
+
+export function computeIslandMetrics(
+  island: Island.Island,
+  spaceMap?: Island.SubmapState,
+): IslandMetrics {
+  const size = settings.islandSize;
+  const totalCells = Math.max(1, size * size);
+  let militaryPower = 0;
+  let shipCount = 0;
+  let forestCells = 0;
+  let seaCells = 0;
+
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      if (cell.kind === Island.lands.Base) {
+        militaryPower += 20 + cell.value;
+      } else if (cell.kind === Island.lands.Sbase) {
+        militaryPower += 40 + cell.value;
+      } else if (cell.kind === Island.lands.Defence) {
+        militaryPower += 15 + cell.value * 5;
+      } else if (cell.kind >= 101 && cell.kind <= 116) {
+        shipCount++;
+        militaryPower += 25;
+      }
+      if (cell.kind === Island.lands.Forest) {
+        forestCells++;
+      }
+      if (isSeaKind(cell.kind, true)) {
+        seaCells++;
+      }
+    }
+  }
+  militaryPower += Math.floor(island.weapon / 5);
+
+  let spacePop = 0;
+  if (spaceMap) {
+    for (let x = 0; x < spaceMap.size; x++) {
+      for (let y = 0; y < spaceMap.size; y++) {
+        const sc = spaceMap.grid[x]?.[y];
+        if (
+          sc &&
+          sc.kind === Island.lands.SpaceCity &&
+          sc.nation === island.id
+        ) {
+          spacePop += sc.value;
+        }
+      }
+    }
+  }
+
+  const landCells = Math.max(1, totalCells - seaCells);
+  return {
+    militaryPower,
+    shipCount,
+    spacePop,
+    forestRate: Math.round((forestCells / landCells) * 1000) / 10,
+    seaRate: Math.round((seaCells / totalCells) * 1000) / 10,
+  };
+}
+
 export function camouflageLands(
   rawLands: Island.Land[][],
   options?: CamouflageOptions,
 ): Island.Land[][] {
   const viewerIslandId = options?.viewerIslandId ?? 0;
   const fog = Boolean(options?.fog);
+  const localFog: boolean[][] = Array.from(
+    { length: settings.islandSize },
+    () => Array.from({ length: settings.islandSize }, () => false),
+  );
+  if (isQhakoRuleset()) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const raw = rawLands[x]?.[y];
+        if (!raw) continue;
+        let range = 0;
+        let start = 0;
+        if (
+          raw.kind === Island.lands.Monster ||
+          raw.kind === Island.lands.Haribote
+        ) {
+          const mKind = monsterSpec(raw.value).kind;
+          if (settings.monsterSpecial[mKind] === 8) {
+            range = HEX_RANGE_1;
+            start = 1;
+          }
+        } else if (raw.kind === Island.lands.Defence) {
+          if (raw.value === 5) {
+            range = HEX_RANGE_1;
+            start = 0;
+          } else if (raw.value === 6) {
+            range = HEX_RANGE_2;
+            start = 0;
+          }
+        }
+        for (let i = start; i < range; i++) {
+          const { sx, sy } = stepHex(x, y, i);
+          if (inBounds(sx, sy)) {
+            localFog[sx][sy] = true;
+          }
+        }
+      }
+    }
+  }
   const camouflagedLands: Island.Land[][] = [[]];
   for (let x = 0; x < settings.islandSize; x++) {
     camouflagedLands[x] = [];
@@ -534,14 +641,15 @@ export function camouflageLands(
         }
       }
       if (
-        fog &&
+        (fog || localFog[x][y]) &&
         !isSeaKind(cell.kind) &&
         cell.kind !== Island.lands.Monster &&
         cell.kind !== Island.lands.KInora
       ) {
-        // 濃霧時は地上施設を平地に偽装（怪獣・究想いのら・海のみ視認可）
+        // 濃霧時は地上施設を平地に偽装し fog フラグを付与（怪獣・究想いのら・海のみ視認可）
         cell.kind = Island.lands.Plains;
         cell.value = 0;
+        cell.fog = true;
       }
 
       camouflagedLands[x][y] = cell;

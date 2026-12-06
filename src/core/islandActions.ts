@@ -13,6 +13,7 @@ export interface NewIslandArg {
   name: string;
   password: string;
   password2: string;
+  ownerName?: string;
 }
 
 export interface ChangeIslandArg {
@@ -21,18 +22,166 @@ export interface ChangeIslandArg {
   oldPassword: string;
   password: string;
   password2: string;
+  ownerName?: string;
 }
 
+export type BbsPostType = "public" | "secret" | "ally_secret" | "anon";
+
 export interface PostBbsArg {
-  mode: "tourist" | "owner";
+  mode: "tourist" | "owner" | "foreigner";
+  postType?: BbsPostType;
   name: string;
   message: string;
   password?: string;
+  foreignerId?: number;
 }
 
 export interface DeleteBbsArg {
   index: number;
   password: string;
+  foreignerId?: number;
+}
+
+export interface ParsedBbsEntry {
+  raw: string;
+  postType: BbsPostType;
+  isOwner: boolean;
+  speakerName: string;
+  speakerIslandId: number;
+  turn: number;
+  author: string;
+  message: string;
+  masked: boolean;
+}
+
+export interface BbsViewerContext {
+  isOwner?: boolean;
+  isAdmin?: boolean;
+  viewerIslandId?: number;
+  viewerAlly?: number;
+}
+
+const SECRET_CODE_TO_TYPE: Record<number, BbsPostType> = {
+  0: "public",
+  1: "secret",
+  2: "ally_secret",
+  3: "anon",
+};
+
+const TYPE_TO_SECRET_CODE: Record<BbsPostType, number> = {
+  public: 0,
+  secret: 1,
+  ally_secret: 2,
+  anon: 3,
+};
+
+export function parseBbsEntry(raw: string): ParsedBbsEntry | null {
+  if (!raw || raw === "0>>") return null;
+
+  // 新形式: secretCode<speaker<ownerFlag>turn：author>message
+  const qMatch = raw.match(/^([0-9]+)<([^<]*)<([0-9]+)>([^>]*)>(.*)$/s);
+  if (qMatch) {
+    const secretCode = Number.parseInt(qMatch[1], 10);
+    const speakerRaw = qMatch[2];
+    const ownerFlag = Number.parseInt(qMatch[3], 10);
+    const header = qMatch[4];
+    const message = qMatch[5];
+    if (!header && !message) return null;
+
+    let speakerName = speakerRaw;
+    let speakerIslandId = 0;
+    const commaIdx = speakerRaw.lastIndexOf(",");
+    if (commaIdx > 0) {
+      const maybeId = Number.parseInt(speakerRaw.slice(commaIdx + 1), 10);
+      if (!Number.isNaN(maybeId) && maybeId > 0) {
+        speakerName = speakerRaw.slice(0, commaIdx);
+        speakerIslandId = maybeId;
+      }
+    }
+
+    const turnMatch = header.match(/^([0-9]+)：(.*)$/s);
+    const turn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
+    const author = turnMatch ? turnMatch[2] : header;
+    const postType = SECRET_CODE_TO_TYPE[secretCode] ?? "public";
+    const masked = header === "-" && message === "- 極秘 -";
+    return {
+      raw,
+      postType,
+      isOwner: ownerFlag === 1,
+      speakerName,
+      speakerIslandId,
+      turn,
+      author,
+      message,
+      masked,
+    };
+  }
+
+  // 旧形式: prefix>turn：author>message
+  const cMatch = raw.match(/^([0-9]+)>([^>]*)>(.*)$/s);
+  if (!cMatch) return null;
+  const prefix = Number.parseInt(cMatch[1], 10);
+  const header = cMatch[2];
+  const message = cMatch[3];
+  if (!header && !message) return null;
+  const turnMatch = header.match(/^([0-9]+)：(.*)$/s);
+  const turn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
+  const author = turnMatch ? turnMatch[2] : header;
+  return {
+    raw,
+    postType: prefix === 2 ? "secret" : "public",
+    isOwner: prefix === 1,
+    speakerName: "",
+    speakerIslandId: 0,
+    turn,
+    author,
+    message,
+    masked: false,
+  };
+}
+
+export function canViewBbsEntry(
+  entry: ParsedBbsEntry,
+  targetAlly: number,
+  viewer?: BbsViewerContext,
+): boolean {
+  if (entry.postType === "public" || entry.postType === "anon") {
+    return true;
+  }
+  if (viewer?.isOwner || viewer?.isAdmin) {
+    return true;
+  }
+  if (
+    viewer?.viewerIslandId &&
+    entry.speakerIslandId > 0 &&
+    viewer.viewerIslandId === entry.speakerIslandId
+  ) {
+    return true;
+  }
+  if (
+    entry.postType === "ally_secret" &&
+    targetAlly > 0 &&
+    viewer?.viewerAlly === targetAlly
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function maskBbsForViewer(
+  bbs: string[],
+  targetIsland: Island.Island,
+  viewer?: BbsViewerContext,
+): string[] {
+  return bbs.map((line) => {
+    const parsed = parseBbsEntry(line);
+    if (!parsed) return line;
+    if (canViewBbsEntry(parsed, targetIsland.ally, viewer)) {
+      return line;
+    }
+    const code = TYPE_TO_SECRET_CODE[parsed.postType];
+    return `${code}<<0>->- 極秘 -`;
+  });
 }
 
 export type CreateIslandResult =
@@ -135,6 +284,9 @@ export async function createNewIsland(
   const island = new Island.Island();
   island.lands = makeNewLand(random);
   island.name = arg.name;
+  if (arg.ownerName !== undefined) {
+    island.ownerName = arg.ownerName.trim().slice(0, 40);
+  }
   island.id = allocatedId;
   island.score = 0;
   island.prize = "0,0,";
@@ -295,6 +447,12 @@ export async function changeIslandInfo(
     changed = true;
   }
 
+  // オーナー名変更の場合
+  if (arg.ownerName !== undefined && arg.ownerName.trim() !== "") {
+    island.ownerName = arg.ownerName.trim().slice(0, 40);
+    changed = true;
+  }
+
   // password変更の場合
   if (arg.password !== "") {
     // パスワードを変更
@@ -320,25 +478,93 @@ export async function postIslandBbs(
   if (!island) {
     return actionErr("ISLAND_NOT_FOUND");
   }
+  const postType: BbsPostType = arg.postType ?? "public";
+  const rawName = postType === "anon" && !arg.name.trim() ? "匿名" : arg.name;
   // 名前かメッセージがない場合
-  if (!arg.name.trim() || !arg.message.trim()) {
+  if (!rawName.trim() || !arg.message.trim()) {
     return actionErr("BBS_EMPTY");
   }
-  // 観光者モードじゃない時はパスワードチェック
+
+  let ownerFlag = 0;
+  let speaker = "";
+  const inputPass = arg.password ?? "";
+  const isMaster =
+    inputPass !== "" && (await lib.verifyMasterPassword(inputPass));
+  const isGuest =
+    inputPass !== "" &&
+    Boolean(settings.guestPassword) &&
+    inputPass === settings.guestPassword;
+
   if (arg.mode === "owner") {
-    try {
-      await authIsland(hako, id, arg.password ?? "");
-    } catch {
+    if (isMaster) {
+      ownerFlag = 1;
+      speaker = "管理人";
+    } else {
+      try {
+        await authIsland(hako, id, inputPass);
+        ownerFlag = 1;
+      } catch {
+        return actionErr("PASSWORD_INVALID");
+      }
+    }
+  } else if (arg.mode === "foreigner") {
+    if (postType === "anon") {
+      speaker = "匿名";
+    } else if (isMaster) {
+      speaker = "管理人";
+    } else if (isGuest) {
+      speaker = "GUEST";
+    } else if (arg.foreignerId !== undefined && arg.foreignerId > 0) {
+      const fIsland = getIsland(hako, arg.foreignerId);
+      if (!fIsland) {
+        return actionErr("ISLAND_NOT_FOUND");
+      }
+      try {
+        await authIsland(hako, arg.foreignerId, inputPass);
+      } catch {
+        return actionErr("PASSWORD_INVALID");
+      }
+      const safeForeignName = fIsland.name.replace(/[<>]/g, "");
+      speaker = `${safeForeignName},${fIsland.id}`;
+    } else {
       return actionErr("PASSWORD_INVALID");
+    }
+  } else {
+    // tourist モードでも管理人/GUEST/他島認証/匿名をサポート
+    if (postType === "anon") {
+      speaker = "匿名";
+    } else if (isMaster) {
+      speaker = "管理人";
+    } else if (isGuest) {
+      speaker = "GUEST";
+    } else if (
+      arg.foreignerId !== undefined &&
+      arg.foreignerId > 0 &&
+      inputPass
+    ) {
+      const fIsland = getIsland(hako, arg.foreignerId);
+      if (!fIsland) {
+        return actionErr("ISLAND_NOT_FOUND");
+      }
+      try {
+        await authIsland(hako, arg.foreignerId, inputPass);
+      } catch {
+        return actionErr("PASSWORD_INVALID");
+      }
+      const safeForeignName = fIsland.name.replace(/[<>]/g, "");
+      speaker = `${safeForeignName},${fIsland.id}`;
     }
   }
 
-  // 記帳モード：メッセージを一つ後ろにずらして書き込み
-  const prefix = arg.mode === "owner" ? "1" : "0";
-  const safeName = arg.name.replace(/>/g, "＞");
-  island.bbs.unshift(
-    `${prefix}>${hako.islandTurn}：${safeName}>${arg.message}`,
-  );
+  const secretCode = TYPE_TO_SECRET_CODE[postType];
+  const safeName = rawName.replace(/[<>]/g, "＞");
+  const safeSpeaker = speaker.replace(/[<>]/g, "");
+  const entry =
+    secretCode === 0 && safeSpeaker === ""
+      ? `${ownerFlag}>${hako.islandTurn}：${safeName}>${arg.message}`
+      : `${secretCode}<${safeSpeaker}<${ownerFlag}>${hako.islandTurn}：${safeName}>${arg.message}`;
+
+  island.bbs.unshift(entry);
   while (island.bbs.length < settings.lbbsMax) {
     island.bbs.push("0>>");
   }
@@ -346,7 +572,7 @@ export async function postIslandBbs(
   return { ok: true, bbs: island.bbs };
 }
 
-// ローカル掲示板の削除
+// ローカル掲示板の削除（島主・管理人・他島オーナー本人削除に対応）
 export async function deleteIslandBbs(
   hako: Hakojima,
   id: number,
@@ -356,10 +582,31 @@ export async function deleteIslandBbs(
   if (!island) {
     return actionErr("ISLAND_NOT_FOUND");
   }
-  // パスワードチェック
-  try {
-    await authIsland(hako, id, arg.password);
-  } catch {
+
+  let authorized = false;
+  if (await lib.verifyMasterPassword(arg.password)) {
+    authorized = true;
+  } else {
+    try {
+      await authIsland(hako, id, arg.password);
+      authorized = true;
+    } catch {
+      if (arg.foreignerId !== undefined && arg.foreignerId > 0) {
+        try {
+          await authIsland(hako, arg.foreignerId, arg.password);
+          const targetLine = island.bbs[arg.index];
+          const parsed = targetLine ? parseBbsEntry(targetLine) : null;
+          if (parsed && parsed.speakerIslandId === arg.foreignerId) {
+            authorized = true;
+          }
+        } catch {
+          authorized = false;
+        }
+      }
+    }
+  }
+
+  if (!authorized) {
     return actionErr("PASSWORD_INVALID");
   }
 

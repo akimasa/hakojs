@@ -4,13 +4,15 @@ import {
   type HistoryEvent,
   type PublicMoney,
 } from "../i18n";
+import { sanitizeCustomCss, sanitizeSafeUrl } from "./community";
 import { getEffectiveUnitTime, isGameEnded } from "./gameMode";
 import type Hakojima from "./Hakojima";
-import { camouflageLands } from "./hex";
+import { camouflageLands, computeIslandMetrics } from "./hex";
 import * as Island from "./Island";
+import { maskBbsForViewer } from "./islandActions";
 import * as lib from "./lib";
 import settings, { isQhakoRuleset } from "./settings";
-import { parseWeather, WEATHER_FOG } from "./weather";
+import { getSeasonMonth, parseWeather, WEATHER_FOG } from "./weather";
 
 export function getIsland(
   hako: Hakojima,
@@ -52,10 +54,34 @@ export function formatPublicMoney(
   return getLocale(localeCode).format.publicMoney(toPublicMoney(money));
 }
 
+export function getPublicProfile(hako: Hakojima, islandId: number) {
+  const p = hako.community.profiles[islandId];
+  if (!p) return null;
+  return {
+    bio: p.bio,
+    myhomeImage: sanitizeSafeUrl(p.myhomeImage),
+    customBg: sanitizeSafeUrl(p.customBg),
+    customCss: sanitizeCustomCss(p.customCss),
+    useBgImage: p.useBgImage ?? false,
+    hideProfile: p.hideProfile,
+  };
+}
+
+export function getSolarWindForecast(turn: number): {
+  active: boolean;
+  nextTurn: number;
+} {
+  const cycle = 40;
+  const pos = turn % cycle;
+  const active = turn > 0 && pos >= 38;
+  const nextTurn = active ? turn : turn + (38 - pos);
+  return { active, nextTurn };
+}
+
 export function getCamouflagedIsland(
   hako: Hakojima,
   id: number,
-  options?: { viewerIslandId?: number },
+  options?: { viewerIslandId?: number; isAdmin?: boolean },
 ): Island.CamouflagedIsland | undefined {
   const idx = hako.islands.findIndex((ele) => ele.id === id);
   if (idx < 0) {
@@ -64,6 +90,24 @@ export function getCamouflagedIsland(
   const island = hako.islands[idx];
   const fog =
     isQhakoRuleset() && parseWeather(island.weather).today === WEATHER_FOG;
+  const viewerIsland =
+    options?.viewerIslandId !== undefined
+      ? getIsland(hako, options.viewerIslandId)
+      : undefined;
+  const maskedBbs = maskBbsForViewer(island.bbs, island, {
+    isOwner: options?.viewerIslandId === island.id,
+    isAdmin: options?.isAdmin,
+    viewerIslandId: options?.viewerIslandId,
+    viewerAlly: viewerIsland?.ally,
+  });
+  const metrics = computeIslandMetrics(island, hako.spaceMap);
+  const camouflagedLands = camouflageLands(island.lands, {
+    viewerIslandId: options?.viewerIslandId,
+    fog,
+  });
+  const hasFogTile = camouflagedLands.some((col) =>
+    col.some((cell) => cell.fog),
+  );
   return {
     rank: idx + 1,
     name: island.name,
@@ -79,11 +123,18 @@ export function getCamouflagedIsland(
     factory: island.factory,
     mountain: island.mountain,
     score: island.score,
-    lands: camouflageLands(island.lands, {
-      viewerIslandId: options?.viewerIslandId,
-      fog,
-    }),
-    bbs: island.bbs,
+    lands: camouflagedLands,
+    bbs: maskedBbs,
+    ownerName: island.ownerName,
+    ally: island.ally,
+    evil: island.evil,
+    fogActive: fog || hasFogTile,
+    militaryPower: metrics.militaryPower,
+    shipCount: metrics.shipCount,
+    spacePop: metrics.spacePop,
+    forestRate: metrics.forestRate,
+    seaRate: metrics.seaRate,
+    profile: getPublicProfile(hako, island.id),
     ore: island.ore,
     oil: island.oil,
     weapon: island.weapon,
@@ -147,6 +198,7 @@ export function getIslandsCamouflagedSummary(
       : undefined;
     const opponent =
       opponentId !== undefined ? getIsland(hako, opponentId) : undefined;
+    const metrics = computeIslandMetrics(island, hako.spaceMap);
 
     return {
       rank: idx + 1,
@@ -191,20 +243,69 @@ export function getIslandsCamouflagedSummary(
       monsterCount,
       warExp,
       tournamentOpponentName: opponent?.name ?? "",
+      militaryPower: metrics.militaryPower,
+      shipCount: metrics.shipCount,
+      spacePop: metrics.spacePop,
+      forestRate: metrics.forestRate,
+      seaRate: metrics.seaRate,
     };
   });
 }
 
 export function getSummary(hako: Hakojima) {
+  const islands = getIslandsCamouflagedSummary(hako);
+  const totalWorldPop = Math.max(
+    1,
+    islands.reduce((acc, item) => acc + item.pop, 0),
+  );
+  const campMap = new Map<
+    number,
+    {
+      ally: number;
+      islandCount: number;
+      totalPop: number;
+      totalArea: number;
+      totalMoney: number;
+      totalMilitary: number;
+    }
+  >();
+  for (const isl of hako.islands) {
+    const metrics = computeIslandMetrics(isl, hako.spaceMap);
+    const cur = campMap.get(isl.ally) ?? {
+      ally: isl.ally,
+      islandCount: 0,
+      totalPop: 0,
+      totalArea: 0,
+      totalMoney: 0,
+      totalMilitary: 0,
+    };
+    cur.islandCount++;
+    cur.totalPop += isl.pop;
+    cur.totalArea += isl.area;
+    cur.totalMoney += isl.money;
+    cur.totalMilitary += metrics.militaryPower;
+    campMap.set(isl.ally, cur);
+  }
+  const campSummary = [...campMap.values()]
+    .map((c) => ({
+      ...c,
+      sharePercent: Math.round((c.totalPop / totalWorldPop) * 1000) / 10,
+    }))
+    .sort((a, b) => b.totalPop - a.totalPop);
+
   return {
     nextId: hako.nextId,
     islandLastTime: hako.islandLastTime,
     islandTurn: hako.islandTurn,
+    seasonMonth: getSeasonMonth(hako.islandTurn),
+    solarWind: getSolarWindForecast(hako.islandTurn),
+    disasterHalfLife: Math.floor(hako.islandTurn / 100) % 2 === 0,
+    campSummary,
     effectiveUnitTime: getEffectiveUnitTime(),
     gameEnded: isGameEnded(hako),
     gameWinnerName: hako.community.gameWinnerName,
     tournament: hako.community.tournament,
-    islands: getIslandsCamouflagedSummary(hako),
+    islands,
     settings: {
       ruleset: settings.ruleset,
       gameMode: settings.gameMode,
@@ -236,6 +337,7 @@ export function getSummary(hako: Hakojima) {
       islandSize: settings.islandSize,
       commandMax: settings.commandMax,
       debug: settings.debug,
+      disableBuyCommand: Boolean(settings.disableBuyCommand),
     },
   };
 }

@@ -33,6 +33,42 @@ export interface OwnerProfile {
   customBg: string;
   customCss: string;
   hideProfile: boolean;
+  address?: string;
+  age?: string;
+  sex?: "male" | "female" | "other" | "";
+  job?: string;
+  email?: string;
+  webTitle?: string;
+  webAddress?: string;
+  photo?: string;
+  bestWebsites?: string[];
+  useBgImage?: boolean;
+}
+
+export function sanitizeSafeUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (
+    trimmed.startsWith("/img/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  ) {
+    return trimmed.replace(/[<>"'\s]/g, "").slice(0, 200);
+  }
+  return "";
+}
+
+export function sanitizeCustomCss(raw: string): string {
+  const trimmed = raw.trim().slice(0, 2000);
+  if (!trimmed) return "";
+  return trimmed
+    .replace(/<\/?style[^>]*>/gi, "")
+    .replace(/<\/?script[^>]*>/gi, "")
+    .replace(/@import\b[^;]*;?/gi, "")
+    .replace(/expression\s*\([^)]*\)/gi, "")
+    .replace(/javascript\s*:/gi, "")
+    .replace(/behavior\s*:[^;]*;?/gi, "")
+    .replace(/-moz-binding\s*:[^;]*;?/gi, "");
 }
 
 export interface RankingStats {
