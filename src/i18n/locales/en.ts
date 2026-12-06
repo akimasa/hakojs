@@ -907,6 +907,7 @@ export const en = {
       noIslandsOption: "No islands registered",
       loginPasswordPrompt: "Enter your password",
       loginSubmit: "Manage Island",
+      loginSubmitNewWindow: "Manage in New Tab",
       islandsHeading: "Islands Status",
       islandsHintBefore: "Click an island name to ",
       islandsHintBold: "visit",
@@ -949,6 +950,8 @@ export const en = {
     islandPage: {
       notFound: "Island not found.",
       loadFailed: "Failed to load island data.",
+      jumpToIslandLabel: "Jump to island: ",
+      jumpToIslandButton: "Visit",
       welcomeTitle: (formatted) => ["Welcome to ", pName(formatted), "!!"],
       recentLogsTitle: (formatted) => ["Recent Events on ", pName(formatted)],
       categoryAll: "All",

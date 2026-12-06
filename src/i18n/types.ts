@@ -700,6 +700,7 @@ export interface LocaleBundle {
       noIslandsOption: string;
       loginPasswordPrompt: string;
       loginSubmit: string;
+      loginSubmitNewWindow: string;
       islandsHeading: string;
       islandsHintBefore: string;
       islandsHintBold: string;
@@ -741,6 +742,8 @@ export interface LocaleBundle {
     islandPage: {
       notFound: string;
       loadFailed: string;
+      jumpToIslandLabel: string;
+      jumpToIslandButton: string;
       welcomeTitle: (formattedIslandName: string) => LogPart[];
       recentLogsTitle: (formattedIslandName: string) => LogPart[];
       categoryAll: string;

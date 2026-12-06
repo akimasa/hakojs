@@ -891,6 +891,7 @@ export const ja = {
       noIslandsOption: "登録されている島がありません",
       loginPasswordPrompt: "パスワードをどうぞ！！",
       loginSubmit: "開発しに行く",
+      loginSubmitNewWindow: "新しい画面で開発",
       islandsHeading: "諸島の状況",
       islandsHintBefore: "島の名前をクリックすると、",
       islandsHintBold: "観光",
@@ -934,6 +935,8 @@ export const ja = {
     islandPage: {
       notFound: "島が見つかりませんでした。",
       loadFailed: "島のデータの読み込みに失敗しました。",
+      jumpToIslandLabel: "他島へジャンプ：",
+      jumpToIslandButton: "観光",
       welcomeTitle: (formatted) => [
         pName(`「${formatted}」`),
         "へようこそ！！",
