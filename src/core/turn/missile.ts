@@ -3,9 +3,12 @@ import coms from "../coms";
 import { getWeaponCostMultiplier } from "../gameMode";
 import {
   addBaseExp,
+  bigMonsterSpec,
   countAround,
+  encodeBigMonsterValue,
   expToLevel,
   inBounds,
+  isSeaKind,
   monsterSpec,
   stepHex,
 } from "../hex";
@@ -375,6 +378,25 @@ export function executeMissileCommand(
               mSpec.kind,
             );
             island.prize = formatPrize(parsed);
+
+            // ジバクレイ(15) / タイムボカン(17) 討伐時の道連れ自爆
+            if (isQhakoRuleset() && (mSpec.kind === 15 || mSpec.kind === 17)) {
+              for (let d = 1; d <= 6; d++) {
+                const adj = stepHex(tx, ty, d);
+                if (!inBounds(adj.sx, adj.sy)) continue;
+                const adjCell = tLand[adj.sx][adj.sy];
+                if (
+                  !isSeaKind(adjCell.kind) &&
+                  adjCell.kind !== Island.lands.Mountain &&
+                  adjCell.kind !== Island.lands.Hugecity
+                ) {
+                  tLand[adj.sx][adj.sy] = {
+                    kind: Island.lands.Waste,
+                    value: 0,
+                  };
+                }
+              }
+            }
           } else {
             // 怪獣生きてる
             logMissileResult({
@@ -388,6 +410,38 @@ export function executeMissileCommand(
             });
             // HPが1減る
             tLand[tx][ty].value--;
+            // 反撃能力 (special === 8): 50%で発射基地を反撃破壊
+            if (isQhakoRuleset() && special === 8 && ctx.random(2) === 0) {
+              island.lands[bx][by] = { kind: Island.lands.Waste, value: 0 };
+            }
+            continue;
+          }
+        } else if (isQhakoRuleset() && tL === Island.lands.KInora) {
+          // 究想いのら
+          const bSpec = bigMonsterSpec(tLv);
+          if (bSpec.hp <= 1) {
+            addBaseExp(island, bx, by, 100);
+            tIsland.money = Math.min(settings.maxMoney, tIsland.money + 10000);
+            const parsed = parsePrize(island.prize);
+            parsed.flags |= 2048; // bit11: 究想いのら賞
+            island.prize = formatPrize(parsed);
+            logMissileResult({
+              v: 1,
+              kind: "missile.hit",
+              target: tIsland.name,
+              point,
+              targetPoint,
+              comId: kind,
+              landKind: tL,
+              landValue: tLv,
+            });
+          } else {
+            tLand[tx][ty].value = encodeBigMonsterValue(
+              bSpec.limit,
+              bSpec.hp - 1,
+              bSpec.landKind,
+              bSpec.pos,
+            );
             continue;
           }
         } else {

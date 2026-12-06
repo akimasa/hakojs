@@ -1820,3 +1820,59 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     expect(tHako.community.tournament.pairs).toHaveLength(1);
   });
 });
+
+describe("qhako monster specials & KInora parity", () => {
+  it("applies monster special 9 regen, Kanegon/Teruteru behaviors, and KInora bit11 prize", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, "MonsterTest", "pass");
+      const island = mustGetIsland(hako, id);
+      island.turnsu = 100; // bypass UN protection
+      island.money = 1000;
+      island.weather = 4445;
+      // 回復いのら (kind=30, special=9, BHP=5, DHP=0 -> start HP=2)
+      island.lands[2][2] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(30, 2),
+      };
+      // カネゴン (kind=23)
+      island.lands[4][4] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(23, 2),
+      };
+      // てるてるいのら (kind=28)
+      island.lands[6][6] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(28, 2),
+      };
+      // 究想いのら (HP=1) + ミサイル基地
+      island.lands[8][8] = {
+        kind: LandKind.KInora,
+        value: encodeBigMonsterValue(5, 1, LandKind.Plains, 0),
+      };
+      island.lands[8][9] = { kind: LandKind.Town, value: 50 };
+      island.lands[1][1] = { kind: LandKind.Base, value: 0 };
+      island.commands[0] = {
+        kind: coms.coms.missilePP.id,
+        target: island.id,
+        x: 8,
+        y: 8,
+        arg: 1,
+      };
+
+      turnMain(hako, { random: (n) => (n === 7 ? 0 : Math.min(n - 1, 500)) });
+
+      // 回復いのら HP が 2 -> 3 に回復していること
+      expect(monsterSpec(island.lands[2][2].value).hp).toBe(3);
+      // カネゴンが資金を奪い、てるてるいのらが天候を改善していること
+      expect(island.money).toBeGreaterThan(0);
+      expect(Math.floor((island.weather % 100) / 10)).toBeLessThan(4);
+      // 究想いのら討伐で bit11 (2048) 賞フラグが立つこと
+      expect((parsePrize(island.prize).flags & 2048) !== 0).toBe(true);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});
