@@ -743,6 +743,45 @@ export interface LocaleBundle {
       loadFailed: string;
       welcomeTitle: (formattedIslandName: string) => LogPart[];
       recentLogsTitle: (formattedIslandName: string) => LogPart[];
+      categoryAll: string;
+      categoryDevelop: string;
+      categoryBuild: string;
+      categoryAttack: string;
+      categoryManage: string;
+      categoryAuto: string;
+      hidePopupLabel: string;
+      closeMenu: string;
+      allWasteShort: string;
+      popupDevelopTitle: string;
+      popupBuildTitle: string;
+      popupAttackTitle: string;
+      moveCommandField: string;
+      moveUpLabel: string;
+      moveDownLabel: string;
+      dragHint: string;
+      dragDropDeleteHint: string;
+      dblClickQtyHint: string;
+      quantityPopupTitle: string;
+      showTargetMap: string;
+      selectOwnIsland: string;
+      selectPrevTarget: string;
+      targetMapTitle: (islandName: string) => string;
+      targetMapHint: string;
+      targetMapClose: string;
+      targetMapLoading: string;
+      targetMapAdded: (
+        slot: number,
+        cmdName: string,
+        x: number,
+        y: number,
+      ) => string;
+      autoCommandLabel: string;
+      autoExecuteButton: string;
+      mapStatusPlaceholder: string;
+      submitReminder: string;
+      unsavedLeaveWarning: string;
+      shortcutHeading: string;
+      shortcutLines: string[];
     };
     newIslandPage: {
       discovered: string;
@@ -790,6 +829,45 @@ export interface LocaleBundle {
       commentSubmit: string;
       commentSubmitting: string;
       recentLogsTitle: (formattedIslandName: string) => LogPart[];
+      categoryAll: string;
+      categoryDevelop: string;
+      categoryBuild: string;
+      categoryAttack: string;
+      categoryManage: string;
+      categoryAuto: string;
+      hidePopupLabel: string;
+      closeMenu: string;
+      allWasteShort: string;
+      popupDevelopTitle: string;
+      popupBuildTitle: string;
+      popupAttackTitle: string;
+      moveCommandField: string;
+      moveUpLabel: string;
+      moveDownLabel: string;
+      dragHint: string;
+      dragDropDeleteHint: string;
+      dblClickQtyHint: string;
+      quantityPopupTitle: string;
+      showTargetMap: string;
+      selectOwnIsland: string;
+      selectPrevTarget: string;
+      targetMapTitle: (islandName: string) => string;
+      targetMapHint: string;
+      targetMapClose: string;
+      targetMapLoading: string;
+      targetMapAdded: (
+        slot: number,
+        cmdName: string,
+        x: number,
+        y: number,
+      ) => string;
+      autoCommandLabel: string;
+      autoExecuteButton: string;
+      mapStatusPlaceholder: string;
+      submitReminder: string;
+      unsavedLeaveWarning: string;
+      shortcutHeading: string;
+      shortcutLines: string[];
     };
     maintenancePage: {
       title: string;
