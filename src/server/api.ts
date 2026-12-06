@@ -11,6 +11,7 @@ import {
   settleExchangeOffer,
 } from "../core/community";
 import coms from "../core/coms";
+import { getEffectiveUnitTime } from "../core/gameMode";
 import type Hakojima from "../core/Hakojima";
 import type { Island, lands as LandKind } from "../core/Island";
 import {
@@ -41,6 +42,13 @@ const newIslandSchema = z.object({
   name: z.string(),
   password: z.string(),
   password2: z.string(),
+});
+
+const islandSettingsSchema = z.object({
+  password: z.string(),
+  orderFlags: z.number().int().min(0).max(511).optional(),
+  ownerName: z.string().max(40).optional(),
+  commentLabels: z.array(z.string().max(24)).max(5).optional(),
 });
 
 const passwordSchema = z.object({
@@ -1247,6 +1255,92 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
         return c.json(hako.community.accessStats, 200);
+      })
+      .post(
+        "/island/:id/settings",
+        zValidator("json", islandSettingsSchema),
+        async (c) => {
+          const id = Number.parseInt(c.req.param("id"), 10);
+          if (Number.isNaN(id)) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          const island = getIsland(hako, id);
+          if (!island) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          const body = c.req.valid("json");
+          try {
+            await authIsland(hako, id, body.password);
+          } catch {
+            return c.json(apiErr("PASSWORD_INVALID"), 401);
+          }
+          if (body.orderFlags !== undefined) {
+            island.orderFlags = body.orderFlags;
+          }
+          if (body.ownerName !== undefined) {
+            island.ownerName = body.ownerName;
+          }
+          if (body.commentLabels !== undefined) {
+            island.commentLabels = body.commentLabels.filter(
+              (s) => s.trim().length > 0,
+            );
+          }
+          repo.saveIslandAndHistory(hako, island);
+          return c.json(
+            {
+              ok: true,
+              orderFlags: island.orderFlags,
+              ownerName: island.ownerName,
+              commentLabels: island.commentLabels,
+            },
+            200,
+          );
+        },
+      )
+      .get("/rules", (c) => {
+        return c.json(
+          {
+            ruleset: settings.ruleset,
+            gameMode: settings.gameMode,
+            unitTime: settings.unitTime,
+            effectiveUnitTime: getEffectiveUnitTime(),
+            flexTime: settings.flexTime,
+            lastTurn: settings.lastTurn,
+            repeatTurn: settings.repeatTurn,
+            maxIsland: settings.maxIsland,
+            islandSize: settings.islandSize,
+            commandMax: settings.commandMax,
+            initialMoney: settings.initialMoney,
+            initialFood: settings.initialFood,
+            maxMoney: settings.maxMoney,
+            maxFood: settings.maxFood,
+            maxOre: settings.maxOre,
+            maxOil: settings.maxOil,
+            maxWeapon: settings.maxWeapon,
+            unProtectionTurns: settings.unProtectionTurns,
+            possessThreshold: settings.possessThreshold,
+            survivalInterval: settings.survivalInterval,
+            survivalPrize: settings.survivalPrize,
+            aidMinPop: settings.aidMinPop,
+            attackRestrictTurn: settings.attackRestrictTurn,
+            turnPrizeUnit: settings.turnPrizeUnit,
+            eatenFood: settings.eatenFood,
+            treeValue: settings.treeValue,
+            oilMoney: settings.oilMoney,
+            oilRatio: settings.oilRatio,
+            disasters: {
+              earthquake: settings.disEarthquake,
+              tsunami: settings.disTsunami,
+              typhoon: settings.disTyphoon,
+              meteo: settings.disMeteo,
+              hugeMeteo: settings.disHugeMeteo,
+              eruption: settings.disEruption,
+              fire: settings.disFire,
+              maizo: settings.disMaizo,
+              fallBorder: settings.disFallBorder,
+              falldown: settings.disFalldown,
+            },
+            monsterName: settings.monsterName,
+            monumentName: settings.monumentName,
+          },
+          200,
+        );
       })
   );
 }

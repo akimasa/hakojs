@@ -704,6 +704,39 @@ describe("Hono API routes", () => {
     expect(freezeRes.status).toBe(200);
     expect(getIsland(hako, idA)?.predelete).toBe(true);
   });
+
+  it("serves /api/rules and updates island settings via /api/island/:id/settings", async () => {
+    applyRuleset("qhako");
+    const { app, hako } = setupServer();
+    const id = await mustCreateIsland(hako, "SettingsIsl", "pw-set");
+
+    const rulesRes = await app.request("/api/rules");
+    expect(rulesRes.status).toBe(200);
+    const rulesJson = (await rulesRes.json()) as {
+      ruleset: string;
+      gameMode: string;
+      disasters: Record<string, number>;
+    };
+    expect(rulesJson.ruleset).toBe("qhako");
+    expect(rulesJson.gameMode).toBe("normal");
+    expect(rulesJson.disasters).toBeDefined();
+
+    const setRes = await app.request(`/api/island/${id}/settings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pw-set",
+        orderFlags: 5,
+        ownerName: "Tester",
+        commentLabels: ["VIP", "Test"],
+      }),
+    });
+    expect(setRes.status).toBe(200);
+    const isl = getIsland(hako, id);
+    expect(isl?.orderFlags).toBe(5);
+    expect(isl?.ownerName).toBe("Tester");
+    expect(isl?.commentLabels).toEqual(["VIP", "Test"]);
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {
