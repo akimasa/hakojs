@@ -1,0 +1,269 @@
+import type Hakojima from "../Hakojima";
+import { HEX_RANGE_4, inBounds, stepHex } from "../hex";
+import * as Island from "../Island";
+import settings from "../settings";
+import {
+  evaluateIslandOpinions,
+  isWinterMonth,
+  parseWeather,
+  WEATHER_CLEAR,
+  WEATHER_HEAVY_RAIN,
+  WEATHER_RAIN,
+} from "../weather";
+import type { TurnContext } from "./context";
+import { capAndConvertResources } from "./economy";
+
+function logQhakoEvent(
+  ctx: TurnContext,
+  island: Island.Island,
+  eventKey: string,
+  amount?: number,
+  point?: [number, number],
+): void {
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "qhako.event",
+      eventKey,
+      island: island.name,
+      amount,
+      point,
+    },
+    island.id,
+  );
+}
+
+/**
+ * qhako 拡張災害・農業/環境イベント・防災軽減・良性ランダムイベント・島民意見。
+ */
+export function processQhakoDisastersAndEvents(
+  ctx: TurnContext,
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+): void {
+  const lands = island.lands;
+  const totalPoints = settings.islandSize * settings.islandSize;
+  const weather = parseWeather(island.weather);
+  const winter = isWinterMonth(ctx.turn);
+
+  // 1. 農業イベント（大豊作 / 豊作 / 凶作）
+  const agRoll = ctx.random(1000);
+  if (agRoll < 15 && island.farm > 0) {
+    const bonus = Math.max(50, island.farm * 5);
+    island.food += bonus;
+    logQhakoEvent(ctx, island, "greatHarvest", bonus);
+  } else if (agRoll < 45 && island.farm > 0) {
+    const bonus = Math.max(20, island.farm * 2);
+    island.food += bonus;
+    logQhakoEvent(ctx, island, "goodHarvest", bonus);
+  } else if (agRoll < 70 && island.farm > 0) {
+    const loss = Math.min(island.food, Math.max(20, island.farm * 2));
+    island.food -= loss;
+    logQhakoEvent(ctx, island, "badHarvest", loss);
+  }
+
+  // 2. 気象災害（洪水・日照り）
+  if (
+    (weather.today === WEATHER_HEAVY_RAIN || weather.today === WEATHER_RAIN) &&
+    weather.whp >= 7 &&
+    ctx.random(100) < 25
+  ) {
+    const loss = Math.min(island.food, 100);
+    island.food -= loss;
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "flood", loss);
+  } else if (
+    weather.today === WEATHER_CLEAR &&
+    weather.whp <= 2 &&
+    ctx.random(100) < 25
+  ) {
+    const loss = Math.min(island.food, 80);
+    island.food -= loss;
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "drought", loss);
+  }
+
+  // 3. 環境・社会災害（公害・犯罪・赤潮・銀行倒産/港閉鎖）
+  if (island.factory > island.forest * 20 + 40 && ctx.random(100) < 20) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (lands[px][py].kind === Island.lands.Plains) {
+        lands[px][py] = { kind: Island.lands.Osen, value: 0 };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+        break;
+      }
+    }
+  }
+
+  if (island.pop >= 1000 && island.police === 0 && ctx.random(100) < 15) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (lands[px][py].kind === Island.lands.Town) {
+        lands[px][py] = {
+          kind: Island.lands.Slum,
+          value: Math.max(1, Math.floor(lands[px][py].value / 2)),
+        };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "crime", undefined, [px, py]);
+        break;
+      }
+    }
+  }
+
+  // 赤潮（12〜3月は発生しない）
+  if (!winter && island.sfarm > 0 && ctx.random(1000) < 15) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (
+        lands[px][py].kind === Island.lands.Sea &&
+        lands[px][py].value >= 10
+      ) {
+        lands[px][py].value = 1;
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "redTide", undefined, [px, py]);
+        break;
+      }
+    }
+  }
+
+  // 4. 4ヘクス減衰地震（消防署・学校・風車・防波堤の防御効果付き）
+  if (ctx.random(1000) < 8) {
+    const cx = rpx[0];
+    const cy = rpy[0];
+    let hitCount = 0;
+    for (let idx = 0; idx < HEX_RANGE_4; idx++) {
+      const { sx, sy } = stepHex(cx, cy, idx);
+      if (!inBounds(sx, sy)) continue;
+      const distFactor = idx < 7 ? 1 : idx < 19 ? 2 : idx < 37 ? 3 : 4;
+      const defenseBonus = island.school * 5 + island.fireStation * 5;
+      const hitChance = Math.max(5, Math.floor(40 / distFactor) - defenseBonus);
+      const cell = lands[sx][sy];
+      if (
+        (cell.kind === Island.lands.Town ||
+          cell.kind === Island.lands.Factory ||
+          cell.kind === Island.lands.Tower) &&
+        ctx.random(100) < hitChance
+      ) {
+        lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+        hitCount++;
+      }
+    }
+    if (hitCount > 0) {
+      island.disasterCount++;
+      logQhakoEvent(ctx, island, "quake4hex", hitCount, [cx, cy]);
+    }
+  }
+
+  // 5. 良性ランダムイベント（プレゼント獲得・博覧会副賞・純金の碑）
+  if (ctx.random(1000) < 12) {
+    const slot = ctx.random(9);
+    island.presents[slot] = (island.presents[slot] ?? 0) + 1;
+    logQhakoEvent(ctx, island, "giftFound", slot);
+  }
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const cell = lands[x][y];
+      if (cell.kind === Island.lands.Expo) {
+        island.money += 100;
+      } else if (cell.kind === Island.lands.Monument && cell.value === 9) {
+        // 純金の碑ボーナス
+        island.money += 50;
+      }
+    }
+  }
+
+  // 6. 島民意見ログ（代表1件）
+  const opinions = evaluateIslandOpinions(island);
+  if (opinions.length > 0 && ctx.random(10) === 0) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.opinion",
+        island: island.name,
+        opinionKey: opinions[0],
+      },
+      island.id,
+    );
+  }
+
+  capAndConvertResources(island);
+}
+
+/**
+ * 20ターン毎の部門賞14種（Vprize1..14）および最多災害島への災害の碑授与。
+ */
+export function evaluateDepartmentPrizes(
+  ctx: TurnContext,
+  hako: Hakojima,
+): void {
+  if (hako.islands.length === 0 || ctx.turn % 20 !== 0) {
+    return;
+  }
+
+  const metrics: Array<(isl: Island.Island) => number> = [
+    (i) => i.pop, // 0: 人口
+    (i) => i.area, // 1: 面積
+    (i) => i.money, // 2: 資金
+    (i) => i.food, // 3: 食料
+    (i) => i.ore, // 4: 鉱石
+    (i) => i.oil, // 5: 石油
+    (i) => i.weapon, // 6: 兵器
+    (i) => i.farm + i.sfarm, // 7: 農業
+    (i) => i.factory, // 8: 工業
+    (i) => i.tower, // 9: 商業
+    (i) => i.forest, // 10: 森林
+    (i) => i.mountain + i.seisei, // 11: 資源採掘
+    (i) => i.disasterCount, // 12: 災害
+    (i) => i.pop + i.area * 10 + i.money, // 13: 総合
+  ];
+
+  metrics.forEach((metricFn, prizeIdx) => {
+    let bestIsland = hako.islands[0];
+    let bestValue = metricFn(bestIsland);
+    for (let i = 1; i < hako.islands.length; i++) {
+      const candidate = hako.islands[i];
+      const val = metricFn(candidate);
+      if (val > bestValue) {
+        bestValue = val;
+        bestIsland = candidate;
+      }
+    }
+    if (bestValue > 0) {
+      bestIsland.vprizes[prizeIdx] = (bestIsland.vprizes[prizeIdx] ?? 0) + 1;
+      bestIsland.rankPoint += 10;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.vprize",
+          island: bestIsland.name,
+          prizeIndex: prizeIdx,
+          turn: ctx.turn,
+        },
+        bestIsland.id,
+      );
+
+      // 災害部門1位には「災害の碑」(Monument value=8) を贈呈
+      if (prizeIdx === 12) {
+        for (let x = 0; x < settings.islandSize; x++) {
+          let placed = false;
+          for (let y = 0; y < settings.islandSize; y++) {
+            if (bestIsland.lands[x][y].kind === Island.lands.Plains) {
+              bestIsland.lands[x][y] = {
+                kind: Island.lands.Monument,
+                value: 8,
+              };
+              placed = true;
+              break;
+            }
+          }
+          if (placed) break;
+        }
+      }
+    }
+  });
+}

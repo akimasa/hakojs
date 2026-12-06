@@ -1,0 +1,544 @@
+import coms from "../coms";
+import { countAround, inBounds, isSeaKind } from "../hex";
+import * as Island from "../Island";
+import settings from "../settings";
+import type { TurnContext } from "./context";
+
+const PRESENT_LAND_MAP: readonly Island.lands[] = [
+  Island.lands.Stadium, // 0
+  Island.lands.Amusement, // 1
+  Island.lands.Casino, // 2
+  Island.lands.Park, // 3
+  Island.lands.School, // 4
+  Island.lands.Dome, // 5
+  Island.lands.Airport, // 6
+  Island.lands.Zoo, // 7
+  Island.lands.Bigcity, // 8
+  Island.lands.Expo, // 9
+];
+
+function isBuildableGround(kind: Island.lands): boolean {
+  return kind === Island.lands.Plains || kind === Island.lands.Town;
+}
+
+export function executeQhakoCommand(
+  ctx: TurnContext,
+  island: Island.Island,
+  command: Island.Command,
+  cost: number,
+): number | null {
+  const Commands = coms.coms;
+  const { kind, target, x, y } = command;
+  const arg = command.arg;
+  const tx = command.tx ?? 0;
+  const ty = command.ty ?? 0;
+  const id = island.id;
+  const name = island.name;
+  const turn = ctx.turn;
+  const point: [number, number] = [x, y];
+  const cell = island.lands[x]?.[y];
+  if (!cell) return 0;
+  const landKind = cell.kind;
+  const lv = cell.value;
+
+  if (kind === Commands.reclaim2.id) {
+    if (
+      landKind !== Island.lands.Sea &&
+      landKind !== Island.lands.Oil &&
+      landKind !== Island.lands.Sbase
+    ) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    const seaCount =
+      countAround(island.lands, x, y, Island.lands.Sea, 7) +
+      countAround(island.lands, x, y, Island.lands.Oil, 7) +
+      countAround(island.lands, x, y, Island.lands.Sbase, 7);
+    if (seaCount === 7) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noLandAround",
+          island: name,
+          comId: kind,
+          point,
+        },
+        id,
+      );
+      return 0;
+    }
+    island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+    island.area++;
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.destroy2.id) {
+    if (
+      landKind === Island.lands.Sbase ||
+      landKind === Island.lands.Oil ||
+      landKind === Island.lands.Monster
+    ) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    if (!isSeaKind(landKind, true)) {
+      island.area = Math.max(0, island.area - 1);
+    }
+    island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.search.id) {
+    island.money -= cost;
+    if (landKind === Island.lands.Sea && lv === 0 && ctx.random(100) < 25) {
+      island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.oilFound",
+          island: name,
+          comId: kind,
+          point,
+          budget: cost,
+        },
+        id,
+      );
+    } else if (ctx.random(100) < 35) {
+      const found = 300 + ctx.random(701);
+      island.money += found;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.maizo",
+          island: name,
+          comId: kind,
+          amount: found,
+        },
+        id,
+      );
+    } else {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.oilNotFound",
+          island: name,
+          comId: kind,
+          point,
+          budget: cost,
+        },
+        id,
+      );
+    }
+    return 1;
+  }
+
+  if (kind === Commands.pioneer.id) {
+    if (landKind !== Island.lands.Plains && landKind !== Island.lands.Waste) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    island.lands[x][y] = { kind: Island.lands.Town, value: 20 };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.emigration.id) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland || island.pop < 200) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTarget",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
+    island.money -= cost;
+    const moved = Math.min(50, island.pop - 100);
+    if (moved > 0) {
+      for (let px = 0; px < settings.islandSize; px++) {
+        for (let py = 0; py < settings.islandSize; py++) {
+          if (tIsland.lands[px][py].kind === Island.lands.Plains) {
+            tIsland.lands[px][py] = { kind: Island.lands.Town, value: moved };
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "emigration",
+                island: name,
+                amount: moved,
+              },
+              id,
+            );
+            return 1;
+          }
+        }
+      }
+    }
+    return 1;
+  }
+
+  if (kind === Commands.buildPresent.id) {
+    if (!isBuildableGround(landKind)) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    const slot = arg % PRESENT_LAND_MAP.length;
+    if ((island.presents[slot] ?? 0) <= 0) {
+      return 0;
+    }
+    island.presents[slot]--;
+    island.lands[x][y] = { kind: PRESENT_LAND_MAP[slot], value: 100 };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.aidPresent.id) {
+    const tIsland = ctx.getIsland(target);
+    const slot = arg % PRESENT_LAND_MAP.length;
+    if (!tIsland || (island.presents[slot] ?? 0) <= 0) {
+      return 0;
+    }
+    island.presents[slot]--;
+    tIsland.presents[slot] = (tIsland.presents[slot] ?? 0) + 1;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "aidPresent",
+        island: name,
+        amount: slot,
+      },
+      id,
+      target,
+    );
+    return 0;
+  }
+
+  if (kind === Commands.rocket.id) {
+    if (!isBuildableGround(landKind) && landKind !== Island.lands.Monument) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    island.money -= cost;
+    if (landKind === Island.lands.Monument && lv >= 12 && lv < 18) {
+      const nextLv = lv + 1;
+      island.lands[x][y].value = nextLv;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.rocket",
+          island: name,
+          level: nextLv - 11,
+          launched: false,
+          reward: 0,
+        },
+        id,
+      );
+    } else if (landKind === Island.lands.Monument && lv >= 18) {
+      // Lv7 からロケット打ち上げ成功
+      island.lands[x][y] = { kind: Island.lands.Monument, value: 11 };
+      island.rocketLevel++;
+      const reward = 10000;
+      island.money = Math.min(settings.maxMoney, island.money + reward);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.rocket",
+          island: name,
+          level: 7,
+          launched: true,
+          reward,
+        },
+        id,
+      );
+    } else {
+      island.lands[x][y] = { kind: Island.lands.Monument, value: 12 };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.rocket",
+          island: name,
+          level: 1,
+          launched: false,
+          reward: 0,
+        },
+        id,
+      );
+    }
+    return 1;
+  }
+
+  if (kind === Commands.warp.id) {
+    if (!isBuildableGround(landKind) || !inBounds(tx, ty)) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    island.lands[x][y] = { kind: Island.lands.Warp, value: 0 };
+    if (isBuildableGround(island.lands[tx][ty].kind)) {
+      island.lands[tx][ty] = { kind: Island.lands.WarpR, value: 0 };
+    }
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.breakwater.id) {
+    if (landKind !== Island.lands.Sea) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    island.lands[x][y] = { kind: Island.lands.Breakwater, value: 0 };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.scity.id || kind === Commands.sfarm.id) {
+    if (landKind !== Island.lands.Sea) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    island.lands[x][y] = {
+      kind: Island.lands.Sea,
+      value: lv,
+      kind2: kind === Commands.scity.id ? Island.lands.Town : Island.lands.Farm,
+      value2: 10,
+    };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    return 1;
+  }
+
+  if (kind === Commands.smonument.id) {
+    if (landKind !== Island.lands.Sea) {
+      return 0;
+    }
+    island.lands[x][y] = { kind: Island.lands.SMonument, value: arg % 2 };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  if (kind === Commands.deathtrap.id) {
+    if (landKind !== Island.lands.Sea && !isBuildableGround(landKind)) {
+      return 0;
+    }
+    island.lands[x][y] = { kind: Island.lands.Deathtrap, value: 0 };
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    return 1;
+  }
+
+  // 単一地形建設コマンド群
+  const simpleBuilds: Readonly<
+    Record<
+      number,
+      { land: Island.lands; initVal: number; stepVal?: number; maxVal?: number }
+    >
+  > = {
+    [Commands.bank.id]: { land: Island.lands.Bank, initVal: 0 },
+    [Commands.tower.id]: {
+      land: Island.lands.Tower,
+      initVal: 20,
+      stepVal: 20,
+      maxVal: 200,
+    },
+    [Commands.seisei.id]: {
+      land: Island.lands.Seisei,
+      initVal: 20,
+      stepVal: 20,
+      maxVal: 200,
+    },
+    [Commands.fireStation.id]: { land: Island.lands.Fire, initVal: 0 },
+    [Commands.windmill.id]: { land: Island.lands.Windmill, initVal: 0 },
+    [Commands.port.id]: { land: Island.lands.Port, initVal: 0 },
+    [Commands.police.id]: { land: Island.lands.Police, initVal: 0 },
+    [Commands.hospital.id]: { land: Island.lands.Hospital, initVal: 0 },
+    [Commands.myhome.id]: { land: Island.lands.Myhome, initVal: 0 },
+    [Commands.flower.id]: { land: Island.lands.Flower, initVal: 0 },
+    [Commands.trump.id]: { land: Island.lands.Trump, initVal: arg % 15 },
+  };
+  const buildSpec = simpleBuilds[kind];
+  if (buildSpec) {
+    if (landKind === buildSpec.land && buildSpec.stepVal && buildSpec.maxVal) {
+      island.lands[x][y].value = Math.min(
+        buildSpec.maxVal,
+        lv + buildSpec.stepVal,
+      );
+    } else if (isBuildableGround(landKind)) {
+      island.lands[x][y] = {
+        kind: buildSpec.land,
+        value: buildSpec.initVal,
+      };
+    } else {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    island.money -= cost;
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    return 1;
+  }
+
+  // 資源売却・援助コマンド (101..106)
+  const resourceOps: Readonly<
+    Record<
+      number,
+      {
+        resource: "ore" | "oil" | "weapon";
+        action: "sell" | "aid";
+        rate: number;
+      }
+    >
+  > = {
+    [Commands.sellOre.id]: { resource: "ore", action: "sell", rate: 5 },
+    [Commands.aidOre.id]: { resource: "ore", action: "aid", rate: 1 },
+    [Commands.sellOil.id]: { resource: "oil", action: "sell", rate: 5 },
+    [Commands.aidOil.id]: { resource: "oil", action: "aid", rate: 1 },
+    [Commands.sellWeapon.id]: { resource: "weapon", action: "sell", rate: 10 },
+    [Commands.aidWeapon.id]: { resource: "weapon", action: "aid", rate: 1 },
+  };
+  const resOp = resourceOps[kind];
+  if (resOp) {
+    const units = arg === 0 ? 10 : arg * 10;
+    const available = island[resOp.resource];
+    const amount = Math.min(units, available);
+    if (amount <= 0) return 0;
+
+    if (resOp.action === "sell") {
+      island[resOp.resource] -= amount;
+      island.money = Math.min(
+        settings.maxMoney,
+        island.money + amount * resOp.rate,
+      );
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.resourceTrade",
+          island: name,
+          resource: resOp.resource,
+          action: "sell",
+          amount,
+        },
+        id,
+      );
+      return 0;
+    }
+
+    if (settings.aidMinPop > 0 && island.pop < settings.aidMinPop) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTarget",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland) {
+      return 0;
+    }
+    island[resOp.resource] -= amount;
+    tIsland[resOp.resource] += amount;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.resourceTrade",
+        island: name,
+        target: tIsland.name,
+        resource: resOp.resource,
+        action: "aid",
+        amount,
+      },
+      id,
+      target,
+    );
+    return 0;
+  }
+
+  return null;
+}

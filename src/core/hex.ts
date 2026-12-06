@@ -317,30 +317,95 @@ export function estimateIsland(island: Island.Island): void {
   let farm = 0;
   let factory = 0;
   let mountain = 0;
+  let sfarm = 0;
+  let tower = 0;
+  let seisei = 0;
+  let bank = 0;
+  let port = 0;
+  let forest = 0;
+  let fireStation = 0;
+  let police = 0;
+  let hospital = 0;
+  let windmill = 0;
+  let school = 0;
+
+  const qhakoMode = isQhakoRuleset();
 
   // 数える
   for (let y = 0; y < settings.islandSize; y++) {
     for (let x = 0; x < settings.islandSize; x++) {
-      const kind = island.lands[x][y].kind;
-      const value = island.lands[x][y].value;
-      if (
-        kind !== Island.lands.Sea &&
-        kind !== Island.lands.Sbase &&
-        kind !== Island.lands.Oil
-      ) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      const kind = cell.kind;
+      const value = cell.value;
+
+      if (qhakoMode && kind === Island.lands.Sea) {
+        if (cell.kind2 === Island.lands.Town) {
+          pop += cell.value2 ?? 0;
+        } else if (cell.kind2 === Island.lands.Farm) {
+          sfarm += cell.value2 ?? 0;
+        }
+        if (value >= 10) {
+          sfarm += Math.floor(value / 10);
+        }
+        continue;
+      }
+
+      const isLandTile = qhakoMode
+        ? !isSeaKind(kind, true)
+        : kind !== Island.lands.Sea &&
+          kind !== Island.lands.Sbase &&
+          kind !== Island.lands.Oil;
+
+      if (isLandTile) {
         area++;
-        if (kind === Island.lands.Town) {
-          // 町
+        if (
+          kind === Island.lands.Town ||
+          kind === Island.lands.Bigcity ||
+          kind === Island.lands.Megacity ||
+          kind === Island.lands.Hugecity ||
+          kind === Island.lands.Tcity ||
+          kind === Island.lands.Slum
+        ) {
           pop += value;
-        } else if (kind === Island.lands.Farm) {
-          // 農場
+        } else if (
+          kind === Island.lands.Farm ||
+          kind === Island.lands.MegaFarm
+        ) {
           farm += value;
-        } else if (kind === Island.lands.Factory) {
-          // 工場
+        } else if (
+          kind === Island.lands.Factory ||
+          kind === Island.lands.MegaFact
+        ) {
           factory += value;
         } else if (kind === Island.lands.Mountain) {
-          // 山
           mountain += value;
+        } else if (
+          kind === Island.lands.Tower ||
+          kind === Island.lands.Megatower
+        ) {
+          tower += value;
+        } else if (kind === Island.lands.Seisei) {
+          seisei += value;
+        } else if (kind === Island.lands.Bank) {
+          bank++;
+        } else if (kind === Island.lands.Port) {
+          port++;
+        } else if (kind === Island.lands.Forest) {
+          forest++;
+        } else if (kind === Island.lands.Fire) {
+          fireStation++;
+        } else if (kind === Island.lands.Police) {
+          police++;
+        } else if (kind === Island.lands.Hospital) {
+          hospital++;
+        } else if (kind === Island.lands.Windmill) {
+          windmill++;
+        } else if (kind === Island.lands.School) {
+          school++;
+        }
+        if (kind === Island.lands.Tcity) {
+          tower += Math.max(10, Math.floor(value / 2));
         }
       }
     }
@@ -351,6 +416,17 @@ export function estimateIsland(island: Island.Island): void {
   island.farm = farm;
   island.factory = factory;
   island.mountain = mountain;
+  island.sfarm = sfarm;
+  island.tower = tower;
+  island.seisei = seisei;
+  island.bank = bank;
+  island.port = port;
+  island.forest = forest;
+  island.fireStation = fireStation;
+  island.police = police;
+  island.hospital = hospital;
+  island.windmill = windmill;
+  island.school = school;
 }
 
 // 観光者向け地形偽装

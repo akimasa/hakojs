@@ -1,20 +1,57 @@
 // 地形番号
 export enum lands {
-  Sea, // 海
-  Waste, // 荒地
-  Plains, // 平地
-  Town, // 町系
-  Forest, // 森
-  Farm, // 農場
-  Factory, // 工場
-  Base, // ミサイル基地
-  Defence, // 防衛施設
-  Mountain, // 山
-  Monster, // 怪獣
-  Sbase, // 海底基地
-  Oil, // 海底油田
-  Monument, // 記念碑
-  Haribote, // ハリボテ
+  Sea = 0, // 海（value >= 10 で養殖場、value == 1 で浅瀬）
+  Waste = 1, // 荒地
+  Plains = 2, // 平地
+  Town = 3, // 町系
+  Forest = 4, // 森
+  Farm = 5, // 農場
+  Factory = 6, // 工場
+  Base = 7, // ミサイル基地
+  Defence = 8, // 防衛施設
+  Mountain = 9, // 山
+  Monster = 10, // 怪獣
+  Sbase = 11, // 海底基地
+  Oil = 12, // 海底油田
+  Monument = 13, // 記念碑
+  Haribote = 14, // ハリボテ
+  Osen = 15, // 汚染土壌
+  Slum = 16, // スラム街
+  Tower = 17, // 商業ビル
+  Seisei = 18, // 精製場
+  Bank = 19, // 銀行
+  Stadium = 20, // スタジアム
+  Amusement = 21, // 遊園地
+  Casino = 22, // カジノ
+  Park = 23, // 公園
+  School = 24, // 学校
+  Dome = 25, // ドーム
+  Airport = 26, // 空港
+  Fire = 27, // 消防署
+  Warp = 28, // 転移装置
+  Zoo = 29, // 動物園
+  Bigcity = 30, // 大都市
+  Expo = 31, // 博覧会
+  Megacity = 32, // 巨大都市
+  Megatower = 33, // 巨大ビル
+  MegaFact = 34, // 巨大工場
+  Deathtrap = 35, // デストラップ
+  Windmill = 36, // 風車
+  Myhome = 37, // マイホーム
+  WarpR = 38, // 転移先装置
+  Port = 39, // 港
+  Police = 40, // 警察署
+  KInora = 41, // 究想いのら
+  Trump = 42, // トランプ
+  Flower = 43, // 花
+  Dokan = 44, // 土管
+  Fuji = 45, // 富士山
+  Tcity = 46, // 商業都市
+  MegaFarm = 47, // 巨大農場
+  Hugecity = 48, // 超巨大都市
+  Breakwater = 49, // 防波堤
+  SMonument = 50, // 海底記念碑
+  Hospital = 51, // 病院
 }
 
 /**

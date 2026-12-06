@@ -35,6 +35,9 @@ export interface Settings {
   initialFood: number; // 初期食料
   maxMoney: number; // 最大資金
   maxFood: number; // 最大食料
+  maxOre: number; // 最大鉱石
+  maxOil: number; // 最大石油
+  maxWeapon: number; // 最大兵器
   aidMinPop: number; // 援助可能最低人口（0なら制限なし）
   attackRestrictTurn: number; // 発見から攻撃系制限ターン数（0なら制限なし）
   initialArea: number; // 初期面積（0ならclassic固定生成）
@@ -133,10 +136,55 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     sBaseLevelUp: [50, 200, 250],
     maxMoney: 99999,
     maxFood: 99999,
+    maxOre: 99999,
+    maxOil: 99999,
+    maxWeapon: 99999,
     aidMinPop: 1000,
     attackRestrictTurn: 10,
     initialArea: 45,
     initialBase: 1,
+    monumentName: [
+      "モノリス",
+      "平和記念碑",
+      "戦いの碑",
+      "廉価記念碑",
+      "予備記念碑",
+      "予備記念碑",
+      "予備記念碑",
+      "予備記念碑",
+      "災害の碑",
+      "純金の碑",
+      "怪獣記念碑",
+      "ロケット記念碑",
+      "ロケット台(LV1)",
+      "ロケット台(LV2)",
+      "ロケット台(LV3)",
+      "ロケット台(LV4)",
+      "ロケット台(LV5)",
+      "ロケット台(LV6)",
+      "ロケット台(LV7)",
+    ],
+    monumentImage: [
+      "monument0.gif",
+      "monument1.gif",
+      "monument2.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monumentP.gif",
+      "monumentG.gif",
+      "monumentM.gif",
+      "monument3.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+    ],
   },
 };
 

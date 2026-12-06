@@ -1,23 +1,7 @@
 import type { PublicMoney } from "../i18n";
+import { lands } from "./lands";
 
-// 地形番号
-export enum lands {
-  Sea, // 海
-  Waste, // 荒地
-  Plains, // 平地
-  Town, // 町系
-  Forest, // 森
-  Farm, // 農場
-  Factory, // 工場
-  Base, // ミサイル基地
-  Defence, // 防衛施設
-  Mountain, // 山
-  Monster, // 怪獣
-  Sbase, // 海底基地
-  Oil, // 海底油田
-  Monument, // 記念碑
-  Haribote, // ハリボテ
-}
+export { lands };
 
 export interface Land {
   kind: lands;
@@ -77,6 +61,27 @@ export class Island {
   public startTurn: number; // 発見ターン
   public predelete: boolean; // 管理人あずかりフラグ
   public commentLabels: string[]; // コメントラベル
+  public ore: number; // 鉱石
+  public oil: number; // 石油
+  public weapon: number; // 兵器
+  public sfarm: number; // 海底農場規模
+  public tower: number; // 商業規模
+  public seisei: number; // 精製場規模
+  public bank: number; // 銀行数
+  public port: number; // 港数
+  public forest: number; // 森林数
+  public fireStation: number; // 消防署数
+  public police: number; // 警察署数
+  public hospital: number; // 病院数
+  public windmill: number; // 風車数
+  public school: number; // 学校数
+  public weather: number; // 天候コード (day2*1000 + day1*100 + today*10 + whp)
+  public weatherHistory: number[]; // 過去10T天候履歴
+  public presents: number[]; // プレゼント在庫 [0..13]
+  public vprizes: number[]; // 部門賞 [0..13]
+  public rankPoint: number; // 順位点
+  public rocketLevel: number; // ロケット打上げ回数
+  public disasterCount: number; // 災害被弾回数
 
   constructor() {
     this.name = "";
@@ -105,6 +110,27 @@ export class Island {
     this.startTurn = 0;
     this.predelete = false;
     this.commentLabels = [];
+    this.ore = 0;
+    this.oil = 0;
+    this.weapon = 0;
+    this.sfarm = 0;
+    this.tower = 0;
+    this.seisei = 0;
+    this.bank = 0;
+    this.port = 0;
+    this.forest = 0;
+    this.fireStation = 0;
+    this.police = 0;
+    this.hospital = 0;
+    this.windmill = 0;
+    this.school = 0;
+    this.weather = 1114;
+    this.weatherHistory = [];
+    this.presents = Array(14).fill(0);
+    this.vprizes = Array(14).fill(0);
+    this.rankPoint = 0;
+    this.rocketLevel = 0;
+    this.disasterCount = 0;
   }
 }
 
@@ -125,6 +151,24 @@ export interface CamouflagedIsland {
   score: number;
   lands: Land[][];
   bbs: string[];
+  ore?: number;
+  oil?: number;
+  weapon?: number;
+  weather?: number;
+  weatherHistory?: number[];
+  vprizes?: number[];
+  rankPoint?: number;
+  sfarm?: number;
+  tower?: number;
+  seisei?: number;
+  bank?: number;
+  port?: number;
+  forest?: number;
+  fireStation?: number;
+  police?: number;
+  hospital?: number;
+  windmill?: number;
+  school?: number;
 }
 
 export interface IslandSummary {
@@ -141,4 +185,22 @@ export interface IslandSummary {
   farm: number;
   factory: number;
   mountain: number;
+  ore?: number;
+  oil?: number;
+  weapon?: number;
+  weather?: number;
+  weatherHistory?: number[];
+  vprizes?: number[];
+  rankPoint?: number;
+  sfarm?: number;
+  tower?: number;
+  seisei?: number;
+  bank?: number;
+  port?: number;
+  forest?: number;
+  fireStation?: number;
+  police?: number;
+  hospital?: number;
+  windmill?: number;
+  school?: number;
 }

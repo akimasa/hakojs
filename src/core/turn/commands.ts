@@ -4,6 +4,7 @@ import * as Island from "../Island";
 import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
 import { executeMissileCommand } from "./missile";
+import { executeQhakoCommand } from "./qhakoCommands";
 
 // コマンドフェイズ
 export function executeCommand(
@@ -147,13 +148,17 @@ export function executeSingleCommand(
     }
     // 目的の場所を平地にする
     island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
-    ctx.logData.logLandSuc({
-      id,
-      name,
-      comId: Commands.prepare.id,
-      point,
-      turn,
-    });
+    if (isQhakoRuleset()) {
+      memo.prepareCount++;
+    } else {
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: Commands.prepare.id,
+        point,
+        turn,
+      });
+    }
     // 金を差し引く
     island.money -= cost;
 
@@ -326,7 +331,13 @@ export function executeSingleCommand(
   }
 
   if (kind === Commands.selltree.id) {
-    // 伐採
+    // 伐採 / 養殖場売却
+    if (landKind === Island.lands.Sea && lv >= 10 && isQhakoRuleset()) {
+      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      island.money += settings.treeValue * lv;
+      return 0;
+    }
     if (landKind !== Island.lands.Forest) {
       // 森以外は伐採できない
       ctx.logData.logLandFail({
@@ -362,6 +373,10 @@ export function executeSingleCommand(
       !(
         landKind === Island.lands.Plains ||
         landKind === Island.lands.Town ||
+        (isQhakoRuleset() &&
+          landKind === Island.lands.Sea &&
+          lv === 1 &&
+          kind === Commands.plant.id) ||
         (landKind === Island.lands.Monument && kind === Commands.monument.id) ||
         (landKind === Island.lands.Farm && kind === Commands.farm.id) ||
         (landKind === Island.lands.Factory && kind === Commands.factory.id) ||
@@ -382,17 +397,23 @@ export function executeSingleCommand(
     }
     // 種類で分岐
     if (kind === Commands.plant.id) {
-      // 目的の場所を森にする
-      island.lands[x][y] = { kind: Island.lands.Forest, value: 1 }; // 木は最低単位
-      ctx.logData.logPlantPublic({ id, name, turn });
-      ctx.logData.logLandSuc({
-        id,
-        name,
-        comId: kind,
-        point,
-        turn,
-        secret: true,
-      });
+      if (isQhakoRuleset() && landKind === Island.lands.Sea && lv === 1) {
+        // 浅瀬を養殖場にする
+        island.lands[x][y] = { kind: Island.lands.Sea, value: 10 };
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else {
+        // 目的の場所を森にする
+        island.lands[x][y] = { kind: Island.lands.Forest, value: 1 }; // 木は最低単位
+        ctx.logData.logPlantPublic({ id, name, turn });
+        ctx.logData.logLandSuc({
+          id,
+          name,
+          comId: kind,
+          point,
+          turn,
+          secret: true,
+        });
+      }
     } else if (kind === Commands.base.id) {
       // 目的の場所をミサイル基地にする
       island.lands[x][y] = { kind: Island.lands.Base, value: 0 }; // 経験値0
@@ -793,6 +814,13 @@ export function executeSingleCommand(
     });
     memo.dead = 1;
     return 1;
+  }
+
+  if (isQhakoRuleset()) {
+    const qhakoResult = executeQhakoCommand(ctx, island, command, cost);
+    if (qhakoResult !== null) {
+      return qhakoResult;
+    }
   }
 
   return 1;

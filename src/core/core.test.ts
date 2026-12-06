@@ -1044,3 +1044,209 @@ describe("Phase 1: 5-layer cells, 4-hex geometry, big prizes, ID reuse, delayed 
     expect(hako.delayedCommands).toHaveLength(0);
   });
 });
+
+describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, department prizes, and 120-turn simulation", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("runs 5-resource economy chain, orderFlags stop switches, and resource sell/aid commands (101..106)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "EcoA");
+    const idB = await mustCreateIsland(hako, "EcoB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    // 人口 1200 (Megacity は growth で 200 にクランプされない)、農場 10、採掘場 50、精製場 50、工場 100
+    islA.lands[2][2] = { kind: LandKind.Megacity, value: 1200 };
+    islA.lands[2][3] = { kind: LandKind.Farm, value: 10 };
+    islA.lands[2][4] = { kind: LandKind.Mountain, value: 50 };
+    islA.lands[2][5] = { kind: LandKind.Seisei, value: 50 };
+    islA.lands[2][6] = { kind: LandKind.Factory, value: 100 };
+    islA.lands[2][7] = { kind: LandKind.Tower, value: 40 };
+    islA.lands[2][8] = { kind: LandKind.Bank, value: 0 };
+    islA.food = 5000;
+    islA.money = 5000;
+
+    turnMain(hako, { random: () => 999 });
+    expect(islA.ore).toBeGreaterThan(0);
+    expect(islA.oil).toBeGreaterThan(0);
+    expect(islA.weapon).toBeGreaterThan(0);
+
+    // 鉱石売却 (101) & 石油援助 (104)
+    const oreBefore = islA.ore;
+    const oilBefore = islA.oil;
+    islA.commands[0] = {
+      kind: coms.coms.sellOre.id,
+      target: idA,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.aidOil.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    islA.orderFlags = 1 | 2 | 4; // 生産停止フラグ
+    turnMain(hako, { random: () => 999 });
+    expect(islA.ore).toBeLessThan(oreBefore);
+    expect(islB.oil).toBeGreaterThan(0);
+    expect(islA.oil).toBeLessThan(oilBefore);
+  });
+
+  it("merges 2-cell giant facilities (4 types) and 7-cell huge city", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MergeCity");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    // 2マス合体: 工場 (100+100)
+    isl.lands[2][2] = { kind: LandKind.Factory, value: 100 };
+    isl.lands[3][2] = { kind: LandKind.Factory, value: 100 };
+    // 2マス合体: 商業ビル (100+100)
+    isl.lands[2][4] = { kind: LandKind.Tower, value: 100 };
+    isl.lands[3][4] = { kind: LandKind.Tower, value: 100 };
+    // 2マス合体: 農場 (50+50)
+    isl.lands[2][6] = { kind: LandKind.Farm, value: 50 };
+    isl.lands[3][6] = { kind: LandKind.Farm, value: 50 };
+
+    // 7マス超巨大都市: 中心 (8,8) と周囲6ヘクスをすべて Town >= 200 に配置
+    isl.lands[8][8] = { kind: LandKind.Town, value: 200 };
+    isl.lands[9][7] = { kind: LandKind.Town, value: 160 };
+    isl.lands[9][8] = { kind: LandKind.Town, value: 160 };
+    isl.lands[9][9] = { kind: LandKind.Town, value: 160 };
+    isl.lands[8][9] = { kind: LandKind.Town, value: 160 };
+    isl.lands[7][8] = { kind: LandKind.Town, value: 160 };
+    isl.lands[8][7] = { kind: LandKind.Town, value: 160 };
+
+    turnMain(hako, { random: () => 999 });
+    expect(isl.lands[2][2].kind).toBe(LandKind.MegaFact);
+    expect(isl.lands[2][4].kind).toBe(LandKind.Megatower);
+    expect(isl.lands[2][6].kind).toBe(LandKind.MegaFarm);
+    expect(isl.lands[8][8].kind).toBe(LandKind.Hugecity);
+    expect(isl.lands[8][8].value).toBeGreaterThan(1000);
+  });
+
+  it("handles rocket construction/launch, present build/aid, prepare summary log, and 20-turn department prizes", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "RocketIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 80000;
+    isl.food = 50000;
+    isl.presents[0] = 1; // Stadium
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[4][5] = { kind: LandKind.Monument, value: 18 }; // LV7 ロケット台
+    isl.lands[4][6] = { kind: LandKind.Waste, value: 0 };
+    isl.lands[4][7] = { kind: LandKind.Waste, value: 0 };
+
+    // 整地2回（ログ1本化） + プレゼント建設 + ロケット打上げ
+    isl.commands[0] = {
+      kind: coms.coms.prepare2.id,
+      target: id,
+      x: 4,
+      y: 6,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.prepare2.id,
+      target: id,
+      x: 4,
+      y: 7,
+      arg: 0,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.buildPresent.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    isl.commands[3] = {
+      kind: coms.coms.rocket.id,
+      target: id,
+      x: 4,
+      y: 5,
+      arg: 0,
+    };
+
+    hako.islandTurn = 18; // 19T目でプレゼント建設、20T目でロケット打上げ＆部門賞
+    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: () => 999 });
+
+    expect(isl.lands[4][4].kind).toBe(LandKind.Stadium);
+    expect(isl.rocketLevel).toBe(1);
+    expect(isl.lands[4][5]).toEqual({ kind: LandKind.Monument, value: 11 });
+    expect(isl.vprizes.some((v) => v > 0)).toBe(true);
+    expect(isl.rankPoint).toBeGreaterThan(0);
+
+    const logs19 = hako.logData.getLog().filter((l) => l.turn === 19);
+    const logs20 = hako.logData.getLog().filter((l) => l.turn === 20);
+    const events19 = logs19
+      .map((l) => parseLogEvent(l.log))
+      .filter((e) => e !== null);
+    const events20 = logs20
+      .map((l) => parseLogEvent(l.log))
+      .filter((e) => e !== null);
+    expect(events19.some((e) => e.kind === "qhako.prepareSummary")).toBe(true);
+    expect(events20.some((e) => e.kind === "qhako.rocket")).toBe(true);
+    expect(events20.some((e) => e.kind === "qhako.vprize")).toBe(true);
+  });
+
+  it("stays stable across a 120-turn qhako simulation with weather history, economy, merges, and prizes", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "Sim120");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 10000;
+    isl.food = 10000;
+    for (let x = 4; x <= 7; x++) {
+      for (let y = 4; y <= 5; y++) {
+        isl.lands[x][y] = { kind: LandKind.Megacity, value: 300 };
+      }
+    }
+    isl.lands[6][6] = { kind: LandKind.Farm, value: 50 };
+    isl.lands[6][7] = { kind: LandKind.Mountain, value: 40 };
+    isl.lands[6][8] = { kind: LandKind.Seisei, value: 30 };
+    isl.lands[6][9] = { kind: LandKind.Factory, value: 40 };
+    isl.lands[7][6] = { kind: LandKind.Tower, value: 30 };
+    isl.lands[7][7] = { kind: LandKind.Fire, value: 0 };
+    isl.lands[7][8] = { kind: LandKind.Police, value: 0 };
+    isl.lands[7][9] = { kind: LandKind.School, value: 0 };
+
+    let seed = 42;
+    const detRandom = (n: number): number => {
+      if (n <= 0) return 0;
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed % n;
+    };
+
+    for (let t = 0; t < 120; t++) {
+      isl.absent = 0;
+      turnMain(hako, { random: detRandom });
+    }
+
+    expect(hako.islandTurn).toBe(121);
+    expect(isl.weatherHistory).toHaveLength(10);
+    expect(Number.isFinite(isl.money)).toBe(true);
+    expect(Number.isFinite(isl.food)).toBe(true);
+    expect(Number.isFinite(isl.ore)).toBe(true);
+    expect(Number.isFinite(isl.oil)).toBe(true);
+    expect(Number.isFinite(isl.weapon)).toBe(true);
+    expect(isl.vprizes.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+  });
+});

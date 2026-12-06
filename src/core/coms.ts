@@ -2,6 +2,7 @@ export interface CommandDef {
   name: string;
   cost: number;
   id: number;
+  qhakoOnly?: boolean;
 }
 
 // 計画番号と名前・値段の設定
@@ -31,6 +32,36 @@ const commandDefs = {
     name: "伐採",
     cost: 0,
     id: 5,
+  },
+  reclaim2: {
+    name: "高速埋め立て",
+    cost: 400,
+    id: 6,
+    qhakoOnly: true,
+  },
+  destroy2: {
+    name: "高速掘削",
+    cost: 400,
+    id: 7,
+    qhakoOnly: true,
+  },
+  search: {
+    name: "地質調査",
+    cost: 500,
+    id: 8,
+    qhakoOnly: true,
+  },
+  pioneer: {
+    name: "入植",
+    cost: 500,
+    id: 9,
+    qhakoOnly: true,
+  },
+  emigration: {
+    name: "移民",
+    cost: 1000,
+    id: 10,
+    qhakoOnly: true,
   },
   // 作る系
   plant: {
@@ -77,6 +108,102 @@ const commandDefs = {
     name: "ハリボテ設置",
     cost: 1,
     id: 19,
+  },
+  buildPresent: {
+    name: "プレゼント建設",
+    cost: 500,
+    id: 20,
+    qhakoOnly: true,
+  },
+  bank: {
+    name: "銀行建設",
+    cost: 2000,
+    id: 21,
+    qhakoOnly: true,
+  },
+  tower: {
+    name: "商業ビル整備",
+    cost: 500,
+    id: 22,
+    qhakoOnly: true,
+  },
+  fireStation: {
+    name: "消防署建設",
+    cost: 1000,
+    id: 23,
+    qhakoOnly: true,
+  },
+  windmill: {
+    name: "風車建設",
+    cost: 500,
+    id: 24,
+    qhakoOnly: true,
+  },
+  port: {
+    name: "港建設",
+    cost: 1500,
+    id: 25,
+    qhakoOnly: true,
+  },
+  police: {
+    name: "警察署建設",
+    cost: 1000,
+    id: 26,
+    qhakoOnly: true,
+  },
+  hospital: {
+    name: "病院建設",
+    cost: 1200,
+    id: 27,
+    qhakoOnly: true,
+  },
+  breakwater: {
+    name: "防波堤建設",
+    cost: 800,
+    id: 28,
+    qhakoOnly: true,
+  },
+  scity: {
+    name: "海底都市建設",
+    cost: 3000,
+    id: 29,
+    qhakoOnly: true,
+  },
+  sfarm: {
+    name: "海底農場整備",
+    cost: 1000,
+    id: 30,
+    qhakoOnly: true,
+  },
+  warp: {
+    name: "転移装置作成",
+    cost: 5000,
+    id: 36,
+    qhakoOnly: true,
+  },
+  deathtrap: {
+    name: "デストラップ作成",
+    cost: 2000,
+    id: 37,
+    qhakoOnly: true,
+  },
+  smonument: {
+    name: "海底記念碑建造",
+    cost: 9999,
+    id: 38,
+    qhakoOnly: true,
+  },
+  myhome: {
+    name: "マイホーム作成",
+    cost: 1000,
+    id: 39,
+    qhakoOnly: true,
+  },
+  flower: {
+    name: "花を植える",
+    cost: 100,
+    id: 40,
+    qhakoOnly: true,
   },
   // 発射系
   missileNM: {
@@ -134,6 +261,66 @@ const commandDefs = {
     name: "島の放棄",
     cost: 0,
     id: 46,
+  },
+  trump: {
+    name: "トランプ設置",
+    cost: 500,
+    id: 47,
+    qhakoOnly: true,
+  },
+  rocket: {
+    name: "ロケット台建設",
+    cost: 5000,
+    id: 48,
+    qhakoOnly: true,
+  },
+  seisei: {
+    name: "精製場整備",
+    cost: 800,
+    id: 49,
+    qhakoOnly: true,
+  },
+  aidPresent: {
+    name: "プレゼント譲渡",
+    cost: 0,
+    id: 98,
+    qhakoOnly: true,
+  },
+  sellOre: {
+    name: "鉱石売却",
+    cost: 0,
+    id: 101,
+    qhakoOnly: true,
+  },
+  aidOre: {
+    name: "鉱石援助",
+    cost: 0,
+    id: 102,
+    qhakoOnly: true,
+  },
+  sellOil: {
+    name: "石油売却",
+    cost: 0,
+    id: 103,
+    qhakoOnly: true,
+  },
+  aidOil: {
+    name: "石油援助",
+    cost: 0,
+    id: 104,
+    qhakoOnly: true,
+  },
+  sellWeapon: {
+    name: "兵器売却",
+    cost: 0,
+    id: 105,
+    qhakoOnly: true,
+  },
+  aidWeapon: {
+    name: "兵器援助",
+    cost: 0,
+    id: 106,
+    qhakoOnly: true,
   },
   // 自動入力系
   autoPrepare: {

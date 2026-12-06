@@ -5,6 +5,7 @@ import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
 import settings, { isQhakoRuleset } from "../settings";
+import { advanceWeather } from "../weather";
 import { executeCommand, executeSingleCommand } from "./commands";
 import {
   applyIncome,
@@ -15,7 +16,13 @@ import {
   type TurnContext,
 } from "./context";
 import { processIslandDisastersAndPrizes } from "./disasters";
+import { applyQhakoIncome } from "./economy";
 import { processEachHex } from "./growth";
+import { mergeGiantFacilities } from "./merge";
+import {
+  evaluateDepartmentPrizes,
+  processQhakoDisastersAndEvents,
+} from "./qhakoEvents";
 
 export interface TurnOptions {
   random?: (i: number) => number;
@@ -164,14 +171,22 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       options?.random ?? defaultRandom,
     );
 
+    const qhakoMode = isQhakoRuleset();
+    const randomFn = options?.random ?? defaultRandom;
+
     // 収入、消費フェイズ
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (isQhakoRuleset() && island.predelete) {
+      if (qhakoMode && island.predelete) {
         continue;
       }
       estimateIsland(island);
-      applyIncome(island);
+      if (qhakoMode) {
+        advanceWeather(island, randomFn);
+        applyQhakoIncome(island);
+      } else {
+        applyIncome(island);
+      }
       // ターン開始前の人口をメモる
       islandMemo[island.id].oldPop = island.pop;
     }
@@ -182,31 +197,48 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // コマンド処理
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (isQhakoRuleset() && island.predelete) {
+      if (qhakoMode && island.predelete) {
         continue;
       }
       while (executeCommand(ctx, island, rpx, rpy) === 0) {
         // コマンドがターンを消費しない間は続けて実行する
+      }
+      if (qhakoMode && islandMemo[island.id].prepareCount > 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.prepareSummary",
+            island: island.name,
+            count: islandMemo[island.id].prepareCount,
+          },
+          island.id,
+        );
       }
     }
 
     // 成長および単ヘックス災害
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (isQhakoRuleset() && island.predelete) {
+      if (qhakoMode && island.predelete) {
         continue;
       }
       processEachHex(ctx, island, rpx, rpy);
+      if (qhakoMode) {
+        mergeGiantFacilities(island);
+      }
     }
 
     // 島全体処理および死滅判定
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (isQhakoRuleset() && island.predelete) {
+      if (qhakoMode && island.predelete) {
         continue;
       }
       island.turnsu++;
       processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
+      if (qhakoMode) {
+        processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
+      }
 
       // 死滅判定
       const memo = islandMemo[island.id];
@@ -239,6 +271,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     hako.islands.forEach((island, idx) => {
       island.zyuni = idx + 1;
     });
+
+    if (qhakoMode) {
+      evaluateDepartmentPrizes(ctx, hako);
+    }
 
     // ターン杯処理
     if (

@@ -72,6 +72,29 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       startTurn: raw.startTurn ?? 0,
       predelete: Boolean(raw.predelete),
       commentLabels: Array.isArray(raw.commentLabels) ? raw.commentLabels : [],
+      ore: raw.ore ?? 0,
+      oil: raw.oil ?? 0,
+      weapon: raw.weapon ?? 0,
+      sfarm: raw.sfarm ?? 0,
+      tower: raw.tower ?? 0,
+      seisei: raw.seisei ?? 0,
+      bank: raw.bank ?? 0,
+      port: raw.port ?? 0,
+      forest: raw.forest ?? 0,
+      fireStation: raw.fireStation ?? 0,
+      police: raw.police ?? 0,
+      hospital: raw.hospital ?? 0,
+      windmill: raw.windmill ?? 0,
+      school: raw.school ?? 0,
+      weather: raw.weather ?? 1114,
+      weatherHistory: Array.isArray(raw.weatherHistory)
+        ? raw.weatherHistory
+        : [],
+      presents: Array.isArray(raw.presents) ? raw.presents : Array(14).fill(0),
+      vprizes: Array.isArray(raw.vprizes) ? raw.vprizes : Array(14).fill(0),
+      rankPoint: raw.rankPoint ?? 0,
+      rocketLevel: raw.rocketLevel ?? 0,
+      disasterCount: raw.disasterCount ?? 0,
     };
   });
 
