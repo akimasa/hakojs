@@ -542,4 +542,50 @@ describe("Hono API routes", () => {
     expect(authJson.island.lands[0][0].kind).toBe(LandKind.ProbeShip);
     expect(authJson.island.lands[0][0].kind2).toBe(LandKind.Oil);
   });
+
+  it("serves /api/ocean, /api/space, and /api/monsters endpoints", async () => {
+    applyRuleset("qhako");
+    const { app, hako, repo } = setupServer();
+    const id = await mustCreateIsland(hako, "MultiLayer", "pw");
+    const isl = getIsland(hako, id);
+    if (!isl) return;
+    isl.petMonster = {
+      name: "PetOne",
+      imageUrl: "",
+      kind: 1,
+      hp: 20,
+      maxHp: 20,
+      atk: 8,
+      def: 6,
+      spd: 6,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 0,
+    };
+    repo.saveAll(hako);
+
+    const oceanRes = await app.request("/api/ocean");
+    expect(oceanRes.status).toBe(200);
+    const oceanJson = (await oceanRes.json()) as {
+      oceanMap: { size: number };
+    };
+    expect(oceanJson.oceanMap.size).toBe(12);
+
+    const spaceRes = await app.request("/api/space");
+    expect(spaceRes.status).toBe(200);
+    const spaceJson = (await spaceRes.json()) as {
+      spaceMap: { size: number };
+    };
+    expect(spaceJson.spaceMap.size).toBe(16);
+
+    const monsRes = await app.request("/api/monsters");
+    expect(monsRes.status).toBe(200);
+    const monsJson = (await monsRes.json()) as {
+      monsters: Array<{ monster: { name: string } }>;
+    };
+    expect(monsJson.monsters).toHaveLength(1);
+    expect(monsJson.monsters[0]?.monster.name).toBe("PetOne");
+  });
 });

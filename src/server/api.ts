@@ -103,6 +103,17 @@ const authVisitSchema = z.object({
   password: z.string().optional(),
 });
 
+const submapBbsSchema = z.object({
+  name: z.string(),
+  message: z.string(),
+});
+
+const monsterProfileSchema = z.object({
+  password: z.string(),
+  name: z.string(),
+  imageUrl: z.string(),
+});
+
 function apiErr(errCode: ErrorCode) {
   return { errCode, err: formatError(errCode) };
 }
@@ -154,6 +165,96 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .get("/history", (c) => {
         return c.json(hako.history, 200);
       })
+      // 共通海域・宇宙・育成怪獣一覧
+      .get("/ocean", (c) => {
+        return c.json(
+          {
+            oceanMap: hako.oceanMap,
+            islands: getIslandNames(hako),
+            turn: hako.islandTurn,
+          },
+          200,
+        );
+      })
+      .post("/ocean/bbs", zValidator("json", submapBbsSchema), (c) => {
+        const { name, message } = c.req.valid("json");
+        if (!name.trim() || !message.trim()) {
+          return c.json(apiErr("BBS_EMPTY"), 400);
+        }
+        const safeName = name.replace(/>/g, "＞");
+        hako.oceanMap.bbs.unshift(
+          `0>${hako.islandTurn}：${safeName}>${message}`,
+        );
+        hako.oceanMap.bbs = hako.oceanMap.bbs.slice(0, settings.lbbsMax);
+        repo.saveSubmaps(hako);
+        return c.json({ ok: true, bbs: hako.oceanMap.bbs }, 200);
+      })
+      .get("/space", (c) => {
+        const topIds = hako.islands.slice(0, 5).map((i) => i.id);
+        return c.json(
+          {
+            spaceMap: hako.spaceMap,
+            topIds,
+            islands: hako.islands.map((i) => ({
+              id: i.id,
+              name: i.name,
+              satellites: i.satellites,
+              spaceDissatisfaction: i.spaceDissatisfaction,
+            })),
+            turn: hako.islandTurn,
+          },
+          200,
+        );
+      })
+      .post("/space/bbs", zValidator("json", submapBbsSchema), (c) => {
+        const { name, message } = c.req.valid("json");
+        if (!name.trim() || !message.trim()) {
+          return c.json(apiErr("BBS_EMPTY"), 400);
+        }
+        const safeName = name.replace(/>/g, "＞");
+        hako.spaceMap.bbs.unshift(
+          `0>${hako.islandTurn}：${safeName}>${message}`,
+        );
+        hako.spaceMap.bbs = hako.spaceMap.bbs.slice(0, settings.lbbsMax);
+        repo.saveSubmaps(hako);
+        return c.json({ ok: true, bbs: hako.spaceMap.bbs }, 200);
+      })
+      .get("/monsters", (c) => {
+        const list = hako.islands
+          .filter((i) => i.petMonster !== null)
+          .map((i) => ({
+            islandId: i.id,
+            islandName: i.name,
+            monster: i.petMonster,
+          }));
+        return c.json({ monsters: list, turn: hako.islandTurn }, 200);
+      })
+      .post(
+        "/island/:id/monster/profile",
+        zValidator("json", monsterProfileSchema),
+        async (c) => {
+          const id = Number.parseInt(c.req.param("id"), 10);
+          if (Number.isNaN(id)) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const island = getIsland(hako, id);
+          if (!island?.petMonster) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const { password, name, imageUrl } = c.req.valid("json");
+          try {
+            await authIsland(hako, id, password);
+          } catch {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
+          if (name.trim()) {
+            island.petMonster.name = name.trim().slice(0, 32);
+          }
+          island.petMonster.imageUrl = imageUrl.trim().slice(0, 200);
+          repo.saveIslandAndHistory(hako, island);
+          return c.json({ ok: true, monster: island.petMonster }, 200);
+        },
+      )
       // デバッグモード（ターンを進める / スナップショット出力）
       .get("/debug", (c) => {
         if (debugAdvanceTurn(hako)) {
