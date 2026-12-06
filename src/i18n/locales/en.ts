@@ -1072,7 +1072,7 @@ export const en = {
     ],
     "qhako.resourceTrade": (e) => [
       pName(fmtIsland(e.island)),
-      ` ${e.action === "sell" ? "sold" : "sent"} ${e.amount} ${e.resource}`,
+      ` ${e.action === "sell" ? "sold" : e.action === "buy" ? "bought" : "sent"} ${e.amount} ${e.resource}`,
       ...(e.target ? [" to ", pName(fmtIsland(e.target))] : []),
       ".",
     ],

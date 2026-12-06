@@ -136,6 +136,9 @@ const commands: Record<number, string> = {
   104: "石油援助",
   105: "兵器売却",
   106: "兵器援助",
+  107: "鉱石購入",
+  108: "石油購入",
+  109: "兵器購入",
 };
 
 const monsters: Record<number, string> = {
@@ -1057,7 +1060,7 @@ export const ja = {
     "qhako.resourceTrade": (e) => [
       pName(fmtIsland(e.island)),
       ...(e.target ? ["から", pName(fmtIsland(e.target)), "へ"] : ["で"]),
-      `${e.resource} を ${e.amount} ${e.action === "sell" ? "売却" : "援助"}しました。`,
+      `${e.resource} を ${e.amount} ${e.action === "sell" ? "売却" : e.action === "buy" ? "購入" : "援助"}しました。`,
     ],
     "qhako.missileSummary": (e) => [
       missileActor(e.island),

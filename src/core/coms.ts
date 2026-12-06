@@ -610,6 +610,24 @@ const commandDefs = {
     id: 106,
     qhakoOnly: true,
   },
+  buyOre: {
+    name: "鉱石購入",
+    cost: 2,
+    id: 107,
+    qhakoOnly: true,
+  },
+  buyOil: {
+    name: "石油購入",
+    cost: 5,
+    id: 108,
+    qhakoOnly: true,
+  },
+  buyWeapon: {
+    name: "兵器購入",
+    cost: 24,
+    id: 109,
+    qhakoOnly: true,
+  },
   // 自動入力系
   autoPrepare: {
     name: "整地自動入力",

@@ -602,7 +602,7 @@ export type LogEvent =
       island: string;
       target?: string;
       resource: "ore" | "oil" | "weapon";
-      action: "sell" | "aid";
+      action: "sell" | "aid" | "buy";
       amount: number;
     }
   | {

@@ -1136,6 +1136,50 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     expect(islA.oil).toBeLessThan(oilBefore);
   });
 
+  it("executes resource buy commands (buyOre/buyOil/buyWeapon) and uses qhako log defaults", async () => {
+    expect(settings.topLogTurn).toBe(12);
+    expect(settings.logMax).toBe(12);
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "BuyIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 500;
+    isl.food = 500;
+    isl.orderFlags = 1 | 2 | 4;
+    isl.commands[0] = {
+      kind: coms.coms.buyOre.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 10,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(isl.ore).toBe(10);
+
+    isl.commands[0] = {
+      kind: coms.coms.buyOil.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 4,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(isl.oil).toBe(4);
+
+    isl.commands[0] = {
+      kind: coms.coms.buyWeapon.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    turnMain(hako, { random: () => 999 });
+    expect(isl.weapon).toBe(2);
+  });
+
   it("merges 2-cell giant facilities (4 types) and 7-cell huge city", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();

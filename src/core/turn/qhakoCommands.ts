@@ -540,5 +540,70 @@ export function executeQhakoCommand(
     return 0;
   }
 
+  // 資源購入コマンド (107..109)
+  const buyOps: Readonly<
+    Record<
+      number,
+      {
+        resource: "ore" | "oil" | "weapon";
+        unitCost: number;
+        maxCap: number;
+      }
+    >
+  > = {
+    [Commands.buyOre.id]: {
+      resource: "ore",
+      unitCost: 2,
+      maxCap: settings.maxOre,
+    },
+    [Commands.buyOil.id]: {
+      resource: "oil",
+      unitCost: 5,
+      maxCap: settings.maxOil,
+    },
+    [Commands.buyWeapon.id]: {
+      resource: "weapon",
+      unitCost: 24,
+      maxCap: settings.maxWeapon,
+    },
+  };
+  const buyOp = buyOps[kind];
+  if (buyOp) {
+    if (settings.disableBuyCommand) {
+      return 0;
+    }
+    const units = arg === 0 ? 1 : arg;
+    const totalCost = units * buyOp.unitCost;
+    if (island.money < totalCost) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noMoney",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
+    island.money -= totalCost;
+    island[buyOp.resource] = Math.min(
+      buyOp.maxCap,
+      island[buyOp.resource] + units,
+    );
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.resourceTrade",
+        island: name,
+        resource: buyOp.resource,
+        action: "buy",
+        amount: units,
+      },
+      id,
+    );
+    return 1;
+  }
+
   return null;
 }

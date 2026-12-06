@@ -62,6 +62,7 @@ export interface Settings {
   initialBase: number; // 初期ミサイル基地数
   possessThreshold: number; // 占有率勝敗閾値（%、0なら無効）
   unProtectionTurns: number; // 国連保護ターン数（0なら無効）
+  disableBuyCommand?: boolean; // 資源購入コマンドを禁止するか ($Hbuycommand)
   unitMoney: string; // お金の単位
   unitFood: string; // 食料の単位
   unitPop: string; // 人口の単位

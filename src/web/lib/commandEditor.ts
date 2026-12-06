@@ -172,6 +172,11 @@ export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
       ? "数量=取引量(10単位)。援助系は目標の島を指定します。"
       : "Qty = resource units (x10). Aid commands require a target island.";
   }
+  if (cmdId >= 107 && cmdId <= 109) {
+    return isJa
+      ? "数量=購入数(0で1個)。鉱石2億 / 石油5億 / 兵器24億。"
+      : "Qty = purchase units (0 = 1). Ore 2 / Oil 5 / Weapons 24 per unit.";
+  }
   if (cmdId >= 120 && cmdId <= 134) {
     return isJa
       ? "宇宙マップ(16×16)の座標を指定。目標捕捉の「宇宙」タブからも入力可能です。"
