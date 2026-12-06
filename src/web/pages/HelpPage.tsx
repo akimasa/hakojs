@@ -99,7 +99,7 @@ const TERRAIN_ROWS: readonly RefRow[] = [
       "Intercepts missiles within 2 hexes; Fog variants conceal nearby tiles.",
   },
   {
-    icon: "/img/land17.gif",
+    icon: "/img/land23.gif",
     nameJa: "商業ビル / 巨大ビル / 銀行 / 港",
     nameEn: "Commerce / Mega Tower / Bank / Port",
     statJa: "商業・利子・交易",
@@ -109,7 +109,7 @@ const TERRAIN_ROWS: readonly RefRow[] = [
       "Generates commerce income, bank interest, and shipyard/trade access.",
   },
   {
-    icon: "/img/land27.gif",
+    icon: "/img/land34.gif",
     nameJa: "消防署 / 警察署 / 病院 / 風車 / 防波堤",
     nameEn: "Fire / Police / Hospital / Windmill / Breakwater",
     statJa: "防災・治安・発電",
@@ -118,7 +118,7 @@ const TERRAIN_ROWS: readonly RefRow[] = [
     descEn: "Mitigates fire, slums, plague, and tsunami damage.",
   },
   {
-    icon: "/img/land37.gif",
+    icon: "/img/land51.gif",
     nameJa: "マイホーム / 花 / トランプ / 記念碑 / ロケット台",
     nameEn: "Myhome / Flower / Trump / Monument / Rocket Pad",
     statJa: "装飾・宇宙進出",
@@ -127,7 +127,7 @@ const TERRAIN_ROWS: readonly RefRow[] = [
     descEn: "Myhome renders your profile icon. Rocket Pad Lv7 unlocks Space.",
   },
   {
-    icon: "/img/land44.gif",
+    icon: "/img/land57.gif",
     nameJa: "土管 / 転移装置 / デストラップ",
     nameEn: "Pipe (Dokan) / Warp / Deathtrap",
     statJa: "地下・転送・罠",

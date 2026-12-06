@@ -19,6 +19,7 @@ import {
   type SummaryResponse,
   saveCachedSettings,
 } from "../lib/api";
+import { WEATHER_ICON_URLS } from "../lib/landMeta";
 
 function formatRemainingTime(nextTimeMs: number, locale: LocaleBundle): string {
   let remaining = Math.max(0, nextTimeMs - Date.now());
@@ -325,7 +326,28 @@ export function HomePage() {
                   {turnPrizeCount > 1 && <span>×{turnPrizeCount}</span>}
                 </span>
               )}
-              {/* 部門賞・プレゼント集約 */}
+              {/* 部門賞アイコン(Vprize1..14.gif)・プレゼント集約 */}
+              {(island.vprizes ?? []).map((cnt, vpIdx) =>
+                cnt > 0 ? (
+                  <span
+                    key={`vp-${island.id}-${vpIdx}`}
+                    className="inline-flex items-center mr-1 text-xs"
+                    title={`Vprize #${vpIdx + 1} ×${cnt}`}
+                  >
+                    <img
+                      src={`/img/Vprize${vpIdx + 1}.gif`}
+                      alt={`Vprize${vpIdx + 1}`}
+                      width={16}
+                      height={16}
+                      className="prize-icon"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
+                    {cnt > 1 && <span>×{cnt}</span>}
+                  </span>
+                ) : null,
+              )}
               {vprizeCount > 0 && (
                 <span className="mr-1 text-xs" title="Department Prizes">
                   🏅×{vprizeCount}
@@ -379,7 +401,24 @@ export function HomePage() {
               <>
                 <td className="center">{protMark}</td>
                 <td>{island.ownerName || "-"}</td>
-                <td className="center">{weatherText || "-"}</td>
+                <td className="center">
+                  <span className="inline-flex items-center gap-1">
+                    <img
+                      src={
+                        WEATHER_ICON_URLS[weatherInfo.today] ??
+                        WEATHER_ICON_URLS[1]
+                      }
+                      alt={weatherText}
+                      width={16}
+                      height={16}
+                      className="w-4 h-4 inline-block"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
+                    <span>{weatherText || "-"}</span>
+                  </span>
+                </td>
                 <td className="center">{island.monsterCount ?? 0}</td>
                 <td className="center">{island.warExp ?? 0}</td>
                 <td>{island.tournamentOpponentName || "-"}</td>

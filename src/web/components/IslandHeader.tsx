@@ -2,6 +2,7 @@ import { parseWeather } from "../../core/weather";
 import type { PublicMoney } from "../../i18n";
 import { useI18n } from "../i18n/I18nContext";
 import { formatIslandScale, type SummarySettings } from "../lib/api";
+import { WEATHER_ICON_URLS } from "../lib/landMeta";
 
 interface IslandHeaderProps {
   island: {
@@ -70,7 +71,21 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
               <td>{island.rankPoint ?? 0}</td>
               <td>{locale.format.popWithUnit(island.pop)}</td>
               <td>{locale.format.area(island.area)}</td>
-              <td>{weatherText}</td>
+              <td>
+                <span className="inline-flex items-center gap-1">
+                  <img
+                    src={WEATHER_ICON_URLS[w.today] ?? WEATHER_ICON_URLS[1]}
+                    alt={wNames[w.today] ?? ""}
+                    width={16}
+                    height={16}
+                    className="w-4 h-4 inline-block"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                  <span>{weatherText}</span>
+                </span>
+              </td>
               <td>{forecastText}</td>
             </tr>
           </tbody>

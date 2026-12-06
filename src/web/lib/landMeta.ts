@@ -16,6 +16,107 @@ export interface LandMetaOptions {
   viewerIslandId?: number;
 }
 
+export const WEATHER_ICON_URLS: readonly string[] = [
+  "/img/weather/kaisei.gif",
+  "/img/weather/hare.gif",
+  "/img/weather/kumori.gif",
+  "/img/weather/noumu.gif",
+  "/img/weather/ame.gif",
+  "/img/weather/ooame.gif",
+];
+
+export function getUndergroundImage(kind: number): string {
+  switch (kind) {
+    case 1:
+      return "/img/ug_hasigo.gif";
+    case 4:
+      return "/img/ug_tosi.gif";
+    case 5:
+      return "/img/ug_farm.gif";
+    case 6:
+      return "/img/ug_fact.gif";
+    case 7:
+      return "/img/ug_kiti.gif";
+    case 8:
+      return "/img/ug_oil.gif";
+    default:
+      return "/img/ug.gif";
+  }
+}
+
+export function getOceanImage(kind: number): string {
+  if (kind === Lands.OceanIsland) return "/img/ocean_10.gif";
+  if (kind === Lands.OceanPlayer) return "/img/ocean_20.gif";
+  if (kind === Lands.OceanMonster) return "/img/monster22.gif";
+  return "/img/land0.gif";
+}
+
+export function getSpaceImage(kind: number, value: number): string {
+  switch (kind) {
+    case Lands.SpaceEarth:
+      return "/img/cosmo2.gif";
+    case Lands.SpaceUnit:
+      return value >= 20
+        ? "/img/cosmo6.gif"
+        : value >= 10
+          ? "/img/cosmo5.gif"
+          : "/img/cosmo4.gif";
+    case Lands.SpaceCity:
+      return "/img/cosmo7.gif";
+    case Lands.SpaceFarm:
+      return "/img/cosmo10.gif";
+    case Lands.SpaceFactory:
+      return "/img/cosmo11.gif";
+    case Lands.SpaceBase:
+      return "/img/cosmo12.gif";
+    case Lands.SpaceDefence:
+      return "/img/cosmo14.gif";
+    case Lands.SpaceSatellite:
+      return `/img/cosmo2${Math.abs(value) % 5}.gif`;
+    case Lands.Monster:
+      return `/img/cmonster${(Math.floor(value / 100) % 4) + 1}.gif`;
+    default:
+      return "/img/cosmo1.gif";
+  }
+}
+
+const MSHIP_AVAILABLE = new Set([1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15]);
+
+const QHAKO_LAND_IMAGE: Readonly<Record<number, string>> = {
+  [Lands.Osen]: "/img/land21.gif",
+  [Lands.Slum]: "/img/land22.gif",
+  [Lands.Tower]: "/img/land23.gif",
+  [Lands.Seisei]: "/img/land24.gif",
+  [Lands.Bank]: "/img/land26.gif",
+  [Lands.Stadium]: "/img/land27.gif",
+  [Lands.Amusement]: "/img/land28.gif",
+  [Lands.Casino]: "/img/land29.gif",
+  [Lands.Park]: "/img/land30.gif",
+  [Lands.School]: "/img/land31.gif",
+  [Lands.Dome]: "/img/land32.gif",
+  [Lands.Airport]: "/img/land33.gif",
+  [Lands.Fire]: "/img/land34.gif",
+  [Lands.Warp]: "/img/land36.gif",
+  [Lands.Zoo]: "/img/land38.gif",
+  [Lands.Bigcity]: "/img/land39.gif",
+  [Lands.Expo]: "/img/land40.gif",
+  [Lands.Megacity]: "/img/land41.gif",
+  [Lands.Megatower]: "/img/land45.gif",
+  [Lands.MegaFact]: "/img/land47.gif",
+  [Lands.Deathtrap]: "/img/land48.gif",
+  [Lands.Windmill]: "/img/land50.gif",
+  [Lands.Myhome]: "/img/land51.gif",
+  [Lands.WarpR]: "/img/land36.gif",
+  [Lands.Port]: "/img/land55.gif",
+  [Lands.Police]: "/img/land56.gif",
+  [Lands.Dokan]: "/img/land57.gif",
+  [Lands.Tcity]: "/img/land58.gif",
+  [Lands.MegaFarm]: "/img/land65.gif",
+  [Lands.Hugecity]: "/img/land60.gif",
+  [Lands.Breakwater]: "/img/land59.gif",
+  [Lands.Hospital]: "/img/land66.gif",
+};
+
 const DEFENCE_SUFFIXES = ["", " S", " SS", " ST", " SST", " 霧", " S霧"];
 
 export function getLandMeta(
@@ -41,7 +142,7 @@ export function getLandMeta(
     if (value >= 10) {
       // 養殖場
       return {
-        image: "/img/land0.gif",
+        image: "/img/land17.gif",
         alt: `${locale.lands.name(kind, value)} (${value})`,
         symbol,
         tileClass: "bg-[#2288aa] text-[#ffffff] border-[#116688]",
@@ -69,7 +170,7 @@ export function getLandMeta(
     if (value >= 10) {
       // 温泉
       return {
-        image: "/img/land1.gif",
+        image: "/img/land18.gif",
         alt: `${locale.lands.name(kind, value)} (Lv${value - 9})`,
         symbol,
         tileClass: "bg-[#eeaa77] text-[#552200] border-[#cc8855]",
@@ -209,8 +310,16 @@ export function getLandMeta(
           : value === 5 || value === 6 || value === 7
             ? "bg-[#556688] text-[#ffffff] border-[#334466]"
             : "bg-[#444466] text-[#ffcc44] border-[#222244]";
+    const oilImg =
+      value >= 35
+        ? "/img/land49.gif"
+        : value >= 10
+          ? "/img/land35.gif"
+          : value >= 5
+            ? "/img/land25.gif"
+            : "/img/land16.gif";
     return {
-      image: "/img/land16.gif",
+      image: oilImg,
       alt: isSubFacility
         ? `${locale.lands.name(kind, value)} (${value})`
         : locale.lands.name(kind, value),
@@ -272,9 +381,22 @@ export function getLandMeta(
         kind === Lands.Flower)
         ? ` (${value})`
         : "";
-    let image = `/img/land${kind}.gif`;
-    if (kind === Lands.Myhome && options?.myhomeImage) {
-      image = options.myhomeImage;
+    let image = QHAKO_LAND_IMAGE[kind] ?? `/img/land${kind}.gif`;
+    if (kind === Lands.Myhome) {
+      image = options?.myhomeImage || `/img/land${51 + (value % 3)}.gif`;
+    } else if (kind === Lands.Megacity) {
+      image =
+        value >= 1000
+          ? "/img/land43.gif"
+          : value >= 500
+            ? "/img/land42.gif"
+            : "/img/land41.gif";
+    } else if (kind === Lands.Megatower) {
+      image = value >= 150 ? "/img/land46.gif" : "/img/land45.gif";
+    } else if (kind === Lands.Fire && value > 0) {
+      image = "/img/land37.gif";
+    } else if (kind === Lands.Breakwater && value > 0) {
+      image = "/img/land59_2.gif";
     } else if (kind === Lands.Flower) {
       image = `/img/flower${(value % 13) + 1}.gif`;
     } else if (kind === Lands.Trump) {
@@ -314,7 +436,13 @@ export function getLandMeta(
         ? ` (HP:${hp}${ownerId > 0 ? ` #${ownerId}` : ""})`
         : "";
     const image =
-      kind === Lands.BalloonS ? "/img/ship161.gif" : `/img/ship${numStr}.gif`;
+      isOwnShip && MSHIP_AVAILABLE.has(shipIdx)
+        ? `/img/mship${numStr}.gif`
+        : kind === Lands.BalloonS
+          ? "/img/ship161.gif"
+          : kind === Lands.GhostShip
+            ? "/img/ship08.gif"
+            : `/img/ship${numStr}.gif`;
     return {
       image,
       alt: `${locale.lands.name(kind, value)}${shipInfo}${underHint}`,

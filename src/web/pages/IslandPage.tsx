@@ -12,6 +12,7 @@ import {
   type IslandNameItem,
   type SummarySettings,
 } from "../lib/api";
+import { getUndergroundImage } from "../lib/landMeta";
 
 export function IslandPage() {
   const { id } = useParams<{ id: string }>();
@@ -238,15 +239,27 @@ export function IslandPage() {
                   {row.map((cell, ry) => (
                     <div
                       key={`ug-c-${rx}-${ry}`}
-                      className="w-7 h-7 border border-[#553311] flex items-center justify-center"
+                      className="relative w-8 h-8 border border-[#553311] flex items-center justify-center overflow-hidden"
                     >
-                      {cell.kind === 0
-                        ? "·"
-                        : cell.kind === 1
-                          ? "出"
-                          : (locale.ui.loginPage.ugFacilityNames[
-                              cell.kind - 4
-                            ]?.slice(0, 2) ?? `F${cell.kind}`)}
+                      <img
+                        src={getUndergroundImage(cell.kind)}
+                        alt={`ug-${cell.kind}`}
+                        width={32}
+                        height={32}
+                        className="absolute inset-0 w-8 h-8 block"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                      <span>
+                        {cell.kind === 0
+                          ? "·"
+                          : cell.kind === 1
+                            ? "出"
+                            : (locale.ui.loginPage.ugFacilityNames[
+                                cell.kind - 4
+                              ]?.slice(0, 2) ?? `F${cell.kind}`)}
+                      </span>
                     </div>
                   ))}
                 </div>
