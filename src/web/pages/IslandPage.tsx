@@ -22,6 +22,7 @@ export function IslandPage() {
   const [islandNames, setIslandNames] = useState<IslandNameItem[]>([]);
   const [jumpTargetId, setJumpTargetId] = useState<string>(id ?? "");
   const [authVisit, setAuthVisit] = useState(false);
+  const [customBg, setCustomBg] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,16 +40,18 @@ export function IslandPage() {
         const storedPw = localStorage.getItem("password") ?? "";
         const useAuthVisit =
           authVisit && !Number.isNaN(storedViewerId) && storedPw.length > 0;
-        const [loadedSettings, islandRes, namesRes] = await Promise.all([
-          ensureSettings(),
-          useAuthVisit
-            ? apiClient.api.island[":id"].visit.$post({
-                param: { id: id ?? "" },
-                json: { viewerIslandId: storedViewerId, password: storedPw },
-              })
-            : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
-          apiClient.api.islands.names.$get(),
-        ]);
+        const [loadedSettings, islandRes, namesRes, profilesRes] =
+          await Promise.all([
+            ensureSettings(),
+            useAuthVisit
+              ? apiClient.api.island[":id"].visit.$post({
+                  param: { id: id ?? "" },
+                  json: { viewerIslandId: storedViewerId, password: storedPw },
+                })
+              : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
+            apiClient.api.islands.names.$get(),
+            fetch("/api/profiles"),
+          ]);
         if (!islandRes.ok) {
           const errJson = (await islandRes.json()) as {
             errCode?: string;
@@ -63,10 +66,25 @@ export function IslandPage() {
         const namesData = namesRes.ok
           ? ((await namesRes.json()) as IslandNameItem[])
           : [];
+        let nextCustomBg = "";
+        if (profilesRes.ok) {
+          const profilesData = (await profilesRes.json()) as {
+            profiles?: Array<{
+              islandId: number;
+              customBg?: string;
+              hideProfile?: boolean;
+            }>;
+          };
+          const matched = (profilesData.profiles ?? []).find(
+            (p) => String(p.islandId) === String(id) && !p.hideProfile,
+          );
+          nextCustomBg = matched?.customBg ?? "";
+        }
         if (!cancelled) {
           setSettings(loadedSettings);
           setData(islandData);
           setIslandNames(namesData);
+          setCustomBg(nextCustomBg);
         }
       } catch {
         if (!cancelled) setError(locale.ui.islandPage.loadFailed);
@@ -103,7 +121,18 @@ export function IslandPage() {
   const formattedIslandName = locale.format.islandName(data.island.name);
 
   return (
-    <div>
+    <div
+      style={
+        customBg
+          ? {
+              backgroundImage: `url(${customBg})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              padding: "8px",
+            }
+          : undefined
+      }
+    >
       <div className="big center mb-2">
         {renderLogParts(locale.ui.islandPage.welcomeTitle(formattedIslandName))}
       </div>

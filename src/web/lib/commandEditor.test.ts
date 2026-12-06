@@ -18,6 +18,7 @@ import {
   moveCommandUp,
   overwriteCommand,
   QUANTITY_OPTIONS,
+  SHORTCUT_KEY_TO_COMMAND_ID,
   updateCommandArg,
 } from "./commandEditor";
 
@@ -193,5 +194,10 @@ describe("commandEditor", () => {
     const slots = makeSlots([makeCmd(coms.coms.bank.id, 5, 6, 0)]);
     const formatted = formatCellCommands(slots, coms.coms, 5, 6, ja);
     expect(formatted).toContain("[1]銀行建設");
+  });
+
+  it("includes Phase 6 P and Y shortcut key mappings", () => {
+    expect(SHORTCUT_KEY_TO_COMMAND_ID.P).toBe(43);
+    expect(SHORTCUT_KEY_TO_COMMAND_ID.Y).toBe(1);
   });
 });

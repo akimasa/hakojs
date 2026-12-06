@@ -103,21 +103,36 @@ export function LogList({ logs }: LogListProps) {
     return <div>{locale.ui.noRecords}</div>;
   }
 
+  const ordered = logs.slice().reverse();
+  const groups: Array<{ turn: number; entries: LogEntryDto[] }> = [];
+  for (const item of ordered) {
+    const last = groups[groups.length - 1];
+    if (last && last.turn === item.turn) {
+      last.entries.push(item);
+    } else {
+      groups.push({ turn: item.turn, entries: [item] });
+    }
+  }
+
   return (
-    <div>
-      {logs
-        .slice()
-        .reverse()
-        .map((item, idx) => (
-          <div key={`${item.turn}-${item.id}-${idx}`}>
-            <span className="number">
-              {locale.ui.logList.turnPrefix(item.turn)}
-              {item.secret && <b>{locale.ui.logList.secretBadge}</b>}
-            </span>
-            {locale.ui.logList.separator}
-            {renderLogEntry(item.log, locale)}
+    <div className="space-y-2">
+      {groups.map((group) => (
+        <div key={`turn-group-${group.turn}`}>
+          <div className="font-bold border-b border-[var(--border-color)] mb-1">
+            {locale.ui.logList.turnPrefix(group.turn)}
           </div>
-        ))}
+          {group.entries.map((item, idx) => (
+            <div key={`${item.turn}-${item.id}-${idx}`}>
+              <span className="number">
+                {locale.ui.logList.turnPrefix(item.turn)}
+                {item.secret && <b>{locale.ui.logList.secretBadge}</b>}
+              </span>
+              {locale.ui.logList.separator}
+              {renderLogEntry(item.log, locale)}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

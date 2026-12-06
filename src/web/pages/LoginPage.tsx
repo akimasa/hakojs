@@ -143,6 +143,12 @@ export function LoginPage() {
   );
   const [submittingComment, setSubmittingComment] = useState(false);
 
+  const [orderFlags, setOrderFlags] = useState(0);
+  const [ownerNameInput, setOwnerNameInput] = useState("");
+  const [commentLabelsInput, setCommentLabelsInput] = useState("");
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
+
   const loadOwnerSession = useCallback(
     async (idToLoad: string, pwToUse: string) => {
       if (!idToLoad) {
@@ -191,6 +197,15 @@ export function LoginPage() {
         localStorage.setItem("password", pwToUse);
         setIslandData(payload.island);
         setCommentInput(payload.island.comment);
+        const islAny = payload.island as unknown as {
+          orderFlags?: number;
+          ownerName?: string;
+          commentLabels?: string[];
+        };
+        setOrderFlags(islAny.orderFlags ?? 0);
+        setOwnerNameInput(islAny.ownerName ?? "");
+        setCommentLabelsInput((islAny.commentLabels ?? []).join(", "));
+        setSettingsMsg(null);
         setTurn(payload.turn);
         setOwnerLogs(payload.logs);
         setTarget(payload.island.id);
@@ -450,8 +465,26 @@ export function LoginPage() {
         return;
       }
 
-      if (e.key >= "0" && e.key <= "9") {
-        setArg(Number(e.key));
+      if (
+        (e.key >= "0" && e.key <= "9") ||
+        (e.code.startsWith("Numpad") && e.code.length === 7)
+      ) {
+        const digit = e.code.startsWith("Numpad") ? e.code.slice(6) : e.key;
+        if (digit >= "0" && digit <= "9") {
+          setArg(Number(digit));
+          return;
+        }
+      }
+
+      if (e.key === "-" || e.code === "NumpadSubtract") {
+        e.preventDefault();
+        handleDeleteAt(slotNumber - 1);
+        return;
+      }
+
+      if (e.key === "." || e.code === "NumpadDecimal") {
+        e.preventDefault();
+        applyCommandEdit("insert", kind);
         return;
       }
 
@@ -492,10 +525,43 @@ export function LoginPage() {
     commandsMap,
     handleDeleteAt,
     islandData,
+    kind,
     settings,
     slotNumber,
     targetMapOpen,
   ]);
+
+  async function handleSaveIslandSettings(e: FormEvent) {
+    e.preventDefault();
+    if (!islandData) return;
+    setSavingSettings(true);
+    setSettingsMsg(null);
+    try {
+      const labels = commentLabelsInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+        .slice(0, 5);
+      const res = await fetch(`/api/island/${islandData.id}/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password,
+          orderFlags,
+          ownerName: ownerNameInput,
+          commentLabels: labels,
+        }),
+      });
+      if (res.ok) {
+        setSettingsMsg(locale.ui.loginPage.islandSettingsSaved);
+      } else {
+        const err = (await res.json()) as { errCode?: string; err?: string };
+        setSettingsMsg(resolveApiError(err, locale.ui.loginPage.submitFailed));
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  }
 
   async function handleSubmitCommand(e: FormEvent) {
     e.preventDefault();
@@ -866,10 +932,31 @@ export function LoginPage() {
                 <div key={`sc-${i}`}>{line}</div>
               ))}
             </div>
+            {(() => {
+              const selDef = commandList.find((c) => c.id === kind);
+              if (!selDef) return null;
+              const costLabel =
+                selDef.cost > 0
+                  ? locale.format.money(selDef.cost)
+                  : selDef.cost < 0
+                    ? locale.format.food(-selDef.cost)
+                    : "0";
+              return (
+                <div className="mt-2 p-1.5 text-left text-xs font-normal border border-[var(--border-color)] bg-[var(--panel-bg)]">
+                  <div className="font-bold">
+                    {locale.ui.loginPage.commandHelpHeading}:{" "}
+                    {getCommandLabel(selDef.id, selDef.name)}
+                  </div>
+                  <div>
+                    ID #{selDef.id} / Cost: {costLabel}
+                  </div>
+                </div>
+              );
+            })()}
           </form>
         </div>
 
-        <div>
+        <div id="sec-map">
           <div className="map-status" aria-live="polite">
             {hoveredStatus ? (
               <>
@@ -1006,25 +1093,108 @@ export function LoginPage() {
         </form>
       </div>
 
-      <LocalBbs
-        islandId={islandData.id}
-        islandName={islandData.name}
-        bbs={islandData.bbs}
-        settings={settings}
-        mode="owner"
-        ownerPassword={password}
-        onUpdateBbs={(nextBbs) =>
-          setIslandData((prev) => (prev ? { ...prev, bbs: nextBbs } : prev))
-        }
-      />
+      <hr />
+      <div id="sec-settings" className="my-3">
+        <div className="big center mb-2">
+          {locale.ui.loginPage.islandSettingsHeading}
+        </div>
+        {settingsMsg && <p className="center">{settingsMsg}</p>}
+        <form
+          onSubmit={handleSaveIslandSettings}
+          className="max-w-2xl mx-auto p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-sm space-y-2"
+        >
+          <div className="flex flex-wrap gap-4">
+            <label>
+              {locale.ui.loginPage.ownerNameLabel}:{" "}
+              <input
+                type="text"
+                maxLength={40}
+                value={ownerNameInput}
+                onChange={(e) => setOwnerNameInput(e.target.value)}
+              />
+            </label>
+            <label>
+              {locale.ui.loginPage.commentLabelsLabel}:{" "}
+              <input
+                type="text"
+                size={30}
+                value={commentLabelsInput}
+                onChange={(e) => setCommentLabelsInput(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1">
+            {locale.ui.loginPage.orderFlagLabels.map((label, bitIdx) => {
+              const bit = 1 << bitIdx;
+              const checked = (orderFlags & bit) !== 0;
+              return (
+                <label
+                  key={`flag-${bitIdx}`}
+                  className="flex items-center gap-1"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setOrderFlags((prev) =>
+                        e.target.checked ? prev | bit : prev & ~bit,
+                      )
+                    }
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="center">
+            <input
+              type="submit"
+              value={locale.ui.loginPage.islandSettingsSave}
+              disabled={savingSettings}
+            />
+          </div>
+        </form>
+      </div>
+
+      <div id="sec-bbs">
+        <LocalBbs
+          islandId={islandData.id}
+          islandName={islandData.name}
+          bbs={islandData.bbs}
+          settings={settings}
+          mode="owner"
+          ownerPassword={password}
+          onUpdateBbs={(nextBbs) =>
+            setIslandData((prev) => (prev ? { ...prev, bbs: nextBbs } : prev))
+          }
+        />
+      </div>
 
       <hr />
-      <div className="big">
+      <div id="sec-logs" className="big">
         {renderLogParts(
           locale.ui.loginPage.recentLogsTitle(formattedIslandName),
         )}
       </div>
       <LogList logs={ownerLogs} />
+
+      <nav
+        className="fixed bottom-3 right-3 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs flex flex-col gap-1 shadow"
+        aria-label={locale.ui.loginPage.navHeading}
+      >
+        <div className="font-bold">{locale.ui.loginPage.navHeading}</div>
+        <a href="#sec-map">Map</a>
+        <a href="#sec-settings">Settings</a>
+        <a href="#sec-bbs">BBS</a>
+        <a href="#sec-logs">Logs</a>
+        <button
+          type="button"
+          className="classic-btn text-xs"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        >
+          ▲ Top
+        </button>
+      </nav>
     </div>
   );
 }

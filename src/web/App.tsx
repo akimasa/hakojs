@@ -4,6 +4,7 @@ import { I18nProvider } from "./i18n/I18nContext";
 import { AnalyzerPage } from "./pages/AnalyzerPage";
 import { CampPage } from "./pages/CampPage";
 import { ExchangePage } from "./pages/ExchangePage";
+import { HelpPage } from "./pages/HelpPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { IslandPage } from "./pages/IslandPage";
@@ -15,6 +16,7 @@ import { NewIslandPage } from "./pages/NewIslandPage";
 import { OceanPage } from "./pages/OceanPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
 import { RankingPage } from "./pages/RankingPage";
+import { RulesPage } from "./pages/RulesPage";
 import { SpacePage } from "./pages/SpacePage";
 
 export function App() {
@@ -37,6 +39,8 @@ export function App() {
             <Route path="/profiles" element={<ProfilesPage />} />
             <Route path="/lbbs" element={<LbbsListPage />} />
             <Route path="/analyzer" element={<AnalyzerPage />} />
+            <Route path="/help" element={<HelpPage />} />
+            <Route path="/rules" element={<RulesPage />} />
             <Route path="/maintenance" element={<MaintenancePage />} />
           </Routes>
         </Layout>

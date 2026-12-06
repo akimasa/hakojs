@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Link, useNavigate } from "react-router";
 import { hasMonsterPrize, parsePrize } from "../../core/prize";
+import { parseWeather } from "../../core/weather";
 import type { LocaleBundle } from "../../i18n";
 import { LogList, renderHistoryEntry } from "../components/LogList";
 import { useI18n } from "../i18n/I18nContext";
@@ -31,9 +32,18 @@ function formatRemainingTime(nextTimeMs: number, locale: LocaleBundle): string {
   return locale.format.remainingTime(days, hours, minutes, seconds);
 }
 
+type HomeViewMode = "simple" | "detail" | "settings";
+const STORAGE_HOME_MODE = "hakojs_home_mode";
+
 export function HomePage() {
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
+  const [homeMode, setHomeMode] = useState<HomeViewMode>(() => {
+    const saved = localStorage.getItem(STORAGE_HOME_MODE);
+    return saved === "simple" || saved === "detail" || saved === "settings"
+      ? saved
+      : "detail";
+  });
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [logs, setLogs] = useState<LogEntryDto[]>([]);
   const [history, setHistory] = useState<HistoryEntryDto[]>([]);
@@ -107,9 +117,13 @@ export function HomePage() {
   }, [fetchData]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_HOME_MODE, homeMode);
+  }, [homeMode]);
+
+  useEffect(() => {
     if (!summary) return;
-    const nextTimeMs =
-      summary.islandLastTime + summary.settings.unitTime * 1000;
+    const unitSec = summary.effectiveUnitTime ?? summary.settings.unitTime;
+    const nextTimeMs = summary.islandLastTime + unitSec * 1000;
     setRemainingText(formatRemainingTime(nextTimeMs, locale));
     const timer = setInterval(() => {
       setRemainingText(formatRemainingTime(nextTimeMs, locale));
@@ -225,14 +239,203 @@ export function HomePage() {
     return <div>{errorMsg ?? locale.ui.loading}</div>;
   }
 
-  const nextTime = new Date(
-    summary.islandLastTime + summary.settings.unitTime * 1000,
-  );
+  const unitSec = summary.effectiveUnitTime ?? summary.settings.unitTime;
+  const nextTime = new Date(summary.islandLastTime + unitSec * 1000);
   const showMoneyCol = summary.settings.hideMoneyMode !== 0;
+  const normalIslands = summary.islands.filter((i) => !i.isBattleField);
+  const bfIslands = summary.islands.filter((i) => i.isBattleField);
+  const isDetail = homeMode === "detail";
+  const detailColCount = (showMoneyCol ? 7 : 6) + (isDetail ? 6 : 0);
+
+  function renderIslandRows(list: NonNullable<typeof summary>["islands"]) {
+    return list.map((island) => {
+      const scale = formatIslandScale(island, locale);
+      const parsedPrize = parsePrize(island.prize);
+      const monsterIcons: number[] = [];
+      let monsterTitle = "";
+      summary?.settings.monsterName.forEach((mName, mIdx) => {
+        if (hasMonsterPrize(parsedPrize, mIdx)) {
+          const localizedName = locale.monsters[mIdx] ?? mName;
+          monsterTitle += `[${localizedName}] `;
+          monsterIcons.push(mIdx);
+        }
+      });
+      const maxMonster =
+        monsterIcons.length > 0 ? monsterIcons[monsterIcons.length - 1] : -1;
+      const commentText =
+        !island.comment || island.comment === "(未登録)"
+          ? locale.ui.home.commentUnregistered
+          : island.comment;
+      const turnPrizeCount = parsedPrize.turns.length;
+      const vprizeCount = (island.vprizes ?? []).reduce((a, b) => a + b, 0);
+      const presentCount = (island.presents ?? []).reduce((a, b) => a + b, 0);
+      const protMark = island.predelete
+        ? "△"
+        : (island.evil ?? 0) > 0
+          ? "○"
+          : "×";
+      const weatherInfo = parseWeather(island.weather ?? 1114);
+      const weatherText =
+        locale.ui.header.weatherNames[weatherInfo.today] ?? "";
+
+      return (
+        <Fragment key={`island-${island.id}`}>
+          <tr>
+            <td className="rank center" rowSpan={2}>
+              {island.rank}
+            </td>
+            <td rowSpan={2}>
+              <Link
+                to={`/island/${island.id}`}
+                className={island.absent > 0 ? "name-absent" : "name"}
+              >
+                {locale.format.islandName(island.name)}
+                {island.absent > 0 && `(${island.absent})`}
+              </Link>
+              {isDetail &&
+                (island.commentLabels ?? []).map((lbl, lIdx) => (
+                  <span
+                    key={`lbl-${island.id}-${lIdx}`}
+                    className="ml-1 text-xs px-1 border border-[var(--border-color)]"
+                  >
+                    {lbl}
+                  </span>
+                ))}
+              <br />
+              {/* ターン杯集約表示（段階アイコン） */}
+              {turnPrizeCount > 0 && (
+                <span
+                  title={parsedPrize.turns
+                    .map((t) => locale.format.turnPrize(t))
+                    .join(", ")}
+                  className="inline-flex items-center mr-1 text-xs"
+                >
+                  <img
+                    src="/img/prize0.gif"
+                    alt="Turn Prize"
+                    width={16}
+                    height={16}
+                    className="prize-icon"
+                  />
+                  {turnPrizeCount > 1 && <span>×{turnPrizeCount}</span>}
+                </span>
+              )}
+              {/* 部門賞・プレゼント集約 */}
+              {vprizeCount > 0 && (
+                <span className="mr-1 text-xs" title="Department Prizes">
+                  🏅×{vprizeCount}
+                </span>
+              )}
+              {presentCount > 0 && (
+                <span className="mr-1 text-xs" title="Presents">
+                  🎁×{presentCount}
+                </span>
+              )}
+              {/* 賞アイコンの表示 */}
+              {Array.from({ length: 9 }, (_, idx) => idx + 1).map((p) => {
+                const bit = 1 << (p - 1);
+                if (!(parsedPrize.flags & bit)) return null;
+                const label =
+                  locale.prizes[p] ?? summary?.settings.prize[p] ?? "";
+                return (
+                  <img
+                    key={`flag-prize-${island.id}-${p}`}
+                    src={`/img/prize${p}.gif`}
+                    alt={label}
+                    title={label}
+                    width={16}
+                    height={16}
+                    className="prize-icon"
+                  />
+                );
+              })}
+              {/* 倒した怪獣リスト */}
+              {maxMonster !== -1 && (
+                <img
+                  src={`/img/${summary?.settings.monsterImage[maxMonster]}`}
+                  alt={monsterTitle.trim()}
+                  title={monsterTitle.trim()}
+                  width={16}
+                  height={16}
+                  className="prize-icon"
+                />
+              )}
+            </td>
+            <td>{locale.format.popWithUnit(island.pop)}</td>
+            <td>{locale.format.area(island.area)}</td>
+            {showMoneyCol && (
+              <td>{locale.format.publicMoney(island.money) ?? ""}</td>
+            )}
+            <td>{locale.format.food(island.food)}</td>
+            <td>{scale.farm}</td>
+            <td>{scale.factory}</td>
+            <td>{scale.mountain}</td>
+            {isDetail && (
+              <>
+                <td className="center">{protMark}</td>
+                <td>{island.ownerName || "-"}</td>
+                <td className="center">{weatherText || "-"}</td>
+                <td className="center">{island.monsterCount ?? 0}</td>
+                <td className="center">{island.warExp ?? 0}</td>
+                <td>{island.tournamentOpponentName || "-"}</td>
+              </>
+            )}
+          </tr>
+          <tr>
+            <td colSpan={detailColCount} className="comment-cell">
+              <span className="comment-label">
+                {locale.ui.home.commentLabel}
+              </span>
+              {commentText}
+            </td>
+          </tr>
+        </Fragment>
+      );
+    });
+  }
 
   return (
     <div className="home">
       {errorMsg && <p className="err">{errorMsg}</p>}
+
+      {summary.gameEnded && (
+        <div className="p-2 mb-2 border-2 border-[var(--border-color)] font-bold">
+          {locale.ui.home.gameEndedBanner(summary.gameWinnerName ?? "")}
+        </div>
+      )}
+
+      {summary.tournament &&
+        summary.tournament.phase !== "idle" &&
+        summary.tournament.phase !== "finished" && (
+          <div className="p-2 mb-2 border border-[var(--border-color)] text-sm">
+            {locale.ui.home.tournamentBanner(
+              summary.tournament.phase,
+              summary.tournament.round,
+            )}
+          </div>
+        )}
+
+      <div className="flex gap-2 mb-2">
+        {(["simple", "detail", "settings"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="classic-btn"
+            style={
+              homeMode === m
+                ? { fontWeight: "bold", textDecoration: "underline" }
+                : undefined
+            }
+            onClick={() => setHomeMode(m)}
+          >
+            {m === "simple"
+              ? locale.ui.home.modeSimple
+              : m === "detail"
+                ? locale.ui.home.modeDetail
+                : locale.ui.home.modeSettings}
+          </button>
+        ))}
+      </div>
 
       {summary.settings.debug > 0 && (
         <button
@@ -299,130 +502,76 @@ export function HomePage() {
 
       <hr />
 
-      <h1>{locale.ui.home.islandsHeading}</h1>
-      <p>
-        {locale.ui.home.islandsHintBefore}
-        <b>{locale.ui.home.islandsHintBold}</b>
-        {locale.ui.home.islandsHintAfter}
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>{locale.ui.home.colRank}</th>
-            <th>{locale.ui.home.colIsland}</th>
-            <th>{locale.ui.home.colPop}</th>
-            <th>{locale.ui.home.colArea}</th>
-            {showMoneyCol && <th>{locale.ui.home.colMoney}</th>}
-            <th>{locale.ui.home.colFood}</th>
-            <th>{locale.ui.home.colFarm}</th>
-            <th>{locale.ui.home.colFactory}</th>
-            <th>{locale.ui.home.colMountain}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {summary.islands.map((island) => {
-            const scale = formatIslandScale(island, locale);
-            const parsedPrize = parsePrize(island.prize);
-            const monsterIcons: number[] = [];
-            let monsterTitle = "";
-            summary.settings.monsterName.forEach((mName, mIdx) => {
-              if (hasMonsterPrize(parsedPrize, mIdx)) {
-                const localizedName = locale.monsters[mIdx] ?? mName;
-                monsterTitle += `[${localizedName}] `;
-                monsterIcons.push(mIdx);
-              }
-            });
-            const maxMonster =
-              monsterIcons.length > 0
-                ? monsterIcons[monsterIcons.length - 1]
-                : -1;
-            const commentText =
-              !island.comment || island.comment === "(未登録)"
-                ? locale.ui.home.commentUnregistered
-                : island.comment;
+      {homeMode !== "settings" && (
+        <>
+          <h1>{locale.ui.home.islandsHeading}</h1>
+          <p>
+            {locale.ui.home.islandsHintBefore}
+            <b>{locale.ui.home.islandsHintBold}</b>
+            {locale.ui.home.islandsHintAfter}
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>{locale.ui.home.colRank}</th>
+                <th>{locale.ui.home.colIsland}</th>
+                <th>{locale.ui.home.colPop}</th>
+                <th>{locale.ui.home.colArea}</th>
+                {showMoneyCol && <th>{locale.ui.home.colMoney}</th>}
+                <th>{locale.ui.home.colFood}</th>
+                <th>{locale.ui.home.colFarm}</th>
+                <th>{locale.ui.home.colFactory}</th>
+                <th>{locale.ui.home.colMountain}</th>
+                {isDetail && (
+                  <>
+                    <th>{locale.ui.home.colProtection}</th>
+                    <th>{locale.ui.home.colOwner}</th>
+                    <th>{locale.ui.home.colWeather}</th>
+                    <th>{locale.ui.home.colMonsters}</th>
+                    <th>{locale.ui.home.colWarExp}</th>
+                    <th>{locale.ui.home.colOpponent}</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody>{renderIslandRows(normalIslands)}</tbody>
+          </table>
 
-            return (
-              <Fragment key={`island-${island.id}`}>
-                <tr>
-                  <td className="rank center" rowSpan={2}>
-                    {island.rank}
-                  </td>
-                  <td rowSpan={2}>
-                    <Link
-                      to={`/island/${island.id}`}
-                      className={island.absent > 0 ? "name-absent" : "name"}
-                    >
-                      {locale.format.islandName(island.name)}
-                      {island.absent > 0 && `(${island.absent})`}
-                    </Link>
-                    <br />
-                    {/* ターン杯の表示 */}
-                    {parsedPrize.turns.map((turnNum, tIdx) => (
-                      <img
-                        key={`turn-prize-${island.id}-${tIdx}`}
-                        src="/img/prize0.gif"
-                        alt={locale.format.turnPrize(turnNum)}
-                        title={locale.format.turnPrize(turnNum)}
-                        width={16}
-                        height={16}
-                        className="prize-icon"
-                      />
-                    ))}
-                    {/* 賞アイコンの表示 */}
-                    {Array.from({ length: 9 }, (_, idx) => idx + 1).map((p) => {
-                      const bit = 1 << (p - 1);
-                      if (!(parsedPrize.flags & bit)) return null;
-                      const label =
-                        locale.prizes[p] ?? summary.settings.prize[p] ?? "";
-                      return (
-                        <img
-                          key={`flag-prize-${island.id}-${p}`}
-                          src={`/img/prize${p}.gif`}
-                          alt={label}
-                          title={label}
-                          width={16}
-                          height={16}
-                          className="prize-icon"
-                        />
-                      );
-                    })}
-                    {/* 倒した怪獣リスト */}
-                    {maxMonster !== -1 && (
-                      <img
-                        src={`/img/${summary.settings.monsterImage[maxMonster]}`}
-                        alt={monsterTitle.trim()}
-                        title={monsterTitle.trim()}
-                        width={16}
-                        height={16}
-                        className="prize-icon"
-                      />
+          {bfIslands.length > 0 && (
+            <>
+              <h2>{locale.ui.home.bfHeading}</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>{locale.ui.home.colRank}</th>
+                    <th>{locale.ui.home.colIsland}</th>
+                    <th>{locale.ui.home.colPop}</th>
+                    <th>{locale.ui.home.colArea}</th>
+                    {showMoneyCol && <th>{locale.ui.home.colMoney}</th>}
+                    <th>{locale.ui.home.colFood}</th>
+                    <th>{locale.ui.home.colFarm}</th>
+                    <th>{locale.ui.home.colFactory}</th>
+                    <th>{locale.ui.home.colMountain}</th>
+                    {isDetail && (
+                      <>
+                        <th>{locale.ui.home.colProtection}</th>
+                        <th>{locale.ui.home.colOwner}</th>
+                        <th>{locale.ui.home.colWeather}</th>
+                        <th>{locale.ui.home.colMonsters}</th>
+                        <th>{locale.ui.home.colWarExp}</th>
+                        <th>{locale.ui.home.colOpponent}</th>
+                      </>
                     )}
-                  </td>
-                  <td>{locale.format.popWithUnit(island.pop)}</td>
-                  <td>{locale.format.area(island.area)}</td>
-                  {showMoneyCol && (
-                    <td>{locale.format.publicMoney(island.money) ?? ""}</td>
-                  )}
-                  <td>{locale.format.food(island.food)}</td>
-                  <td>{scale.farm}</td>
-                  <td>{scale.factory}</td>
-                  <td>{scale.mountain}</td>
-                </tr>
-                <tr>
-                  <td colSpan={showMoneyCol ? 7 : 6} className="comment-cell">
-                    <span className="comment-label">
-                      {locale.ui.home.commentLabel}
-                    </span>
-                    {commentText}
-                  </td>
-                </tr>
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
+                  </tr>
+                </thead>
+                <tbody>{renderIslandRows(bfIslands)}</tbody>
+              </table>
+            </>
+          )}
 
-      <hr />
+          <hr />
+        </>
+      )}
 
       <h1>{locale.ui.home.newIslandHeading}</h1>
       {summary.islands.length < summary.settings.maxIsland ? (

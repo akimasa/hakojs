@@ -37,6 +37,8 @@ export const SHORTCUT_KEY_TO_COMMAND_ID: Readonly<Record<string, number>> = {
   D: 16, // 防衛施設建設
   M: 32, // PPミサイル発射
   A: 45, // 誘致活動
+  P: 43, // 資金援助
+  Y: 1, // 整地/予備
 };
 
 const COMMAND_ID_TO_SHORTCUT_KEY: Record<number, string> = Object.fromEntries(
