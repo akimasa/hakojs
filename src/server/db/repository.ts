@@ -1,3 +1,7 @@
+import {
+  createDefaultCommunityState,
+  type WorldCommunityState,
+} from "../../core/community";
 import { createSubmap, type Hakojima } from "../../core/Hakojima";
 import {
   type Command,
@@ -642,6 +646,12 @@ export class GameRepository {
     hako.spaceMap = spaceRow
       ? (JSON.parse(spaceRow.data_json) as SubmapState)
       : createSubmap(16);
+    const commRow = this.driver.get<{ data_json: string }>(
+      "SELECT data_json FROM submaps WHERE key = 'community'",
+    );
+    hako.community = commRow
+      ? (JSON.parse(commRow.data_json) as WorldCommunityState)
+      : createDefaultCommunityState();
 
     return true;
   }
@@ -682,6 +692,13 @@ export class GameRepository {
       this.replaceDelayedCommands(hako.delayedCommands);
       this.upsertSubmap("ocean", hako.oceanMap);
       this.upsertSubmap("space", hako.spaceMap);
+      this.upsertSubmapRaw("community", JSON.stringify(hako.community));
+    });
+  }
+
+  public saveCommunity(hako: Hakojima): void {
+    this.driver.transaction(() => {
+      this.upsertSubmapRaw("community", JSON.stringify(hako.community));
     });
   }
 
@@ -693,11 +710,15 @@ export class GameRepository {
   }
 
   private upsertSubmap(key: string, submap: SubmapState): void {
+    this.upsertSubmapRaw(key, JSON.stringify(submap));
+  }
+
+  private upsertSubmapRaw(key: string, dataJson: string): void {
     this.driver.run(
       `INSERT INTO submaps (key, data_json) VALUES (?, ?)
        ON CONFLICT(key) DO UPDATE SET data_json = excluded.data_json`,
       key,
-      JSON.stringify(submap),
+      dataJson,
     );
   }
 
