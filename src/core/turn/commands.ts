@@ -14,11 +14,15 @@ import { formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
-import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "./economy";
+import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "./economy";
 import { executeMissileCommand } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
 import { executeQhakoCombatCommand } from "./qhakoCombat";
-import { executeQhakoCommand } from "./qhakoCommands";
+import {
+  executeQhakoCommand,
+  isWeatherAbortedCommand,
+  slideBackWeatherAborted,
+} from "./qhakoCommands";
 import { executeShipCommand } from "./qhakoShips";
 import { executeOceanCommand, executeSpaceCommand } from "./submaps";
 import { executeUndergroundCommand } from "./underground";
@@ -77,6 +81,24 @@ function isAllowedAfterMissile(kind: number): boolean {
   return false;
 }
 
+function slideBackRepeatCommand(
+  ctx: TurnContext,
+  island: Island.Island,
+  cmd: Island.Command,
+): void {
+  let insertAt = 0;
+  while (
+    insertAt < island.commands.length &&
+    isWeatherAbortedCommand(island.commands[insertAt], ctx.turn)
+  ) {
+    insertAt++;
+  }
+  island.commands.splice(insertAt, 0, cmd);
+  if (island.commands.length > settings.commandMax) {
+    island.commands.length = settings.commandMax;
+  }
+}
+
 // コマンドフェイズ
 export function executeCommand(
   ctx: TurnContext,
@@ -86,7 +108,43 @@ export function executeCommand(
 ): number {
   const Commands = coms.coms;
   const memo = ctx.islandMemo[island.id];
-  const peeked = island.commands[0];
+
+  // Perl hako-turn.cgi:771-777: 天候等で中止され戻された命令(flg > 0)は同一ターン内スキップ
+  let cNo = -1;
+  for (let i = 0; i < island.commands.length; i++) {
+    if (!isWeatherAbortedCommand(island.commands[i], ctx.turn)) {
+      cNo = i;
+      break;
+    }
+  }
+  if (cNo < 0) {
+    return 1;
+  }
+
+  // Perl hako-turn.cgi:5737-5740 整合: 火災自動復旧が [fireStation, prepare2] 順で積まれた場合、
+  // 荒地(lv<=1)に対して prepare2 -> fireStation の順で実行できるよう正規化
+  if (
+    isQhakoRuleset() &&
+    (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0 &&
+    cNo + 1 < island.commands.length
+  ) {
+    const first = island.commands[cNo];
+    const second = island.commands[cNo + 1];
+    if (
+      first.kind === Commands.fireStation.id &&
+      second.kind === Commands.prepare2.id &&
+      first.x === second.x &&
+      first.y === second.y &&
+      inBounds(first.x, first.y) &&
+      island.lands[first.x][first.y].kind === Island.lands.Waste &&
+      island.lands[first.x][first.y].value <= 1
+    ) {
+      island.commands[cNo] = second;
+      island.commands[cNo + 1] = first;
+    }
+  }
+
+  const peeked = island.commands[cNo];
   if (!peeked) {
     return 1;
   }
@@ -114,7 +172,7 @@ export function executeCommand(
     peeked.kind === Commands.prepare2.id &&
     peeked.arg === 22
   ) {
-    island.commands.shift();
+    island.commands.splice(cNo, 1);
     const expanded: Island.Command[] = [];
     const totalPoints = settings.islandSize * settings.islandSize;
     for (let i = 0; i < totalPoints; i++) {
@@ -132,7 +190,7 @@ export function executeCommand(
       }
     }
     if (expanded.length > 0) {
-      island.commands.unshift(...expanded);
+      island.commands.splice(cNo, 0, ...expanded);
       island.commands.length = settings.commandMax;
     } else {
       island.commands.push({
@@ -145,8 +203,8 @@ export function executeCommand(
     }
   }
 
-  // コマンド取り出し（最初のを取り出し、以降を詰めて最後に資金繰り）
-  const command = island.commands.shift();
+  // コマンド取り出し（対象を取り出し、以降を詰めて最後に資金繰り）
+  const [command] = island.commands.splice(cNo, 1);
   if (!command) {
     return 1;
   }
@@ -171,19 +229,47 @@ export function executeSingleCommand(
 ): number {
   const Commands = coms.coms;
 
-  // 各要素の取り出し
-  const [kind, target, x, y] = [
-    command.kind,
-    command.target,
-    command.x,
-    command.y,
-  ];
+  // 各要素の取り出しと座標クランプ (Perl hako-turn.cgi:867-880 準拠)
+  const kind = command.kind;
+  const target = command.target;
+  const isOceanCoordCmd =
+    kind === Commands.oceanMissileNM.id ||
+    kind === Commands.oceanMissilePP.id ||
+    kind === Commands.oceanMissileST.id;
+  const isSpaceCoordCmd =
+    (kind >= Commands.spaceLaunch.id && kind <= Commands.spaceMissileMGM.id) ||
+    kind === Commands.spacePioneer.id;
+  const maxCoord = isOceanCoordCmd
+    ? Math.max(0, (ctx.oceanMap?.size ?? settings.islandSize) - 1)
+    : isSpaceCoordCmd
+      ? Math.max(0, (ctx.spaceMap?.size ?? settings.islandSize) - 1)
+      : Math.max(0, settings.islandSize - 1);
+  const clampCoord = (v: number): number =>
+    Math.max(0, Math.min(maxCoord, Math.trunc(v || 0)));
+  const x = clampCoord(command.x);
+  const y = clampCoord(command.y);
+  const clampedTx =
+    command.tx !== undefined ? clampCoord(command.tx) : command.tx;
+  const clampedTy =
+    command.ty !== undefined ? clampCoord(command.ty) : command.ty;
+  const clampedCommand: Island.Command = {
+    ...command,
+    x,
+    y,
+    tx: clampedTx,
+    ty: clampedTy,
+  };
   let arg = command.arg;
   // 導出値
   const name = island.name;
   const id = island.id;
-  let landKind = island.lands[x][y].kind;
-  let lv = island.lands[x][y].value;
+  const landX = Math.min(x, Math.max(0, island.lands.length - 1));
+  const landY = Math.min(
+    y,
+    Math.max(0, (island.lands[landX]?.length ?? 1) - 1),
+  );
+  let landKind = island.lands[landX][landY].kind;
+  let lv = island.lands[landX][landY].value;
   const comDef = coms.comFromId(kind);
   if (!comDef) {
     return 1;
@@ -232,9 +318,6 @@ export function executeSingleCommand(
       landKind !== Island.lands.Sea
     ) {
       checkCost = Math.floor(cost / 2);
-    } else if (kind === Commands.emigration.id) {
-      // Perl 移民は資金消費 (coms.ts の -100 は既存テスト互換で維持し、実行時は資金100億消費)
-      checkCost = Math.abs(cost);
     }
   }
 
@@ -727,7 +810,7 @@ export function executeSingleCommand(
         turn,
       });
       if (isQhakoRuleset()) {
-        island.money -= cost;
+        // Perl hako-turn.cgi:1324-1330: コストチェックのみ行い資金非消費・ターン非消費で return 0
         memo.afMissile = 1;
         return 0;
       }
@@ -834,26 +917,7 @@ export function executeSingleCommand(
             },
             id,
           );
-          if (
-            (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
-            memo &&
-            memo.weatherAbortRemaining > 0
-          ) {
-            memo.weatherAbortRemaining--;
-            island.commands.unshift({
-              kind,
-              target,
-              x,
-              y,
-              arg,
-              tx: command.tx,
-              ty: command.ty,
-            });
-            if (island.commands.length > settings.commandMax) {
-              island.commands.length = settings.commandMax;
-            }
-            return 1;
-          }
+          slideBackWeatherAborted(ctx, island, clampedCommand);
           return 0;
         }
         const rocketLv = lv - 11; // 1..7
@@ -867,7 +931,8 @@ export function executeSingleCommand(
             parsedPrize.flags |= 1 << 9;
             island.prize = formatPrize(parsedPrize);
           }
-          island.money = Math.min(settings.maxMoney, island.money + reward);
+          // Perl hako-turn.cgi:1478, 1482, 1565: 上限キャップ前に加算し、後続の cost 減算を反映
+          island.money += reward;
           ctx.addPrizeMoney?.(id, reward);
           ctx.logEvent(
             {
@@ -1032,6 +1097,34 @@ export function executeSingleCommand(
     island.lands[x][y].value += isQhakoRuleset() ? 10 : 5;
     if (island.lands[x][y].value > 200) {
       island.lands[x][y].value = 200; // 最大 200000人
+      if (isQhakoRuleset()) {
+        // Perl hako-turn.cgi:1596-1600: 最大規模超過時はコスト非消費・ターン非消費で中止
+        ctx.logData.logLandFail({
+          id,
+          name,
+          comId: kind,
+          landKind,
+          landValue: lv,
+          point,
+          turn,
+        });
+        return 0;
+      }
+    }
+    if (isQhakoRuleset() && ctx.random(250) < settings.disMaizo) {
+      // Perl hako-turn.cgi:1601-1605: 金鉱脈発見 (200 + random(1001))
+      const v = 200 + ctx.random(1001);
+      island.money += v;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.maizo",
+          island: name,
+          comId: kind,
+          amount: v,
+        },
+        id,
+      );
     }
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
 
@@ -1039,8 +1132,7 @@ export function executeSingleCommand(
     island.money -= cost;
     if (arg > 1) {
       arg--;
-      island.commands.pop();
-      island.commands.unshift({
+      slideBackRepeatCommand(ctx, island, {
         kind,
         target,
         x,
@@ -1052,8 +1144,12 @@ export function executeSingleCommand(
   }
 
   if (kind === Commands.sbase.id) {
-    // 海底基地
-    if (landKind !== Island.lands.Sea || lv !== 0) {
+    // 海底基地 (Perl hako-turn.cgi:1644-1648: 海底都市・海底農場の上書き不可)
+    if (
+      landKind !== Island.lands.Sea ||
+      lv !== 0 ||
+      (isQhakoRuleset() && Boolean(island.lands[x][y].kind2))
+    ) {
       // 海以外には作れない
       ctx.logData.logLandFail({
         id,
@@ -1369,10 +1465,22 @@ export function executeSingleCommand(
   }
 
   if (kind === Commands.propaganda.id) {
-    // 誘致活動
+    // 誘致活動 (Perl hako-turn.cgi:1614-1641: 回数指定連続実行対応)
     ctx.logData.logLandSuc({ id, name, comId: kind, turn });
     memo.propaganda = 1;
     island.money -= cost;
+    if (isQhakoRuleset() && arg > 1) {
+      arg--;
+      slideBackRepeatCommand(ctx, island, {
+        kind,
+        target,
+        x,
+        y,
+        arg,
+        tx: clampedTx,
+        ty: clampedTy,
+      });
+    }
     return 1;
   }
 
@@ -1441,7 +1549,7 @@ export function executeSingleCommand(
     const combatResult = executeQhakoCombatCommand(
       ctx,
       island,
-      command,
+      clampedCommand,
       cost,
       rpx,
       rpy,
@@ -1451,27 +1559,37 @@ export function executeSingleCommand(
       return combatResult;
     }
 
-    const shipResult = executeShipCommand(ctx, island, command, cost);
+    const shipResult = executeShipCommand(ctx, island, clampedCommand, cost);
     if (shipResult !== null) {
       return shipResult;
     }
 
-    const ugResult = executeUndergroundCommand(ctx, island, command, cost);
+    const ugResult = executeUndergroundCommand(
+      ctx,
+      island,
+      clampedCommand,
+      cost,
+    );
     if (ugResult !== null) {
       return ugResult;
     }
 
-    const oceanResult = executeOceanCommand(ctx, island, command, cost);
+    const oceanResult = executeOceanCommand(ctx, island, clampedCommand, cost);
     if (oceanResult !== null) {
       return oceanResult;
     }
 
-    const spaceResult = executeSpaceCommand(ctx, island, command, cost);
+    const spaceResult = executeSpaceCommand(ctx, island, clampedCommand, cost);
     if (spaceResult !== null) {
       return spaceResult;
     }
 
-    const petResult = executePetMonsterCommand(ctx, island, command, cost);
+    const petResult = executePetMonsterCommand(
+      ctx,
+      island,
+      clampedCommand,
+      cost,
+    );
     if (petResult !== null) {
       return petResult;
     }
@@ -1479,7 +1597,7 @@ export function executeSingleCommand(
     const qhakoResult = executeQhakoCommand(
       ctx,
       island,
-      command,
+      clampedCommand,
       cost,
       rpx,
       rpy,

@@ -1306,7 +1306,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
 
     isl.money = 80000;
     isl.food = 50000;
-    isl.presents[0] = 1; // Stadium
+    isl.presents[0] = 1; // Park (Perl slot 0)
     isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
     isl.lands[4][5] = { kind: LandKind.Monument, value: 18 }; // LV7 ロケット台
     isl.lands[4][6] = { kind: LandKind.Waste, value: 0 };
@@ -1346,7 +1346,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     turnMain(hako, { random: () => 999 });
     turnMain(hako, { random: () => 999 });
 
-    expect(isl.lands[4][4].kind).toBe(LandKind.Stadium);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Park);
     expect(isl.rocketLevel).toBe(1);
     expect(isl.lands[4][5]).toEqual({ kind: LandKind.Monument, value: 11 });
     expect(isl.vprizes.some((v) => v > 0)).toBe(true);

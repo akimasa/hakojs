@@ -14,12 +14,86 @@ import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "./economy";
 
+// Perl hako-turn.cgi:771-777, 1464-1467, 1657-1660 準拠:
+// 天候不順による命令戻し(flg > 0)を同一ターン内のみスキップするための WeakMap
+const weatherAbortedAtTurn = new WeakMap<Island.Command, number>();
+
+export function isWeatherAbortedCommand(
+  command: Island.Command,
+  turn: number,
+): boolean {
+  return weatherAbortedAtTurn.get(command) === turn;
+}
+
+export function slideBackWeatherAborted(
+  ctx: TurnContext,
+  island: Island.Island,
+  command: Island.Command,
+): boolean {
+  const memo = ctx.islandMemo[island.id];
+  if (
+    (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) === 0 ||
+    !memo ||
+    memo.weatherAbortRemaining <= 0
+  ) {
+    return false;
+  }
+  memo.weatherAbortRemaining--;
+  const restored: Island.Command = {
+    kind: command.kind,
+    target: command.target,
+    x: command.x,
+    y: command.y,
+    arg: command.arg,
+    tx: command.tx,
+    ty: command.ty,
+  };
+  weatherAbortedAtTurn.set(restored, ctx.turn);
+  let insertAt = 0;
+  while (
+    insertAt < island.commands.length &&
+    weatherAbortedAtTurn.get(island.commands[insertAt]) === ctx.turn
+  ) {
+    insertAt++;
+  }
+  island.commands.splice(insertAt, 0, restored);
+  if (island.commands.length > settings.commandMax) {
+    island.commands.length = settings.commandMax;
+  }
+  return true;
+}
+
+// Perl hako-turn.cgi:5737-5740 準拠: 火災自動復旧は [prepare2, fireStation] の順で先頭挿入
+export function queueFireAutoRecoverCommands(
+  island: Island.Island,
+  x: number,
+  y: number,
+): void {
+  island.commands.unshift(
+    {
+      kind: coms.coms.prepare2.id,
+      target: island.id,
+      x,
+      y,
+      arg: 0,
+    },
+    {
+      kind: coms.coms.fireStation.id,
+      target: island.id,
+      x,
+      y,
+      arg: 0,
+    },
+  );
+  if (island.commands.length > settings.commandMax) {
+    island.commands.length = settings.commandMax;
+  }
+}
+
 // Perl hako-turn.cgi:1791-1836 準拠の12種プレゼントマッピング（value=0、記念碑除く）
-// ※ slot 0/1 は既存 core.test.ts:1301,1341 (presents[0] => Stadium) 互換維持のため Stadium/Park を維持、
-//    slot 2..11 は Perl 原本と完全一致（10: 怪獣記念碑 value=10, 11: 災害の碑 value=8）
 const PRESENT_SPECS: readonly { kind: Island.lands; value: number }[] = [
-  { kind: Island.lands.Stadium, value: 0 }, // 0
-  { kind: Island.lands.Park, value: 0 }, // 1
+  { kind: Island.lands.Park, value: 0 }, // 0: 公園
+  { kind: Island.lands.Stadium, value: 0 }, // 1: スタジアム
   { kind: Island.lands.Dome, value: 0 }, // 2
   { kind: Island.lands.Casino, value: 0 }, // 3
   { kind: Island.lands.Amusement, value: 0 }, // 4
@@ -370,7 +444,8 @@ export function executeQhakoCommand(
     const boat = Math.floor(lv / 2);
     const achive = distributeRefugees(boat, tIsland, rpx, rpy);
     island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
-    island.money = Math.max(0, island.money - Math.abs(cost));
+    // Perl hako-turn.cgi:3346: $cost = -100 のため money -= -100 (資金 +100)
+    island.money -= cost;
     ctx.islandMemo[id].afEmigra = 1;
     if (achive > 0) {
       ctx.logEvent(
@@ -467,27 +542,7 @@ export function executeQhakoCommand(
           },
           id,
         );
-        const memo = ctx.islandMemo[id];
-        if (
-          (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
-          memo &&
-          memo.weatherAbortRemaining > 0
-        ) {
-          memo.weatherAbortRemaining--;
-          island.commands.unshift({
-            kind,
-            target,
-            x,
-            y,
-            arg,
-            tx: command.tx,
-            ty: command.ty,
-          });
-          if (island.commands.length > settings.commandMax) {
-            island.commands.length = settings.commandMax;
-          }
-          return 1;
-        }
+        slideBackWeatherAborted(ctx, island, command);
         return 0;
       }
       deductCommandCost(island, cost);
@@ -636,27 +691,7 @@ export function executeQhakoCommand(
         },
         id,
       );
-      const memo = ctx.islandMemo[id];
-      if (
-        (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
-        memo &&
-        memo.weatherAbortRemaining > 0
-      ) {
-        memo.weatherAbortRemaining--;
-        island.commands.unshift({
-          kind,
-          target,
-          x,
-          y,
-          arg,
-          tx: command.tx,
-          ty: command.ty,
-        });
-        if (island.commands.length > settings.commandMax) {
-          island.commands.length = settings.commandMax;
-        }
-        return 1;
-      }
+      slideBackWeatherAborted(ctx, island, command);
       return 0;
     }
     island.lands[x][y] = {
@@ -1131,7 +1166,7 @@ export function executeQhakoCommand(
     }
     const units = arg === 0 ? 1 : arg;
     const totalCost = units * buyOp.unitCost;
-    if (island.money < totalCost) {
+    if (island.money <= totalCost) {
       ctx.logEvent(
         {
           v: 1,

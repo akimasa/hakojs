@@ -483,7 +483,7 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     if (!islA || !islB) return;
 
     islA.money = 5000;
-    islA.food = 0; // 資金消費なので食料0でも実行可能
+    islA.food = 500; // Perl cost=-100 は食料100以上要求・資金+100
     islA.lands[2][2] = { kind: LandKind.Town, value: 100 };
     islA.lands[2][3] = { kind: LandKind.Town, value: 80 };
     // 相手島の全マスを海にして (4,4) のみ町(20)に固定し振り分け先を確定させる

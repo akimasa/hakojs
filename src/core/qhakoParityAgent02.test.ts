@@ -9,11 +9,13 @@ import { lands as LandKind } from "./lands";
 import { parsePrize } from "./prize";
 import { getIsland } from "./queries";
 import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
+import { executeCommand, executeSingleCommand } from "./turn/commands";
 import { createIslandMemo, type TurnContext } from "./turn/context";
 import {
   applyQhakoIncome,
   capAndConvertResources,
   ORDER_FLAG_FIRE_AUTO_RECOVER,
+  ORDER_FLAG_KEEP_WEATHER_ABORT,
   ORDER_FLAG_OIL_MONEY,
 } from "./turn/economy";
 import { checkAndAdvanceTurn } from "./turn/engine";
@@ -25,6 +27,7 @@ import {
   maintainMegaAndHugeFacilities,
   mergeGiantFacilities,
 } from "./turn/merge";
+import { queueFireAutoRecoverCommands } from "./turn/qhakoCommands";
 import { processUndergroundEconomy } from "./turn/underground";
 
 function makeEmptyLands(): Island.Land[][] {
@@ -608,6 +611,349 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       // 宇宙人口込みで SpaceTop が1位・ターン杯受賞
       expect(hako.islands[0]?.id).toBe(islB.id);
       expect(parsePrize(islB.prize).turns).toContain(settings.turnPrizeUnit);
+    });
+  });
+
+  describe("commands.ts & qhakoCommands.ts (Commit 1 parity)", () => {
+    it("skips weather-aborted rocket/scity commands without consuming turn when order&512 is set, and retries next turn", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "WeatherAbortIsl");
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.orderFlags = ORDER_FLAG_KEEP_WEATHER_ABORT;
+      isl.weather = 5555; // 豪雨 (today=5 > 1, > 2)
+      isl.lands[2][2] = { kind: LandKind.Monument, value: 18 }; // Rocket Lv7
+      isl.lands[3][3] = { kind: LandKind.Sea, value: 0 };
+      isl.lands[4][4] = { kind: LandKind.Waste, value: 0 };
+
+      isl.commands[0] = {
+        kind: coms.coms.rocket.id,
+        target: isl.id,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+      isl.commands[1] = {
+        kind: coms.coms.scity.id,
+        target: isl.id,
+        x: 3,
+        y: 3,
+        arg: 0,
+      };
+      isl.commands[2] = {
+        kind: coms.coms.prepare.id,
+        target: isl.id,
+        x: 4,
+        y: 4,
+        arg: 0,
+      };
+
+      const { rpx, rpy } = makeAllPointArrays();
+      const ctx = makeMockCtx(hako, isl, () => 0);
+      // 1回目: rocket 天候中止 -> 戻して return 0
+      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(0);
+      // 2回目: scity 天候中止 -> 戻して return 0
+      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(0);
+      // 3回目: prepare 実行 -> 平地化して return 1
+      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(1);
+
+      expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
+      expect(isl.commands[0]?.kind).toBe(coms.coms.rocket.id);
+      expect(isl.commands[1]?.kind).toBe(coms.coms.scity.id);
+
+      // 次ターンに晴れに変われば rocket が再実行されて成功する
+      hako.islandTurn++;
+      isl.weather = 1114; // 晴れ
+      const ctx2 = makeMockCtx(hako, isl, () => 0);
+      expect(executeCommand(ctx2, isl, rpx, rpy)).toBe(1);
+      expect(isl.rocketLevel).toBe(1);
+    });
+
+    it("adds rocket reward before deducting cost (no premature maxMoney cap loss)", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "RocketCapIsl");
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.weather = 1114;
+      isl.lands[2][2] = { kind: LandKind.Monument, value: 18 };
+
+      const { rpx, rpy } = makeAllPointArrays();
+      const ctx = makeMockCtx(hako, isl, () => 0);
+      const res = executeSingleCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.monument.id,
+          target: isl.id,
+          x: 2,
+          y: 2,
+          arg: 0,
+        },
+        rpx,
+        rpy,
+      );
+      expect(res).toBe(1);
+      // 50000 + 64999 - 9999 = 105000 (>= maxMoney 99999; 以前は min(99999) - 9999 = 90000 になっていた)
+      expect(isl.money).toBe(105000);
+    });
+
+    it("handles mountain max 200 no-cost/no-turn abort and gold vein discovery", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "MtnIsl");
+      isl.money = 5000;
+      isl.lands[2][2] = { kind: LandKind.Mountain, value: 200 };
+      isl.lands[2][3] = { kind: LandKind.Mountain, value: 100 };
+
+      const { rpx, rpy } = makeAllPointArrays();
+      const ctx = makeMockCtx(hako, isl, () => 0); // random(250)=0 < disMaizo, random(1001)=0 -> +200
+      const resMax = executeSingleCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.mountain.id, target: isl.id, x: 2, y: 2, arg: 2 },
+        rpx,
+        rpy,
+      );
+      expect(resMax).toBe(0);
+      expect(isl.money).toBe(5000);
+      expect(isl.lands[2][2].value).toBe(200);
+
+      const resGold = executeSingleCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.mountain.id, target: isl.id, x: 2, y: 3, arg: 1 },
+        rpx,
+        rpy,
+      );
+      expect(resGold).toBe(1);
+      expect(isl.lands[2][3].value).toBe(110);
+      // 5000 + 200 (gold) - 300 (cost) = 4900
+      expect(isl.money).toBe(4900);
+    });
+
+    it("supports propaganda repeat(arg>1), blocks sbase on undersea city/farm, maps present slot 0=Park / 1=Stadium", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "CmdMiscIsl");
+      isl.money = 50000;
+      isl.presents[0] = 1;
+      isl.presents[1] = 1;
+      isl.lands[1][1] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[1][2] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[3][3] = {
+        kind: LandKind.Sea,
+        value: 0,
+        kind2: LandKind.Town,
+        value2: 35,
+      };
+      isl.lands[3][4] = {
+        kind: LandKind.Sea,
+        value: 0,
+        kind2: LandKind.Farm,
+        value2: 10,
+      };
+
+      const { rpx, rpy } = makeAllPointArrays();
+      const ctx = makeMockCtx(hako, isl, () => 0);
+
+      // propaganda arg=3 -> slideBack arg=2
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.propaganda.id, target: isl.id, x: 0, y: 0, arg: 3 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(1);
+      expect(isl.commands[0]?.kind).toBe(coms.coms.propaganda.id);
+      expect(isl.commands[0]?.arg).toBe(2);
+
+      // sbase cannot overwrite undersea city/farm
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.sbase.id, target: isl.id, x: 3, y: 3, arg: 0 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(0);
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.sbase.id, target: isl.id, x: 3, y: 4, arg: 0 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(0);
+
+      // Present slot 0 => Park, slot 1 => Stadium
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          {
+            kind: coms.coms.buildPresent.id,
+            target: isl.id,
+            x: 1,
+            y: 1,
+            arg: 0,
+          },
+          rpx,
+          rpy,
+        ),
+      ).toBe(1);
+      expect(isl.lands[1][1].kind).toBe(LandKind.Park);
+
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          {
+            kind: coms.coms.buildPresent.id,
+            target: isl.id,
+            x: 1,
+            y: 2,
+            arg: 1,
+          },
+          rpx,
+          rpy,
+        ),
+      ).toBe(1);
+      expect(isl.lands[1][2].kind).toBe(LandKind.Stadium);
+    });
+
+    it("clamps out-of-range coordinates, normalizes fire auto-recover order, fixes emigration/haribote/buy boundary", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "BoundaryIsl");
+      const islB = await createCleanIsland(hako, "TargetIsl");
+      isl.money = 1000;
+      isl.food = 50; // < 100
+      isl.lands[2][2] = { kind: LandKind.Town, value: 40 };
+      isl.lands[5][5] = { kind: LandKind.Waste, value: 0 };
+      isl.lands[6][6] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[settings.islandSize - 1][0] = {
+        kind: LandKind.Waste,
+        value: 0,
+      };
+
+      const { rpx, rpy } = makeAllPointArrays();
+      const ctx = makeMockCtx(hako, isl, () => 0);
+
+      // 座標クランプ: x=99, y=-5 -> (size-1, 0)
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.prepare.id, target: isl.id, x: 99, y: -5, arg: 0 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(1);
+      expect(isl.lands[settings.islandSize - 1][0].kind).toBe(LandKind.Plains);
+
+      // 移民: food < 100 は失敗、food >= 100 で成功し資金 +100
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          {
+            kind: coms.coms.emigration.id,
+            target: islB.id,
+            x: 2,
+            y: 2,
+            arg: 0,
+          },
+          rpx,
+          rpy,
+        ),
+      ).toBe(0);
+      expect(isl.lands[2][2].kind).toBe(LandKind.Town);
+
+      isl.food = 100;
+      const beforeMoney = isl.money;
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          {
+            kind: coms.coms.emigration.id,
+            target: islB.id,
+            x: 2,
+            y: 2,
+            arg: 0,
+          },
+          rpx,
+          rpy,
+        ),
+      ).toBe(0);
+      expect(isl.lands[2][2].kind).toBe(LandKind.Plains);
+      expect(isl.money).toBe(beforeMoney + 100);
+      expect(isl.food).toBe(100);
+
+      // ハリボテ設置: Perl 通り資金非消費・ターン非消費 (return 0)
+      const beforeHariMoney = isl.money;
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.haribote.id, target: isl.id, x: 6, y: 6, arg: 0 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(0);
+      expect(isl.lands[6][6].kind).toBe(LandKind.Haribote);
+      expect(isl.money).toBe(beforeHariMoney);
+
+      // 資源購入境界: money > totalCost (同額は不可、+1 で可)
+      isl.money = 20; // buyOre arg=10 -> totalCost=20
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.buyOre.id, target: isl.id, x: 0, y: 0, arg: 10 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(0);
+      isl.money = 21;
+      expect(
+        executeSingleCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.buyOre.id, target: isl.id, x: 0, y: 0, arg: 10 },
+          rpx,
+          rpy,
+        ),
+      ).toBe(1);
+      expect(isl.ore).toBe(10);
+      expect(isl.money).toBe(1);
+
+      // 火災自動復旧: ヘルパーは [prepare2, fireStation] 順で挿入
+      queueFireAutoRecoverCommands(isl, 5, 5);
+      expect(isl.commands[0]?.kind).toBe(coms.coms.prepare2.id);
+      expect(isl.commands[1]?.kind).toBe(coms.coms.fireStation.id);
+
+      // 仮に [fireStation, prepare2] 逆順で積まれていても executeCommand が正規化して1Tで復旧する
+      isl.money = 1000;
+      isl.orderFlags = ORDER_FLAG_FIRE_AUTO_RECOVER;
+      isl.commands[0] = {
+        kind: coms.coms.fireStation.id,
+        target: isl.id,
+        x: 5,
+        y: 5,
+        arg: 0,
+      };
+      isl.commands[1] = {
+        kind: coms.coms.prepare2.id,
+        target: isl.id,
+        x: 5,
+        y: 5,
+        arg: 0,
+      };
+      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(0); // prepare2
+      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(1); // fireStation
+      expect(isl.lands[5][5].kind).toBe(LandKind.Fire);
     });
   });
 });
