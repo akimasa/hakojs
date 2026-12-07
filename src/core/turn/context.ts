@@ -13,6 +13,7 @@ export interface IslandMemo {
   monstersend: number;
   afMissile: number;
   prepareCount: number;
+  weatherAbortRemaining: number;
 }
 
 export interface TurnContext {
@@ -50,6 +51,7 @@ export function createIslandMemo(): IslandMemo {
     monstersend: 0,
     afMissile: 0,
     prepareCount: 0,
+    weatherAbortRemaining: 10,
   };
 }
 

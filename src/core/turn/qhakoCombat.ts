@@ -20,6 +20,7 @@ import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import { parseWeather, WEATHER_FOG, WEATHER_HEAVY_RAIN } from "../weather";
 import type { TurnContext } from "./context";
+import { ORDER_FLAG_AUTO_MONSTER_MISSILE } from "./economy";
 import { clearKInoraMultiHex } from "./qhakoMonsters";
 
 function isQhakoMissileId(kind: number): boolean {
@@ -803,7 +804,7 @@ export function runAutoMonsterMissile(
   rpx: number[],
   rpy: number[],
 ): void {
-  if ((island.orderFlags & 16) === 0) return;
+  if ((island.orderFlags & ORDER_FLAG_AUTO_MONSTER_MISSILE) === 0) return;
   const monsterPos = findMonsterOnIsland(island.lands);
   if (!monsterPos) return;
   const def = coms.coms.missileMGM;

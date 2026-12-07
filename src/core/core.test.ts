@@ -2449,6 +2449,7 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
 
     const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
     for (let t = 0; t < 4; t++) {
+      isl.weather = 1114; // 晴れ固定（ロケット打上げ成功条件）
       turnMain(hako, { random: safeRandom });
     }
 

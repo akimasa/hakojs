@@ -54,7 +54,7 @@ const newIslandSchema = z.object({
 
 const islandSettingsSchema = z.object({
   password: z.string(),
-  orderFlags: z.number().int().min(0).max(511).optional(),
+  orderFlags: z.number().int().min(0).max(4095).optional(),
   ownerName: z.string().max(40).optional(),
   commentLabels: z.array(z.string().max(24)).max(5).optional(),
 });

@@ -12,7 +12,15 @@ import {
 export const ORDER_FLAG_STOP_ORE = 1;
 export const ORDER_FLAG_STOP_OIL = 2;
 export const ORDER_FLAG_STOP_WEAPON = 4;
-export const ORDER_FLAG_BANK_INTEREST = 8;
+// Perl qhako 5.54 (hako-map.cgi customMain / hako-turn.cgi) 準拠ビット定義
+export const ORDER_FLAG_HIDE_EXCHANGE = 8; // bit 3: 更新された取引情報を表示しない
+export const ORDER_FLAG_AUTO_MONSTER_MISSILE = 16; // bit 4: 自動怪獣誘導弾発射
+export const ORDER_FLAG_MINE_MONEY = 32; // bit 5: 採掘場は資金を生産する (OFF: 鉱石)
+export const ORDER_FLAG_BBS_FIRST = 64; // bit 6: 開発画面で観光者通信→近況の順にする
+export const ORDER_FLAG_FACTORY_MONEY = 128; // bit 7: 工場は資金を生産する (OFF: 兵器)
+export const ORDER_FLAG_KEEP_WEATHER_ABORT = 512; // bit 9: 天候不順中止命令を残す (最大10回)
+export const ORDER_FLAG_FIRE_AUTO_RECOVER = 1024; // bit 10: 消防署火災自動復旧
+export const ORDER_FLAG_OIL_MONEY = 2048; // bit 11: 油田は資金を生産する (OFF: 原油)
 
 function countBonusFacilities(
   island: Island.Island,
@@ -146,9 +154,10 @@ export function applyQhakoIncome(
   island.food += Math.trunc(farmLabor * weatherFactor);
   remainingPop -= farmLabor;
 
-  // 2. 鉱石生産（採掘場＋精製場レベル別ボーナス、停止フラグで無効化可）
+  // 2. 鉱石生産（採掘場＋精製場レベル別ボーナス、bit5 ON時は採掘場を資金生産へ振替）
+  const mineProducesMoney = (island.orderFlags & ORDER_FLAG_MINE_MONEY) !== 0;
   if ((island.orderFlags & ORDER_FLAG_STOP_ORE) === 0) {
-    if (island.mountain > 0) {
+    if (!mineProducesMoney && island.mountain > 0) {
       const oreWorkers = Math.min(remainingPop, island.mountain * 2);
       island.ore += Math.floor(oreWorkers / 10);
       remainingPop -= oreWorkers;
@@ -163,8 +172,11 @@ export function applyQhakoIncome(
     remainingPop -= oilWorkers;
   }
 
-  // 4. 兵器生産（工場・巨大工場、停止フラグで無効化可）
+  // 4. 兵器生産（工場・巨大工場、bit7 ON時は資金生産へ振替）
+  const factoryProducesMoney =
+    (island.orderFlags & ORDER_FLAG_FACTORY_MONEY) !== 0;
   if (
+    !factoryProducesMoney &&
     (island.orderFlags & ORDER_FLAG_STOP_WEAPON) === 0 &&
     island.factory > 0
   ) {
@@ -174,7 +186,9 @@ export function applyQhakoIncome(
   }
 
   // 5. 資金生産（残余労働 + 商業施設 + 銀行個別利息 + 精製場金/銅 + 港 + プレゼント施設）
-  const industrialCap = island.factory + island.tower + island.port * 20;
+  const mineMoneyCap = mineProducesMoney ? island.mountain : 0;
+  const industrialCap =
+    island.factory + island.tower + mineMoneyCap + island.port * 20;
   const workIncome = Math.trunc(
     Math.min(Math.floor(remainingPop / 10), industrialCap) * weatherFactor,
   );

@@ -3,7 +3,9 @@ import { countAround, inBounds, isSeaKind } from "../hex";
 import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
+import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
+import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "./economy";
 
 const PRESENT_LAND_MAP: readonly Island.lands[] = [
   Island.lands.Stadium, // 0
@@ -294,6 +296,43 @@ export function executeQhakoCommand(
         id,
       );
     } else if (landKind === Island.lands.Monument && lv >= 18) {
+      // 天候不順 ($wkind > 1: 曇り/濃霧/雨/豪雨) はロケット打上げ中止（Perl L1462 準拠）
+      const weather = parseWeather(island.weather);
+      if (weather.today > 1) {
+        island.money = Math.min(settings.maxMoney, island.money + cost);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "weatherAbort",
+            island: name,
+            point,
+          },
+          id,
+        );
+        const memo = ctx.islandMemo[id];
+        if (
+          (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
+          memo &&
+          memo.weatherAbortRemaining > 0
+        ) {
+          memo.weatherAbortRemaining--;
+          island.commands.unshift({
+            kind,
+            target,
+            x,
+            y,
+            arg,
+            tx: command.tx,
+            ty: command.ty,
+          });
+          if (island.commands.length > settings.commandMax) {
+            island.commands.length = settings.commandMax;
+          }
+          return 1;
+        }
+        return 0;
+      }
       // Lv7 からロケット打ち上げ成功 + 宇宙賞 (bit 9) 付与
       island.lands[x][y] = { kind: Island.lands.Monument, value: 11 };
       island.rocketLevel++;

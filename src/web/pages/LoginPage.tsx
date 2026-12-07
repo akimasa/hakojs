@@ -790,13 +790,15 @@ export function LoginPage() {
       <div className="mb-2 flex justify-center">
         <IslandHeader island={islandData} settings={settings} />
       </div>
-      {settings.ruleset === "qhako" && exchangeOfferCount > 0 && (
-        <div className="mb-2 text-center text-xs">
-          <Link to="/exchange">
-            {locale.ui.loginPage.exchangeNotice(exchangeOfferCount)}
-          </Link>
-        </div>
-      )}
+      {settings.ruleset === "qhako" &&
+        exchangeOfferCount > 0 &&
+        (orderFlags & 8) === 0 && (
+          <div className="mb-2 text-center text-xs">
+            <Link to="/exchange">
+              {locale.ui.loginPage.exchangeNotice(exchangeOfferCount)}
+            </Link>
+          </div>
+        )}
       <div className="main">
         <div className="input">
           <form onSubmit={handleSubmitCommand}>
@@ -1437,7 +1439,8 @@ export function LoginPage() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1">
             {locale.ui.loginPage.orderFlagLabels.map((label, bitIdx) => {
-              const bit = 1 << bitIdx;
+              const bit =
+                [8, 16, 32, 64, 128, 512, 1024, 2048][bitIdx] ?? 1 << bitIdx;
               const checked = (orderFlags & bit) !== 0;
               return (
                 <label
@@ -1468,27 +1471,57 @@ export function LoginPage() {
         </form>
       </div>
 
-      <div id="sec-bbs">
-        <LocalBbs
-          islandId={islandData.id}
-          islandName={islandData.name}
-          bbs={islandData.bbs}
-          settings={settings}
-          mode="owner"
-          ownerPassword={password}
-          onUpdateBbs={(nextBbs) =>
-            setIslandData((prev) => (prev ? { ...prev, bbs: nextBbs } : prev))
-          }
-        />
-      </div>
-
-      <hr />
-      <div id="sec-logs" className="big">
-        {renderLogParts(
-          locale.ui.loginPage.recentLogsTitle(formattedIslandName),
-        )}
-      </div>
-      <LogList logs={ownerLogs} />
+      {(orderFlags & 64) !== 0 ? (
+        <>
+          <div id="sec-bbs">
+            <LocalBbs
+              islandId={islandData.id}
+              islandName={islandData.name}
+              bbs={islandData.bbs}
+              settings={settings}
+              mode="owner"
+              ownerPassword={password}
+              onUpdateBbs={(nextBbs) =>
+                setIslandData((prev) =>
+                  prev ? { ...prev, bbs: nextBbs } : prev,
+                )
+              }
+            />
+          </div>
+          <hr />
+          <div id="sec-logs" className="big">
+            {renderLogParts(
+              locale.ui.loginPage.recentLogsTitle(formattedIslandName),
+            )}
+          </div>
+          <LogList logs={ownerLogs} />
+        </>
+      ) : (
+        <>
+          <div id="sec-logs" className="big">
+            {renderLogParts(
+              locale.ui.loginPage.recentLogsTitle(formattedIslandName),
+            )}
+          </div>
+          <LogList logs={ownerLogs} />
+          <hr />
+          <div id="sec-bbs">
+            <LocalBbs
+              islandId={islandData.id}
+              islandName={islandData.name}
+              bbs={islandData.bbs}
+              settings={settings}
+              mode="owner"
+              ownerPassword={password}
+              onUpdateBbs={(nextBbs) =>
+                setIslandData((prev) =>
+                  prev ? { ...prev, bbs: nextBbs } : prev,
+                )
+              }
+            />
+          </div>
+        </>
+      )}
 
       <nav
         className="fixed bottom-3 right-3 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs flex flex-col gap-1 shadow"

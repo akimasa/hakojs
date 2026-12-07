@@ -1,3 +1,4 @@
+import coms from "../coms";
 import {
   countAround,
   countGrow,
@@ -9,6 +10,7 @@ import {
 import * as Island from "../Island";
 import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
+import { ORDER_FLAG_FIRE_AUTO_RECOVER, ORDER_FLAG_OIL_MONEY } from "./economy";
 
 // 成長および単ヘックス災害
 export function processEachHex(
@@ -110,9 +112,19 @@ export function processEachHex(
         });
       }
     } else if (landKind === Island.lands.Oil) {
-      // 海底油田（qhako: 原油も産出）
-      island.money += settings.oilMoney;
-      if (isQhakoRuleset()) {
+      // 海底油田（qhako: order & 2048 で資金2倍、OFF で原油産出）
+      const oilProducesMoney =
+        !isQhakoRuleset() || (island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0;
+      const oilMoneyAmount =
+        isQhakoRuleset() && oilProducesMoney
+          ? settings.oilMoney * 2
+          : settings.oilMoney;
+      if (oilProducesMoney) {
+        island.money = Math.min(
+          settings.maxMoney,
+          island.money + oilMoneyAmount,
+        );
+      } else {
         island.oil = Math.min(settings.maxOil, island.oil + 15);
       }
       // 収入ログ
@@ -124,7 +136,7 @@ export function processEachHex(
           point: [x, y],
           landKind,
           landValue: lv,
-          amount: settings.oilMoney,
+          amount: oilProducesMoney ? oilMoneyAmount : 15,
         },
         id,
       );
@@ -340,15 +352,17 @@ export function processEachHex(
       }
     }
 
-    // 火災判定
+    // 火災判定（qhako: 消防署自体も焼失対象で bit10 ON 時は先頭へ再建命令を自動挿入）
     if (
       (landKind === Island.lands.Town && lv > 30) ||
       landKind === Island.lands.Haribote ||
-      landKind === Island.lands.Factory
+      landKind === Island.lands.Factory ||
+      (isQhakoRuleset() && landKind === Island.lands.Fire)
     ) {
       if (ctx.random(1000) < settings.disFire) {
         const qhakoFireGuard =
           isQhakoRuleset() &&
+          landKind !== Island.lands.Fire &&
           (countAround(island.lands, x, y, Island.lands.Fire, 19) > 0 ||
             countAround(island.lands, x, y, Island.lands.Windmill, 7) > 0);
         // 周囲の森と記念碑を数える（qhako: 消防署2hex・風車1hexでも防災）
@@ -371,6 +385,32 @@ export function processEachHex(
             id,
           );
           island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          if (
+            isQhakoRuleset() &&
+            landKind === Island.lands.Fire &&
+            (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
+          ) {
+            island.commands.unshift({
+              kind: coms.coms.fireStation.id,
+              target: id,
+              x,
+              y,
+              arg: 0,
+            });
+            if (island.commands.length > settings.commandMax) {
+              island.commands.length = settings.commandMax;
+            }
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "fireAutoRecover",
+                island: name,
+                point: [x, y],
+              },
+              id,
+            );
+          }
         }
       }
     }
