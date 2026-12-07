@@ -9,7 +9,7 @@ import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type IslandNameItem } from "../lib/api";
 
-interface ProfileDto {
+export interface ProfileDto {
   islandId: number;
   islandName: string;
   ownerName?: string;
@@ -17,6 +17,8 @@ interface ProfileDto {
   myhomeImage: string;
   customBg: string;
   customCss: string;
+  cssUrl?: string;
+  icq?: string;
   address?: string;
   age?: string;
   sex?: "male" | "female" | "other" | "";
@@ -38,6 +40,7 @@ interface StoredProfileDraft {
   sex: "male" | "female" | "other" | "";
   job: string;
   email: string;
+  icq: string;
   webTitle: string;
   webAddress: string;
   photo: string;
@@ -48,10 +51,12 @@ interface StoredProfileDraft {
   customBg: string;
   useBgImage: boolean;
   customCss: string;
+  cssUrl: string;
   hideProfile: boolean;
 }
 
 const DRAFT_KEY_PREFIX = "hakojs_profile_draft_";
+export const DEFAULT_USE_BG_IMAGE = false;
 
 function loadDraft(islandId: string): StoredProfileDraft | null {
   try {
@@ -85,6 +90,11 @@ function toModifyTimestamp(val?: number | string): number {
   return 0;
 }
 
+export function isExternalCssUrl(val: string): boolean {
+  const trimmed = val.trim();
+  return /^https?:\/\/.+\.css(\?.*)?$/i.test(trimmed);
+}
+
 export function ProfilesPage() {
   const { locale } = useI18n();
   const isJa = locale.code === "ja";
@@ -102,6 +112,7 @@ export function ProfilesPage() {
   const [sex, setSex] = useState<"male" | "female" | "other" | "">("");
   const [job, setJob] = useState("");
   const [email, setEmail] = useState("");
+  const [icq, setIcq] = useState("");
   const [webTitle, setWebTitle] = useState("");
   const [webAddress, setWebAddress] = useState("");
   const [photo, setPhoto] = useState("");
@@ -110,47 +121,96 @@ export function ProfilesPage() {
   const [bestWeb3, setBestWeb3] = useState("");
   const [myhomeImage, setMyhomeImage] = useState("");
   const [customBg, setCustomBg] = useState("");
-  const [useBgImage, setUseBgImage] = useState(true);
+  const [useBgImage, setUseBgImage] = useState(DEFAULT_USE_BG_IMAGE);
   const [customCss, setCustomCss] = useState("");
+  const [cssUrl, setCssUrl] = useState("");
   const [hideProfile, setHideProfile] = useState(false);
-  const [restoredHiddenNote, setRestoredHiddenNote] = useState(false);
+  const [restoredHiddenNote, setRestoredHiddenNote] = useState<string | null>(
+    null,
+  );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const populateFormFromDto = useCallback((p: ProfileDto) => {
+    setBio(p.bio ?? "");
+    setAddress(p.address ?? "");
+    setAge(p.age ?? "");
+    setSex(p.sex ?? "");
+    setJob(p.job ?? "");
+    setEmail(p.email ?? "");
+    setIcq(p.icq ?? "");
+    setWebTitle(p.webTitle ?? "");
+    setWebAddress(p.webAddress ?? "");
+    setPhoto(p.photo ?? "");
+    setBestWeb1(p.bestWebsites?.[0] ?? "");
+    setBestWeb2(p.bestWebsites?.[1] ?? "");
+    setBestWeb3(p.bestWebsites?.[2] ?? "");
+    setMyhomeImage(p.myhomeImage ?? "");
+    setCustomBg(p.customBg ?? "");
+    setUseBgImage(p.useBgImage ?? DEFAULT_USE_BG_IMAGE);
+    setCustomCss(p.customCss ?? "");
+    setCssUrl(p.cssUrl ?? "");
+    setHideProfile(Boolean(p.hideProfile));
+  }, []);
+
+  const fetchServerProfile = useCallback(
+    async (targetId: string, pw: string): Promise<ProfileDto | null> => {
+      if (!pw) return null;
+      try {
+        const res = await apiClient.api.profiles[":id"].get.$post({
+          param: { id: targetId },
+          json: { password: pw },
+        });
+        if (!res.ok) return null;
+        const j = (await res.json()) as { ok?: boolean; profile?: ProfileDto };
+        return j.profile ?? null;
+      } catch {
+        return null;
+      }
+    },
+    [],
+  );
+
   const applyProfileToForm = useCallback(
-    (targetId: string, list: ProfileDto[]) => {
+    async (targetId: string, list: ProfileDto[], pw: string) => {
       const idNum = Number.parseInt(targetId, 10);
       const found = list.find((p) => p.islandId === idNum);
       if (found) {
-        setRestoredHiddenNote(false);
-        setBio(found.bio ?? "");
-        setAddress(found.address ?? "");
-        setAge(found.age ?? "");
-        setSex(found.sex ?? "");
-        setJob(found.job ?? "");
-        setEmail(found.email ?? "");
-        setWebTitle(found.webTitle ?? "");
-        setWebAddress(found.webAddress ?? "");
-        setPhoto(found.photo ?? "");
-        setBestWeb1(found.bestWebsites?.[0] ?? "");
-        setBestWeb2(found.bestWebsites?.[1] ?? "");
-        setBestWeb3(found.bestWebsites?.[2] ?? "");
-        setMyhomeImage(found.myhomeImage ?? "");
-        setCustomBg(found.customBg ?? "");
-        setUseBgImage(found.useBgImage ?? true);
-        setCustomCss(found.customCss ?? "");
-        setHideProfile(Boolean(found.hideProfile));
+        setRestoredHiddenNote(null);
+        populateFormFromDto(found);
         return;
       }
-      // 非公開設定(hideProfile)等で公開一覧に含まれない場合、ローカル保存済み編集内容を復元する
+      // 非公開設定(hideProfile)等で公開一覧に含まれない場合、まずサーバーから取得する
+      if (pw) {
+        const serverProfile = await fetchServerProfile(targetId, pw);
+        if (serverProfile) {
+          populateFormFromDto(serverProfile);
+          setRestoredHiddenNote(
+            serverProfile.hideProfile
+              ? isJa
+                ? "※ この島は非公開設定です。サーバーから最新のプロフィールを読み込みました。"
+                : "Note: This profile is hidden; loaded latest values from server."
+              : null,
+          );
+          return;
+        }
+      }
+      // サーバー取得できない場合はローカル下書きにフォールバック
       const draft = loadDraft(targetId);
       if (draft) {
-        setRestoredHiddenNote(draft.hideProfile);
+        setRestoredHiddenNote(
+          draft.hideProfile
+            ? isJa
+              ? "※ この島は非公開設定のため、ローカル保存済み下書きを復元しました（パスワード入力後に「サーバーから読込」で最新化できます）。"
+              : "Note: Hidden profile restored from local draft (enter password and load from server for latest)."
+            : null,
+        );
         setBio(draft.bio);
         setAddress(draft.address);
         setAge(draft.age);
         setSex(draft.sex);
         setJob(draft.job);
         setEmail(draft.email);
+        setIcq(draft.icq ?? "");
         setWebTitle(draft.webTitle);
         setWebAddress(draft.webAddress);
         setPhoto(draft.photo);
@@ -159,17 +219,19 @@ export function ProfilesPage() {
         setBestWeb3(draft.bestWeb3);
         setMyhomeImage(draft.myhomeImage);
         setCustomBg(draft.customBg);
-        setUseBgImage(draft.useBgImage);
+        setUseBgImage(draft.useBgImage ?? DEFAULT_USE_BG_IMAGE);
         setCustomCss(draft.customCss);
+        setCssUrl(draft.cssUrl ?? "");
         setHideProfile(draft.hideProfile);
       } else {
-        setRestoredHiddenNote(false);
+        setRestoredHiddenNote(null);
         setBio("");
         setAddress("");
         setAge("");
         setSex("");
         setJob("");
         setEmail("");
+        setIcq("");
         setWebTitle("");
         setWebAddress("");
         setPhoto("");
@@ -178,12 +240,13 @@ export function ProfilesPage() {
         setBestWeb3("");
         setMyhomeImage("");
         setCustomBg("");
-        setUseBgImage(true);
+        setUseBgImage(DEFAULT_USE_BG_IMAGE);
         setCustomCss("");
+        setCssUrl("");
         setHideProfile(false);
       }
     },
-    [],
+    [fetchServerProfile, isJa, populateFormFromDto],
   );
 
   const load = useCallback(async () => {
@@ -203,12 +266,12 @@ export function ProfilesPage() {
       if (list.length > 0 && !list.some((i) => String(i.id) === islandId)) {
         const nextId = String(list[0].id);
         setIslandId(nextId);
-        applyProfileToForm(nextId, loadedProfiles);
+        await applyProfileToForm(nextId, loadedProfiles, password);
         return;
       }
     }
-    applyProfileToForm(islandId, loadedProfiles);
-  }, [applyProfileToForm, islandId]);
+    await applyProfileToForm(islandId, loadedProfiles, password);
+  }, [applyProfileToForm, islandId, password]);
 
   useEffect(() => {
     void load();
@@ -216,7 +279,39 @@ export function ProfilesPage() {
 
   function fillFromProfile(targetId: string) {
     setIslandId(targetId);
-    applyProfileToForm(targetId, profiles);
+    void applyProfileToForm(targetId, profiles, password);
+  }
+
+  async function handleLoadFromServer() {
+    setStatusMsg(null);
+    if (!password) {
+      setStatusMsg(
+        isJa ? "パスワードを入力してください。" : "Please enter password.",
+      );
+      return;
+    }
+    const serverProfile = await fetchServerProfile(islandId, password);
+    if (serverProfile) {
+      populateFormFromDto(serverProfile);
+      setRestoredHiddenNote(
+        serverProfile.hideProfile
+          ? isJa
+            ? "※ サーバーから非公開プロフィールを読み込みました。"
+            : "Note: Loaded hidden profile from server."
+          : null,
+      );
+      setStatusMsg(
+        isJa
+          ? "サーバーからプロフィールを読み込みました。"
+          : "Profile loaded from server.",
+      );
+    } else {
+      setStatusMsg(
+        isJa
+          ? "プロフィールの読み込みに失敗しました（パスワードを確認してください）。"
+          : "Failed to load profile (check your password).",
+      );
+    }
   }
 
   async function handleSave(e: FormEvent) {
@@ -225,26 +320,38 @@ export function ProfilesPage() {
     const bestWebsites = [bestWeb1, bestWeb2, bestWeb3]
       .map((u) => u.trim())
       .filter(Boolean);
-    const res = await apiClient.api.profiles[":id"].$post({
-      param: { id: islandId },
-      json: {
+    const trimmedCssUrl = cssUrl.trim();
+    if (trimmedCssUrl && !isExternalCssUrl(trimmedCssUrl)) {
+      setStatusMsg(
+        isJa
+          ? "外部CSS URLは http:// または https:// で始まり .css で終わるURLを指定してください。"
+          : "External CSS URL must start with http(s):// and end with .css.",
+      );
+      return;
+    }
+    const res = await fetch(`/api/profiles/${encodeURIComponent(islandId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         password,
         bio,
         myhomeImage,
         customBg,
         customCss,
+        cssUrl: trimmedCssUrl,
         hideProfile,
         address,
         age,
         sex,
         job,
         email,
+        icq,
         webTitle,
         webAddress,
         photo,
         bestWebsites,
         useBgImage,
-      },
+      }),
     });
     if (res.ok) {
       saveDraft(islandId, {
@@ -254,6 +361,7 @@ export function ProfilesPage() {
         sex,
         job,
         email,
+        icq,
         webTitle,
         webAddress,
         photo,
@@ -264,6 +372,7 @@ export function ProfilesPage() {
         customBg,
         useBgImage,
         customCss,
+        cssUrl: trimmedCssUrl,
         hideProfile,
       });
       setStatusMsg(isJa ? "プロフィールを保存しました。" : "Profile saved.");
@@ -296,11 +405,7 @@ export function ProfilesPage() {
       <h1>{locale.ui.layout.profiles}</h1>
       {statusMsg && <p className="text-sm font-semibold my-1">{statusMsg}</p>}
       {restoredHiddenNote && (
-        <p className="text-xs text-[#666666] my-1">
-          {isJa
-            ? "※ この島は非公開設定のため、前回保存した編集内容をローカルから復元しました。"
-            : "Note: This profile is currently hidden; restored your last saved draft locally."}
-        </p>
+        <p className="text-xs text-[#666666] my-1">{restoredHiddenNote}</p>
       )}
       <form onSubmit={handleSave} className="my-2">
         <table className="text-xs">
@@ -325,6 +430,13 @@ export function ProfilesPage() {
                   placeholder={isJa ? "パスワード" : "Password"}
                   size={18}
                 />
+                <button
+                  type="button"
+                  className="classic-btn"
+                  onClick={() => void handleLoadFromServer()}
+                >
+                  {isJa ? "サーバーから読込" : "Load from Server"}
+                </button>
               </td>
             </tr>
             <tr>
@@ -360,21 +472,28 @@ export function ProfilesPage() {
               </td>
             </tr>
             <tr>
-              <th>{isJa ? "職業 / メール" : "Job / Email"}</th>
+              <th>{isJa ? "職業 / メール / ICQ" : "Job / Email / ICQ"}</th>
               <td className="space-x-2">
                 <input
                   type="text"
                   value={job}
                   onChange={(e) => setJob(e.target.value)}
                   placeholder={isJa ? "職業" : "Job"}
-                  size={20}
+                  size={18}
                 />
                 <input
                   type="text"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email"
-                  size={24}
+                  size={22}
+                />
+                <input
+                  type="text"
+                  value={icq}
+                  onChange={(e) => setIcq(e.target.value)}
+                  placeholder="ICQ"
+                  size={14}
                 />
               </td>
             </tr>
@@ -471,6 +590,20 @@ export function ProfilesPage() {
                     <span>{isJa ? "背景ON" : "Use BG"}</span>
                   </label>
                 </div>
+              </td>
+            </tr>
+            <tr>
+              <th>
+                {isJa ? "外部 CSS URL (.css)" : "External CSS URL (.css)"}
+              </th>
+              <td>
+                <input
+                  type="text"
+                  value={cssUrl}
+                  onChange={(e) => setCssUrl(e.target.value)}
+                  placeholder="https://example.com/custom.css"
+                  size={48}
+                />
               </td>
             </tr>
             <tr>
@@ -603,6 +736,7 @@ export function ProfilesPage() {
                     </a>
                   </div>
                 )}
+                {p.icq && <div>ICQ: {p.icq}</div>}
                 {p.webAddress && (
                   <div>
                     HP:{" "}
@@ -613,6 +747,19 @@ export function ProfilesPage() {
                       className="underline"
                     >
                       {p.webTitle || p.webAddress}
+                    </a>
+                  </div>
+                )}
+                {p.cssUrl && (
+                  <div>
+                    CSS:{" "}
+                    <a
+                      href={p.cssUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      {p.cssUrl}
                     </a>
                   </div>
                 )}

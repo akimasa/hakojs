@@ -5,9 +5,11 @@ import { RULESET_PRESETS } from "../../core/settings";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type IslandNameItem } from "../lib/api";
 
-interface ExtendedPetMonster extends PetMonster {
+export interface ExtendedPetMonster extends PetMonster {
+  loses?: number;
   losses?: number;
   lose?: number;
+  esa?: string | number;
   feed?: string | number;
   feedName?: string;
   bait?: string | number;
@@ -17,39 +19,66 @@ interface ExtendedPetMonster extends PetMonster {
   skl?: number;
 }
 
-interface MonsterEntry {
+export interface MonsterEntry {
   islandId: number;
   islandName: string;
   monster: ExtendedPetMonster;
 }
 
-const PET_SPECIAL_NAMES_JA: readonly string[] = [
-  "通常攻撃",
-  "連続攻撃",
-  "痛恨の一撃",
-  "鉄壁防御",
-  "先制回避",
-  "吸血回復",
-  "猛毒攻撃",
-  "闘志高揚",
-  "自爆攻撃",
-  "自己再生",
-  "逆転の一撃",
+/**
+ * monsterBattle.ts:464-610 の特殊技実装 (0..11) と完全一致するラベル配列。
+ */
+export const PET_SPECIAL_NAMES_JA: readonly string[] = [
+  "通常攻撃", // 0
+  "偶数ターン硬化", // 1
+  "奇数ターン硬化", // 2
+  "ジバクレイ転生", // 3
+  "特殊なし", // 4
+  "高速回避", // 5
+  "鉄壁防御", // 6
+  "必殺の一撃", // 7
+  "自爆攻撃", // 8
+  "必殺の隕石落し", // 9
+  "能力無効", // 10
+  "自動回復", // 11
 ];
 
-const PET_SPECIAL_NAMES_EN: readonly string[] = [
-  "Normal",
-  "Double Hit",
-  "Critical",
-  "Iron Guard",
-  "Evade",
-  "Lifesteal",
-  "Poison",
-  "Battle Cry",
-  "Self-Destruct",
-  "Regenerate",
-  "Comeback",
+export const PET_SPECIAL_NAMES_EN: readonly string[] = [
+  "Normal", // 0
+  "Even-Turn Harden", // 1
+  "Odd-Turn Harden", // 2
+  "Jibakurei Reincarnation", // 3
+  "None", // 4
+  "High-Speed Evade", // 5
+  "Iron Guard", // 6
+  "Critical Strike", // 7
+  "Self-Destruct", // 8
+  "Meteor Strike", // 9
+  "Nullify Specials", // 10
+  "Auto-Recover", // 11
 ];
+
+export function resolvePetSpecialName(special: number, isJa: boolean): string {
+  const labels = isJa ? PET_SPECIAL_NAMES_JA : PET_SPECIAL_NAMES_EN;
+  return labels[special] ?? labels[0];
+}
+
+/**
+ * Perl monsterlist.cgi:389, 402-408: 成長段階（幼年 < 12 / 壮年 < 25 / 老年 >= 25）
+ */
+export function resolveGrowthStageLabel(
+  m: Pick<ExtendedPetMonster, "atk" | "def" | "spd" | "skl">,
+  isJa: boolean,
+): string {
+  const total = m.atk + m.def + m.spd + (m.skl ?? 0);
+  if (total < 12) return isJa ? "幼年" : "Young";
+  if (total < 25) return isJa ? "壮年" : "Adult";
+  return isJa ? "老年" : "Elder";
+}
+
+export function resolvePetLosses(m: ExtendedPetMonster): number | undefined {
+  return m.loses ?? m.losses ?? m.lose;
+}
 
 const QHAKO_MONSTER_IMAGES: readonly string[] =
   RULESET_PRESETS.qhako.monsterImage ?? [];
@@ -106,8 +135,8 @@ export function MonstersPage() {
     return <div>{locale.ui.loading}</div>;
   }
 
-  const specialLabels = isJa ? PET_SPECIAL_NAMES_JA : PET_SPECIAL_NAMES_EN;
   const islandNameMap = new Map(islands.map((i) => [i.id, i.name]));
+  const petByIslandId = new Map(monsters.map((item) => [item.islandId, item]));
 
   const resolveMonsterSpecies = (kind: number): string => {
     const len = Math.max(1, QHAKO_MONSTER_IMAGES.length);
@@ -116,23 +145,59 @@ export function MonstersPage() {
   };
 
   const resolveFeed = (m: ExtendedPetMonster): string => {
-    if (m.feedName) return m.feedName;
-    const raw = m.feed ?? m.bait;
-    if (raw === undefined || raw === null || raw === "") return "-";
+    const raw = m.esa ?? m.feedName ?? m.feed ?? m.bait;
+    if (raw === undefined || raw === null || raw === "") {
+      return isJa ? "無" : "None";
+    }
     if (typeof raw === "number") {
-      return raw >= 0 ? resolveMonsterSpecies(raw) : "-";
+      if (raw <= 0) return isJa ? "無" : "None";
+      return resolveMonsterSpecies(raw);
     }
     return raw;
   };
 
-  const resolveOpponent = (m: ExtendedPetMonster): string => {
-    if (m.opponentName) return locale.format.islandName(m.opponentName);
+  const resolveStatusAndOpponent = (
+    item: MonsterEntry,
+  ): { statusText: string; opponentText: string } => {
+    const m = item.monster;
     const oppId = m.opponentId ?? m.targetId;
-    if (oppId !== undefined && oppId > 0) {
-      const name = islandNameMap.get(oppId);
-      return name ? locale.format.islandName(name) : `#${oppId}`;
+    const hasOpp = oppId !== undefined && oppId > 0;
+    const oppIslandRaw =
+      m.opponentName || (hasOpp ? islandNameMap.get(oppId) : undefined);
+    const oppIslandLabel = oppIslandRaw
+      ? locale.format.islandName(oppIslandRaw)
+      : hasOpp
+        ? `#${oppId}`
+        : "";
+    const oppPetName = hasOpp ? petByIslandId.get(oppId)?.monster.name : "";
+
+    if (!hasOpp && !m.away) {
+      return {
+        statusText: isJa ? "自島" : "Home",
+        opponentText: "-",
+      };
     }
-    return "-";
+
+    const stayIslandLabel = m.away
+      ? oppIslandLabel || (isJa ? "遠征先" : "Away")
+      : locale.format.islandName(item.islandName);
+
+    if (hasOpp) {
+      const vsTarget = oppPetName || oppIslandLabel;
+      return {
+        statusText: isJa
+          ? `${stayIslandLabel}で ${vsTarget} と戦闘中`
+          : `Fighting ${vsTarget} at ${stayIslandLabel}`,
+        opponentText: oppPetName
+          ? `${oppIslandLabel} (${oppPetName})`
+          : oppIslandLabel,
+      };
+    }
+
+    return {
+      statusText: isJa ? "遠征中" : "Away",
+      opponentText: "-",
+    };
   };
 
   return (
@@ -143,82 +208,86 @@ export function MonstersPage() {
       {monsters.length === 0 ? (
         <p>{locale.ui.noRecords}</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>{locale.ui.home.colIsland}</th>
-              <th>{isJa ? "怪獣" : "Monster"}</th>
-              <th>{isJa ? "元怪獣" : "Species"}</th>
-              <th>{isJa ? "状態" : "Status"}</th>
-              <th>{isJa ? "対戦相手" : "Opponent"}</th>
-              <th>HP</th>
-              <th>ATK / DEF / SPD</th>
-              <th>{isJa ? "特殊技" : "Special"}</th>
-              <th>{isJa ? "餌" : "Feed"}</th>
-              <th>EXP / Stage</th>
-              <th>{isJa ? "勝 / 負" : "W / L"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {monsters.map((item) => {
-              const m = item.monster;
-              const losses = m.losses ?? m.lose;
-              return (
-                <tr key={`pet-${item.islandId}`}>
-                  <td>
-                    <Link to={`/island/${item.islandId}`}>
-                      {locale.format.islandName(item.islandName)}
-                    </Link>
-                  </td>
-                  <td>
-                    <span className="inline-flex items-center gap-1">
-                      <img
-                        src={resolveMonsterImg(m, turn)}
-                        alt={m.name}
-                        width={24}
-                        height={24}
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                      <span>{m.name}</span>
-                    </span>
-                  </td>
-                  <td className="text-xs">{resolveMonsterSpecies(m.kind)}</td>
-                  <td>
-                    {m.away
-                      ? isJa
-                        ? "遠征中"
-                        : "Away"
-                      : isJa
-                        ? "待機中"
-                        : "Home"}
-                  </td>
-                  <td className="text-xs">{resolveOpponent(m)}</td>
-                  <td>
-                    {m.hp} / {m.maxHp}
-                  </td>
-                  <td>
-                    {m.atk} / {m.def} / {m.spd}
-                    {m.skl !== undefined ? ` / ${m.skl}` : ""}
-                  </td>
-                  <td>
-                    {specialLabels[m.special % specialLabels.length] ??
-                      specialLabels[0]}
-                  </td>
-                  <td className="text-xs">{resolveFeed(m)}</td>
-                  <td>
-                    {m.exp} (Lv{m.stage + 1})
-                  </td>
-                  <td>
-                    {m.wins} / {losses !== undefined ? losses : "-"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>{locale.ui.home.colIsland}</th>
+                <th>{isJa ? "怪獣名" : "Monster"}</th>
+                <th>{isJa ? "元怪獣" : "Species"}</th>
+                <th>{isJa ? "成長" : "Growth"}</th>
+                <th>{isJa ? "状況" : "Status"}</th>
+                <th>{isJa ? "対戦相手" : "Opponent"}</th>
+                <th>HP</th>
+                <th>
+                  {isJa ? "攻撃 / 守備 / 回避 / 命中" : "ATK / DEF / SPD / SKL"}
+                </th>
+                <th>{isJa ? "特殊技" : "Special"}</th>
+                <th>{isJa ? "餌" : "Feed"}</th>
+                <th>EXP</th>
+                <th>{isJa ? "勝 / 負" : "W / L"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {monsters.map((item) => {
+                const m = item.monster;
+                const losses = resolvePetLosses(m);
+                const growthLabel = resolveGrowthStageLabel(m, isJa);
+                const { statusText, opponentText } =
+                  resolveStatusAndOpponent(item);
+                return (
+                  <tr key={`pet-${item.islandId}`}>
+                    <td>
+                      <Link to={`/island/${item.islandId}`}>
+                        {locale.format.islandName(item.islandName)}
+                      </Link>
+                    </td>
+                    <td>
+                      <span className="inline-flex items-center gap-1.5">
+                        <img
+                          src={resolveMonsterImg(m, turn)}
+                          alt={m.name}
+                          width={32}
+                          height={32}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                        <span>{m.name}</span>
+                      </span>
+                    </td>
+                    <td className="text-xs">{resolveMonsterSpecies(m.kind)}</td>
+                    <td className="text-xs whitespace-nowrap">{growthLabel}</td>
+                    <td className="text-xs">{statusText}</td>
+                    <td className="text-xs">{opponentText}</td>
+                    <td className="font-mono">
+                      {m.hp} / {m.maxHp}
+                    </td>
+                    <td className="font-mono whitespace-nowrap">
+                      {m.atk} / {m.def} / {m.spd} / {m.skl ?? 0}
+                    </td>
+                    <td className="text-xs">
+                      {resolvePetSpecialName(m.special, isJa)}
+                    </td>
+                    <td className="text-xs">{resolveFeed(m)}</td>
+                    <td className="font-mono">
+                      {m.exp} (Lv{m.stage + 1})
+                    </td>
+                    <td className="font-mono">
+                      {m.wins} / {losses !== undefined ? losses : 0}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
+      <p className="text-xs text-[#666666] mt-2">
+        {isJa
+          ? "※ 表示されている怪獣の能力値は怪獣個人の能力です。実際の戦闘には元怪獣の能力が足されます。"
+          : "Note: Displayed stats are individual monster stats; species base stats are added during battle."}
+      </p>
     </div>
   );
 }

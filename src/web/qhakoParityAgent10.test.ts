@@ -1,0 +1,326 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildDerivedAnalyzerStats,
+  isSafeHttpUrl,
+  normalizeAnalyzerHost,
+} from "./pages/AnalyzerPage";
+import { formatCampMissileText } from "./pages/CampPage";
+import {
+  buildWeatherHistoryTurns,
+  normalizeWorldStatsHistory,
+  WORLD_CHART_METRICS,
+} from "./pages/HistoryPage";
+import {
+  formatOrderFlags,
+  isRecentLbbsTurn,
+  sortLbbsEntriesSpaceFirst,
+} from "./pages/LbbsListPage";
+import { jstPartsToMs, msToJstParts } from "./pages/MaintenancePage";
+import {
+  PET_SPECIAL_NAMES_JA,
+  resolveGrowthStageLabel,
+  resolvePetLosses,
+  resolvePetSpecialName,
+} from "./pages/MonstersPage";
+import { DEFAULT_USE_BG_IMAGE, isExternalCssUrl } from "./pages/ProfilesPage";
+import {
+  classifyFightLog,
+  formatMonsterKillBreakdown,
+  formatShipSinkBreakdown,
+  normalizePrizeMoneyRows,
+  normalizeShipSinkRows,
+  type RankingData,
+} from "./pages/RankingPage";
+import { formatDisasterRate } from "./pages/RulesPage";
+import { buildSpaceTop5 } from "./pages/SpacePage";
+
+describe("Agent 10 qhako 5.54 parity fixes", () => {
+  describe("RankingPage", () => {
+    it("reads prizeMoneyRanking / shipSinkRanking and avoids showing points as ship count", () => {
+      const data: RankingData = {
+        monsterKills: [
+          {
+            id: 1,
+            name: "Alpha",
+            count: 3,
+            points: 12.5,
+            own: [0, 2],
+            ext: [0, 1],
+          },
+        ],
+        vprizes: [],
+        maxPop: [],
+        prizeMoneyRanking: [
+          {
+            id: 1,
+            name: "Alpha",
+            total: 5000,
+            breakdown: { monster: 3000, treasure: 2000 },
+          },
+          { id: 2, name: "Zero", total: 0, breakdown: {} },
+        ],
+        shipSinkRanking: [
+          {
+            id: 1,
+            name: "Alpha",
+            points: 9,
+            byShip: [1, 0],
+            byMissile: [1, 0],
+          },
+        ],
+      };
+
+      const prizes = normalizePrizeMoneyRows(data);
+      expect(prizes).toHaveLength(1);
+      expect(prizes[0]?.total).toBe(5000);
+
+      const ships = normalizeShipSinkRows(data);
+      expect(ships).toHaveLength(1);
+      expect(ships[0]?.points).toBe(9);
+      expect(ships[0]?.resolvedCount).toBe(2);
+
+      // Fallback with only shipSinks (points map) must NOT copy points into resolvedCount
+      const fallbackShips = normalizeShipSinkRows({
+        monsterKills: [],
+        vprizes: [],
+        maxPop: [],
+        shipSinks: { 1: 42 },
+      });
+      expect(fallbackShips[0]?.points).toBe(42);
+      expect(fallbackShips[0]?.resolvedCount).toBeNull();
+
+      expect(
+        formatMonsterKillBreakdown(data.monsterKills[0], [
+          "メカいのら",
+          "いのら",
+        ]),
+      ).toBe("いのら:2(1)");
+      expect(formatShipSinkBreakdown(ships[0], true)).toBe("海賊船:1(1)");
+    });
+
+    it("classifies tournament fight logs for qualifying_out, bye, consolation, and sink", () => {
+      expect(classifyFightLog("T100 [qualifying] Foo 予選落ち").tag).toBe(
+        "qualifying_out",
+      );
+      expect(classifyFightLog("T150 [battle] Bar 不戦勝 -> 2回戦").tag).toBe(
+        "bye",
+      );
+      expect(classifyFightLog("T150 [battle] Baz 敗者復活！").tag).toBe(
+        "consolation",
+      );
+      expect(
+        classifyFightLog("T150 [battle] Qux 勝利(相手沈没) -> 決勝").tag,
+      ).toBe("sink");
+    });
+  });
+
+  describe("HistoryPage", () => {
+    it("reads worldStatsHistory with all 10 chart metrics", () => {
+      expect(WORLD_CHART_METRICS).toHaveLength(10);
+      const normalized = normalizeWorldStatsHistory({
+        turn: 12,
+        islands: [],
+        worldStatsHistory: [
+          {
+            turn: 11,
+            islandCount: 3,
+            totalPop: 3000,
+            totalMoney: 12000,
+            totalArea: 150,
+            totalBank: 40,
+            totalMissileA: 25,
+            totalFarm: 300,
+            totalTower: 120,
+            totalIndustry: 200,
+            totalYousyoku: 80,
+            totalForest: 500,
+          },
+        ],
+      });
+      expect(normalized).toHaveLength(1);
+      expect(normalized[0]?.totalPop).toBe(3000);
+      expect(normalized[0]?.totalMissileA).toBe(25);
+      expect(normalized[0]?.totalForest).toBe(500);
+    });
+
+    it("aligns weather history header turns without 1-turn offset and caps at 10", () => {
+      expect(buildWeatherHistoryTurns(15, 12)).toEqual([
+        15, 14, 13, 12, 11, 10, 9, 8, 7, 6,
+      ]);
+      expect(buildWeatherHistoryTurns(3, 10)).toEqual([3, 2, 1]);
+    });
+  });
+
+  describe("CampPage", () => {
+    it("displays missileK without bogus 0 / prefix when missileA is absent", () => {
+      expect(formatCampMissileText({ missileK: 7 })).toBe("7");
+      expect(formatCampMissileText({ missileA: 15, missileK: 7 })).toBe(
+        "15 / 7",
+      );
+      expect(formatCampMissileText({})).toBe("-");
+    });
+  });
+
+  describe("SpacePage", () => {
+    it("builds top 5 space assets slots sorted by spaceScore", () => {
+      const top5 = buildSpaceTop5(
+        [
+          {
+            id: 1,
+            name: "A",
+            satellites: [],
+            spaceDissatisfaction: 0,
+            spaceScore: 10,
+          },
+          {
+            id: 2,
+            name: "B",
+            satellites: [],
+            spaceDissatisfaction: 0,
+            spaceScore: 50,
+          },
+          {
+            id: 3,
+            name: "C",
+            satellites: [],
+            spaceDissatisfaction: 0,
+            spaceScore: 30,
+          },
+        ],
+        [2, 3, 1],
+        new Map(),
+      );
+      expect(top5).toHaveLength(5);
+      expect(top5[0]?.id).toBe(2);
+      expect(top5[1]?.id).toBe(3);
+      expect(top5[2]?.id).toBe(1);
+      expect(top5[3]).toBeNull();
+      expect(top5[4]).toBeNull();
+    });
+  });
+
+  describe("ProfilesPage", () => {
+    it("defaults useBgImage to false and validates external .css URLs", () => {
+      expect(DEFAULT_USE_BG_IMAGE).toBe(false);
+      expect(isExternalCssUrl("https://example.com/theme.css")).toBe(true);
+      expect(isExternalCssUrl("http://example.com/a.css?v=2")).toBe(true);
+      expect(isExternalCssUrl("javascript:alert(1).css")).toBe(false);
+      expect(isExternalCssUrl("https://example.com/page.html")).toBe(false);
+    });
+  });
+
+  describe("LbbsListPage", () => {
+    it("formats order bit flags, clamps recent turn threshold, and orders Space before Ocean", () => {
+      // Bit 4 (16) and bit 10 (1024) set -> first and last positions in [4,5,7,11,3,8,6,9,10]
+      expect(formatOrderFlags((1 << 4) | (1 << 10))).toBe("■□□□□□□□■");
+      expect(isRecentLbbsTurn(1, 10)).toBe(true);
+      expect(isRecentLbbsTurn(0, 10)).toBe(false);
+      expect(isRecentLbbsTurn(20, 50)).toBe(true);
+      expect(isRecentLbbsTurn(19, 50)).toBe(false);
+
+      const ordered = sortLbbsEntriesSpaceFirst([
+        { source: "Ocean" },
+        { source: "Alpha", sourceIslandId: 1 },
+        { source: "Space" },
+      ]);
+      expect(ordered.map((e) => e.source)).toEqual(["Alpha", "Space", "Ocean"]);
+    });
+  });
+
+  describe("MonstersPage", () => {
+    it("maps all 12 special skills (0..11), growth stages, and loses/losses/lose", () => {
+      expect(PET_SPECIAL_NAMES_JA).toHaveLength(12);
+      expect(resolvePetSpecialName(11, true)).toBe("自動回復");
+      expect(resolvePetSpecialName(10, true)).toBe("能力無効");
+      expect(resolvePetSpecialName(9, true)).toBe("必殺の隕石落し");
+
+      expect(
+        resolveGrowthStageLabel({ atk: 2, def: 2, spd: 2, skl: 2 }, true),
+      ).toBe("幼年");
+      expect(
+        resolveGrowthStageLabel({ atk: 5, def: 5, spd: 5, skl: 5 }, true),
+      ).toBe("壮年");
+      expect(
+        resolveGrowthStageLabel({ atk: 8, def: 8, spd: 8, skl: 5 }, true),
+      ).toBe("老年");
+
+      expect(
+        resolvePetLosses({
+          name: "P",
+          kind: 1,
+          hp: 10,
+          maxHp: 10,
+          atk: 1,
+          def: 1,
+          spd: 1,
+          exp: 0,
+          stage: 0,
+          special: 0,
+          wins: 0,
+          away: false,
+          imageUrl: "",
+          loses: 4,
+        }),
+      ).toBe(4);
+    });
+  });
+
+  describe("AnalyzerPage", () => {
+    it("reads byDate, userAgent, host normalization, and validates Referrer-Sweeper URLs", () => {
+      const derived = buildDerivedAnalyzerStats({
+        total: 2,
+        byCategory: { api: 2 },
+        byDate: { "2026-12-07": 2 },
+        recent: [
+          {
+            path: "/api/islands",
+            category: "api",
+            at: Date.UTC(2026, 11, 7, 1, 0, 0), // 10:00 JST
+            userAgent: "TestAgent/1.0",
+            host: "p1234.tokyo.ocn.ne.jp",
+            referer: "https://example.org/ref",
+          },
+        ],
+      });
+
+      expect(derived.dailyEntries[0]).toEqual(["2026-12-07", 2]);
+      expect(derived.topUas.rows[0]).toEqual(["TestAgent/1.0", 1]);
+      expect(derived.topHosts.rows[0]).toEqual(["*.ocn.ne.jp", 1]);
+      expect(derived.byHour[10]).toBe(1);
+      expect(normalizeAnalyzerHost("YahooBB123456.bbtec.net")).toBe(
+        "YahooBB***.bbtec.net",
+      );
+      expect(isSafeHttpUrl("https://example.com/a")).toBe(true);
+      expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    });
+  });
+
+  describe("MaintenancePage", () => {
+    it("converts JST dates strictly and rejects rollover dates like Feb 31", () => {
+      const ms = jstPartsToMs(2026, 12, 7, 21, 30, 0);
+      expect(ms).not.toBeNull();
+      expect(msToJstParts(ms as number)).toEqual({
+        year: 2026,
+        month: 12,
+        day: 7,
+        hour: 21,
+        minute: 30,
+        second: 0,
+      });
+      // Rollover dates must be rejected
+      expect(jstPartsToMs(2026, 2, 31, 0, 0, 0)).toBeNull();
+      expect(jstPartsToMs(2026, 2, 29, 0, 0, 0)).toBeNull();
+      expect(jstPartsToMs(2026, 4, 31, 12, 0, 0)).toBeNull();
+      // Leap year Feb 29 is valid
+      expect(jstPartsToMs(2024, 2, 29, 12, 0, 0)).not.toBeNull();
+    });
+  });
+
+  describe("RulesPage", () => {
+    it("formats disaster probabilities in % and preserves non-percentage settings", () => {
+      expect(formatDisasterRate("earthquake", 5, true)).toBe("0.5% (5/1000)");
+      expect(formatDisasterRate("fallBorder", 6, true)).toBe("6 マス");
+      expect(formatDisasterRate("hangen", 2, true)).toContain("有効");
+    });
+  });
+});

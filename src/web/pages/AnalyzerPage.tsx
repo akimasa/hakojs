@@ -1,21 +1,27 @@
 import { type FormEvent, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient } from "../lib/api";
 
-interface AnalyzerStats {
+export interface AnalyzerRecentEntry {
+  path: string;
+  category: string;
+  at: number;
+  referer?: string;
+  host?: string;
+  ip?: string;
+  ua?: string;
+  userAgent?: string;
+  islandId?: number;
+}
+
+export interface AnalyzerStats {
   total: number;
   byCategory: Record<string, number>;
-  recent: Array<{
-    path: string;
-    category: string;
-    at: number;
-    referer?: string;
-    host?: string;
-    ip?: string;
-    ua?: string;
-    islandId?: number;
-  }>;
+  recent: AnalyzerRecentEntry[];
+  byDate?: Record<string, number>;
   byDay?: Record<string, number>;
+  byHour?: Record<string, number> | number[];
   byReferer?: Record<string, number>;
   byHost?: Record<string, number>;
   byIp?: Record<string, number>;
@@ -23,25 +29,213 @@ interface AnalyzerStats {
   byIsland?: Record<string, number>;
 }
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
 function formatPct(count: number, total: number): string {
   if (total <= 0) return "0.0%";
   return `${((count / total) * 100).toFixed(1)}%`;
 }
 
-function toDayKey(timestamp: number): string {
-  const d = new Date(timestamp);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+export function toJstDayKey(timestamp: number): string {
+  const d = new Date(timestamp + JST_OFFSET_MS);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+export function toJstHour(timestamp: number): number {
+  return new Date(timestamp + JST_OFFSET_MS).getUTCHours();
+}
+
+/**
+ * Perl analyzer.cgi:207-212: ホスト名正規化 (*.domain.co.jp / YahooBB***.bbtec.net)
+ */
+export function normalizeAnalyzerHost(host: string): string {
+  const trimmed = host.trim();
+  const jpMatch = trimmed.match(/^.+\.([^.]+)\.(ac|ne|go|gr|co|or|ad)\.jp$/i);
+  if (jpMatch) {
+    return `*.${jpMatch[1]}.${jpMatch[2]}.jp`;
+  }
+  if (/^YahooBB\d+\.bbtec\.net$/i.test(trimmed)) {
+    return "YahooBB***.bbtec.net";
+  }
+  return trimmed;
+}
+
+export function isSafeHttpUrl(raw: string): boolean {
+  return /^https?:\/\/[^\s<>"]+$/i.test(raw.trim());
+}
+
+export function buildDerivedAnalyzerStats(stats: AnalyzerStats) {
+  const byHour = Array.from({ length: 24 }, () => 0);
+  if (Array.isArray(stats.byHour)) {
+    for (let h = 0; h < 24; h++) {
+      byHour[h] = stats.byHour[h] ?? 0;
+    }
+  } else if (stats.byHour) {
+    for (const [k, v] of Object.entries(stats.byHour)) {
+      const hr = Number.parseInt(k, 10);
+      if (!Number.isNaN(hr) && hr >= 0 && hr < 24) {
+        byHour[hr] = v;
+      }
+    }
+  }
+
+  const hasApiHour =
+    (Array.isArray(stats.byHour) && stats.byHour.some((v) => v > 0)) ||
+    (stats.byHour !== undefined &&
+      !Array.isArray(stats.byHour) &&
+      Object.values(stats.byHour).some((v) => v > 0));
+
+  const byPath = new Map<string, number>();
+  const byDayMap = new Map<string, number>();
+  const byRefererMap = new Map<string, number>();
+  const byHostMap = new Map<string, number>();
+  const byIpMap = new Map<string, number>();
+  const byUaMap = new Map<string, number>();
+  const byIslandMap = new Map<string, number>();
+
+  for (const entry of stats.recent) {
+    if (!hasApiHour) {
+      const hour = toJstHour(entry.at);
+      if (hour >= 0 && hour < 24) {
+        byHour[hour]++;
+      }
+    }
+    byPath.set(entry.path, (byPath.get(entry.path) ?? 0) + 1);
+    const dayKey = toJstDayKey(entry.at);
+    byDayMap.set(dayKey, (byDayMap.get(dayKey) ?? 0) + 1);
+    if (entry.referer) {
+      byRefererMap.set(
+        entry.referer,
+        (byRefererMap.get(entry.referer) ?? 0) + 1,
+      );
+    }
+    if (entry.host) {
+      const normHost = normalizeAnalyzerHost(entry.host);
+      byHostMap.set(normHost, (byHostMap.get(normHost) ?? 0) + 1);
+    }
+    if (entry.ip) {
+      byIpMap.set(entry.ip, (byIpMap.get(entry.ip) ?? 0) + 1);
+    }
+    const uaValue = entry.userAgent ?? entry.ua;
+    if (uaValue) {
+      byUaMap.set(uaValue, (byUaMap.get(uaValue) ?? 0) + 1);
+    }
+    if (entry.islandId !== undefined) {
+      const key = `#${entry.islandId}`;
+      byIslandMap.set(key, (byIslandMap.get(key) ?? 0) + 1);
+    }
+  }
+
+  const dailySource = stats.byDate ?? stats.byDay;
+  const dailyEntries: Array<[string, number]> = dailySource
+    ? Object.entries(dailySource).sort((a, b) => b[0].localeCompare(a[0]))
+    : [...byDayMap.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+
+  const recentTotal = Math.max(1, stats.recent.length);
+  const hourTotal = Math.max(
+    1,
+    byHour.reduce((acc, v) => acc + v, 0),
+  );
+  const dailyTotal = Math.max(
+    1,
+    dailyEntries.reduce((acc, [, v]) => acc + v, 0),
+  );
+  const maxHour = Math.max(1, ...byHour);
+  const maxDay = Math.max(1, ...dailyEntries.map(([, v]) => v));
+  const topPaths = [...byPath.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+
+  const toSortedTop = (
+    apiRec: Record<string, number> | undefined,
+    fallback: Map<string, number>,
+  ): { rows: Array<[string, number]>; total: number } => {
+    const src =
+      apiRec && Object.keys(apiRec).length > 0
+        ? Object.entries(apiRec)
+        : [...fallback.entries()];
+    const total = Math.max(
+      1,
+      src.reduce((acc, [, v]) => acc + v, 0),
+    );
+    return {
+      rows: src.sort((a, b) => b[1] - a[1]).slice(0, 10),
+      total,
+    };
+  };
+
+  return {
+    byHour,
+    hourTotal,
+    maxHour,
+    recentTotal,
+    dailyEntries,
+    dailyTotal,
+    maxDay,
+    topPaths,
+    topReferers: toSortedTop(stats.byReferer, byRefererMap),
+    topHosts: toSortedTop(stats.byHost, byHostMap),
+    topIps: toSortedTop(stats.byIp, byIpMap),
+    topUas: toSortedTop(stats.byUa, byUaMap),
+    topIslands: toSortedTop(stats.byIsland, byIslandMap),
+  };
 }
 
 export function AnalyzerPage() {
   const { localeCode, locale, resolveApiError } = useI18n();
   const isJa = localeCode === "ja";
+  const [searchParams] = useSearchParams();
   const [password, setPassword] = useState("");
   const [stats, setStats] = useState<AnalyzerStats | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const sweepUrl = searchParams.get("url");
+
+  const derived = useMemo(
+    () => (stats ? buildDerivedAnalyzerStats(stats) : null),
+    [stats],
+  );
+
+  // Perl analyzer.cgi:93-127: Referrer-Sweeper (?url=...)
+  if (sweepUrl) {
+    const valid = isSafeHttpUrl(sweepUrl);
+    return (
+      <div className="p-4 space-y-3">
+        <h1>Referrer-Sweeper</h1>
+        {valid ? (
+          <>
+            <p className="text-sm">
+              {isJa
+                ? "リファラを送出せずに外部リンクへ移動します。下のリンクをクリックしてください。"
+                : "Navigating to external URL without sending Referer header. Click the link below."}
+            </p>
+            <div>
+              <a
+                href={sweepUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline font-mono text-sm break-all"
+              >
+                {sweepUrl}
+              </a>
+            </div>
+          </>
+        ) : (
+          <p className="err text-sm">
+            {isJa ? "不正なURLです。" : "Invalid URL."}
+          </p>
+        )}
+        <div>
+          <Link to="/analyzer" className="underline text-xs">
+            {isJa ? "[アクセス解析へ戻る]" : "[Back to Analyzer]"}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   async function handleFetch(e: FormEvent) {
     e.preventDefault();
@@ -72,85 +266,6 @@ export function AnalyzerPage() {
     }
   }
 
-  const derived = useMemo(() => {
-    if (!stats) return null;
-    const byHour = Array.from({ length: 24 }, () => 0);
-    const byPath = new Map<string, number>();
-    const byDayMap = new Map<string, number>();
-    const byRefererMap = new Map<string, number>();
-    const byIpMap = new Map<string, number>();
-    const byUaMap = new Map<string, number>();
-    const byIslandMap = new Map<string, number>();
-
-    for (const entry of stats.recent) {
-      const hour = new Date(entry.at).getHours();
-      if (hour >= 0 && hour < 24) {
-        byHour[hour]++;
-      }
-      byPath.set(entry.path, (byPath.get(entry.path) ?? 0) + 1);
-      const dayKey = toDayKey(entry.at);
-      byDayMap.set(dayKey, (byDayMap.get(dayKey) ?? 0) + 1);
-      if (entry.referer) {
-        byRefererMap.set(
-          entry.referer,
-          (byRefererMap.get(entry.referer) ?? 0) + 1,
-        );
-      }
-      if (entry.ip) {
-        byIpMap.set(entry.ip, (byIpMap.get(entry.ip) ?? 0) + 1);
-      }
-      if (entry.ua) {
-        byUaMap.set(entry.ua, (byUaMap.get(entry.ua) ?? 0) + 1);
-      }
-      if (entry.islandId !== undefined) {
-        const key = `#${entry.islandId}`;
-        byIslandMap.set(key, (byIslandMap.get(key) ?? 0) + 1);
-      }
-    }
-
-    const dailyEntries: Array<[string, number]> = stats.byDay
-      ? Object.entries(stats.byDay).sort((a, b) => b[0].localeCompare(a[0]))
-      : [...byDayMap.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-
-    const recentTotal = Math.max(1, stats.recent.length);
-    const dailyTotal = Math.max(
-      1,
-      dailyEntries.reduce((acc, [, v]) => acc + v, 0),
-    );
-    const maxHour = Math.max(1, ...byHour);
-    const maxDay = Math.max(1, ...dailyEntries.map(([, v]) => v));
-    const topPaths = [...byPath.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 10);
-
-    const toSortedTop = (
-      apiRec: Record<string, number> | undefined,
-      fallback: Map<string, number>,
-    ) => {
-      const src = apiRec ? Object.entries(apiRec) : [...fallback.entries()];
-      return src.sort((a, b) => b[1] - a[1]).slice(0, 10);
-    };
-
-    return {
-      byHour,
-      maxHour,
-      recentTotal,
-      dailyEntries,
-      dailyTotal,
-      maxDay,
-      topPaths,
-      topReferers: toSortedTop(stats.byReferer, byRefererMap),
-      topHosts: stats.byHost
-        ? Object.entries(stats.byHost)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 10)
-        : [],
-      topIps: toSortedTop(stats.byIp, byIpMap),
-      topUas: toSortedTop(stats.byUa, byUaMap),
-      topIslands: toSortedTop(stats.byIsland, byIslandMap),
-    };
-  }, [stats]);
-
   const categoryTotal = stats
     ? Math.max(
         stats.total,
@@ -163,37 +278,47 @@ export function AnalyzerPage() {
     title: string;
     label: string;
     rows: Array<[string, number]>;
+    total: number;
+    isReferer?: boolean;
   }> = derived
     ? [
         {
           key: "referer",
-          title: isJa ? "リファラ別上位" : "Top Referers",
+          title: isJa ? "リファラ別上位 (Top 10)" : "Top Referers (Top 10)",
           label: isJa ? "リファラ" : "Referer",
-          rows: derived.topReferers,
+          rows: derived.topReferers.rows,
+          total: derived.topReferers.total,
+          isReferer: true,
         },
         {
           key: "host",
-          title: isJa ? "ホスト別上位" : "Top Hosts",
+          title: isJa ? "ホスト別上位 (Top 10)" : "Top Hosts (Top 10)",
           label: isJa ? "ホスト" : "Host",
-          rows: derived.topHosts,
+          rows: derived.topHosts.rows,
+          total: derived.topHosts.total,
         },
         {
           key: "ip",
-          title: isJa ? "IP別上位" : "Top IPs",
+          title: isJa ? "IP別上位 (Top 10)" : "Top IPs (Top 10)",
           label: "IP",
-          rows: derived.topIps,
+          rows: derived.topIps.rows,
+          total: derived.topIps.total,
         },
         {
           key: "ua",
-          title: isJa ? "ユーザーエージェント別上位" : "Top User Agents",
+          title: isJa
+            ? "ユーザーエージェント別上位 (Top 10)"
+            : "Top User Agents (Top 10)",
           label: "UA",
-          rows: derived.topUas,
+          rows: derived.topUas.rows,
+          total: derived.topUas.total,
         },
         {
           key: "island",
-          title: isJa ? "島ID別上位" : "Top Islands",
+          title: isJa ? "島ID別上位 (Top 10)" : "Top Islands (Top 10)",
           label: isJa ? "島" : "Island",
-          rows: derived.topIslands,
+          rows: derived.topIslands.rows,
+          total: derived.topIslands.total,
         },
       ]
     : [];
@@ -280,8 +405,8 @@ export function AnalyzerPage() {
           <div>
             <h2>
               {isJa
-                ? "時間帯別アクセス (直近ログ)"
-                : "Hourly Distribution (Recent)"}
+                ? "時間帯別アクセス (JST 00〜23時)"
+                : "Hourly Distribution (JST 00-23)"}
             </h2>
             <table>
               <thead>
@@ -297,7 +422,7 @@ export function AnalyzerPage() {
                   <tr key={`hr-${hr}`}>
                     <td>{String(hr).padStart(2, "0")}:00</td>
                     <td>{cnt}</td>
-                    <td>{formatPct(cnt, derived.recentTotal)}</td>
+                    <td>{formatPct(cnt, derived.hourTotal)}</td>
                     <td>
                       <div
                         style={{
@@ -315,7 +440,7 @@ export function AnalyzerPage() {
 
           {derived.topPaths.length > 0 && (
             <div>
-              <h2>{isJa ? "パス別上位" : "Top Paths"}</h2>
+              <h2>{isJa ? "パス別上位 (Top 10)" : "Top Paths (Top 10)"}</h2>
               <table>
                 <thead>
                   <tr>
@@ -339,10 +464,6 @@ export function AnalyzerPage() {
 
           {extraSections.map((sec) => {
             if (sec.rows.length === 0) return null;
-            const secTotal = Math.max(
-              1,
-              sec.rows.reduce((acc, [, v]) => acc + v, 0),
-            );
             return (
               <div key={sec.key}>
                 <h2>{sec.title}</h2>
@@ -357,9 +478,20 @@ export function AnalyzerPage() {
                   <tbody>
                     {sec.rows.map(([k, cnt]) => (
                       <tr key={`${sec.key}-${k}`}>
-                        <td className="max-w-md truncate">{k}</td>
+                        <td className="max-w-md truncate">
+                          {sec.isReferer && isSafeHttpUrl(k) ? (
+                            <Link
+                              to={`/analyzer?url=${encodeURIComponent(k)}`}
+                              className="underline"
+                            >
+                              {k}
+                            </Link>
+                          ) : (
+                            k
+                          )}
+                        </td>
                         <td>{cnt}</td>
-                        <td>{formatPct(cnt, secTotal)}</td>
+                        <td>{formatPct(cnt, sec.total)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -370,25 +502,62 @@ export function AnalyzerPage() {
 
           {stats.recent.length > 0 && (
             <div>
-              <h2>{isJa ? "直近アクセス履歴" : "Recent Requests"}</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>{isJa ? "時刻" : "Time"}</th>
-                    <th>{isJa ? "カテゴリ" : "Category"}</th>
-                    <th>{isJa ? "パス" : "Path"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.recent.slice(0, 20).map((entry, idx) => (
-                    <tr key={`${entry.at}-${idx}`}>
-                      <td>{new Date(entry.at).toLocaleString()}</td>
-                      <td>{entry.category}</td>
-                      <td>{entry.path}</td>
+              <h2>
+                {isJa
+                  ? "直近アクセス履歴 (最大50件)"
+                  : "Recent Requests (Top 50)"}
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="text-xs">
+                  <thead>
+                    <tr>
+                      <th>{isJa ? "時刻" : "Date"}</th>
+                      <th>{isJa ? "島ID" : "ID"}</th>
+                      <th>{isJa ? "ホスト" : "Host"}</th>
+                      <th>IP</th>
+                      <th>{isJa ? "ブラウザ (UA)" : "Agent"}</th>
+                      <th>{isJa ? "リファラ / パス" : "Referer / Path"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {stats.recent.slice(0, 50).map((entry, idx) => {
+                      const uaVal = entry.userAgent ?? entry.ua ?? "-";
+                      return (
+                        <tr key={`${entry.at}-${idx}`}>
+                          <td className="whitespace-nowrap font-mono">
+                            {new Date(entry.at).toLocaleString(
+                              locale.dateLocale,
+                              { timeZone: "Asia/Tokyo" },
+                            )}
+                          </td>
+                          <td className="font-mono">
+                            {entry.islandId !== undefined
+                              ? `#${entry.islandId}`
+                              : "-"}
+                          </td>
+                          <td className="max-w-36 truncate">
+                            {entry.host || "-"}
+                          </td>
+                          <td className="font-mono">{entry.ip || "-"}</td>
+                          <td className="max-w-44 truncate">{uaVal}</td>
+                          <td className="max-w-52 truncate">
+                            {entry.referer && isSafeHttpUrl(entry.referer) ? (
+                              <Link
+                                to={`/analyzer?url=${encodeURIComponent(entry.referer)}`}
+                                className="underline"
+                              >
+                                {entry.referer}
+                              </Link>
+                            ) : (
+                              entry.referer || entry.path
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

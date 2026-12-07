@@ -27,6 +27,75 @@ const BF_PRESETS_EN = [
   { value: "4", label: "4: All Cities (Lv200)" },
 ] as const;
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+export interface JstDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+export function msToJstParts(ms: number): JstDateParts {
+  const d = new Date(ms + JST_OFFSET_MS);
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    hour: d.getUTCHours(),
+    minute: d.getUTCMinutes(),
+    second: d.getUTCSeconds(),
+  };
+}
+
+/**
+ * JST (UTC+9) 固定で年月日時分秒を UTC epoch ms に変換する。
+ * 2月31日・4月31日・非閏年2月29日などの繰り上がり日時は null を返す。
+ */
+export function jstPartsToMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+): number | null {
+  if (
+    [year, month, day, hour, minute, second].some(
+      (v) => !Number.isInteger(v) || Number.isNaN(v),
+    ) ||
+    year < 1970 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+  const jstUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(jstUtcMs);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour ||
+    check.getUTCMinutes() !== minute ||
+    check.getUTCSeconds() !== second
+  ) {
+    return null;
+  }
+  const utcMs = jstUtcMs - JST_OFFSET_MS;
+  return utcMs >= 0 ? utcMs : null;
+}
+
 export function MaintenancePage() {
   const { locale, localeCode, resolveApiError } = useI18n();
   const isJa = localeCode === "ja";
@@ -50,7 +119,13 @@ export function MaintenancePage() {
   const [targetId, setTargetId] = useState("1");
   const [presentSlot, setPresentSlot] = useState("0");
   const [presentCount, setPresentCount] = useState("1");
+  const [presentMoney, setPresentMoney] = useState("0");
+  const [presentFood, setPresentFood] = useState("0");
+  const [presentLog, setPresentLog] = useState("");
   const [punishKind, setPunishKind] = useState("0");
+  const [punishX, setPunishX] = useState("0");
+  const [punishY, setPunishY] = useState("0");
+  const [punishQueued, setPunishQueued] = useState(true);
   const [bfName, setBfName] = useState("BF1");
   const [bfPreset, setBfPreset] = useState("1");
   const [bfPassword, setBfPassword] = useState("");
@@ -81,14 +156,14 @@ export function MaintenancePage() {
   const [cfgLogMax, setCfgLogMax] = useState("12");
 
   function syncDateInputsFromMs(ms: number) {
-    const d = new Date(ms);
+    const p = msToJstParts(ms);
     setEpochSecInput(String(Math.floor(ms / 1000)));
-    setDtYear(String(d.getFullYear()));
-    setDtMonth(String(d.getMonth() + 1));
-    setDtDay(String(d.getDate()));
-    setDtHour(String(d.getHours()));
-    setDtMinute(String(d.getMinutes()));
-    setDtSecond(String(d.getSeconds()));
+    setDtYear(String(p.year));
+    setDtMonth(String(p.month));
+    setDtDay(String(p.day));
+    setDtHour(String(p.hour));
+    setDtMinute(String(p.minute));
+    setDtSecond(String(p.second));
   }
 
   async function refreshStatus(pw: string) {
@@ -227,25 +302,13 @@ export function MaintenancePage() {
     const h = Number.parseInt(dtHour, 10);
     const mi = Number.parseInt(dtMinute, 10);
     const s = Number.parseInt(dtSecond, 10);
-    if (
-      [y, mo, d, h, mi, s].some((v) => Number.isNaN(v)) ||
-      mo < 1 ||
-      mo > 12 ||
-      d < 1 ||
-      d > 31 ||
-      h < 0 ||
-      h > 23 ||
-      mi < 0 ||
-      mi > 59 ||
-      s < 0 ||
-      s > 59
-    ) {
-      setErrorMsg(isJa ? "日時指定が不正です。" : "Invalid date/time values.");
-      return;
-    }
-    const ms = new Date(y, mo - 1, d, h, mi, s).getTime();
-    if (Number.isNaN(ms) || ms < 0) {
-      setErrorMsg(isJa ? "日時指定が不正です。" : "Invalid date/time values.");
+    const ms = jstPartsToMs(y, mo, d, h, mi, s);
+    if (ms === null) {
+      setErrorMsg(
+        isJa
+          ? "日時指定が不正です（存在しない日付や範囲外の値は指定できません）。"
+          : "Invalid JST date/time (rollover dates such as Feb 31 are rejected).",
+      );
       return;
     }
     await submitLastTimeMs(ms);
@@ -381,7 +444,7 @@ export function MaintenancePage() {
             onSubmit={handleUpdateDateTime}
             className="flex flex-wrap items-center gap-1 my-2 text-xs"
           >
-            <span>{isJa ? "日時指定:" : "Date/Time:"}</span>
+            <span>{isJa ? "日時指定 (JST):" : "Date/Time (JST):"}</span>
             <input
               type="number"
               value={dtYear}
@@ -609,83 +672,203 @@ export function MaintenancePage() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={presentSlot}
-                onChange={(e) => setPresentSlot(e.target.value)}
-              >
-                {locale.ui.loginPage.presentNames.map((pName, idx) => (
-                  <option key={`mp-${idx}`} value={String(idx)}>
-                    {idx}: {pName}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={99}
-                value={presentCount}
-                onChange={(e) => setPresentCount(e.target.value)}
-                className="w-16"
-              />
-              <button
-                type="button"
-                className="classic-btn"
-                disabled={busy}
-                onClick={async () => {
-                  const res = await apiClient.api.maintenance.present.$post({
-                    json: {
-                      password,
-                      islandId: Number(targetId),
-                      slot: Number(presentSlot),
-                      count: Number(presentCount) || 1,
-                    },
-                  });
-                  setMessage(
-                    res.ok
-                      ? isJa
-                        ? "プレゼントを贈呈しました。"
-                        : "Present sent."
-                      : "Present failed",
-                  );
-                }}
-              >
-                {isJa ? "プレゼント贈呈" : "Send Present"}
-              </button>
+            <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
+              <div className="font-bold">
+                {isJa
+                  ? "管理人プレゼント（資金・食料＋任意ログ / 記念品）"
+                  : "Admin Present (Money / Food / Log & Memorial Slot)"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label>
+                  {isJa ? "資金:" : "Money:"}{" "}
+                  <input
+                    type="number"
+                    value={presentMoney}
+                    onChange={(e) => setPresentMoney(e.target.value)}
+                    className="w-24"
+                  />
+                </label>
+                <label>
+                  {isJa ? "食料:" : "Food:"}{" "}
+                  <input
+                    type="number"
+                    value={presentFood}
+                    onChange={(e) => setPresentFood(e.target.value)}
+                    className="w-24"
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={presentLog}
+                  onChange={(e) => setPresentLog(e.target.value)}
+                  placeholder={
+                    isJa ? "任意ログメッセージ" : "Optional log message"
+                  }
+                  className="w-48"
+                />
+                <select
+                  value={presentSlot}
+                  onChange={(e) => setPresentSlot(e.target.value)}
+                  aria-label={isJa ? "記念品スロット" : "Present slot"}
+                >
+                  {locale.ui.loginPage.presentNames.map((pName, idx) => (
+                    <option key={`mp-${idx}`} value={String(idx)}>
+                      {idx}: {pName}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={presentCount}
+                  onChange={(e) => setPresentCount(e.target.value)}
+                  className="w-16"
+                  aria-label={isJa ? "個数" : "Count"}
+                />
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const moneyVal = Number.parseInt(presentMoney, 10) || 0;
+                    const foodVal = Number.parseInt(presentFood, 10) || 0;
+                    const res = await fetch("/api/maintenance/present", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        password,
+                        islandId: Number(targetId),
+                        slot: Number(presentSlot),
+                        count: Number.parseInt(presentCount, 10) || 0,
+                        ...(moneyVal !== 0 ? { money: moneyVal } : {}),
+                        ...(foodVal !== 0 ? { food: foodVal } : {}),
+                        ...(presentLog.trim()
+                          ? { logMessage: presentLog.trim() }
+                          : {}),
+                      }),
+                    });
+                    setMessage(
+                      res.ok
+                        ? isJa
+                          ? "プレゼントを贈呈しました。"
+                          : "Present sent."
+                        : isJa
+                          ? "プレゼント贈呈に失敗しました。"
+                          : "Present failed",
+                    );
+                    if (res.ok) {
+                      setPresentLog("");
+                    }
+                  }}
+                >
+                  {isJa ? "プレゼント贈呈" : "Send Present"}
+                </button>
+              </div>
+            </div>
 
-              <select
-                value={punishKind}
-                onChange={(e) => setPunishKind(e.target.value)}
-              >
-                {locale.ui.loginPage.punishNames.map((pName, idx) => (
-                  <option key={`pun-${idx}`} value={String(idx)}>
-                    {idx}: {pName}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="classic-btn"
-                disabled={busy}
-                onClick={async () => {
-                  const res = await apiClient.api.maintenance.punish.$post({
-                    json: {
-                      password,
-                      islandId: Number(targetId),
-                      kind: Number(punishKind),
-                    },
-                  });
-                  setMessage(
-                    res.ok
-                      ? isJa
-                        ? "管理人制裁を実行しました。"
-                        : "Sanction executed."
-                      : "Punish failed",
-                  );
-                }}
-              >
-                {isJa ? "管理人制裁" : "Punish"}
-              </button>
+            <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
+              <div className="font-bold">
+                {isJa
+                  ? `管理人制裁（予約キュー＋座標指定 0〜${maxCoord}）`
+                  : `Admin Sanction (Queue + Coords 0-${maxCoord})`}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={punishKind}
+                  onChange={(e) => setPunishKind(e.target.value)}
+                >
+                  {locale.ui.loginPage.punishNames.map((pName, idx) => (
+                    <option key={`pun-${idx}`} value={String(idx)}>
+                      {idx}: {pName}
+                    </option>
+                  ))}
+                </select>
+                <label>
+                  X:{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxCoord}
+                    value={punishX}
+                    onChange={(e) => setPunishX(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
+                  Y:{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxCoord}
+                    value={punishY}
+                    onChange={(e) => setPunishY(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={punishQueued}
+                    onChange={(e) => setPunishQueued(e.target.checked)}
+                  />
+                  <span>
+                    {isJa ? "次ターン予約キューに追加" : "Queue for next turn"}
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const px = Number.parseInt(punishX, 10);
+                    const py = Number.parseInt(punishY, 10);
+                    if (
+                      Number.isNaN(px) ||
+                      Number.isNaN(py) ||
+                      px < 0 ||
+                      px > maxCoord ||
+                      py < 0 ||
+                      py > maxCoord
+                    ) {
+                      setErrorMsg(
+                        isJa
+                          ? `制裁座標は 0〜${maxCoord} の範囲で指定してください。`
+                          : `Sanction coords must be between 0 and ${maxCoord}.`,
+                      );
+                      return;
+                    }
+                    setErrorMsg(null);
+                    const res = await fetch("/api/maintenance/punish", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        password,
+                        islandId: Number(targetId),
+                        kind: Number(punishKind),
+                        x: px,
+                        y: py,
+                        queued: punishQueued,
+                      }),
+                    });
+                    setMessage(
+                      res.ok
+                        ? punishQueued
+                          ? isJa
+                            ? "管理人制裁を予約キューに登録しました。"
+                            : "Sanction queued."
+                          : isJa
+                            ? "管理人制裁を実行しました。"
+                            : "Sanction executed."
+                        : isJa
+                          ? "管理人制裁に失敗しました。"
+                          : "Punish failed",
+                    );
+                  }}
+                >
+                  {isJa ? "管理人制裁" : "Punish"}
+                </button>
+              </div>
             </div>
 
             <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">
