@@ -743,3 +743,504 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     expect(shipSpec(encodeShipValue(2, 1, idA)).ownerId).toBe(idA);
   });
 });
+
+import {
+  bigMonsterSpec,
+  encodeBigMonsterValue,
+  monsterSpec,
+  stepHex,
+} from "./hex";
+import { createBattleField } from "./islandActions";
+import { createIslandMemo, type TurnContext } from "./turn/context";
+import {
+  getSpaceInoraMeteoBonus,
+  processPriorityMonsters,
+  processQhakoMonsters,
+  spawnKInoraMultiHex,
+} from "./turn/qhakoMonsters";
+import {
+  COM_SPECIAL_SPP,
+  countMonsShipPool,
+  createGhostShipCell,
+  DIS_PIRATE,
+  enqueueSpecialSppCommands,
+  executeShipCommand,
+  executeSpecialSppCommand,
+  processQhakoShips,
+  type QhakoShipIslandExt,
+} from "./turn/qhakoShips";
+
+function makePoints(): { rpx: number[]; rpy: number[] } {
+  const rpx: number[] = [];
+  const rpy: number[] = [];
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      rpx.push(x);
+      rpy.push(y);
+    }
+  }
+  return { rpx, rpy };
+}
+
+function makeTestCtx(
+  hako: Hakojima,
+  turn: number,
+  random: (n: number) => number,
+): { ctx: TurnContext; events: Array<{ kind: string; eventKey?: string }> } {
+  const events: Array<{ kind: string; eventKey?: string }> = [];
+  const islandMemo: Record<number, ReturnType<typeof createIslandMemo>> = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+  }
+  const ctx: TurnContext = {
+    turn,
+    logData: hako.logData,
+    islandMemo,
+    getAllIslands: () => hako.islands,
+    getIsland: (id: number) => hako.islands.find((i) => i.id === id),
+    random,
+    logEvent: (event) => {
+      events.push({
+        kind: event.kind,
+        eventKey: "eventKey" in event ? event.eventKey : undefined,
+      });
+    },
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
+  return { ctx, events };
+}
+
+describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monsters & KInora", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("auto-inserts and fires $HcomSpecialSPP(200) for MonsShip without consuming turn", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonsShipIsl");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 10;
+    isl.money = 5000;
+
+    // 海獣掃討艇 (order=0, own) を2隻配置 -> 発射プール10 (各コマンドで5発チャンク消費)
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[1][2] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    // 敵海賊船と海獣(シーいのら kind=9, HP=2)を配置
+    isl.lands[2][2] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 2, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+
+    expect(countMonsShipPool(isl)).toBe(10);
+    const inserted = enqueueSpecialSppCommands(isl);
+    expect(inserted).toBe(2);
+    expect(isl.commands[0].kind).toBe(COM_SPECIAL_SPP);
+    expect(isl.commands[1].kind).toBe(COM_SPECIAL_SPP);
+
+    const { ctx } = makeTestCtx(hako, 10, (n) => (n > 1 ? 1 : 0));
+    // 1つ目の SpecialSPP を実行 -> ターン非消費(0)で撃破
+    const ret1 = executeSpecialSppCommand(ctx, isl, isl.commands[0]);
+    expect(ret1).toBe(0);
+    const ret2 = executeSpecialSppCommand(ctx, isl, isl.commands[1]);
+    expect(ret2).toBe(0);
+
+    expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
+    expect(isl.lands[3][3].kind).toBe(LandKind.Sea);
+    expect((isl as QhakoShipIslandExt).monsship).toBe(0);
+
+    // 国連保護 (evil == 0) 中は SpecialSPP をカット
+    isl.evil = 0;
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+    (isl as QhakoShipIslandExt).monsship = 5;
+    executeSpecialSppCommand(ctx, isl, {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 5,
+    });
+    expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+  });
+
+  it("moves ships in specified direction via $HcomShipM (ID 82) with turn consumption", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipMoveIsl");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 10;
+    isl.money = 5000;
+
+    for (let x = 2; x <= 8; x++) {
+      for (let y = 2; y <= 8; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    const { ctx } = makeTestCtx(hako, 10, (n) => (n > 0 ? n - 1 : 0));
+    const ret = executeShipCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.shipOrderAll.id, target: id, x: 0, y: 0, arg: 2 },
+      100,
+    );
+    // Perl: ターン消費 (return 1) かつ指令(order=1)は変更しない
+    expect(ret).toBe(1);
+    expect(shipSpec(isl.lands[4][4].value).order).toBe(1);
+
+    const { rpx, rpy } = makePoints();
+    processQhakoShips(ctx, isl, rpx, rpy);
+    const expected = stepHex(4, 4, 2);
+    expect(isl.lands[expected.sx][expected.sy].kind).toBe(LandKind.FishSShip);
+    expect(shipSpec(isl.lands[expected.sx][expected.sy].value).order).toBe(1);
+  });
+
+  it("uses disPirate=20 (no winter IceFloe swap), drains dispatch queues, and queues piratesend on border leave", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "PirateA");
+    const idB = await mustCreateIsland(hako, "PirateB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    islA.turnsu = 100;
+    islA.evil = 10;
+    islB.turnsu = 100;
+    islB.evil = 10;
+
+    // 冬季ターン(turn=1)でも random(1000)=15 < DIS_PIRATE(20) で海賊船が出現し流氷差し替えしない
+    expect(DIS_PIRATE).toBe(20);
+    const { rpx, rpy } = makePoints();
+    const { ctx: ctxSpawn } = makeTestCtx(hako, 1, (n) =>
+      n === 1000 ? 15 : 0,
+    );
+    processQhakoShips(ctxSpawn, islA, rpx, rpy);
+    const hasPirate = islA.lands.some((col) =>
+      col.some((c) => c.kind === LandKind.Pirate),
+    );
+    const hasIceFloe = islA.lands.some((col) =>
+      col.some((c) => c.kind === LandKind.IceFloe),
+    );
+    expect(hasPirate).toBe(true);
+    expect(hasIceFloe).toBe(false);
+
+    // 派遣キュー (ghost + piratesend) がすべて消化されること
+    const extB = islB as QhakoShipIslandExt;
+    extB.ghost = 1;
+    extB.piratesend = idA;
+    const { ctx: ctxQueue } = makeTestCtx(hako, 2, (n) =>
+      n === 1000 ? 999 : 0,
+    );
+    processQhakoShips(ctxQueue, islB, rpx, rpy);
+    expect(extB.ghost).toBe(0);
+    expect(extB.piratesend).toBe(0);
+    const spawnedGhost = islB.lands.some((col) =>
+      col.some((c) => c.kind === LandKind.GhostShip),
+    );
+    const spawnedOwnedPirate = islB.lands.some((col) =>
+      col.some(
+        (c) => c.kind === LandKind.Pirate && shipSpec(c.value).ownerId === idA,
+      ),
+    );
+    expect(spawnedGhost).toBe(true);
+    expect(spawnedOwnedPirate).toBe(true);
+
+    // 領海離脱時: 海賊船は相手島へ即時配置せず piratesend キューへ積む
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[0][0] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(1, 3, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    // random: allIslands.length(2)->1(islB), dir(6)->4(dir=5: 左外周外)
+    const { ctx: ctxLeave } = makeTestCtx(hako, 3, (n) => {
+      if (n === 2) return 1;
+      if (n === 6) return 4;
+      return n > 0 ? n - 1 : 0;
+    });
+    processQhakoShips(ctxLeave, islA, rpx, rpy);
+    expect(islA.lands[0][0].kind).toBe(LandKind.Sea);
+    expect((islB as QhakoShipIslandExt).piratesend).toBe(idA);
+    expect(
+      islB.lands.some((col) => col.some((c) => c.kind === LandKind.Pirate)),
+    ).toBe(false);
+  });
+
+  it("handles ProbeShip submarine eruption (p==83) with land devastation, logs, and School defense", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ProbeErupt");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 10;
+
+    // 1) 学校なし: (5,5) に探査船(order=0), 方向2=(6,5) は海, 方向3=(5,6) は町
+    for (let x = 3; x <= 7; x++) {
+      for (let y = 3; y <= 7; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const pLand = stepHex(5, 5, 3);
+    isl.lands[pLand.sx][pLand.sy] = { kind: LandKind.Town, value: 50 };
+    isl.lands[5][5] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    (isl as QhakoShipIslandExt).shipMoveM = 2;
+    (isl as QhakoShipIslandExt).shipMoveMt = id;
+    (isl as QhakoShipIslandExt).shipMoveMid = id;
+
+    const { rpx, rpy } = makePoints();
+    const { ctx, events } = makeTestCtx(hako, 10, (n) => {
+      if (n === 100) return 83;
+      if (n === 1000) return 999;
+      return 0;
+    });
+    processQhakoShips(ctx, isl, rpx, rpy);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Mountain);
+    expect(isl.lands[pLand.sx][pLand.sy].kind).toBe(LandKind.Waste);
+    expect(events.some((e) => e.kind === "disaster.eruptionStart")).toBe(true);
+    expect(events.some((e) => e.kind === "disaster.eruptionDamage")).toBe(true);
+
+    // 2) 周囲1hexに学校あり: 中心は山になるが周囲町は荒地化されない
+    for (let x = 3; x <= 7; x++) {
+      for (let y = 3; y <= 7; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const pSchool = stepHex(5, 5, 4);
+    const pStep1 = stepHex(5, 5, 2);
+    const pStep2 = stepHex(pStep1.sx, pStep1.sy, 2);
+    isl.lands[pLand.sx][pLand.sy] = { kind: LandKind.Town, value: 50 };
+    isl.lands[pSchool.sx][pSchool.sy] = { kind: LandKind.School, value: 0 };
+    isl.lands[pStep2.sx][pStep2.sy] = { kind: LandKind.Mountain, value: 0 };
+    isl.lands[5][5] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    (isl as QhakoShipIslandExt).shipMoveM = 2;
+    (isl as QhakoShipIslandExt).shipMoveMt = id;
+    (isl as QhakoShipIslandExt).shipMoveMid = id;
+
+    const { ctx: ctx2 } = makeTestCtx(hako, 11, (n) => {
+      if (n === 100) return 83;
+      if (n === 1000) return 999;
+      return 0;
+    });
+    processQhakoShips(ctx2, isl, rpx, rpy);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Mountain);
+    expect(isl.lands[pLand.sx][pLand.sy].kind).toBe(LandKind.Town);
+  });
+
+  it("blocks Warp to UN-protected (incl. evil==0) islands and enforces evil==0 UN kills for ships/monsters/KInora", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpSrc");
+    const idB = await mustCreateIsland(hako, "WarpDst");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.turnsu = 100;
+    islA.evil = 10;
+    // 相手島は turnsu=100 だが evil=0（国連保護中）
+    islB.turnsu = 100;
+    islB.evil = 0;
+
+    // islB に受信用 WarpR を配置
+    for (let x = 2; x <= 6; x++) {
+      for (let y = 2; y <= 6; y++) {
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islB.lands[4][4] = { kind: LandKind.WarpR, value: 1 };
+    const bAdjLand = stepHex(4, 4, 2);
+    islB.lands[bAdjLand.sx][bAdjLand.sy] = { kind: LandKind.Plains, value: 0 };
+
+    // islA で船と怪獣を Warp(dest=idB) へ移動させる -> evil==0 のためワープ拒否
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const shipWarpPt = stepHex(4, 4, 2);
+    islA.lands[shipWarpPt.sx][shipWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as QhakoShipIslandExt).shipMoveM = 2;
+    (islA as QhakoShipIslandExt).shipMoveMt = idA;
+    (islA as QhakoShipIslandExt).shipMoveMid = idA;
+
+    islA.lands[8][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    const monWarpPt = stepHex(8, 8, 2);
+    islA.lands[monWarpPt.sx][monWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as typeof islA & { manipulate?: number }).manipulate = 2;
+
+    const { rpx, rpy } = makePoints();
+    const { ctx } = makeTestCtx(hako, 10, (n) => (n > 0 ? n - 1 : 0));
+    processQhakoShips(ctx, islA, rpx, rpy);
+    processQhakoMonsters(ctx, hako, islA, rpx, rpy);
+
+    // islB に船も怪獣も転移していないこと
+    expect(
+      islB.lands.some((col) =>
+        col.some(
+          (c) => c.kind === LandKind.FishSShip || c.kind === LandKind.Monster,
+        ),
+      ),
+    ).toBe(false);
+
+    // evil==0 (turnsu=100 >= 20) でも国連保護成敗が海賊・幽霊船・怪獣・究想いのらに適用されること
+    islB.lands[1][1] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islB.lands[1][2] = createGhostShipCell(LandKind.Sea, 0);
+    expect(shipSpec(islB.lands[1][2].value).hp).toBe(1);
+    islB.lands[7][7] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    spawnKInoraMultiHex(islB, 10, 10, 5, 10);
+
+    processQhakoShips(ctx, islB, rpx, rpy);
+    processQhakoMonsters(ctx, hako, islB, rpx, rpy);
+
+    expect(islB.lands[1][1].kind).toBe(LandKind.Sea);
+    expect(islB.lands[1][2].kind).toBe(LandKind.Sea);
+    expect(islB.lands[7][7].kind).toBe(LandKind.Waste);
+    expect(islB.lands[10][10].kind).not.toBe(LandKind.KInora);
+  });
+
+  it("handles priority monsters, full-heal regen, KInora missing-killer survival, BF 100T deterministic KInora, and no duplicate wild spawn", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonRules");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 10;
+    isl.pop = 5000;
+    isl.area = 100;
+
+    for (let x = 2; x <= 10; x++) {
+      for (let y = 2; y <= 10; y++) {
+        isl.lands[x][y] = { kind: LandKind.Town, value: 50 };
+      }
+    }
+
+    // 1) processQhakoMonsters では通常怪獣の自然出現を二重実行しない（random=0 でも出現しない）
+    const { rpx, rpy } = makePoints();
+    const { ctx: ctxNoDup } = makeTestCtx(hako, 10, () => 0);
+    processQhakoMonsters(ctxNoDup, hako, isl, rpx, rpy);
+    const spawnedWild = isl.lands.some((col) =>
+      col.some((c) => c.kind === LandKind.Monster),
+    );
+    expect(spawnedWild).toBe(false);
+
+    // 2) 回復いのら (kind=30, special=9, BHP=5) が HP=1 から全回復(5)すること + スペースいのら Meteo += 20
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(30, 1),
+    };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(20, 3),
+    };
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2;
+    const { ctx: ctxHeal } = makeTestCtx(hako, 11, (n) => (n > 0 ? n - 1 : 0));
+    processQhakoMonsters(ctxHeal, hako, isl, rpx, rpy);
+    const healedPt = stepHex(4, 4, 2);
+    expect(isl.lands[healedPt.sx][healedPt.sy].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(isl.lands[healedPt.sx][healedPt.sy].value).hp).toBe(5);
+    expect(getSpaceInoraMeteoBonus(isl)).toBe(40);
+
+    // 3) 先移動怪獣 (special == 6) 用関数 processPriorityMonsters
+    // monsterSpecial[13] = 6 (イダテン)
+    settings.monsterSpecial[13] = 6;
+    isl.lands[8][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(13, 3),
+    };
+    const { ctx: ctxPri } = makeTestCtx(hako, 12, () => 0);
+    const movedPri = processPriorityMonsters(ctxPri, isl, rpx, rpy);
+    expect(movedPri).toBeGreaterThanOrEqual(1);
+    expect(isl.lands[8][8].kind).toBe(LandKind.Waste);
+
+    // 4) 究想いのら: 撃破者(lastKInoraDamageId)不在時は死なず HP=1 で生存
+    spawnKInoraMultiHex(isl, 5, 5, 5, 2);
+    const p1 = stepHex(5, 5, 1);
+    isl.lands[p1.sx][p1.sy].value = encodeBigMonsterValue(0, 5, 2, 1);
+    const { ctx: ctxKinora } = makeTestCtx(hako, 13, () => 0);
+    processQhakoMonsters(ctxKinora, hako, isl, rpx, rpy);
+    let survivedCenterHp = 0;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const c = isl.lands[x][y];
+        if (c.kind === LandKind.KInora && bigMonsterSpec(c.value).pos === 0) {
+          survivedCenterHp = bigMonsterSpec(c.value).hp;
+        }
+      }
+    }
+    expect(survivedCenterHp).toBe(1);
+
+    // 5) BF究想いのら: 250T以降 100T周期(turn=300)で確定出現
+    const bfRes = createBattleField(hako, "BFKinora");
+    expect(bfRes.ok).toBe(true);
+    if (bfRes.ok) {
+      const bf = getIsland(hako, bfRes.id);
+      const { ctx: ctxBf } = makeTestCtx(hako, 300, (n) => (n > 0 ? n - 1 : 0));
+      processQhakoMonsters(ctxBf, hako, bf, rpx, rpy);
+      const bfHasKinora = bf.lands.some((col) =>
+        col.some((c) => c.kind === LandKind.KInora),
+      );
+      expect(bfHasKinora).toBe(true);
+    }
+  });
+});

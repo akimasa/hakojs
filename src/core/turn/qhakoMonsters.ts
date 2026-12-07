@@ -73,7 +73,29 @@ type QhakoIslandExt = Island.Island & {
   manipulate?: number;
   meteo?: number;
   lastKInoraDamageId?: number;
+  priorityMonstersMovedTurn?: number;
 };
+
+function isUnderUnProtection(island: Island.Island): boolean {
+  return (
+    settings.unProtectionTurns > 0 &&
+    (island.turnsu + island.evil < settings.unProtectionTurns ||
+      island.evil === 0)
+  );
+}
+
+function rollMonsterHp(kind: number, random: (n: number) => number): number {
+  const bhp = settings.monsterBHP[kind] ?? 2;
+  const dhp = settings.monsterDHP[kind] ?? 0;
+  return bhp + (dhp > 0 ? random(dhp) : 0);
+}
+
+/**
+ * スペースいのら(20)による隕石確率加算値 (Meteo += 20) を取得
+ */
+export function getSpaceInoraMeteoBonus(island: Island.Island): number {
+  return (island as QhakoIslandExt).meteo ?? 0;
+}
 
 /**
  * Perl init-game.cgi:305-337 / hako-turn.cgi:6022-6037 準拠の5段階怪獣ホワイトリスト抽選
@@ -212,6 +234,9 @@ function warpMonsterToTarget(
 ): boolean {
   const targetIsland = ctx.getIsland(destVal);
   if (!targetIsland) return false;
+  // Perl hako-turn.cgi:10819: 相手島が途上国・国連保護（evil == 0 含む）のため中止
+  if (isUnderUnProtection(targetIsland)) return false;
+
   const size = settings.islandSize;
   for (let rx = 0; rx < size; rx++) {
     for (let ry = 0; ry < size; ry++) {
@@ -519,13 +544,66 @@ function moveMonsterStep(
     ctx.random(4) === 0
   ) {
     curKind = ctx.random(2) === 0 ? 13 : 14;
-    curHp =
-      (settings.monsterBHP[curKind] ?? 2) +
-      ctx.random(settings.monsterDHP[curKind] ?? 2);
+    curHp = rollMonsterHp(curKind, (n) => ctx.random(n));
     lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
   }
 
   return { nx: sx, ny: sy, hp: curHp, kind: curKind };
+}
+
+/**
+ * Perl hako-turn.cgi:727-742 準拠: コマンド実行前の先移動怪獣 (special == 6, 7) 処理
+ * special == 6 は1体移動した時点で終了（Perl `last if ($special == 6)`）。
+ */
+export function processPriorityMonsters(
+  ctx: TurnContext,
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+): number {
+  const extIsland = island as QhakoIslandExt;
+  extIsland.priorityMonstersMovedTurn = ctx.turn;
+  if (isUnderUnProtection(island)) {
+    return 0;
+  }
+
+  const lands = island.lands;
+  const totalPoints = settings.islandSize * settings.islandSize;
+  const processed = new Set<string>();
+  let movedCount = 0;
+
+  for (let i = 0; i < totalPoints; i++) {
+    const x = rpx[i];
+    const y = rpy[i];
+    if (processed.has(`${x},${y}`)) continue;
+    const cell = lands[x][y];
+    if (cell.kind !== Island.lands.Monster) continue;
+
+    const mSpec = monsterSpec(cell.value);
+    const special = settings.monsterSpecial[mSpec.kind] ?? 0;
+    if (special !== 6 && special !== 7) continue;
+
+    processed.add(`${x},${y}`);
+    const moved = moveMonsterStep(
+      ctx,
+      island,
+      x,
+      y,
+      mSpec.kind,
+      mSpec.hp,
+      0,
+      processed,
+    );
+    movedCount++;
+    if (moved) {
+      processed.add(`${moved.nx},${moved.ny}`);
+    }
+    if (special === 6) {
+      break;
+    }
+  }
+
+  return movedCount;
 }
 
 /**
@@ -657,9 +735,7 @@ export function processQhakoMonsters(
   if (settings.monsterSpecial.length > 19) {
     settings.monsterSpecial[19] = ctx.random(7) + 2;
   }
-  const underUnProtection =
-    settings.unProtectionTurns > 0 &&
-    island.turnsu + island.evil < settings.unProtectionTurns;
+  const underUnProtection = isUnderUnProtection(island);
 
   let hasKInora = false;
   for (let x = 0; x < size; x++) {
@@ -672,49 +748,16 @@ export function processQhakoMonsters(
     if (hasKInora) break;
   }
 
-  // 1. 怪獣出現判定（Perl hako-turn.cgi:5982-6132 準拠: 5段階ホワイトリスト + MissileK>=30 特殊6種）
+  // 1. ミサイル過多 (MissileK >= 30) 特殊怪獣6種の出現判定（Perl hako-turn.cgi:6092-6132）
+  // 通常怪獣の自然出現判定は disasters.ts 側でのみ実行（二重実行を解消）
   if (!underUnProtection && settings.disMonster > 0) {
     const r = ctx.random(10000);
-    const disMonsterRate = 2.6;
-    if (r < disMonsterRate * island.area && island.pop >= 1000) {
-      const kind = selectWildMonsterKind(island.pop, (n) => ctx.random(n));
-      const hp =
-        (settings.monsterBHP[kind] ?? 2) +
-        ctx.random(settings.monsterDHP[kind] ?? 2);
-      let zooSkipped = false;
-      for (let i = 0; i < totalPoints; i++) {
-        const px = rpx[i];
-        const py = rpy[i];
-        const k = lands[px][py].kind;
-        if (
-          k === Island.lands.Town ||
-          k === Island.lands.Slum ||
-          k === Island.lands.Bigcity ||
-          k === Island.lands.Windmill
-        ) {
-          if (
-            !zooSkipped &&
-            countAround(lands, px, py, Island.lands.Zoo, 19) > 0
-          ) {
-            i += size * 3;
-            zooSkipped = true;
-            continue;
-          }
-          lands[px][py] = {
-            kind: Island.lands.Monster,
-            value: encodeMonsterValue(kind, hp),
-          };
-          break;
-        }
-      }
-    } else if (r > 9969) {
+    if (r > 9969) {
       const missileK = computeMissileK(island);
       const overloadKind =
         missileK >= 30 ? selectMissileOverloadMonsterKind(r) : null;
       if (overloadKind !== null) {
-        const hp =
-          (settings.monsterBHP[overloadKind] ?? 2) +
-          ctx.random(settings.monsterDHP[overloadKind] ?? 2);
+        const hp = rollMonsterHp(overloadKind, (n) => ctx.random(n));
         for (let i = 0; i < totalPoints; i++) {
           const px = rpx[i];
           const py = rpy[i];
@@ -744,20 +787,23 @@ export function processQhakoMonsters(
     }
   }
 
-  // 1b. 250T以降の究想いのら自然出現（BF優先）
+  // 1b. BF究想いのら出現条件（Perl hako-turn.cgi:98-101, 4689-4696: 250T以降 100T周期確定）
+  const cupUnit = settings.turnPrizeUnit || 100;
   if (
     !hasKInora &&
-    !underUnProtection &&
-    ctx.turn >= 250 &&
-    (island.isBattleField || island.pop >= 8000) &&
-    ctx.random(200) === 0
+    (island.isBattleField || island.id > 90) &&
+    ctx.turn > 250 &&
+    ctx.turn % cupUnit === 0
   ) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
       const cell = lands[px][py];
-      if (!isSeaKind(cell.kind) && cell.kind !== Island.lands.Mountain) {
-        spawnKInoraMultiHex(island, px, py, 5, 20);
+      if (
+        cell.kind === Island.lands.Sea &&
+        countAround(lands, px, py, Island.lands.KInora, 7) === 0
+      ) {
+        spawnKInoraMultiHex(island, px, py, 5, 40 + ctx.random(60));
         break;
       }
     }
@@ -765,6 +811,7 @@ export function processQhakoMonsters(
 
   const extIsland = island as QhakoIslandExt;
   const manipulateDir = extIsland.manipulate ?? 0;
+  const priorityAlreadyMoved = extIsland.priorityMonstersMovedTurn === ctx.turn;
 
   // 怪獣操作コマンドにより同ターン既に直接移動済みの場合、二重移動を抑制
   const logPools = ctx.logData as unknown as {
@@ -803,7 +850,7 @@ export function processQhakoMonsters(
 
     processed.add(`${x},${y}`);
 
-    // 国連保護中の自動成敗
+    // 国連保護中の自動成敗（evil == 0 含む）
     if (underUnProtection) {
       lands[x][y] = { kind: Island.lands.Waste, value: 0 };
       ctx.logEvent(
@@ -816,6 +863,11 @@ export function processQhakoMonsters(
         },
         island.id,
       );
+      return;
+    }
+
+    // 先移動フェイズで既に移動済みかつ manipulate == 0 の場合はスキップ（Perl hako-turn.cgi:5404）
+    if (isPriority && priorityAlreadyMoved && manipulateDir === 0) {
       return;
     }
 
@@ -843,13 +895,11 @@ export function processQhakoMonsters(
       }
     }
 
-    // 特殊能力 9: 回復いのら（HP回復）
+    // 特殊能力 9: 回復いのら（Perl hako-turn.cgi:5408-5412: BHP まで全回復）
     if (special === 9) {
-      const maxHp =
-        (settings.monsterBHP[curKind] ?? 2) +
-        (settings.monsterDHP[curKind] ?? 2);
-      if (curHp < maxHp) {
-        curHp++;
+      const fullHp = settings.monsterBHP[curKind] ?? 5;
+      if (curHp < fullHp) {
+        curHp = fullHp;
         lands[curX][curY].value = encodeMonsterValue(curKind, curHp);
       }
     }
@@ -933,7 +983,12 @@ export function processQhakoMonsters(
       }
       const bSpec = bigMonsterSpec(cell.value);
 
-      // 外周パーツで中心が周囲にない孤立パーツは元地形復元して消去（Perl kinoraMove 準拠）
+      // Perl hako-turn.cgi:7080-7101: value == 0 セルや孤立外周パーツは元地形復元して消去（報酬なし）
+      if (cell.value === 0) {
+        lands[x][y] = restoreKInoraCell(bSpec.landKind);
+        continue;
+      }
+
       if (bSpec.pos !== 0) {
         let hasCenter = false;
         for (let d = 1; d <= 6; d++) {
@@ -942,7 +997,8 @@ export function processQhakoMonsters(
           const adj = lands[pt.sx][pt.sy];
           if (
             adj.kind === Island.lands.KInora &&
-            bigMonsterSpec(adj.value).pos === 0
+            bigMonsterSpec(adj.value).pos === 0 &&
+            adj.value > 0
           ) {
             hasCenter = true;
             break;
@@ -966,21 +1022,25 @@ export function processQhakoMonsters(
         const adj = lands[pt.sx][pt.sy];
         if (adj.kind === Island.lands.KInora) {
           hasOuterParts = true;
-          if (adj.value >= 100) {
+          if (adj.value > 100) {
             outerDamage += Math.floor(adj.value / 100);
           }
         }
       }
 
-      const remainHp = bSpec.hp - outerDamage;
+      let remainHp = bSpec.hp - outerDamage;
       if (remainHp <= 0) {
-        const killer =
-          (extIsland.lastKInoraDamageId
-            ? ctx.getIsland(extIsland.lastKInoraDamageId)
-            : undefined) ?? island;
-        extIsland.lastKInoraDamageId = undefined;
-        awardKInoraDefeat(ctx, island, killer);
-        continue;
+        // Perl hako-turn.cgi:10108-10112: 倒した島が存在しない場合は死なず HP=1 で生存
+        const killer = extIsland.lastKInoraDamageId
+          ? ctx.getIsland(extIsland.lastKInoraDamageId)
+          : undefined;
+        if (!killer) {
+          remainHp = 1;
+        } else {
+          extIsland.lastKInoraDamageId = undefined;
+          awardKInoraDefeat(ctx, island, killer);
+          continue;
+        }
       }
 
       if (hasOuterParts) {
@@ -991,12 +1051,7 @@ export function processQhakoMonsters(
 
         if (bSpec.limit <= 1 && hako.islands.length > 1) {
           const eligible = hako.islands.filter(
-            (isl) =>
-              isl.id !== island.id &&
-              !(
-                settings.unProtectionTurns > 0 &&
-                isl.turnsu + isl.evil < settings.unProtectionTurns
-              ),
+            (isl) => isl.id !== island.id && !isUnderUnProtection(isl),
           );
           if (eligible.length > 0) {
             const nextIsland = eligible[ctx.random(eligible.length)];
@@ -1024,12 +1079,7 @@ export function processQhakoMonsters(
         }
         if (bSpec.limit <= 1 && hako.islands.length > 1) {
           const eligible = hako.islands.filter(
-            (isl) =>
-              isl.id !== island.id &&
-              !(
-                settings.unProtectionTurns > 0 &&
-                isl.turnsu + isl.evil < settings.unProtectionTurns
-              ),
+            (isl) => isl.id !== island.id && !isUnderUnProtection(isl),
           );
           if (eligible.length > 0) {
             const nextIsland = eligible[ctx.random(eligible.length)];

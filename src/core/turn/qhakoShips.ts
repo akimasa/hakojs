@@ -12,8 +12,27 @@ import {
 import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
-import { isWinterMonth } from "../weather";
 import type { TurnContext } from "./context";
+
+// Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
+export const COM_SPECIAL_SPP = 200;
+// Perl init-game.cgi:276 海賊船自然出現率 ($HdisPirate = 20)
+export const DIS_PIRATE = 20;
+
+export type QhakoShipIslandExt = Island.Island & {
+  monsship?: number;
+  shipMoveM?: number;
+  shipMoveMt?: number;
+  shipMoveMid?: number;
+  shipMoveT?: number;
+  shipMoveTt?: number;
+  shipMoveTid?: number;
+  piratesend?: number;
+  ghost?: number;
+  wingdragon?: number;
+  icefloe?: number;
+  couplerock?: number;
+};
 
 export interface ShipMeta {
   kind: Island.lands;
@@ -244,6 +263,209 @@ function isFishingShip(kind: Island.lands): boolean {
   );
 }
 
+function isSeaMonsterKind(mKind: number): boolean {
+  return (
+    mKind === 9 || mKind === 21 || mKind === 25 || (mKind >= 32 && mKind <= 35)
+  );
+}
+
+function isUnderUnProtection(island: Island.Island): boolean {
+  return (
+    settings.unProtectionTurns > 0 &&
+    (island.turnsu + island.evil < settings.unProtectionTurns ||
+      island.evil === 0)
+  );
+}
+
+/**
+ * Perl hako-turn.cgi:6221-6222 準拠: 幽霊船セルを生成（初期HP=1, order=0, owner=0）
+ */
+export function createGhostShipCell(
+  underKind: Island.lands = Island.lands.Sea,
+  underValue = 0,
+): Island.Land {
+  const ghostHp = getShipMeta(Island.lands.GhostShip)?.hp ?? 1;
+  return {
+    kind: Island.lands.GhostShip,
+    value: encodeShipValue(0, ghostHp, 0),
+    kind2: underKind,
+    value2: underValue,
+  };
+}
+
+/**
+ * Perl hako-turn.cgi:9410-9415 準拠: 自島の海獣掃討艇(order=0)によるSPP発射可能数を集計
+ */
+export function countMonsShipPool(island: Island.Island): number {
+  const size = settings.islandSize;
+  let pool = 0;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x][y];
+      if (cell.kind === Island.lands.MonsShip) {
+        const spec = shipSpec(cell.value);
+        if (spec.order === 0 && spec.ownerId === island.id) {
+          pool += 5;
+        }
+      }
+    }
+  }
+  return pool;
+}
+
+/**
+ * Perl hako-turn.cgi:9410-9422, 9483-9486 準拠:
+ * 海獣掃討艇の発射プールを集計し、他所属海賊船・海獣に対し $HcomSpecialSPP(200) を先頭へ自動挿入する
+ */
+export function enqueueSpecialSppCommands(island: Island.Island): number {
+  const ext = island as QhakoShipIslandExt;
+  const size = settings.islandSize;
+  let monsship = 0;
+  let inserted = 0;
+  const maxCmds = settings.commandMax;
+
+  const slideBackFront = (x: number, y: number): void => {
+    island.commands.unshift({
+      kind: COM_SPECIAL_SPP,
+      target: island.id,
+      x,
+      y,
+      arg: 5,
+    });
+    if (island.commands.length > maxCmds) {
+      island.commands.length = maxCmds;
+    }
+    inserted++;
+  };
+
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x][y];
+      if (cell.kind === Island.lands.MonsShip) {
+        const spec = shipSpec(cell.value);
+        if (spec.order === 0 && spec.ownerId === island.id) {
+          monsship += 5;
+        }
+      } else if (cell.kind === Island.lands.Pirate) {
+        const spec = shipSpec(cell.value);
+        if (spec.ownerId !== island.id) {
+          slideBackFront(x, y);
+        }
+      } else if (cell.kind === Island.lands.Monster) {
+        const mSpec = monsterSpec(cell.value);
+        if (isSeaMonsterKind(mSpec.kind)) {
+          slideBackFront(x, y);
+        }
+      }
+    }
+  }
+
+  ext.monsship = monsship;
+  return inserted;
+}
+
+/**
+ * Perl hako-turn.cgi:857-865, 2274-2286, 3198-3200 準拠:
+ * 海獣掃討艇用特殊命令 ($HcomSpecialSPP = 200) の発射処理（ターン非消費: return 0）
+ */
+export function executeSpecialSppCommand(
+  ctx: TurnContext,
+  island: Island.Island,
+  command: Island.Command,
+): number {
+  const ext = island as QhakoShipIslandExt;
+  if (ext.monsship === undefined) {
+    ext.monsship = countMonsShipPool(island);
+  }
+  // 国連保護中（evil == 0 含む）または海獣掃討艇不在時はカット
+  if (isUnderUnProtection(island) || ext.monsship < 1) {
+    return 0;
+  }
+
+  const { x, y } = command;
+  if (!inBounds(x, y)) return 0;
+
+  const sppCost = coms.coms.missileSPP.cost;
+  let remainingArg = command.arg > 0 ? Math.trunc(command.arg) : 5;
+
+  while (remainingArg > 0 && island.money >= sppCost && ext.monsship > 0) {
+    let level: number;
+    if (ext.monsship < 5) {
+      level = ext.monsship;
+      ext.monsship = 0;
+    } else {
+      level = 5;
+      ext.monsship -= 5;
+    }
+
+    while (level > 0 && remainingArg > 0 && island.money >= sppCost) {
+      level--;
+      remainingArg--;
+      island.money -= sppCost;
+
+      const cell = island.lands[x][y];
+      if (cell.kind === Island.lands.Monster) {
+        const mSpec = monsterSpec(cell.value);
+        const mSpecial = settings.monsterSpecial[mSpec.kind] ?? 0;
+        if (
+          (mSpecial === 3 && ctx.turn % 2 === 1) ||
+          (mSpecial === 4 && ctx.turn % 2 === 0) ||
+          (mSpecial === 5 && ctx.random(4) !== 0)
+        ) {
+          continue;
+        }
+        const nextHp = mSpec.hp - 1;
+        if (nextHp > 0) {
+          cell.value = encodeMonsterValue(mSpec.kind, nextHp);
+        } else {
+          const destroySea = isSeaMonsterKind(mSpec.kind);
+          island.lands[x][y] = {
+            kind: destroySea ? Island.lands.Sea : Island.lands.Waste,
+            value: 0,
+          };
+          const bounty = settings.monsterValue[mSpec.kind] ?? 0;
+          if (bounty > 0) {
+            island.money = Math.min(settings.maxMoney, island.money + bounty);
+          }
+          let parsed = parsePrize(island.prize);
+          parsed = addMonsterPrize(parsed, mSpec.kind);
+          island.prize = formatPrize(parsed);
+          return 0;
+        }
+      } else if (isShipKind(cell.kind)) {
+        const sSpec = shipSpec(cell.value);
+        const nextHp = sSpec.hp - 1;
+        if (nextHp > 0) {
+          cell.value = encodeShipValue(sSpec.order, nextHp, sSpec.ownerId);
+        } else {
+          const sunkKind = cell.kind;
+          restoreUnderTerrain(island.lands, x, y);
+          if (sunkKind === Island.lands.Pirate && ctx.random(5) === 0) {
+            ext.ghost = island.id;
+          }
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.shipEvent",
+              island: island.name,
+              eventKey: "sunk",
+              shipKind: sunkKind,
+              point: [x, y],
+            },
+            island.id,
+          );
+          return 0;
+        }
+      } else {
+        // 目標が既に存在しない場合は発射終了
+        return 0;
+      }
+    }
+  }
+
+  return 0;
+}
+
 /**
  * Perl hako-turn.cgi:7258-7311 shipAppear 準拠: 4辺外周の海から出現座標を決定
  */
@@ -433,6 +655,9 @@ function warpShipToTarget(
 ): boolean {
   const targetIsland = ctx.getIsland(destVal);
   if (!targetIsland) return false;
+  // Perl hako-turn.cgi:10819: 相手島が途上国・国連保護（evil == 0 含む）のため中止
+  if (isUnderUnProtection(targetIsland)) return false;
+
   const size = settings.islandSize;
   for (let rx = 0; rx < size; rx++) {
     for (let ry = 0; ry < size; ry++) {
@@ -477,6 +702,12 @@ export function executeShipCommand(
 ): number | null {
   const Commands = coms.coms;
   const { kind, x, y, arg } = command;
+
+  // 特殊命令: 海獣掃討艇用SPP ($HcomSpecialSPP = 200)
+  if (kind === COM_SPECIAL_SPP) {
+    return executeSpecialSppCommand(ctx, island, command);
+  }
+
   if (!inBounds(x, y)) return 0;
   const cell = island.lands[x][y];
 
@@ -637,22 +868,36 @@ export function executeShipCommand(
     return 0;
   }
 
-  // 全艦一斉指令変更
+  // 船全体移動 ($HcomShipM, ID=82): Perl hako-turn.cgi:3263-3295 準拠の方向移動指定（ターン消費）
   if (kind === Commands.shipOrderAll.id) {
-    const nextOrder =
-      arg === 8 ? 8 : arg < 0 ? 0 : arg > 4 ? 4 : Math.trunc(arg);
-    for (let sx = 0; sx < settings.islandSize; sx++) {
-      for (let sy = 0; sy < settings.islandSize; sy++) {
-        const c = island.lands[sx][sy];
-        if (!isShipKind(c.kind)) continue;
-        const spec = shipSpec(c.value);
-        if (spec.ownerId === island.id) {
-          c.value = encodeShipValue(nextOrder, spec.hp, spec.ownerId);
-        }
-      }
+    const targetId = command.target > 0 ? command.target : island.id;
+    const tIsland = ctx.getIsland(targetId);
+    if (!tIsland) return 0;
+    const dir = arg < 1 ? 1 : arg >= 7 ? 6 : Math.trunc(arg);
+    const tExt = tIsland as QhakoShipIslandExt;
+    if (island.id === targetId) {
+      tExt.shipMoveM = dir;
+      tExt.shipMoveMt = targetId;
+      tExt.shipMoveMid = island.id;
+    } else {
+      tExt.shipMoveT = dir;
+      tExt.shipMoveTt = targetId;
+      tExt.shipMoveTid = island.id;
     }
     island.money -= cost;
-    return 0;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "shipMove",
+        island: tIsland.name,
+        amount: dir,
+      },
+      island.id,
+      undefined,
+      "secret",
+    );
+    return 1;
   }
 
   // 艦船売却 (Perl hako-turn.cgi:3321-3332)
@@ -700,12 +945,12 @@ function runShipActionStep(
 
   const spec = shipSpec(cell.value);
   const { order, ownerId } = spec;
+  const ext = island as QhakoShipIslandExt;
 
-  // 1. 攻撃指令 (order === 4) または海獣掃討艇の隣接怪獣攻撃（order === 0 後方互換）
-  if (order === 4 || (shipKind === Island.lands.MonsShip && order === 0)) {
-    const matk =
-      shipKind === Island.lands.MonsShip ? Math.max(1, meta.matk) : meta.matk;
-    if (order === 4 && matk + meta.satk < 1) {
+  // 1. 攻撃指令 (order === 4) — Perl hako-turn.cgi:10476-10510 準拠（海獣掃討艇は $HcomSpecialSPP で攻撃）
+  if (order === 4) {
+    const matk = meta.matk;
+    if (matk + meta.satk < 1) {
       return { nx: x, ny: y };
     }
     if (matk > 0) {
@@ -728,8 +973,7 @@ function runShipActionStep(
           if (nextHp > 0) {
             lands[pt.sx][pt.sy].value = encodeMonsterValue(mSpec.kind, nextHp);
           } else {
-            const destroySea =
-              mSpec.kind === 9 || mSpec.kind === 21 || mSpec.kind === 25;
+            const destroySea = isSeaMonsterKind(mSpec.kind);
             lands[pt.sx][pt.sy] = {
               kind: destroySea ? Island.lands.Sea : Island.lands.Waste,
               value: 0,
@@ -757,14 +1001,11 @@ function runShipActionStep(
           // 擬装海賊船: 乗っ取り (order=2, hp=1, ownerId)
           adj.value = encodeShipValue(2, 1, ownerId);
         } else if (ctx.random(20) === 0) {
-          // 無所属海賊船: 1/20 で幽霊船化
-          const ghostHp = getShipMeta(Island.lands.GhostShip)?.hp ?? 1;
-          lands[pt.sx][pt.sy] = {
-            kind: Island.lands.GhostShip,
-            value: encodeShipValue(0, ghostHp, 0),
-            kind2: adj.kind2 ?? Island.lands.Sea,
-            value2: adj.value2 ?? 0,
-          };
+          // 無所属海賊船: 1/20 で幽霊船化（初期HP=1）
+          lands[pt.sx][pt.sy] = createGhostShipCell(
+            adj.kind2 ?? Island.lands.Sea,
+            adj.value2 ?? 0,
+          );
         } else {
           // 沈没
           lands[pt.sx][pt.sy] = {
@@ -841,33 +1082,57 @@ function runShipActionStep(
       }
     }
   } else {
-    // 通常ランダム移動（3回試行）
+    // 通常移動 / 船操作による方向移動（Perl hako-turn.cgi:10647-10681: 3回試行）
+    const allIslands = ctx.getAllIslands?.() ?? [];
+    const randIsland =
+      allIslands.length > 0
+        ? allIslands[ctx.random(allIslands.length)]
+        : undefined;
+
     for (let tries = 0; tries < 3; tries++) {
-      const dir = ctx.random(6) + 1;
+      let dir: number;
+      if (
+        ext.shipMoveMid === ownerId &&
+        ext.shipMoveMt === island.id &&
+        ext.shipMoveM
+      ) {
+        dir = ext.shipMoveM;
+      } else if (
+        ext.shipMoveTid === ownerId &&
+        ext.shipMoveTt === island.id &&
+        ext.shipMoveT
+      ) {
+        dir = ext.shipMoveT;
+      } else {
+        dir = ctx.random(6) + 1;
+      }
       const pt = stepHex(x, y, dir);
       if (!inBounds(pt.sx, pt.sy)) {
-        // 領海離脱対象（海賊船・翼竜・流氷・海風船・夫婦岩）
-        const allIslands = ctx.getAllIslands?.() ?? [];
-        const otherIslands = allIslands.filter((i) => i.id !== island.id);
+        // 領海離脱対象（Perl hako-turn.cgi:10663-10676: 海賊船は piratesend へ予約し次フェイズで出現）
         const canLeave =
-          (shipKind === Island.lands.Pirate && otherIslands.length > 0) ||
+          (shipKind === Island.lands.Pirate &&
+            Boolean(randIsland) &&
+            randIsland?.id !== island.id) ||
           shipKind === Island.lands.WingDragon ||
           shipKind === Island.lands.IceFloe ||
           shipKind === Island.lands.BalloonS ||
           shipKind === Island.lands.CoupleRock;
         if (canLeave) {
           restoreUnderTerrain(lands, x, y);
-          if (shipKind === Island.lands.Pirate && otherIslands.length > 0) {
-            const nextIsl = otherIslands[ctx.random(otherIslands.length)];
-            const app = shipAppear(nextIsl.lands, ctx.random(4));
-            const dst = nextIsl.lands[app.sx][app.sy];
-            nextIsl.lands[app.sx][app.sy] = {
-              kind: Island.lands.Pirate,
-              value: encodeShipValue(0, meta.hp, ownerId),
-              kind2: dst.kind,
-              value2: dst.value,
-            };
+          if (shipKind === Island.lands.Pirate && randIsland) {
+            (randIsland as QhakoShipIslandExt).piratesend = ownerId;
           }
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.shipEvent",
+              island: island.name,
+              eventKey: "left",
+              shipKind,
+              point: [x, y],
+            },
+            island.id,
+          );
           return null;
         }
         continue;
@@ -919,6 +1184,7 @@ function runShipActionStep(
   }
 
   // 9. 指令 0 (特殊) 移動先効果
+  let triggerSubmarineEruption = false;
   if (order === 0) {
     if (
       (shipKind === Island.lands.Pirate ||
@@ -963,17 +1229,8 @@ function runShipActionStep(
         cell.kind2 = Island.lands.Monster;
         cell.value2 = encodeMonsterValue(21, 5); // シーゴースト
       } else if (p === 83) {
-        // 海底噴火: 元マスを山、周囲の海を浅瀬化
-        cell.kind2 = Island.lands.Mountain;
-        cell.value2 = 0;
-        for (let d = 1; d <= 6; d++) {
-          const ep = stepHex(x, y, d);
-          if (!inBounds(ep.sx, ep.sy)) continue;
-          const eCell = lands[ep.sx][ep.sy];
-          if (eCell.kind === Island.lands.Sea && eCell.value === 0) {
-            lands[ep.sx][ep.sy] = { kind: Island.lands.Sea, value: 1 };
-          }
-        }
+        // Perl hako-turn.cgi:10765-10770, 6443-6486: 海底噴火（制裁噴火ロジック）
+        triggerSubmarineEruption = true;
       }
     }
   }
@@ -991,6 +1248,84 @@ function runShipActionStep(
     kind: origKind2,
     value: origVal2,
   };
+
+  // 海底探査船による海底噴火 (Perl hako-turn.cgi:6443-6486: 学校防御・周囲陸地荒地化・ログ出力)
+  if (triggerSubmarineEruption) {
+    const protectedBySchool =
+      countAround(lands, x, y, Island.lands.School, 7) > 0;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "disaster.eruptionStart",
+        island: island.name,
+        point: [x, y],
+      },
+      island.id,
+    );
+    lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
+
+    if (!protectedBySchool) {
+      for (let d = 1; d <= 6; d++) {
+        const ep = stepHex(x, y, d);
+        if (!inBounds(ep.sx, ep.sy)) continue;
+        const eCell = lands[ep.sx][ep.sy];
+        const nKind = eCell.kind;
+        const nLv = eCell.value;
+        const ePoint: [number, number] = [ep.sx, ep.sy];
+
+        if ((SEA_CHECK_TABLE[nKind] ?? 0) > 0) {
+          if (
+            (nKind === Island.lands.Sea && nLv >= 1) ||
+            nKind === Island.lands.Breakwater
+          ) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.eruptionLand",
+                island: island.name,
+                point: ePoint,
+                landKind: nKind,
+                landValue: nLv,
+              },
+              island.id,
+            );
+            lands[ep.sx][ep.sy] = { kind: Island.lands.Waste, value: 0 };
+          } else {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.eruptionShallow",
+                island: island.name,
+                point: ePoint,
+                landKind: nKind,
+                landValue: nLv,
+              },
+              island.id,
+            );
+            lands[ep.sx][ep.sy] = { kind: Island.lands.Sea, value: 1 };
+          }
+        } else if (
+          nKind !== Island.lands.Mountain &&
+          nKind !== Island.lands.Monster &&
+          !(nKind === Island.lands.Waste && nLv === 1)
+        ) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.eruptionDamage",
+              island: island.name,
+              point: ePoint,
+              landKind: nKind,
+              landValue: nLv,
+            },
+            island.id,
+          );
+          lands[ep.sx][ep.sy] = { kind: Island.lands.Waste, value: 0 };
+        }
+      }
+    }
+  }
+
   return { nx: sx, ny: sy };
 }
 
@@ -1004,9 +1339,8 @@ export function processQhakoShips(
   const size = settings.islandSize;
   const totalPoints = size * size;
   const moved = new Set<string>();
-  const underUnProtection =
-    settings.unProtectionTurns > 0 &&
-    island.turnsu + island.evil < settings.unProtectionTurns;
+  const ext = island as QhakoShipIslandExt;
+  const underUnProtection = isUnderUnProtection(island);
 
   // 島内の宝船・客船・漁船カウント
   let treasureCount = 0;
@@ -1021,68 +1355,7 @@ export function processQhakoShips(
     }
   }
 
-  // 1. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
-  if (treasureCount === 0) {
-    if (ctx.random(1000) < 1 + titanicCount * 0.4) {
-      const { sx, sy } = shipAppear(lands, ctx.random(4));
-      const dst = lands[sx][sy];
-      const tHp = getShipMeta(Island.lands.TreasureS)?.hp ?? 1;
-      lands[sx][sy] = {
-        kind: Island.lands.TreasureS,
-        value: encodeShipValue(1, tHp, 0),
-        kind2: dst.kind,
-        value2: dst.value,
-      };
-      moved.add(`${sx},${sy}`);
-      treasureCount++;
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.shipEvent",
-          island: island.name,
-          eventKey: "appeared",
-          shipKind: Island.lands.TreasureS,
-          point: [sx, sy],
-        },
-        island.id,
-      );
-    }
-  }
-
-  // 2. 海賊船・流氷等の外周自然出現（宝船存在時は海賊出現率2倍: range 500 vs 1000）
-  const pirateRange = treasureCount > 0 ? 500 : 1000;
-  const fishBonus = fishShipCount >= 10 ? fishShipCount * 0.1 : 0;
-  if (ctx.random(pirateRange) < 1 + fishBonus) {
-    const winter = isWinterMonth(ctx.turn);
-    const spawnKind =
-      winter && ctx.random(3) === 0
-        ? Island.lands.IceFloe
-        : Island.lands.Pirate;
-    const { sx, sy } = shipAppear(lands, ctx.random(4));
-    const dst = lands[sx][sy];
-    const hp = getShipMeta(spawnKind)?.hp ?? 3;
-    const initOrder = spawnKind === Island.lands.Pirate ? 0 : 1;
-    lands[sx][sy] = {
-      kind: spawnKind,
-      value: encodeShipValue(initOrder, hp, 0),
-      kind2: dst.kind,
-      value2: dst.value,
-    };
-    moved.add(`${sx},${sy}`);
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.shipEvent",
-        island: island.name,
-        eventKey: "appeared",
-        shipKind: spawnKind,
-        point: [sx, sy],
-      },
-      island.id,
-    );
-  }
-
-  // 3. 既存艦船の毎ターン処理（Perl hako-turn.cgi:5056-5142 準拠）
+  // 1. 既存艦船の毎ターン処理（Perl hako-turn.cgi:5056-5142 準拠）
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
@@ -1094,7 +1367,7 @@ export function processQhakoShips(
     const meta = getShipMeta(shipKind);
     if (!meta) continue;
 
-    // 国連保護による海賊船・幽霊船の成敗
+    // 国連保護による海賊船・幽霊船の成敗（evil == 0 含む）
     if (
       (shipKind === Island.lands.Pirate ||
         shipKind === Island.lands.GhostShip) &&
@@ -1186,4 +1459,105 @@ export function processQhakoShips(
       moved.add(`${curX},${curY}`);
     }
   }
+
+  // 2. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
+  if (treasureCount === 0) {
+    if (ctx.random(1000) < 1 + titanicCount * 0.4) {
+      const { sx, sy } = shipAppear(lands, ctx.random(4));
+      const dst = lands[sx][sy];
+      const tHp = getShipMeta(Island.lands.TreasureS)?.hp ?? 1;
+      lands[sx][sy] = {
+        kind: Island.lands.TreasureS,
+        value: encodeShipValue(1, tHp, 0),
+        kind2: dst.kind,
+        value2: dst.value,
+      };
+      treasureCount++;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: island.name,
+          eventKey: "appeared",
+          shipKind: Island.lands.TreasureS,
+          point: [sx, sy],
+        },
+        island.id,
+      );
+    }
+  }
+
+  // 3. 海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定＆派遣キュー処理
+  // Perl hako-turn.cgi:6278-6326 準拠: disPirate=20 (< 20 + fish*0.1), 冬季流氷差し替え廃止
+  const pirateRange = treasureCount > 0 ? 500 : 1000;
+  const fishship = fishShipCount < 10 ? 0 : fishShipCount;
+  let shipRoll = ctx.random(pirateRange);
+  const queueTotal = (): number =>
+    (ext.piratesend ?? 0) +
+    (ext.ghost ?? 0) +
+    (ext.wingdragon ?? 0) +
+    (ext.icefloe ?? 0) +
+    (ext.couplerock ?? 0);
+
+  do {
+    const naturalTrigger = shipRoll < DIS_PIRATE + fishship * 0.1;
+    shipRoll = pirateRange; // 自然出現判定は1回のみ
+    if (naturalTrigger || queueTotal() > 0) {
+      const { sx, sy } = shipAppear(lands, ctx.random(4));
+      const dst = lands[sx][sy];
+      let spawnKind: Island.lands;
+      let initOrder = 0;
+      let spawnOwner = 0;
+
+      if ((ext.wingdragon ?? 0) > 0) {
+        spawnKind = Island.lands.WingDragon;
+        initOrder = 1;
+        ext.wingdragon = 0;
+      } else if ((ext.icefloe ?? 0) > 0) {
+        spawnKind = Island.lands.IceFloe;
+        initOrder = 1;
+        ext.icefloe = 0;
+      } else if ((ext.couplerock ?? 0) > 0) {
+        spawnKind = Island.lands.CoupleRock;
+        initOrder = 1;
+        ext.couplerock = 0;
+      } else if ((ext.ghost ?? 0) > 0) {
+        spawnKind = Island.lands.GhostShip;
+        initOrder = 0;
+        ext.ghost = 0;
+      } else {
+        spawnKind = Island.lands.Pirate;
+        initOrder = 0;
+        spawnOwner = ext.piratesend ?? 0;
+        ext.piratesend = 0;
+      }
+
+      const hp = getShipMeta(spawnKind)?.hp ?? 1;
+      lands[sx][sy] = {
+        kind: spawnKind,
+        value: encodeShipValue(initOrder, hp, spawnOwner),
+        kind2: dst.kind,
+        value2: dst.value,
+      };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: island.name,
+          eventKey: "appeared",
+          shipKind: spawnKind,
+          point: [sx, sy],
+        },
+        island.id,
+      );
+    }
+  } while (queueTotal() > 0);
+
+  // ターン終了時に船操作の一時指令をリセット
+  ext.shipMoveM = undefined;
+  ext.shipMoveMt = undefined;
+  ext.shipMoveMid = undefined;
+  ext.shipMoveT = undefined;
+  ext.shipMoveTt = undefined;
+  ext.shipMoveTid = undefined;
 }
