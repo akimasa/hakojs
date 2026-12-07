@@ -22,6 +22,7 @@ import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
+import { setIslandRefugeeAchive } from "./qhakoEvents";
 import { clearKInoraMultiHex } from "./qhakoMonsters";
 
 type MissileEventPayload = Extract<
@@ -183,8 +184,7 @@ export function wideDamageQhako(
     if (
       isSeaKind(landKind) ||
       landKind === Island.lands.Waste ||
-      landKind === Island.lands.Mountain ||
-      landKind === Island.lands.Hugecity
+      landKind === Island.lands.Mountain
     ) {
       continue;
     }
@@ -633,6 +633,10 @@ function distributeRefugees(
   }
 
   if (achive > 0) {
+    if (qhakoMode) {
+      setIslandRefugeeAchive(island, achive);
+      (island as Island.Island & { achive?: number }).achive = achive;
+    }
     ctx.logEvent(
       {
         v: 1,
@@ -1438,6 +1442,8 @@ export function executeQhakoMissileUnified(
               target,
             );
           } else {
+            const extAttacker = island as Island.Island & { meteo?: number };
+            extAttacker.meteo = (extAttacker.meteo ?? 0) + 10;
             ctx.logEvent(
               {
                 v: 1,
@@ -1524,23 +1530,6 @@ export function executeQhakoMissileUnified(
           if (mSpec.kind === 31) {
             tLand[tx][ty] = { kind: Island.lands.Monument, value: 9 };
             continue;
-          }
-          if (mSpec.kind === 15 || mSpec.kind === 17) {
-            for (let d = 1; d <= 6; d++) {
-              const adj = stepHex(tx, ty, d);
-              if (!inBounds(adj.sx, adj.sy)) continue;
-              const adjCell = tLand[adj.sx][adj.sy];
-              if (
-                !isSeaKind(adjCell.kind) &&
-                adjCell.kind !== Island.lands.Mountain &&
-                adjCell.kind !== Island.lands.Hugecity
-              ) {
-                tLand[adj.sx][adj.sy] = {
-                  kind: Island.lands.Waste,
-                  value: 0,
-                };
-              }
-            }
           }
         } else {
           emitDetailLog({
@@ -1652,14 +1641,8 @@ export function executeQhakoMissileUnified(
           let replaced = false;
           if (tL === Island.lands.Pirate) {
             if (ctx.random(5) === 0) {
-              // 幽霊船出現フラグ相当
-              tLand[tx][ty] = {
-                kind: Island.lands.GhostShip,
-                value: encodeShipValue(1, 2, target),
-                kind2: Island.lands.Sea,
-                value2: 0,
-              };
-              replaced = true;
+              // Perl L2894-2896: 幽霊船出現キューへ設定し通常通り沈没
+              (tIsland as Island.Island & { ghost?: number }).ghost = target;
             } else if (sSpec.ownerId === 0 && !isStealth) {
               // 無所属海賊船は観念して攻撃側へ帰属
               tLand[tx][ty].value = encodeShipValue(2, 1, id);
@@ -1692,6 +1675,8 @@ export function executeQhakoMissileUnified(
               };
               replaced = true;
             } else if (p < 60) {
+              const extTarget = tIsland as Island.Island & { meteo?: number };
+              extTarget.meteo = (extTarget.meteo ?? 0) + 10;
               ctx.logEvent(
                 {
                   v: 1,
@@ -1731,7 +1716,9 @@ export function executeQhakoMissileUnified(
 
           const sinkExp = SHIP_SINK_EXP[tL - 101] ?? 5;
           addExp(bx, by, sinkExp);
-          ctx.addShipSink?.(id, 1);
+          if (!isStealth) {
+            ctx.addShipSink?.(id, 1, tL);
+          }
 
           if (!replaced) {
             tLand[tx][ty] = {
@@ -1748,38 +1735,27 @@ export function executeQhakoMissileUnified(
         );
         continue;
       } else if (tL === Island.lands.KInora) {
-        // 究想いのら
+        // 究想いのら (Perl L3001-3023: STは空中爆破、通常弾は中心/外周とも+100蓄積し外周はexp+2 & lastDamage記録してnext)
         if (isStealth) {
           mslogCtD++;
           continue;
         }
         const bSpec = bigMonsterSpec(tLv);
-        if (bSpec.hp <= 1) {
-          addExp(bx, by, 100);
-          clearKInoraMultiHex(tIsland);
-          const isBfTarget = Boolean(tIsland.isBattleField) || target > 90;
-          const kReceiver = isBfTarget ? island : tIsland;
-          kReceiver.money = Math.min(
-            settings.maxMoney,
-            kReceiver.money + 20000,
-          );
-          ctx.addPrizeMoney?.(kReceiver.id, 20000);
-          if (island.evil > 0) {
-            island.evil = 20000;
-          }
-          const parsed = addMonsterPrize(parsePrize(island.prize), 36);
-          parsed.flags |= 1 << 11;
-          island.prize = formatPrize(parsed);
-        } else {
-          addExp(bx, by, 2);
+        if (bSpec.hp < 100) {
           tLand[tx][ty].value = encodeBigMonsterValue(
             bSpec.limit,
-            bSpec.hp - 1,
+            bSpec.hp + 1,
             bSpec.landKind,
             bSpec.pos,
           );
-          continue;
         }
+        if (bSpec.pos !== 0) {
+          addExp(bx, by, 2);
+          (
+            tIsland as Island.Island & { lastKInoraDamageId?: number }
+          ).lastKInoraDamageId = id;
+        }
+        continue;
       } else if (tL === Island.lands.Trump && tLv === 0) {
         // トランプめくり (1..14) & ペア賞金 / ジョーカー
         const tNumber = ctx.random(14) + 1;
@@ -1795,6 +1771,7 @@ export function executeQhakoMissileUnified(
           } else if (tNumber < 10) {
             island.money = Math.min(settings.maxMoney, island.money + 5000);
             ctx.addPrizeMoney?.(id, 5000);
+            (island as Island.Island & { event2?: number }).event2 = 1;
           } else if (tNumber < 13) {
             island.money = Math.min(settings.maxMoney, island.money + 4000);
             ctx.addPrizeMoney?.(id, 4000);
@@ -1807,7 +1784,8 @@ export function executeQhakoMissileUnified(
           tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
         }
         if (tNumber === 14) {
-          ctx.islandMemo[id].monstersend++;
+          ctx.islandMemo[id].monstersend2 =
+            (ctx.islandMemo[id].monstersend2 ?? 0) + 1;
         }
         continue;
       }
@@ -1838,12 +1816,20 @@ export function executeQhakoMissileUnified(
       }
 
       if (tL === Island.lands.Oil || (tL >= 101 && tL <= 116)) {
-        tLand[tx][ty] = { kind: Island.lands.Sea, value: 0 };
+        tLand[tx][ty] = {
+          kind: Island.lands.Sea,
+          value: 0,
+          nation: nextNation,
+        };
       } else if (
         (tL === Island.lands.Sea && tLv >= 10) ||
         (tL === Island.lands.Breakwater && tLv >= 1)
       ) {
-        tLand[tx][ty] = { kind: Island.lands.Sea, value: 1 };
+        tLand[tx][ty] = {
+          kind: Island.lands.Sea,
+          value: 1,
+          nation: nextNation,
+        };
       } else if (kind === Commands.bioMissile.id) {
         if (tL === Island.lands.Osen) {
           tLand[tx][ty] = {

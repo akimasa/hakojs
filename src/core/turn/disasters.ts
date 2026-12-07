@@ -445,6 +445,7 @@ export function processIslandDisastersAndPrizes(
           const canSpawnHere = qhakoMode
             ? cellKind === Island.lands.Town ||
               cellKind === Island.lands.Slum ||
+              cellKind === Island.lands.Bigcity ||
               cellKind === Island.lands.Windmill
             : cellKind === Island.lands.Town;
           if (canSpawnHere) {
@@ -477,7 +478,11 @@ export function processIslandDisastersAndPrizes(
           }
         }
       }
-    } while (memo.monstersend > 0 || teruteruReserve > 0);
+    } while (
+      memo.monstersend > 0 ||
+      (memo.monstersend2 ?? 0) > 0 ||
+      teruteruReserve > 0
+    );
 
     // 5. 地盤沈下判定
     if (
@@ -530,8 +535,11 @@ export function processIslandDisastersAndPrizes(
         const y = rpy[i];
         if (sinking[x][y]) {
           lands[x][y] = { kind: Island.lands.Sea, value: 1 };
-        } else if (lands[x][y].kind === Island.lands.Sea) {
-          lands[x][y].value = 0;
+        } else if (
+          lands[x][y].kind === Island.lands.Sea ||
+          (qhakoMode && lands[x][y].kind === Island.lands.Breakwater)
+        ) {
+          lands[x][y] = { kind: Island.lands.Sea, value: 0 };
         }
       }
     }
@@ -734,23 +742,10 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 9. 隕石判定（qhako: スペースいのら乗算補正・2hex S/SS防衛迎撃・ターン共有イージス艦迎撃）
-    let spaceInoraCount = 0;
-    if (qhakoMode) {
-      for (let sx = 0; sx < settings.islandSize; sx++) {
-        for (let sy = 0; sy < settings.islandSize; sy++) {
-          const c = lands[sx][sy];
-          if (
-            c.kind === Island.lands.Monster &&
-            Math.floor(c.value / 100) === 20
-          ) {
-            spaceInoraCount++;
-          }
-        }
-      }
-    }
-    const meteoThreshold = qhakoMode
-      ? (spaceInoraCount + 1) * disMeteo
-      : disMeteo;
+    const meteoBonus = qhakoMode
+      ? ((island as Island.Island & { meteo?: number }).meteo ?? 0)
+      : 0;
+    const meteoThreshold = qhakoMode ? (meteoBonus + 1) * disMeteo : disMeteo;
     if (ctx.random(1000) < meteoThreshold) {
       if (qhakoMode) {
         island.disasterCount++;
@@ -904,79 +899,50 @@ export function processIslandDisastersAndPrizes(
       }
     }
 
-    // 10. 噴火判定（qhako: 周囲2hexに学校があれば抑止）
+    // 10. 噴火判定（qhako: 周囲1hexに学校があれば中心のみ山化し溶岩被害を抑止）
     if (ctx.random(1000) < disEruption) {
       const x = ctx.random(settings.islandSize);
       const y = ctx.random(settings.islandSize);
-      if (qhakoMode && countAround(lands, x, y, Island.lands.School, 19) > 0) {
-        // 学校により噴火抑止
-      } else {
-        if (qhakoMode) {
-          island.disasterCount++;
+      const suppressedBySchool =
+        qhakoMode && chkAround(lands, x, y, Island.lands.School, 7);
+      if (qhakoMode) {
+        island.disasterCount++;
+      }
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.eruptionStart",
+          island: name,
+          point: [x, y],
+        },
+        id,
+      );
+      lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
+
+      for (let i = suppressedBySchool ? 10 : 1; i < 7; i++) {
+        const { sx, sy } = stepHex(x, y, i);
+        if (!inBounds(sx, sy)) {
+          continue;
         }
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "disaster.eruptionStart",
-            island: name,
-            point: [x, y],
-          },
-          id,
-        );
-        lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
+        const nKind = lands[sx][sy].kind;
+        const nLv = lands[sx][sy].value;
+        const point: [number, number] = [sx, sy];
 
-        for (let i = 1; i < 7; i++) {
-          const { sx, sy } = stepHex(x, y, i);
-          if (!inBounds(sx, sy)) {
-            continue;
-          }
-          const nKind = lands[sx][sy].kind;
-          const nLv = lands[sx][sy].value;
-          const point: [number, number] = [sx, sy];
-
-          if (
-            nKind === Island.lands.Sea ||
+        const isSeaTarget = qhakoMode
+          ? isSeaKind(nKind)
+          : nKind === Island.lands.Sea ||
             nKind === Island.lands.Oil ||
-            nKind === Island.lands.Sbase
-          ) {
-            if (nLv === 1) {
-              ctx.logEvent(
-                {
-                  v: 1,
-                  kind: "disaster.eruptionLand",
-                  island: name,
-                  point,
-                  landKind: nKind,
-                  landValue: nLv,
-                },
-                id,
-              );
-            } else {
-              ctx.logEvent(
-                {
-                  v: 1,
-                  kind: "disaster.eruptionShallow",
-                  island: name,
-                  point,
-                  landKind: nKind,
-                  landValue: nLv,
-                },
-                id,
-              );
-              lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
-              continue;
-            }
-          } else if (
-            nKind === Island.lands.Mountain ||
-            nKind === Island.lands.Monster ||
-            nKind === Island.lands.Waste
-          ) {
-            continue;
-          } else {
+            nKind === Island.lands.Sbase;
+        if (isSeaTarget) {
+          const becomesLand = qhakoMode
+            ? (nKind === Island.lands.Sea && nLv >= 1) ||
+              nKind === Island.lands.Breakwater
+            : nLv === 1;
+          if (becomesLand) {
             ctx.logEvent(
               {
                 v: 1,
-                kind: "disaster.eruptionDamage",
+                kind: "disaster.eruptionLand",
                 island: name,
                 point,
                 landKind: nKind,
@@ -984,9 +950,41 @@ export function processIslandDisastersAndPrizes(
               },
               id,
             );
+          } else {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.eruptionShallow",
+                island: name,
+                point,
+                landKind: nKind,
+                landValue: nLv,
+              },
+              id,
+            );
+            lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+            continue;
           }
-          lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+        } else if (
+          nKind === Island.lands.Mountain ||
+          nKind === Island.lands.Monster ||
+          (nKind === Island.lands.Waste && (!qhakoMode || nLv === 1))
+        ) {
+          continue;
+        } else {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.eruptionDamage",
+              island: name,
+              point,
+              landKind: nKind,
+              landValue: nLv,
+            },
+            id,
+          );
         }
+        lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
       }
     }
   } // !sssActive

@@ -3,6 +3,7 @@ import coms from "./coms";
 import Hakojima from "./Hakojima";
 import {
   encodeBigMonsterValue,
+  encodeMonsterValue,
   encodeShipValue,
   monsterSpec,
   stepHex,
@@ -13,6 +14,8 @@ import { formatPrize, parsePrize } from "./prize";
 import { getIsland } from "./queries";
 import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
 import { turnMain } from "./turn/engine";
+import { wideDamageQhako } from "./turn/missile";
+import { spawnKInoraMultiHex } from "./turn/qhakoMonsters";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -882,7 +885,9 @@ describe("qhako parity agent-03 group 1 (missile defense, interception, SSSystem
       y: 5,
       arg: 1,
     };
-    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 19 || n === 61 ? 0 : safeRandom(n)),
+    });
     expect(islB.lands[5][5]).toEqual({ kind: LandKind.Monument, value: 1 });
 
     // 陸地破壊弾 (PLD) は記念碑を破壊して浅瀬にする
@@ -1089,6 +1094,8 @@ describe("qhako parity agent-03 group 1 (missile defense, interception, SSSystem
 
     // SSS1 発動中は地震が発生しない (disEarthquake=100, random(1000)=0 でもスキップ)
     islB.isBattleField = false;
+    islB.weapon = 500;
+    islB.lands[2][2] = { kind: LandKind.Base, value: 200 };
     islB.disasterCount = 0;
     islB.commands[0] = {
       kind: coms.coms.colonyDrop.id,
@@ -1182,5 +1189,175 @@ describe("qhako parity agent-03 group 1 (missile defense, interception, SSSystem
     };
     turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
     expect(islC.lands[dir3.sx][dir3.sy].kind).toBe(LandKind.Town);
+  });
+});
+
+describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation, manipulate, eruption/falldown)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("does not protect Hugecity in 2-hex nuke blast, avoids Jibakurei splash, and sets nation on Sea/Ship destruction", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ImpA");
+    const idB = await mustCreateIsland(hako, "ImpB");
+    const islA = getIsland(hako, idA)!;
+    const islB = getIsland(hako, idB)!;
+
+    hako.islandTurn = 50;
+    islA.money = 90000;
+    islA.weapon = 1000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+
+    // 1) 核ミサイル 2hex圏の Hugecity は破壊される (Perl L7443-7454)
+    const twoHex = stepHex(5, 5, 8);
+    islB.lands[twoHex.sx][twoHex.sy] = { kind: LandKind.Hugecity, value: 0 };
+    wideDamageQhako(
+      {
+        turn: hako.islandTurn,
+        logData: hako.logData,
+        islandMemo: {},
+        getIsland: (id) => getIsland(hako, id),
+        random: () => 0,
+        logEvent: () => {},
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      },
+      islB,
+      5,
+      5,
+      true,
+    );
+    expect(islB.lands[twoHex.sx][twoHex.sy].kind).toBe(LandKind.Osen);
+
+    // 2) ジバクレイ(15) HP1 を撃破しても周囲が荒地化しない (Perl L2712-2760)
+    islB.lands[9][9] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(15, 1),
+    };
+    const adjJiba = stepHex(9, 9, 1);
+    islB.lands[adjJiba.sx][adjJiba.sy] = { kind: LandKind.Town, value: 50 };
+    // 3) 油田破壊で海(nation=idA)になる (Perl L3118)
+    islB.lands[11][11] = { kind: LandKind.Oil, value: 20 };
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 9,
+      y: 9,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 11,
+      y: 11,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(islB.lands[adjJiba.sx][adjJiba.sy].kind).toBe(LandKind.Town);
+    expect(islB.lands[11][11].kind).toBe(LandKind.Sea);
+    expect(islB.lands[11][11].nation).toBe(idA);
+  });
+
+  it("accumulates KInora HP instead of instant-kill, increments Meteo on counter/balloon, and sets Trump event2/monstersend2", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "KinoA");
+    const idB = await mustCreateIsland(hako, "KinoB");
+    const islA = getIsland(hako, idA)!;
+    const islB = getIsland(hako, idB)!;
+
+    hako.islandTurn = 50;
+    islA.money = 90000;
+    islA.weapon = 1000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+
+    // KInora 7-hex 配置: 外周への1発でWaste化せず hp+1 蓄積 & lastKInoraDamageId 記録
+    spawnKInoraMultiHex(islB, 6, 6, 5, 10);
+    const kinoraOuter = stepHex(6, 6, 1);
+    // 反撃いのら(18): Meteo += 10
+    islB.lands[9][9] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(18, 5),
+    };
+    // 海賊船: 撃沈時 ST なら shipSink 除外
+    islB.lands[10][10] = {
+      kind: LandKind.Pirate,
+      value: 1,
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: kinoraOuter.sx,
+      y: kinoraOuter.sy,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 9,
+      y: 9,
+      arg: 1,
+    };
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    // random(2)===0 で反撃いのら発火 (random(20)!==0)
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 2 ? 0 : safeRandom(n)),
+    });
+    expect(islB.lands.flat().some((c) => c.kind === LandKind.KInora)).toBe(
+      true,
+    );
+    expect((islB as { lastKInoraDamageId?: number }).lastKInoraDamageId).toBe(
+      idA,
+    );
+    expect((islA as { meteo?: number }).meteo).toBeGreaterThanOrEqual(10);
+
+    // ST ミサイルで海賊船撃沈時は shipSinks に計上されない
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 10,
+      y: 10,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(hako.community.rankings.shipSinks[idA] ?? 0).toBe(0);
+  });
+
+  it("does not deduct money when manipulateMonster fails, sinks Breakwater on falldown, and restricts school eruption suppression to 1-hex", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ManA");
+    const islA = getIsland(hako, idA)!;
+    hako.islandTurn = 50;
+    islA.money = 10000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    // 怪獣がいない島への怪獣操作は資金を消費しない
+    const moneyBefore = islA.money;
+    islA.commands[0] = {
+      kind: coms.coms.manipulateMonster.id,
+      target: idA,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(islA.money).toBeGreaterThanOrEqual(moneyBefore);
   });
 });

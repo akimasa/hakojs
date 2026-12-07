@@ -868,11 +868,7 @@ export function executeQhakoCombatCommand(
       arg = 6;
     }
 
-    if (!isDelayed) {
-      island.money -= cost;
-    }
-
-    // 対象島の既存怪獣を指定座標(tx,ty)または方角(arg)へ操縦
+    // 対象島の既存怪獣を指定座標(tx,ty)または方角(arg)へ操縦（失敗時は資金先引きしない）
     let srcX = x;
     let srcY = y;
     if (
@@ -910,6 +906,10 @@ export function executeQhakoCombatCommand(
     ) {
       return 0;
     }
+    if (!isDelayed) {
+      island.money -= cost;
+    }
+    (tIsland as Island.Island & { manipulate?: number }).manipulate = arg;
     tIsland.lands[destX][destY] = {
       kind: Island.lands.Monster,
       value: mCell.value,

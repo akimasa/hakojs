@@ -11,6 +11,7 @@ export interface IslandMemo {
   oldPop: number;
   prepare2: number;
   monstersend: number;
+  monstersend2?: number;
   afMissile: number;
   prepareCount: number;
   weatherAbortRemaining: number;
@@ -42,7 +43,7 @@ export interface TurnContext {
   ): void;
   enqueueDelayedCommand(cmd: Omit<Island.DelayedCommand, "id">): void;
   addPrizeMoney?: (islandId: number, amount: number) => void;
-  addShipSink?: (islandId: number, count?: number) => void;
+  addShipSink?: (islandId: number, count?: number, shipKind?: number) => void;
 }
 
 export function createIslandMemo(): IslandMemo {
@@ -53,6 +54,7 @@ export function createIslandMemo(): IslandMemo {
     oldPop: 0,
     prepare2: 0,
     monstersend: 0,
+    monstersend2: 0,
     afMissile: 0,
     prepareCount: 0,
     weatherAbortRemaining: 10,
