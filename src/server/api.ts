@@ -174,6 +174,12 @@ const campAuthSchema = z.object({
   password: z.string(),
 });
 
+const campJoinSchema = z.object({
+  islandId: z.number().int().positive(),
+  password: z.string(),
+  ally: z.number().int().min(0).max(7),
+});
+
 const campBbsPostSchema = z.object({
   islandId: z.number().int().min(1),
   password: z.string(),
@@ -849,16 +855,26 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
-          const offer = createExchangeOffer(
-            hako,
-            body.islandId,
-            body.sellResource as ResourceKey,
-            body.sellAmount,
-            body.wantResource as ResourceKey,
-            body.wantAmount,
-          );
-          repo.saveCommunity(hako);
-          return c.json({ ok: true, offer }, 200);
+          if (body.sellResource === body.wantResource) {
+            return c.json({ err: "SAME_RESOURCE_EXCHANGE" }, 400);
+          }
+          try {
+            const offer = createExchangeOffer(
+              hako,
+              body.islandId,
+              body.sellResource as ResourceKey,
+              body.sellAmount,
+              body.wantResource as ResourceKey,
+              body.wantAmount,
+            );
+            repo.saveCommunity(hako);
+            return c.json({ ok: true, offer }, 200);
+          } catch (err) {
+            return c.json(
+              { err: err instanceof Error ? err.message : "OFFER_FAILED" },
+              400,
+            );
+          }
         },
       )
       .post(
@@ -989,6 +1005,19 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           (b) => b.ally === viewer.ally,
         );
         return c.json({ ally: viewer.ally, allies, bbs }, 200);
+      })
+      .post("/camp/join", zValidator("json", campJoinSchema), async (c) => {
+        const { islandId, password, ally } = c.req.valid("json");
+        try {
+          await authIsland(hako, islandId, password);
+        } catch {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
+        const island = getIsland(hako, islandId);
+        if (!island) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+        island.ally = ally;
+        repo.saveIslandAndHistory(hako, island);
+        return c.json({ ok: true, ally: island.ally }, 200);
       })
       .post("/camp/bbs", zValidator("json", campBbsPostSchema), async (c) => {
         const { islandId, password, author, message } = c.req.valid("json");

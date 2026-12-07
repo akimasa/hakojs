@@ -369,6 +369,8 @@ export function applyAdminPunish(
   );
 }
 
+export const MAX_OFFERS_PER_ISLAND = 5;
+
 export function createExchangeOffer(
   hako: Hakojima,
   sellerId: number,
@@ -378,6 +380,17 @@ export function createExchangeOffer(
   wantAmount: number,
   durationTurns = 10,
 ): ExchangeOffer {
+  if (sellResource === wantResource) {
+    throw new Error("SAME_RESOURCE_EXCHANGE");
+  }
+  if (sellerId > 0) {
+    const ownCount = hako.community.offers.filter(
+      (o) => o.sellerId === sellerId,
+    ).length;
+    if (ownCount >= MAX_OFFERS_PER_ISLAND) {
+      throw new Error("OFFER_LIMIT_REACHED");
+    }
+  }
   const offer: ExchangeOffer = {
     id: hako.community.nextOfferId++,
     sellerId,

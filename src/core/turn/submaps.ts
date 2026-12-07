@@ -372,13 +372,37 @@ export function executeSpaceCommand(
       dest.kind !== Island.lands.SpaceEarth &&
       dest.kind !== Island.lands.Monster
     ) {
-      dest.nation = island.id;
+      // 周囲1hexに自島ユニットがあるか、対象セルの不満度(value2>=20)が高い場合のみ占領可
+      let hasAdjacentOwn = false;
+      let defendedByEnemy = false;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const sx = x + dx;
+          const sy = y + dy;
+          if (sx < 0 || sy < 0 || sx >= space.size || sy >= space.size) {
+            continue;
+          }
+          const c = space.grid[sx][sy];
+          if (c.nation === island.id && c.kind !== Island.lands.Sea) {
+            hasAdjacentOwn = true;
+          }
+          if (c.kind === Island.lands.SpaceDefence && c.nation !== island.id) {
+            defendedByEnemy = true;
+          }
+        }
+      }
+      if ((hasAdjacentOwn || (dest.value2 ?? 0) >= 20) && !defendedByEnemy) {
+        dest.nation = island.id;
+        dest.value2 = 0;
+      }
     }
   } else if (kind === Commands.spaceDestroy.id) {
+    // Perl HcomSDestroy: 自島所有の宇宙施設のみ撤去可能
     const dest = space.grid[x][y];
     if (
       dest.kind !== Island.lands.Sea &&
-      dest.kind !== Island.lands.SpaceEarth
+      dest.kind !== Island.lands.SpaceEarth &&
+      dest.nation === island.id
     ) {
       space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
     }
@@ -387,7 +411,20 @@ export function executeSpaceCommand(
     kind === Commands.spaceMissilePP.id
   ) {
     const dest = space.grid[x][y];
+    let spaceIntercepted = false;
+    for (let dx = -1; dx <= 1 && !spaceIntercepted; dx++) {
+      for (let dy = -1; dy <= 1 && !spaceIntercepted; dy++) {
+        const sx = x + dx;
+        const sy = y + dy;
+        if (sx < 0 || sy < 0 || sx >= space.size || sy >= space.size) continue;
+        const c = space.grid[sx][sy];
+        if (c.kind === Island.lands.SpaceDefence && c.nation !== island.id) {
+          spaceIntercepted = true;
+        }
+      }
+    }
     if (
+      !spaceIntercepted &&
       dest.kind !== Island.lands.Sea &&
       dest.kind !== Island.lands.SpaceEarth
     ) {

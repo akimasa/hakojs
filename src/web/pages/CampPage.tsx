@@ -44,6 +44,8 @@ export function CampPage() {
   } | null>(null);
   const [bbsAuthor, setBbsAuthor] = useState("");
   const [bbsMessage, setBbsMessage] = useState("");
+  const [joinAlly, setJoinAlly] = useState("1");
+  const [joinMsg, setJoinMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [res, namesRes] = await Promise.all([
@@ -200,7 +202,48 @@ export function CampPage() {
           <button type="submit" className="classic-btn">
             {isJa ? "作戦本部を開く" : "Open HQ"}
           </button>
+          <select
+            value={joinAlly}
+            onChange={(e) => setJoinAlly(e.target.value)}
+            aria-label={isJa ? "所属陣営" : "Camp"}
+          >
+            <option value="0">{isJa ? "無所属 (脱退)" : "None (Leave)"}</option>
+            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+              <option key={`ally-${n}`} value={String(n)}>
+                {isJa ? `陣営 #${n}` : `Camp #${n}`}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="classic-btn"
+            onClick={async () => {
+              setJoinMsg(null);
+              const res = await apiClient.api.camp.join.$post({
+                json: {
+                  islandId: Number(islandId),
+                  password,
+                  ally: Number(joinAlly),
+                },
+              });
+              if (res.ok) {
+                setJoinMsg(
+                  isJa
+                    ? `所属陣営を #${joinAlly} に変更しました。`
+                    : `Updated camp membership to #${joinAlly}.`,
+                );
+                await load();
+              } else {
+                setJoinMsg(
+                  isJa ? "陣営変更に失敗しました。" : "Failed to update camp.",
+                );
+              }
+            }}
+          >
+            {isJa ? "陣営参加/脱退" : "Join/Leave Camp"}
+          </button>
         </form>
+        {joinMsg && <div className="text-xs my-1">{joinMsg}</div>}
 
         {hqData && (
           <div className="mt-3 space-y-3">
