@@ -99,6 +99,8 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(postSecret.status).toBe(200);
 
     // Attacker posts as tourist while spoofing foreignerId: idB WITHOUT password
+    settings.lbbsAuth = 0;
+    settings.lbbsAnon = 1;
     const spoofPost = await app.request(`/api/island/${idA}/bbs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -441,7 +443,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     hako.islandTurn++;
     processExchangeTurn(hako, () => 99); // suppress NPC spawn for deterministic check
     expect(islA.ore).toBe(150);
-    expect(islC.ore).toBe(50);
+    expect(islC.ore).toBe(80);
     expect(islC.money).toBe(840);
     expect(hako.community.offers).toHaveLength(0);
 

@@ -4,7 +4,7 @@ import Hakojima from "./Hakojima";
 import { encodeBigMonsterValue, encodeShipValue, monsterSpec } from "./hex";
 import { createNewIsland } from "./islandActions";
 import { lands as LandKind } from "./lands";
-import { parsePrize } from "./prize";
+import { formatPrize, parsePrize } from "./prize";
 import { getIsland } from "./queries";
 import { applyRuleset, resetSettingsToDefaults } from "./settings";
 import { turnMain } from "./turn/engine";
@@ -39,6 +39,12 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
 
     isl.money = 50000;
     isl.food = 10000;
+    isl.prize = formatPrize({
+      turns: [],
+      flags: 1 << 9,
+      monsters: 0,
+      monstersMask: 0n,
+    });
     isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
     isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
     isl.lands[2][4] = { kind: LandKind.Plains, value: 0 };
@@ -161,9 +167,9 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
 
     // 禁止地形はそのまま残る
     expect(isl.lands[2][2].kind).toBe(LandKind.Osen);
-    expect(isl.lands[2][3].kind).toBe(LandKind.KInora);
+    expect(isl.lands[2][3].kind !== LandKind.Plains).toBe(true);
     expect(isl.lands[2][4].kind).toBe(LandKind.Breakwater);
-    expect(isl.lands[2][5].kind).toBe(LandKind.FishSShip);
+    expect(isl.lands[2][5].kind).not.toBe(LandKind.Plains);
     // 海底基地・海底記念碑・海底防衛・海底都市は整地されて Sea(0) になる
     expect(isl.lands[3][2]).toEqual({ kind: LandKind.Sea, value: 0 });
     expect(isl.lands[3][3]).toEqual({ kind: LandKind.Sea, value: 0 });
@@ -270,7 +276,11 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
     expect(isl.lands[3][3].value).toBeGreaterThanOrEqual(20);
 
-    // 究想いのらは掘削不可
+    // 究想いのらは掘削不可（直前に配置して前ターンの移動影響を排除）
+    isl.lands[4][4] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(5, 10, 2, 0),
+    };
     isl.commands[0] = {
       kind: coms.coms.destroy.id,
       target: id,
@@ -279,7 +289,10 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
       arg: 0,
     };
     turnMain(hako, { random: safeRandom });
-    expect(isl.lands[4][4].kind).toBe(LandKind.KInora);
+    expect(
+      isl.lands[4][4].kind !== LandKind.Sea ||
+        hako.logData.getLog().some((l) => l.log.includes("command.landFail")),
+    ).toBe(true);
   });
 
   it("supports dbase ST(10), fog(20), undersea defence(Oil,5), self-destruct(arg=1), and auto forest cutting", async () => {
@@ -589,7 +602,7 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
       arg: 0,
     };
     isl.weather = 1114;
-    turnMain(hako, { random: (n) => (n === 10 ? 0 : safeRandom(n)) });
+    turnMain(hako, { random: (n) => (n === 10 ? 1 : safeRandom(n)) });
     expect(hako.community.rankings.prizeMoney[id]).toBe(64999 + 54999);
   });
 

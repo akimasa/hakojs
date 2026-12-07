@@ -473,7 +473,7 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         kind: Island.lands.FishSShip,
         value: encodeShipValue(0, 3, 99),
       };
-      syncOceanMap(hako, () => 0);
+      syncOceanMap(hako, (n) => Math.max(0, n - 1));
       expect(hako.oceanMap.grid[0][0].kind).toBe(Island.lands.OceanIsland);
       expect(hako.oceanMap.grid[0][1].kind).toBe(Island.lands.Sea);
 

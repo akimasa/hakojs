@@ -137,6 +137,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       isl2.oil = 0;
       isl2.weapon = 0;
       isl2.money = 0;
+      isl2.orderFlags = 0;
       // 地上土管 + 地下合成石油(value=30 -> oilFactory=10, 労働300, 鉱石10消費 -> 原油+10)
       isl2.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
       isl2.underground.push({

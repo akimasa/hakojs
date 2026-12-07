@@ -331,6 +331,10 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     islB.absent = 0;
     clearDefences(islB);
 
+    // ランダム初期配置の町が攻撃座標と重なって島消滅しないよう安全地帯に町を確保
+    islA.lands[12][12] = { kind: LandKind.Town, value: 50 };
+    islB.lands[12][12] = { kind: LandKind.Town, value: 50 };
+
     // 基地配置
     islA.lands[1][1] = { kind: LandKind.Base, value: 250 }; // Lv6
     islA.lands[1][2] = { kind: LandKind.Base, value: 250 }; // Lv6 -> 計12レベル(NCM労力9+発射1可能)
@@ -399,6 +403,12 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
 
     // 6) NCM: 戦争モードで反核回避し、中心深海・1hex浅瀬・2hex汚染
     settings.gameMode = "war";
+    islA.lands[1][2] = { kind: LandKind.Base, value: 250 };
+    islA.lands[1][3] = { kind: LandKind.Base, value: 250 };
+    islA.weapon = 100;
+    islA.money = 50000;
+    islA.weather = 1114;
+    islB.weather = 1114;
     for (let dx = 4; dx <= 8; dx++) {
       for (let dy = 4; dy <= 8; dy++) {
         islB.lands[dx][dy] = { kind: LandKind.Plains, value: 0 };
@@ -715,6 +725,7 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
         islB.lands[x][y].nation = idA;
       }
     }
+    settings.possessThreshold = 70;
     islA.money = 100;
     islA.food = 100;
     islA.weapon = 10;

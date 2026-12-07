@@ -9,8 +9,6 @@ import {
 } from "../lib/api";
 
 interface ExtendedMaintenanceStatus extends MaintenanceStatusResponse {
-  maintenanceLock?: boolean;
-  adminOnlyCreate?: boolean;
   islandSize?: number;
   frozenIslands?: Array<{ id: number; name: string }>;
 }

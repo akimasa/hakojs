@@ -800,7 +800,10 @@ export function camouflageLands(
         if (cell.kind >= 101 && cell.kind <= 116) {
           const spec = shipSpec(cell.value);
           // Perl hako-map.cgi:1602: 幽霊船は海擬態、探査船(ProbeShip)は非擬態
-          if (cell.kind === Island.lands.GhostShip) {
+          if (
+            cell.kind === Island.lands.GhostShip &&
+            !(viewerIslandId > 0 && spec.ownerId === viewerIslandId)
+          ) {
             cell.kind = Island.lands.Sea;
             cell.value = 0;
           } else if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
