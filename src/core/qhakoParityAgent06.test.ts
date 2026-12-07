@@ -1,4 +1,27 @@
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  applyAdminPresent,
+  bidExchangeOffer,
+  CAMP_SHARE_HISTORY_MAX,
+  computeCampInfoList,
+  computeWorldStatsSnapshot,
+  createExchangeOffer,
+  EXCHANGE_PENALTY_SELLER_ID,
+  EXCHANGE_RATE,
+  enqueueAdminPunish,
+  MAX_OFFERS_PER_ISLAND,
+  MONSTER_RANKING_POINTS,
+  normalizeAccessHost,
+  processAdminPunishQueue,
+  processExchangePenalties,
+  processExchangeTurn,
+  recordAccessStat,
+  recordCampShareHistory,
+  recordMonsterKill,
+  recordShipSink,
+  SHIP_RANKING_POINTS,
+  settleExchangeOffer,
+} from "./community";
 import coms from "./coms";
 import {
   applyTournamentMonsterAutoExpedition,
@@ -1039,5 +1062,280 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     });
     expect(ownerView.missileK).toBeGreaterThan(0);
     expect(ownerView.missileA).toBe(17);
+  });
+});
+
+describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / analyzer parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("aligns MONSTER_RANKING_POINTS[32..36] and 14-element SHIP_RANKING_POINTS with settings/SHIP_SPECS", () => {
+    // 32..35=宇宙怪獣(緑/黄/赤/青), 36=究想いのら
+    expect(MONSTER_RANKING_POINTS.slice(32, 37)).toEqual([15, 17, 16, 20, 30]);
+    // 14要素（予備枠4,5除去）
+    expect(SHIP_RANKING_POINTS).toHaveLength(14);
+    expect(SHIP_RANKING_POINTS).toEqual([
+      6, 3, 6, 3, 11, 5, 2, 3, 4, 10, 4, 5, 4, 4,
+    ]);
+
+    const hako = new Hakojima();
+    recordMonsterKill(hako, 1, 1, 36); // 究想いのら自島撃破 = 30pt
+    recordMonsterKill(hako, 1, 2, 32); // 宇宙怪獣(緑)他島撃破 = 7.5pt
+    recordMonsterKill(hako, 1, 1, 99); // 範囲外 = 20pt丸め
+    expect(hako.community.rankings.monsterKills[1]).toBe(57.5);
+
+    recordShipSink(hako, 1, 4, false); // GhostShip(index 4) 船撃沈 = 11pt
+    recordShipSink(hako, 1, 9, true); // WingDragon(index 9) ミサイル撃沈 = 5pt
+    expect(hako.community.rankings.shipSinks[1]).toBe(16);
+  });
+
+  it("computes totalMissileA from cumulative missileA and campInfoList with Perl GNP/military/200-entry retention", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "CA",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "CB",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    islA.ally = 1;
+    islA.pop = 3000;
+    islA.money = 1000;
+    islA.food = 500;
+    islA.ore = 100;
+    islA.oil = 50;
+    islA.weapon = 10;
+    islA.prize = formatPrize({ ...parsePrize(islA.prize), flags: 512 }); // bit 512 -> +3000 military
+    islA.lands[1][1] = { kind: Island.lands.Base, value: 99 };
+    (islA as unknown as { missileA: number }).missileA = 25;
+
+    islB.ally = 2;
+    islB.pop = 1000;
+    islB.isBattleField = false;
+    (islB as unknown as { missileA: number }).missileA = 10;
+
+    // totalMissileA は Base.value(99) ではなく cumulative missileA(25+10=35)
+    const snap = computeWorldStatsSnapshot(hako);
+    expect(snap.totalMissileA).toBe(35);
+
+    // campInfoList: Perl GNP = money + int(food/10 + ore*1.2 + oil*2.6 + weapon*7)
+    const camps = computeCampInfoList(hako);
+    const camp1 = camps.find((c) => c.ally === 1);
+    expect(camp1).toBeDefined();
+    expect(camp1?.totalMoney).toBe(
+      1000 + Math.floor(500 / 10 + 100 * 1.2 + 50 * 2.6 + 10 * 7),
+    );
+    expect(camp1?.totalMilitary).toBeGreaterThanOrEqual(3010);
+    expect(camp1?.sharePercent).toBe(75);
+
+    // 陣営履歴保持上限 200 件
+    for (let i = 1; i <= CAMP_SHARE_HISTORY_MAX + 5; i++) {
+      hako.islandTurn = i;
+      recordCampShareHistory(hako);
+    }
+    expect(hako.community.campShareHistory).toHaveLength(
+      CAMP_SHARE_HISTORY_MAX,
+    );
+  });
+
+  it("handles exchange rate=10, 5-offer cap, dead-island abandonment, switches, and -99999 delayed penalty attacks", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "ExA",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "ExB",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    // 取引数量倍率 10 & 同時出品上限 5 件
+    const o1 = createExchangeOffer(hako, islA.id, "ore", 25, "money", 37);
+    expect(o1.sellAmount).toBe(20);
+    expect(o1.wantAmount).toBe(30);
+    expect(EXCHANGE_RATE).toBe(10);
+    for (let i = 1; i < MAX_OFFERS_PER_ISLAND; i++) {
+      createExchangeOffer(hako, islA.id, "ore", 10, "money", 10);
+    }
+    expect(() =>
+      createExchangeOffer(hako, islA.id, "ore", 10, "money", 10),
+    ).toThrow("OFFER_LIMIT_REACHED");
+
+    // 死滅島 (pop=0) による入札放棄: 出品継続＆宛先は出品島・名前は入札島名
+    hako.community.offers = [];
+    const oDead = createExchangeOffer(hako, islA.id, "ore", 20, "money", 20);
+    bidExchangeOffer(hako, oDead.id, islB.id, 20);
+    islB.pop = 0;
+    const deadRes = settleExchangeOffer(hako, oDead.id);
+    expect(deadRes).toEqual({ ok: false, reason: "BIDDER_ABANDONED" });
+    const abandonLog = hako.logData
+      .getLog()
+      .find((l) => l.log.includes("exchangeBidderAbandoned"));
+    expect(abandonLog?.id).toBe(islA.id);
+    expect(abandonLog?.log).toContain("ExB");
+
+    // 不足倍率ペナルティ -> -99999 遅延予約 -> 次ターン制裁実行 (mode=1: 人造怪獣)
+    islB.pop = 1000;
+    islA.oil = 10; // 必要 100 -> 不足倍率 floor(100/10)=10
+    islB.money = 1000;
+    hako.community.offers = [];
+    hako.community.settingsOverrides = {
+      exchangeAutoMode: true,
+      exchangePenaltySwitch: true,
+      exchangePenaltyAttack: 1,
+    };
+    const oPen = createExchangeOffer(hako, islA.id, "oil", 100, "money", 50);
+    bidExchangeOffer(hako, oPen.id, islB.id, 50);
+    const defRes = settleExchangeOffer(hako, oPen.id);
+    expect(defRes).toEqual({ ok: false, reason: "SELLER_DEFAULTED" });
+    const queuedPenalty = hako.community.offers.find(
+      (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+    );
+    expect(queuedPenalty).toBeDefined();
+    expect(queuedPenalty?.bidderId).toBe(islA.id);
+    expect(queuedPenalty?.bidAmount).toBe(10);
+
+    // 遅延制裁実行で人造怪獣が出現しキューが消化される
+    islA.lands[3][3] = { kind: Island.lands.Plains, value: 0 };
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(
+      hako.community.offers.some(
+        (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+      ),
+    ).toBe(false);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.log.includes("exchangePenaltyMonster")),
+    ).toBe(true);
+
+    // スイッチ OFF 時は制裁予約しない
+    hako.community.settingsOverrides = {
+      exchangeAutoMode: true,
+      exchangePenaltySwitch: false,
+    };
+    islA.oil = 0;
+    const oNoPen = createExchangeOffer(hako, islA.id, "oil", 50, "money", 50);
+    bidExchangeOffer(hako, oNoPen.id, islB.id, 50);
+    settleExchangeOffer(hako, oNoPen.id);
+    expect(
+      hako.community.offers.some(
+        (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+      ),
+    ).toBe(false);
+    processExchangeTurn(hako, () => 99);
+  });
+
+  it("supports Perl admin present (money/food + custom history) and queued admin punish (coords/landfall/ship-evac/KInora)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const r = await createNewIsland(hako, {
+      name: "AdmIsl",
+      password: "p",
+      password2: "p",
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const isl = getIsland(hako, r.id);
+    if (!isl) return;
+
+    // 空プレゼントは拒否
+    expect(applyAdminPresent(hako, isl, { money: 0, food: 0 })).toEqual({
+      ok: false,
+      reason: "EMPTY_PRESENT",
+    });
+
+    // 資金・食料加算＋任意ログを history へ記録（上限クランプあり）
+    const prevMoney = isl.money;
+    const pRes = applyAdminPresent(hako, isl, {
+      money: 500,
+      food: -999999,
+      logMessage: "に特別援助が届きました。",
+    });
+    expect(pRes).toEqual({
+      ok: true,
+      money: Math.min(settings.maxMoney, prevMoney + 500),
+      food: 0,
+    });
+    expect(
+      hako.history.some((h) => h.log === "AdmIslに特別援助が届きました。"),
+    ).toBe(true);
+
+    // 管理人制裁予約キュー: 座標指定の究想いのら降臨(kind=10)
+    enqueueAdminPunish(hako, isl.id, 10, 4, 5);
+    expect(hako.community.punishQueue).toHaveLength(1);
+    expect(processAdminPunishQueue(hako)).toBe(1);
+    expect(isl.lands[4][5].kind).toBe(Island.lands.KInora);
+    expect(hako.community.punishQueue).toHaveLength(0);
+
+    // 船の強制退避 (kind=9)
+    isl.lands[0][0] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(2, 0, isl.id),
+      kind2: Island.lands.Sea,
+      value2: 0,
+    };
+    enqueueAdminPunish(hako, isl.id, 9, 0, 0);
+    expect(processAdminPunishQueue(hako)).toBe(1);
+    expect(isl.lands[0][0].kind).toBe(Island.lands.Sea);
+
+    // kind=0 で予約キャンセル
+    enqueueAdminPunish(hako, isl.id, 6, 2, 2);
+    enqueueAdminPunish(hako, isl.id, 0, 0, 0);
+    expect(hako.community.punishQueue).toHaveLength(0);
+  });
+
+  it("records access stats in JST-9 with byDate/byHour/byHost/userAgent and enforces key caps", () => {
+    const hako = new Hakojima();
+    // 2026-12-07T16:30:00Z == 2026-12-08 01:30 JST (日付跨ぎ検証)
+    const utcMs = Date.UTC(2026, 11, 7, 16, 30, 0);
+    recordAccessStat(
+      hako,
+      "/api/island/5",
+      {
+        ip: "203.0.113.10",
+        host: "p1234.tokyo.ocn.ne.jp",
+        userAgent: "Mozilla/5.0 TestBrowser",
+        referer: "https://example.com/",
+      },
+      utcMs,
+    );
+    expect(normalizeAccessHost("YahooBB219001002003.bbtec.net")).toBe(
+      "YahooBB***.bbtec.net",
+    );
+    expect(hako.community.accessStats.byDate?.["2026-12-08"]).toBe(1);
+    expect(hako.community.accessStats.byHour?.["01"]).toBe(1);
+    expect(hako.community.accessStats.byHost?.["*.ocn.ne.jp"]).toBe(1);
+    expect(hako.community.accessStats.recent[0]?.userAgent).toBe(
+      "Mozilla/5.0 TestBrowser",
+    );
+    expect(hako.community.accessStats.recent[0]?.host).toBe("*.ocn.ne.jp");
+
+    // 90日上限検証
+    for (let d = 0; d < 95; d++) {
+      recordAccessStat(hako, "/api/islands", undefined, utcMs + d * 86_400_000);
+    }
+    expect(
+      Object.keys(hako.community.accessStats.byDate ?? {}).length,
+    ).toBeLessThanOrEqual(90);
   });
 });

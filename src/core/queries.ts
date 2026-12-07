@@ -4,7 +4,11 @@ import {
   type HistoryEvent,
   type PublicMoney,
 } from "../i18n";
-import { sanitizeCustomCss, sanitizeSafeUrl } from "./community";
+import {
+  computeCampInfoList,
+  sanitizeCustomCss,
+  sanitizeSafeUrl,
+} from "./community";
 import {
   getEffectiveMaxIsland,
   getEffectiveUnitTime,
@@ -419,46 +423,7 @@ export function getIslandsCamouflagedSummary(
 
 export function getSummary(hako: Hakojima) {
   const islands = getIslandsCamouflagedSummary(hako);
-  const nonBfIslands = hako.islands.filter((isl) => !isl.isBattleField);
-  const totalWorldPop = Math.max(
-    1,
-    nonBfIslands.reduce((acc, item) => acc + item.pop, 0),
-  );
-  const campMap = new Map<
-    number,
-    {
-      ally: number;
-      islandCount: number;
-      totalPop: number;
-      totalArea: number;
-      totalMoney: number;
-      totalMilitary: number;
-    }
-  >();
-  for (const isl of nonBfIslands) {
-    const missileK = computeRawMissileK(isl);
-    const cur = campMap.get(isl.ally) ?? {
-      ally: isl.ally,
-      islandCount: 0,
-      totalPop: 0,
-      totalArea: 0,
-      totalMoney: 0,
-      totalMilitary: 0,
-    };
-    cur.islandCount++;
-    cur.totalPop += isl.pop;
-    cur.totalArea += isl.area;
-    // Perl hako-turn.cgi:491-492: 経済力 = money + food/10, 軍事力 = MissileK * 200 + weapon
-    cur.totalMoney += isl.money + Math.floor(isl.food / 10);
-    cur.totalMilitary += missileK * 200 + isl.weapon;
-    campMap.set(isl.ally, cur);
-  }
-  const campSummary = [...campMap.values()]
-    .map((c) => ({
-      ...c,
-      sharePercent: Math.round((c.totalPop / totalWorldPop) * 10000) / 100,
-    }))
-    .sort((a, b) => b.totalPop - a.totalPop);
+  const campSummary = computeCampInfoList(hako);
 
   return {
     nextId: hako.nextId,
