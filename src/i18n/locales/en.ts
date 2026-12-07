@@ -1,4 +1,5 @@
 import { lands } from "../../core/lands";
+import { isQhakoRuleset } from "../../core/settings";
 import type {
   ErrorCode,
   LocaleBundle,
@@ -189,6 +190,10 @@ const monuments: Record<number, string> = {
   1: "Peace Monument",
   2: "War Monument",
   3: "Budget Monument",
+  4: "Reserve Monument",
+  5: "Reserve Monument",
+  6: "Reserve Monument",
+  7: "Reserve Monument",
   8: "Disaster Monument",
   9: "Pure Gold Monument",
   10: "Monster Monument",
@@ -215,6 +220,58 @@ const prizes: Record<number, string> = {
   7: "Disaster Prize",
   8: "Super Disaster Prize",
   9: "Ultimate Disaster Prize",
+  10: "Space Prize",
+  11: "K-Inora Slayer Prize",
+};
+
+const punishNames: string[] = [
+  "Halve Money",
+  "Halve Food",
+  "Earthquake",
+  "Tsunami",
+  "Typhoon",
+  "Meteor",
+  "Huge Meteor",
+  "Eruption",
+  "Fire",
+  "Monster Appearance",
+  "Pollution",
+];
+
+const shipNames: readonly string[] = [
+  "Pirate Ship",
+  "Monster Sweeper",
+  "Aegis Ship",
+  "Probe Ship",
+  "Reserve Ship",
+  "Reserve Ship",
+  "Ghost Ship",
+  "Treasure Ship",
+  "Small Fishing Boat",
+  "Medium Fishing Boat",
+  "Large Fishing Boat",
+  "Wing Dragon",
+  "Ice Floe",
+  "Couple Rock",
+  "Luxury Liner",
+  "Sea Balloon",
+];
+
+const satelliteNames: readonly string[] = [
+  "Weather Satellite",
+  "Observation Satellite",
+  "Interceptor Satellite",
+  "Military Satellite",
+  "Defense Satellite",
+];
+
+const megaDirSuffix: Record<number, string> = {
+  1: " - SW",
+  2: " - W",
+  3: " - NW",
+  4: " - NE",
+  5: " - E",
+  6: " - SE",
 };
 
 function getCmdName(id: number): string {
@@ -225,9 +282,18 @@ function getMonsterName(kind: number): string {
   return monsters[kind] ?? "";
 }
 
+function decodeMonsterKind(value: number): number {
+  const stride = isQhakoRuleset() || value >= 100 ? 100 : 10;
+  return Math.floor(value / stride);
+}
+
 function getLandName(kind: number, value: number): string {
-  if (kind === lands.Sea) return value === 1 ? "Shallows" : "Sea";
-  if (kind === lands.Waste) return "Wasteland";
+  if (kind === lands.Sea) {
+    if (value >= 10) return "Aquaculture Farm";
+    if (value === 1) return "Shallows";
+    return "Sea";
+  }
+  if (kind === lands.Waste) return value >= 10 ? "Hot Spring" : "Wasteland";
   if (kind === lands.Plains) return "Plains";
   if (kind === lands.Town) {
     if (value < 30) return "Village";
@@ -238,17 +304,40 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Farm) return "Farm";
   if (kind === lands.Factory) return "Factory";
   if (kind === lands.Base) return "Missile Base";
-  if (kind === lands.Defence) return "Defense Base";
+  if (kind === lands.Defence) {
+    if (value === 2) return "S Defense Base";
+    if (value === 3) return "SS Defense Base";
+    if (value === 10) return "ST Defense Base";
+    if (value === 11) return "SST Defense Base";
+    if (value === 20) return "Fog Defense Base";
+    if (value === 21) return "S Fog Defense Base";
+    return "Defense Base";
+  }
   if (kind === lands.Mountain) return "Mountain";
-  if (kind === lands.Monster) return getMonsterName(Math.floor(value / 10));
+  if (kind === lands.Monster) return getMonsterName(decodeMonsterKind(value));
   if (kind === lands.Sbase) return "Seabed Base";
-  if (kind === lands.Oil) return "Oil Field";
+  if (kind === lands.Oil) {
+    if (value === 5) return "Seabed Defense Base";
+    if (value === 6) return "Seabed Deathtrap";
+    if (value === 7) return "Seabed Fire Station";
+    if (value >= 35) return "Seabed City";
+    if (value >= 10) return "Seabed Farm";
+    return "Oil Field";
+  }
   if (kind === lands.Monument) return monuments[value] ?? monumentFallback;
-  if (kind === lands.Haribote) return "Decoy";
+  if (kind === lands.Haribote) {
+    return value > 0
+      ? getMonsterName(decodeMonsterKind(value)) || "Decoy"
+      : "Decoy";
+  }
   if (kind === lands.Osen) return "Polluted Soil";
   if (kind === lands.Slum) return "Slum";
   if (kind === lands.Tower) return "Commercial Tower";
-  if (kind === lands.Seisei) return "Refinery";
+  if (kind === lands.Seisei) {
+    if (value === 10) return "Copper Refinery";
+    if (value === 30) return "Gold Refinery";
+    return "Coal Refinery";
+  }
   if (kind === lands.Bank) return "Bank";
   if (kind === lands.Stadium) return "Stadium";
   if (kind === lands.Amusement) return "Amusement Park";
@@ -257,14 +346,17 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.School) return "School";
   if (kind === lands.Dome) return "Dome";
   if (kind === lands.Airport) return "Airport";
-  if (kind === lands.Fire) return "Fire Station";
+  if (kind === lands.Fire)
+    return value >= 10 ? "S Fire Station" : "Fire Station";
   if (kind === lands.Warp) return "Warp Gate";
   if (kind === lands.Zoo) return "Zoo";
   if (kind === lands.Bigcity) return "Big City";
   if (kind === lands.Expo) return "Expo";
-  if (kind === lands.Megacity) return "Mega City";
-  if (kind === lands.Megatower) return "Mega Tower";
-  if (kind === lands.MegaFact) return "Mega Factory";
+  if (kind === lands.Megacity) return `Mega City${megaDirSuffix[value] ?? ""}`;
+  if (kind === lands.Megatower)
+    return `Mega Tower${megaDirSuffix[value] ?? ""}`;
+  if (kind === lands.MegaFact)
+    return `Mega Factory${megaDirSuffix[value] ?? ""}`;
   if (kind === lands.Deathtrap) return "Deathtrap";
   if (kind === lands.Windmill) return "Windmill";
   if (kind === lands.Myhome) return "My Home";
@@ -272,41 +364,51 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Port) return "Port";
   if (kind === lands.Police) return "Police Station";
   if (kind === lands.KInora) return "Ultimate Inora";
-  if (kind === lands.Trump) return "Trump Card";
-  if (kind === lands.Flower) return "Flowers";
+  if (kind === lands.Trump) {
+    if (value < 1 || value > 14) return "Trump Card (Back)";
+    if (value === 14) return "Trump Joker";
+    return `Trump ${value}`;
+  }
+  if (kind === lands.Flower) return value === 13 ? "Cactus" : "Flowers";
   if (kind === lands.Dokan) return "Pipe";
   if (kind === lands.Fuji) return "Mt. Fuji";
   if (kind === lands.Tcity) return "Commercial City";
-  if (kind === lands.MegaFarm) return "Mega Farm";
-  if (kind === lands.Hugecity) return "Huge City";
+  if (kind === lands.MegaFarm) return `Mega Farm${megaDirSuffix[value] ?? ""}`;
+  if (kind === lands.Hugecity) {
+    if (value < 50) return "Huge City (Center)";
+    if (value < 60) return "Huge City (Urban)";
+    if (value < 70) return "Huge City (Industrial)";
+    if (value < 80) return "Huge City (Commercial)";
+    return "Huge City (Agricultural)";
+  }
   if (kind === lands.Breakwater) return "Breakwater";
   if (kind === lands.SMonument) return "Seabed Monument";
   if (kind === lands.Hospital) return "Hospital";
-  if (kind === lands.Pirate) return "Pirate Ship";
-  if (kind === lands.MonsShip) return "Monster Sweeper";
-  if (kind === lands.AegisShip) return "Aegis Ship";
-  if (kind === lands.ProbeShip) return "Probe Ship";
-  if (kind === lands.GhostShip) return "Ghost Ship";
-  if (kind === lands.TreasureS) return "Treasure Ship";
-  if (kind === lands.FishSShip) return "Small Fishing Boat";
-  if (kind === lands.FishMShip) return "Medium Fishing Boat";
-  if (kind === lands.FishLShip) return "Large Fishing Boat";
-  if (kind === lands.WingDragon) return "Wing Dragon";
-  if (kind === lands.IceFloe) return "Ice Floe";
-  if (kind === lands.CoupleRock) return "Couple Rock";
-  if (kind === lands.Titanic) return "Luxury Liner";
-  if (kind === lands.BalloonS) return "Sea Balloon";
+  if (kind >= lands.Pirate && kind <= lands.BalloonS) {
+    return shipNames[kind - lands.Pirate] ?? "Unknown";
+  }
   if (kind === lands.OceanIsland) return "Uninhabited Island";
   if (kind === lands.OceanPlayer) return "Player Island";
   if (kind === lands.OceanMonster) return "Ocean Monster";
   if (kind === lands.SpaceEarth) return "Earth";
-  if (kind === lands.SpaceUnit) return "Space Unit";
-  if (kind === lands.SpaceCity) return "Space City";
+  if (kind === lands.SpaceUnit) {
+    if (value === 20) return "Space Demolition Unit";
+    if (value === 1) return "Space Unit (Under Construction)";
+    if (value === 10) return "Space Unit";
+    return "Space Foundation Unit";
+  }
+  if (kind === lands.SpaceCity) {
+    if (value < 30) return "Space Village";
+    if (value < 100) return "Space Town";
+    return "Space City";
+  }
   if (kind === lands.SpaceFarm) return "Space Farm";
   if (kind === lands.SpaceFactory) return "Space Factory";
   if (kind === lands.SpaceBase) return "Space Base";
   if (kind === lands.SpaceDefence) return "Space Defense";
-  if (kind === lands.SpaceSatellite) return "Satellite";
+  if (kind === lands.SpaceSatellite) {
+    return satelliteNames[Math.floor(value / 1000)] ?? "Satellite";
+  }
   return "Unknown";
 }
 
@@ -1096,11 +1198,19 @@ export const en = {
         allyAttackBlocked: "Friendly-Fire Attack Cancelled",
         expoAward: "1.5M Pop Milestone Expo Gift",
         quakeTsunami: "Quake-Triggered Megatsunami",
+        dummyOrder: "Dummy Order Executed",
+        weatherAbort: "Cancelled due to bad weather",
+        colonySss1: "Colony Drop (SSS1 Defense)",
+        colonySss2: "Colony Drop (SSS2 Defense)",
+        fireAutoRecover: "Auto-Rebuild Fire Station Scheduled",
       };
+      const punishLabel = e.eventKey.startsWith("punish_")
+        ? punishNames[Number(e.eventKey.slice(7))]
+        : undefined;
       const label =
         labels[e.eventKey] ??
         (e.eventKey.startsWith("punish_")
-          ? `Admin Sanction (${e.eventKey.slice(7)})`
+          ? `Admin Sanction (${punishLabel ?? e.eventKey.slice(7)})`
           : e.eventKey);
       return [
         pBold(label),
@@ -1635,19 +1745,7 @@ export const en = {
       exchangeNotice: (count) =>
         `${count} active offer(s) currently listed on the Resource Exchange.`,
       floatingNaviLabel: "Floating Navi",
-      punishNames: [
-        "Earthquake",
-        "Tsunami",
-        "Typhoon",
-        "Meteor",
-        "Huge Meteor",
-        "Eruption",
-        "Monster Attack",
-        "Subsidence",
-        "Confiscate Money",
-        "Confiscate Food",
-        "Confiscate Resources",
-      ],
+      punishNames,
     },
     helpPage: {
       title: "Hakoniwa Shoto (qhako) Help",

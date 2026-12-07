@@ -1,0 +1,351 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { lands } from "../core/lands";
+import { applyRuleset, resetSettingsToDefaults } from "../core/settings";
+import {
+  en,
+  encodeHistoryEvent,
+  encodeLogEvent,
+  formatHistoryText,
+  formatLogText,
+  ja,
+} from "./index";
+
+describe("qhako parity i18n fixes (agent-07)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  describe("monster ID decoding in landName", () => {
+    it("decodes with /100 in qhako ruleset including kind 0 (value < 100)", () => {
+      applyRuleset("qhako");
+      expect(ja.lands.name(lands.Monster, 5)).toBe("メカいのら");
+      expect(en.lands.name(lands.Monster, 5)).toBe("Mecha-Inora");
+      expect(ja.lands.name(lands.Monster, 105)).toBe("いのら");
+      expect(en.lands.name(lands.Monster, 105)).toBe("Inora");
+      expect(ja.lands.name(lands.Monster, 2610)).toBe("迷彩いのら");
+      expect(en.lands.name(lands.Monster, 2610)).toBe("Camo Inora");
+      expect(ja.lands.name(lands.Monster, 3501)).toBe("宇宙怪獣(青)");
+      expect(en.lands.name(lands.Monster, 3501)).toBe("Space Monster (Blue)");
+    });
+
+    it("remains compatible with classic ruleset (value < 100 uses /10, value >= 100 uses /100)", () => {
+      applyRuleset("classic");
+      expect(ja.lands.name(lands.Monster, 15)).toBe("いのら");
+      expect(en.lands.name(lands.Monster, 15)).toBe("Inora");
+      expect(ja.lands.name(lands.Monster, 25)).toBe("サンジラ");
+      expect(en.lands.name(lands.Monster, 25)).toBe("Sanjira");
+      expect(ja.lands.name(lands.Monster, 2610)).toBe("迷彩いのら");
+      expect(en.lands.name(lands.Monster, 2610)).toBe("Camo Inora");
+    });
+  });
+
+  describe("15 derived terrain & level-based landName branches", () => {
+    it("1. Sea (aquaculture / shallows / sea)", () => {
+      expect(ja.lands.name(lands.Sea, 10)).toBe("養殖場");
+      expect(en.lands.name(lands.Sea, 10)).toBe("Aquaculture Farm");
+      expect(ja.lands.name(lands.Sea, 1)).toBe("浅瀬");
+      expect(en.lands.name(lands.Sea, 1)).toBe("Shallows");
+      expect(ja.lands.name(lands.Sea, 0)).toBe("海");
+      expect(en.lands.name(lands.Sea, 0)).toBe("Sea");
+    });
+
+    it("2. Waste (hot spring / wasteland)", () => {
+      expect(ja.lands.name(lands.Waste, 10)).toBe("温泉");
+      expect(en.lands.name(lands.Waste, 10)).toBe("Hot Spring");
+      expect(ja.lands.name(lands.Waste, 0)).toBe("荒地");
+      expect(en.lands.name(lands.Waste, 0)).toBe("Wasteland");
+    });
+
+    it("3. Defence (6 variants + default)", () => {
+      const cases: Array<[number, string, string]> = [
+        [0, "防衛施設", "Defense Base"],
+        [2, "S防衛施設", "S Defense Base"],
+        [3, "SS防衛施設", "SS Defense Base"],
+        [10, "ST防衛施設", "ST Defense Base"],
+        [11, "SST防衛施設", "SST Defense Base"],
+        [20, "霧付き防衛施設", "Fog Defense Base"],
+        [21, "S霧付き防衛施設", "S Fog Defense Base"],
+      ];
+      for (const [lv, expJa, expEn] of cases) {
+        expect(ja.lands.name(lands.Defence, lv)).toBe(expJa);
+        expect(en.lands.name(lands.Defence, lv)).toBe(expEn);
+      }
+    });
+
+    it("4. Oil (seabed facilities + oil field)", () => {
+      const cases: Array<[number, string, string]> = [
+        [0, "海底油田", "Oil Field"],
+        [5, "海底防衛施設", "Seabed Defense Base"],
+        [6, "海底デストラップ", "Seabed Deathtrap"],
+        [7, "海底消防署", "Seabed Fire Station"],
+        [10, "海底農場", "Seabed Farm"],
+        [34, "海底農場", "Seabed Farm"],
+        [35, "海底都市", "Seabed City"],
+      ];
+      for (const [lv, expJa, expEn] of cases) {
+        expect(ja.lands.name(lands.Oil, lv)).toBe(expJa);
+        expect(en.lands.name(lands.Oil, lv)).toBe(expEn);
+      }
+    });
+
+    it("5. Flower (cactus / flowers)", () => {
+      expect(ja.lands.name(lands.Flower, 13)).toBe("サボテン");
+      expect(en.lands.name(lands.Flower, 13)).toBe("Cactus");
+      expect(ja.lands.name(lands.Flower, 0)).toBe("お花");
+      expect(en.lands.name(lands.Flower, 0)).toBe("Flowers");
+    });
+
+    it("6. Trump (back / 1..13 / joker)", () => {
+      expect(ja.lands.name(lands.Trump, 0)).toBe("トランプ裏");
+      expect(en.lands.name(lands.Trump, 0)).toBe("Trump Card (Back)");
+      expect(ja.lands.name(lands.Trump, 15)).toBe("トランプ裏");
+      expect(en.lands.name(lands.Trump, 15)).toBe("Trump Card (Back)");
+      expect(ja.lands.name(lands.Trump, 1)).toBe("トランプ1");
+      expect(en.lands.name(lands.Trump, 1)).toBe("Trump 1");
+      expect(ja.lands.name(lands.Trump, 13)).toBe("トランプ13");
+      expect(en.lands.name(lands.Trump, 13)).toBe("Trump 13");
+      expect(ja.lands.name(lands.Trump, 14)).toBe("トランプジョーカー");
+      expect(en.lands.name(lands.Trump, 14)).toBe("Trump Joker");
+    });
+
+    it("7. Seisei (copper / gold / coal refinery)", () => {
+      expect(ja.lands.name(lands.Seisei, 10)).toBe("銅精製場");
+      expect(en.lands.name(lands.Seisei, 10)).toBe("Copper Refinery");
+      expect(ja.lands.name(lands.Seisei, 30)).toBe("金精製場");
+      expect(en.lands.name(lands.Seisei, 30)).toBe("Gold Refinery");
+      expect(ja.lands.name(lands.Seisei, 0)).toBe("石炭精製場");
+      expect(en.lands.name(lands.Seisei, 0)).toBe("Coal Refinery");
+    });
+
+    it("8. Megacity / Megatower / MegaFact / MegaFarm (6 directional suffixes)", () => {
+      const dirs: Array<[number, string, string]> = [
+        [0, "", ""],
+        [1, "−南西", " - SW"],
+        [2, "−西", " - W"],
+        [3, "−北西", " - NW"],
+        [4, "−北東", " - NE"],
+        [5, "−東", " - E"],
+        [6, "−南東", " - SE"],
+      ];
+      const kinds: Array<[lands, string, string]> = [
+        [lands.Megacity, "巨大都市", "Mega City"],
+        [lands.Megatower, "巨大ビル", "Mega Tower"],
+        [lands.MegaFact, "巨大工場", "Mega Factory"],
+        [lands.MegaFarm, "巨大農場", "Mega Farm"],
+      ];
+      for (const [kind, baseJa, baseEn] of kinds) {
+        for (const [lv, sufJa, sufEn] of dirs) {
+          expect(ja.lands.name(kind, lv)).toBe(`${baseJa}${sufJa}`);
+          expect(en.lands.name(kind, lv)).toBe(`${baseEn}${sufEn}`);
+        }
+      }
+    });
+
+    it("9. Hugecity (5 districts)", () => {
+      const cases: Array<[number, string, string]> = [
+        [0, "超巨大都市(中心)", "Huge City (Center)"],
+        [50, "超巨大都市(都市)", "Huge City (Urban)"],
+        [60, "超巨大都市(工場)", "Huge City (Industrial)"],
+        [70, "超巨大都市(商業)", "Huge City (Commercial)"],
+        [80, "超巨大都市(農場)", "Huge City (Agricultural)"],
+      ];
+      for (const [lv, expJa, expEn] of cases) {
+        expect(ja.lands.name(lands.Hugecity, lv)).toBe(expJa);
+        expect(en.lands.name(lands.Hugecity, lv)).toBe(expEn);
+      }
+    });
+
+    it("10. Haribote (decoy / monster decoy)", () => {
+      applyRuleset("qhako");
+      expect(ja.lands.name(lands.Haribote, 0)).toBe("ハリボテ");
+      expect(en.lands.name(lands.Haribote, 0)).toBe("Decoy");
+      expect(ja.lands.name(lands.Haribote, 705)).toBe("キングいのら");
+      expect(en.lands.name(lands.Haribote, 705)).toBe("King Inora");
+    });
+
+    it("11. Ships (101..116 including reserve slots 105..106)", () => {
+      for (let kind = 101; kind <= 116; kind++) {
+        expect(ja.lands.name(kind, 0)).not.toBe("不明");
+        expect(en.lands.name(kind, 0)).not.toBe("Unknown");
+      }
+      expect(ja.lands.name(105, 0)).toBe("予備");
+      expect(en.lands.name(105, 0)).toBe("Reserve Ship");
+      expect(ja.lands.name(106, 0)).toBe("予備");
+      expect(en.lands.name(106, 0)).toBe("Reserve Ship");
+    });
+
+    it("12. Fire (S fire station / fire station)", () => {
+      expect(ja.lands.name(lands.Fire, 10)).toBe("S消防署");
+      expect(en.lands.name(lands.Fire, 10)).toBe("S Fire Station");
+      expect(ja.lands.name(lands.Fire, 0)).toBe("消防署");
+      expect(en.lands.name(lands.Fire, 0)).toBe("Fire Station");
+    });
+
+    it("13. SpaceUnit (4 states)", () => {
+      expect(ja.lands.name(lands.SpaceUnit, 20)).toBe("宇宙破壊ユニット");
+      expect(en.lands.name(lands.SpaceUnit, 20)).toBe("Space Demolition Unit");
+      expect(ja.lands.name(lands.SpaceUnit, 1)).toBe("宇宙建設中ユニット");
+      expect(en.lands.name(lands.SpaceUnit, 1)).toBe(
+        "Space Unit (Under Construction)",
+      );
+      expect(ja.lands.name(lands.SpaceUnit, 10)).toBe("宇宙ユニット");
+      expect(en.lands.name(lands.SpaceUnit, 10)).toBe("Space Unit");
+      expect(ja.lands.name(lands.SpaceUnit, 0)).toBe("宇宙基礎ユニット");
+      expect(en.lands.name(lands.SpaceUnit, 0)).toBe("Space Foundation Unit");
+    });
+
+    it("14. SpaceCity (village / town / city)", () => {
+      expect(ja.lands.name(lands.SpaceCity, 10)).toBe("宇宙村");
+      expect(en.lands.name(lands.SpaceCity, 10)).toBe("Space Village");
+      expect(ja.lands.name(lands.SpaceCity, 50)).toBe("宇宙町");
+      expect(en.lands.name(lands.SpaceCity, 50)).toBe("Space Town");
+      expect(ja.lands.name(lands.SpaceCity, 100)).toBe("宇宙都市");
+      expect(en.lands.name(lands.SpaceCity, 100)).toBe("Space City");
+    });
+
+    it("15. SpaceSatellite (5 satellite types by Math.floor(value / 1000))", () => {
+      const cases: Array<[number, string, string]> = [
+        [0, "気象衛星", "Weather Satellite"],
+        [1000, "観測衛星", "Observation Satellite"],
+        [2500, "迎撃衛星", "Interceptor Satellite"],
+        [3050, "軍事衛星", "Military Satellite"],
+        [4999, "防衛衛星", "Defense Satellite"],
+        [9000, "人工衛星", "Satellite"],
+      ];
+      for (const [lv, expJa, expEn] of cases) {
+        expect(ja.lands.name(lands.SpaceSatellite, lv)).toBe(expJa);
+        expect(en.lands.name(lands.SpaceSatellite, lv)).toBe(expEn);
+      }
+    });
+
+    it("defines reserve monuments (4..7)", () => {
+      for (const lv of [4, 5, 6, 7]) {
+        expect(ja.lands.name(lands.Monument, lv)).toBe("予備記念碑");
+        expect(en.lands.name(lands.Monument, lv)).toBe("Reserve Monument");
+      }
+    });
+  });
+
+  describe("prizes 10 and 11", () => {
+    it("provides Space Prize (10) and K-Inora Slayer Prize (11) in ja and en", () => {
+      expect(ja.prizes[10]).toBe("宇宙賞");
+      expect(en.prizes[10]).toBe("Space Prize");
+      expect(ja.prizes[11]).toBe("究想いのら賞");
+      expect(en.prizes[11]).toBe("K-Inora Slayer Prize");
+
+      const log10Ja = formatLogText(
+        encodeLogEvent({
+          v: 1,
+          kind: "island.prize",
+          island: "Alpha",
+          prizeKind: 10,
+        }),
+        ja,
+      );
+      expect(log10Ja).toContain("宇宙賞");
+
+      const hist11En = formatHistoryText(
+        encodeHistoryEvent({
+          v: 1,
+          kind: "history.prize",
+          island: "Alpha",
+          prizeKind: 11,
+        }),
+        en,
+      );
+      expect(hist11En).toContain("K-Inora Slayer Prize");
+    });
+  });
+
+  describe("admin punishment labels alignment with community.ts (0..10)", () => {
+    it("matches punish IDs 0..10 in ja and en UI and qhako.event logs", () => {
+      expect(ja.ui.loginPage.punishNames).toEqual([
+        "資金半減",
+        "食料半減",
+        "地震",
+        "津波",
+        "台風",
+        "隕石",
+        "巨大隕石",
+        "噴火",
+        "火災",
+        "怪獣出現",
+        "汚染",
+      ]);
+      expect(en.ui.loginPage.punishNames).toEqual([
+        "Halve Money",
+        "Halve Food",
+        "Earthquake",
+        "Tsunami",
+        "Typhoon",
+        "Meteor",
+        "Huge Meteor",
+        "Eruption",
+        "Fire",
+        "Monster Appearance",
+        "Pollution",
+      ]);
+
+      const punish0Ja = formatLogText(
+        encodeLogEvent({
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "punish_0",
+          island: "Alpha",
+        }),
+        ja,
+      );
+      expect(punish0Ja).toContain("資金半減");
+
+      const punish9En = formatLogText(
+        encodeLogEvent({
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "punish_9",
+          island: "Alpha",
+        }),
+        en,
+      );
+      expect(punish9En).toContain("Monster Appearance");
+    });
+  });
+
+  describe("qhako.event missing event keys", () => {
+    it("translates dummyOrder, weatherAbort, colonySss1, colonySss2, fireAutoRecover", () => {
+      const keys: Array<[string, string, string]> = [
+        ["dummyOrder", "ダミー命令実行", "Dummy Order Executed"],
+        ["weatherAbort", "天候不順により中止", "Cancelled due to bad weather"],
+        [
+          "colonySss1",
+          "コロニー落し（SSS1防衛）",
+          "Colony Drop (SSS1 Defense)",
+        ],
+        [
+          "colonySss2",
+          "コロニー落し（SSS2防衛）",
+          "Colony Drop (SSS2 Defense)",
+        ],
+        [
+          "fireAutoRecover",
+          "消防署の自動再建を予約",
+          "Auto-Rebuild Fire Station Scheduled",
+        ],
+      ];
+
+      for (const [eventKey, expJa, expEn] of keys) {
+        const raw = encodeLogEvent({
+          v: 1,
+          kind: "qhako.event",
+          eventKey,
+          island: "Alpha",
+        });
+        const textJa = formatLogText(raw, ja);
+        const textEn = formatLogText(raw, en);
+        expect(textJa).toContain(expJa);
+        expect(textJa).not.toContain(eventKey);
+        expect(textEn).toContain(expEn);
+        expect(textEn).not.toContain(eventKey);
+      }
+    });
+  });
+});

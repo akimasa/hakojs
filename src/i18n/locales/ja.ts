@@ -1,4 +1,5 @@
 import { lands } from "../../core/lands";
+import { isQhakoRuleset } from "../../core/settings";
 import type {
   ErrorCode,
   LocaleBundle,
@@ -193,6 +194,10 @@ const monuments: Record<number, string> = {
   1: "平和記念碑",
   2: "戦いの碑",
   3: "廉価記念碑",
+  4: "予備記念碑",
+  5: "予備記念碑",
+  6: "予備記念碑",
+  7: "予備記念碑",
   8: "災害の碑",
   9: "純金の碑",
   10: "怪獣記念碑",
@@ -219,6 +224,58 @@ const prizes: Record<number, string> = {
   7: "災難賞",
   8: "超災難賞",
   9: "究極災難賞",
+  10: "宇宙賞",
+  11: "究想いのら賞",
+};
+
+const punishNames: string[] = [
+  "資金半減",
+  "食料半減",
+  "地震",
+  "津波",
+  "台風",
+  "隕石",
+  "巨大隕石",
+  "噴火",
+  "火災",
+  "怪獣出現",
+  "汚染",
+];
+
+const shipNames: readonly string[] = [
+  "海賊船",
+  "海獣掃討艇",
+  "イージス艦",
+  "海底探査船",
+  "予備",
+  "予備",
+  "幽霊船",
+  "宝船",
+  "小型漁船",
+  "中型漁船",
+  "大型漁船",
+  "翼竜",
+  "流氷",
+  "夫婦岩",
+  "豪華客船",
+  "海風船",
+];
+
+const satelliteNames: readonly string[] = [
+  "気象衛星",
+  "観測衛星",
+  "迎撃衛星",
+  "軍事衛星",
+  "防衛衛星",
+];
+
+const megaDirSuffix: Record<number, string> = {
+  1: "−南西",
+  2: "−西",
+  3: "−北西",
+  4: "−北東",
+  5: "−東",
+  6: "−南東",
 };
 
 function getCmdName(id: number): string {
@@ -229,10 +286,19 @@ function getMonsterName(kind: number): string {
   return monsters[kind] ?? "";
 }
 
+function decodeMonsterKind(value: number): number {
+  const stride = isQhakoRuleset() || value >= 100 ? 100 : 10;
+  return Math.floor(value / stride);
+}
+
 // 地形の呼び方
 function getLandName(kind: number, value: number): string {
-  if (kind === lands.Sea) return value === 1 ? "浅瀬" : "海";
-  if (kind === lands.Waste) return "荒地";
+  if (kind === lands.Sea) {
+    if (value >= 10) return "養殖場";
+    if (value === 1) return "浅瀬";
+    return "海";
+  }
+  if (kind === lands.Waste) return value >= 10 ? "温泉" : "荒地";
   if (kind === lands.Plains) return "平地";
   if (kind === lands.Town) {
     if (value < 30) return "村";
@@ -243,17 +309,40 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Farm) return "農場";
   if (kind === lands.Factory) return "工場";
   if (kind === lands.Base) return "ミサイル基地";
-  if (kind === lands.Defence) return "防衛施設";
+  if (kind === lands.Defence) {
+    if (value === 2) return "S防衛施設";
+    if (value === 3) return "SS防衛施設";
+    if (value === 10) return "ST防衛施設";
+    if (value === 11) return "SST防衛施設";
+    if (value === 20) return "霧付き防衛施設";
+    if (value === 21) return "S霧付き防衛施設";
+    return "防衛施設";
+  }
   if (kind === lands.Mountain) return "山";
-  if (kind === lands.Monster) return getMonsterName(Math.floor(value / 10));
+  if (kind === lands.Monster) return getMonsterName(decodeMonsterKind(value));
   if (kind === lands.Sbase) return "海底基地";
-  if (kind === lands.Oil) return "海底油田";
+  if (kind === lands.Oil) {
+    if (value === 5) return "海底防衛施設";
+    if (value === 6) return "海底デストラップ";
+    if (value === 7) return "海底消防署";
+    if (value >= 35) return "海底都市";
+    if (value >= 10) return "海底農場";
+    return "海底油田";
+  }
   if (kind === lands.Monument) return monuments[value] ?? monumentFallback;
-  if (kind === lands.Haribote) return "ハリボテ";
+  if (kind === lands.Haribote) {
+    return value > 0
+      ? getMonsterName(decodeMonsterKind(value)) || "ハリボテ"
+      : "ハリボテ";
+  }
   if (kind === lands.Osen) return "汚染土壌";
   if (kind === lands.Slum) return "スラム街";
   if (kind === lands.Tower) return "商業ビル";
-  if (kind === lands.Seisei) return "精製場";
+  if (kind === lands.Seisei) {
+    if (value === 10) return "銅精製場";
+    if (value === 30) return "金精製場";
+    return "石炭精製場";
+  }
   if (kind === lands.Bank) return "銀行";
   if (kind === lands.Stadium) return "スタジアム";
   if (kind === lands.Amusement) return "遊園地";
@@ -262,14 +351,14 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.School) return "学校";
   if (kind === lands.Dome) return "ドーム";
   if (kind === lands.Airport) return "空港";
-  if (kind === lands.Fire) return "消防署";
+  if (kind === lands.Fire) return value >= 10 ? "S消防署" : "消防署";
   if (kind === lands.Warp) return "転移装置";
   if (kind === lands.Zoo) return "動物園";
   if (kind === lands.Bigcity) return "大都市";
   if (kind === lands.Expo) return "博覧会";
-  if (kind === lands.Megacity) return "巨大都市";
-  if (kind === lands.Megatower) return "巨大ビル";
-  if (kind === lands.MegaFact) return "巨大工場";
+  if (kind === lands.Megacity) return `巨大都市${megaDirSuffix[value] ?? ""}`;
+  if (kind === lands.Megatower) return `巨大ビル${megaDirSuffix[value] ?? ""}`;
+  if (kind === lands.MegaFact) return `巨大工場${megaDirSuffix[value] ?? ""}`;
   if (kind === lands.Deathtrap) return "デストラップ";
   if (kind === lands.Windmill) return "風車";
   if (kind === lands.Myhome) return "マイホーム";
@@ -277,41 +366,51 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.Port) return "港";
   if (kind === lands.Police) return "警察署";
   if (kind === lands.KInora) return "究想いのら";
-  if (kind === lands.Trump) return "トランプ";
-  if (kind === lands.Flower) return "花";
+  if (kind === lands.Trump) {
+    if (value < 1 || value > 14) return "トランプ裏";
+    if (value === 14) return "トランプジョーカー";
+    return `トランプ${value}`;
+  }
+  if (kind === lands.Flower) return value === 13 ? "サボテン" : "お花";
   if (kind === lands.Dokan) return "土管";
   if (kind === lands.Fuji) return "富士山";
   if (kind === lands.Tcity) return "商業都市";
-  if (kind === lands.MegaFarm) return "巨大農場";
-  if (kind === lands.Hugecity) return "超巨大都市";
+  if (kind === lands.MegaFarm) return `巨大農場${megaDirSuffix[value] ?? ""}`;
+  if (kind === lands.Hugecity) {
+    if (value < 50) return "超巨大都市(中心)";
+    if (value < 60) return "超巨大都市(都市)";
+    if (value < 70) return "超巨大都市(工場)";
+    if (value < 80) return "超巨大都市(商業)";
+    return "超巨大都市(農場)";
+  }
   if (kind === lands.Breakwater) return "防波堤";
   if (kind === lands.SMonument) return "海底記念碑";
   if (kind === lands.Hospital) return "病院";
-  if (kind === lands.Pirate) return "海賊船";
-  if (kind === lands.MonsShip) return "海獣掃討艇";
-  if (kind === lands.AegisShip) return "イージス艦";
-  if (kind === lands.ProbeShip) return "海底探査船";
-  if (kind === lands.GhostShip) return "幽霊船";
-  if (kind === lands.TreasureS) return "宝船";
-  if (kind === lands.FishSShip) return "小型漁船";
-  if (kind === lands.FishMShip) return "中型漁船";
-  if (kind === lands.FishLShip) return "大型漁船";
-  if (kind === lands.WingDragon) return "翼竜";
-  if (kind === lands.IceFloe) return "流氷";
-  if (kind === lands.CoupleRock) return "夫婦岩";
-  if (kind === lands.Titanic) return "豪華客船";
-  if (kind === lands.BalloonS) return "海風船";
+  if (kind >= lands.Pirate && kind <= lands.BalloonS) {
+    return shipNames[kind - lands.Pirate] ?? "不明";
+  }
   if (kind === lands.OceanIsland) return "無人島";
   if (kind === lands.OceanPlayer) return "プレイヤー島";
   if (kind === lands.OceanMonster) return "海域怪獣";
   if (kind === lands.SpaceEarth) return "地球";
-  if (kind === lands.SpaceUnit) return "宇宙ユニット";
-  if (kind === lands.SpaceCity) return "宇宙都市";
+  if (kind === lands.SpaceUnit) {
+    if (value === 20) return "宇宙破壊ユニット";
+    if (value === 1) return "宇宙建設中ユニット";
+    if (value === 10) return "宇宙ユニット";
+    return "宇宙基礎ユニット";
+  }
+  if (kind === lands.SpaceCity) {
+    if (value < 30) return "宇宙村";
+    if (value < 100) return "宇宙町";
+    return "宇宙都市";
+  }
   if (kind === lands.SpaceFarm) return "宇宙農場";
   if (kind === lands.SpaceFactory) return "宇宙工場";
   if (kind === lands.SpaceBase) return "宇宙ミサイル基地";
   if (kind === lands.SpaceDefence) return "宇宙防衛施設";
-  if (kind === lands.SpaceSatellite) return "人工衛星";
+  if (kind === lands.SpaceSatellite) {
+    return satelliteNames[Math.floor(value / 1000)] ?? "人工衛星";
+  }
   return "不明";
 }
 
@@ -1081,11 +1180,21 @@ export const ja = {
         allyAttackBlocked: "同陣営への攻撃中止",
         expoAward: "150万人達成・博覧会プレゼント獲得",
         quakeTsunami: "地震連動の海底大津波",
+        dummyOrder: "ダミー命令実行",
+        weatherAbort: "天候不順により中止",
+        colonySss1: "コロニー落し（SSS1防衛）",
+        colonySss2: "コロニー落し（SSS2防衛）",
+        fireAutoRecover: "消防署の自動再建を予約",
       };
+      const punishLabel = e.eventKey.startsWith("punish_")
+        ? punishNames[Number(e.eventKey.slice(7))]
+        : undefined;
       const label =
         labels[e.eventKey] ??
         (e.eventKey.startsWith("punish_")
-          ? `管理人制裁(${e.eventKey.slice(7)})`
+          ? punishLabel
+            ? `管理人制裁（${punishLabel}）`
+            : `管理人制裁(${e.eventKey.slice(7)})`
           : e.eventKey);
       return [
         pName(fmtIsland(e.island)),
@@ -1620,19 +1729,7 @@ export const ja = {
       exchangeNotice: (count) =>
         `資源取引所に現在 ${count} 件の有効な出品があります。`,
       floatingNaviLabel: "追従ナビ",
-      punishNames: [
-        "地震",
-        "津波",
-        "台風",
-        "隕石",
-        "巨大隕石",
-        "噴火",
-        "怪獣襲来",
-        "地盤沈下",
-        "資金没収",
-        "食料没収",
-        "資源没収",
-      ],
+      punishNames,
     },
     helpPage: {
       title: "箱庭諸島 (qhako) ヘルプ",
