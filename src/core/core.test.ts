@@ -2503,4 +2503,36 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     expect(islB.lands[5][5].kind).toBe(LandKind.Town);
     expect(islC.lands[5][5].kind).toBe(LandKind.Town);
   });
+
+  it("mitigates colonyDrop(65) damage when SSS defense triggers with SS Defence (arg=1)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ColonyAtk");
+    const idB = await mustCreateIsland(hako, "ColonyDef");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    hako.islandTurn = 100;
+    islA.money = 80000;
+    islB.lands[5][5] = { kind: LandKind.Town, value: 100 };
+    islB.lands[5][6] = { kind: LandKind.Defence, value: 3 }; // SS防衛
+
+    islA.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    // コロニー落しは3ターン遅延実行
+    for (let t = 0; t < 4; t++) {
+      turnMain(hako, { random: safeRandom });
+    }
+    // SSS防衛により深海化せず荒地化のみに軽減されること
+    expect(islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(islB.lands[5][6].kind).toBe(LandKind.Defence);
+  });
 });

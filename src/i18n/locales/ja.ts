@@ -1065,6 +1065,7 @@ export const ja = {
         emigration: "移民送り出し",
         aidPresent: "プレゼント譲渡",
         colonyDrop: "コロニー落し",
+        colonySssDefend: "SSS防衛によるコロニー迎撃",
         spyAgent: "工作員活動",
         deathtrapKill: "デストラップ怪獣撃破",
         unMonsterKill: "国連軍による怪獣成敗",

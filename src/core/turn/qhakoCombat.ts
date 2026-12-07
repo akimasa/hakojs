@@ -442,16 +442,53 @@ export function executeQhakoCombatCommand(
       });
       return 1;
     }
-    for (let i = 0; i < HEX_RANGE_3; i++) {
-      const { sx, sy } = stepHex(x, y, i);
-      if (!inBounds(sx, sy)) continue;
-      if (i < 7) {
-        tIsland.lands[sx][sy] = {
-          kind: Island.lands.Sea,
-          value: i === 0 ? 0 : 1,
-        };
-      } else if (!isSeaKind(tIsland.lands[sx][sy].kind)) {
-        tIsland.lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+    // SSS防衛判定: 数量1,2かつ標的周囲2hexにSS防衛(value>=3)または迎撃衛星があれば着弾を大幅軽減
+    let sssDefended = false;
+    if (arg === 1 || arg === 2) {
+      let hasSsDefence = (tIsland.satellites[2] ?? 0) > 0;
+      for (let i = 0; i < HEX_RANGE_2 && !hasSsDefence; i++) {
+        const pt = stepHex(x, y, i);
+        if (!inBounds(pt.sx, pt.sy)) continue;
+        const c = tIsland.lands[pt.sx][pt.sy];
+        if (c.kind === Island.lands.Defence && c.value >= 3) {
+          hasSsDefence = true;
+        }
+      }
+      if (hasSsDefence) {
+        sssDefended = true;
+        // 中心のみ荒地化し、深海化と広域破壊を防ぐ
+        if (
+          inBounds(x, y) &&
+          !isSeaKind(tIsland.lands[x][y].kind) &&
+          tIsland.lands[x][y].kind !== Island.lands.Hugecity
+        ) {
+          tIsland.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        }
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "colonySssDefend",
+            island: tIsland.name,
+            point: [x, y],
+          },
+          tIsland.id,
+          id,
+        );
+      }
+    }
+    if (!sssDefended) {
+      for (let i = 0; i < HEX_RANGE_3; i++) {
+        const { sx, sy } = stepHex(x, y, i);
+        if (!inBounds(sx, sy)) continue;
+        if (i < 7) {
+          tIsland.lands[sx][sy] = {
+            kind: Island.lands.Sea,
+            value: i === 0 ? 0 : 1,
+          };
+        } else if (!isSeaKind(tIsland.lands[sx][sy].kind)) {
+          tIsland.lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+        }
       }
     }
     ctx.logEvent(
