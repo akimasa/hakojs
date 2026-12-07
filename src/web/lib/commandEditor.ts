@@ -46,7 +46,7 @@ export const POPUP_QHAKO_ATTACK_IDS = [35, 65, 66, 67, 68, 69, 70, 71] as const;
 
 export const POPUP_SPACE_IDS = [
   120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134,
-  135, 136, 137, 138, 139,
+  135, 136, 137, 138, 139, 143,
 ] as const;
 
 export const POPUP_OCEAN_IDS = [140, 141, 142] as const;
@@ -110,7 +110,7 @@ export function getCommandCategory(
   }
   if (cmdId >= 61 && cmdId <= 64) return "auto";
   if (cmdId >= 110 && cmdId <= 117) return "monster";
-  if (cmdId >= 120 && cmdId <= 139) return "space";
+  if ((cmdId >= 120 && cmdId <= 139) || cmdId === 143) return "space";
   if (cmdId >= 140 && cmdId <= 142) return "ocean";
   return "manage";
 }
@@ -179,7 +179,12 @@ export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
       ? "数量=購入数(0で1個)。鉱石2億 / 石油5億 / 兵器24億。"
       : "Qty = purchase units (0 = 1). Ore 2 / Oil 5 / Weapons 24 per unit.";
   }
-  if (cmdId >= 120 && cmdId <= 139) {
+  if (cmdId === 144) {
+    return isJa
+      ? "目標の島を指定して降伏します（賠償金を支払い占有を解除）。"
+      : "Select a target island to surrender (pays reparations and clears occupation).";
+  }
+  if ((cmdId >= 120 && cmdId <= 139) || cmdId === 143) {
     return isJa
       ? "宇宙マップ(16×16)の座標を指定。目標捕捉の「宇宙」タブからも入力可能です。"
       : "Target coordinates on the 16x16 Space map (also available via Target Map > Space).";

@@ -1058,6 +1058,28 @@ export const ja = {
         redTide: "赤潮",
         quake4hex: "広域地震",
         giftFound: "プレゼント発見",
+        pollutionChain: "公害連鎖",
+        bankruptcy: "銀行倒産",
+        portClosed: "港閉鎖",
+        onsenEvent: "温泉異変",
+        emigration: "移民送り出し",
+        aidPresent: "プレゼント譲渡",
+        colonyDrop: "コロニー落し",
+        spyAgent: "工作員活動",
+        deathtrapKill: "デストラップ怪獣撃破",
+        unMonsterKill: "国連軍による怪獣成敗",
+        warpMonster: "転移装置による怪獣転送",
+        warpMonsterMiss: "転移装置転送失敗",
+        warpMeteor: "転移装置による隕石転送",
+        monsEvo: "育成怪獣進化",
+        monsEvoFail: "育成怪獣進化失敗",
+        specialSpp: "海獣掃討艇による自動SPP砲撃",
+        exchangePenaltyMissile: "取引委員会の制裁砲撃",
+        surrender: "降伏（賠償金支払）",
+        antiNukeBlock: "反核運動による核発射阻止",
+        allyAttackBlocked: "同陣営への攻撃中止",
+        expoAward: "150万人達成・博覧会プレゼント獲得",
+        quakeTsunami: "地震連動の海底大津波",
       };
       const label =
         labels[e.eventKey] ??
@@ -1072,17 +1094,48 @@ export const ja = {
         "が発生しました。",
       ];
     },
-    "qhako.opinion": (e) => [
-      pName(fmtIsland(e.island)),
-      "の住民から意見：",
-      pBold(e.opinionKey),
-    ],
-    "qhako.vprize": (e) => [
-      pName(fmtIsland(e.island)),
-      `が第${e.turn}ターンの`,
-      pBold(`部門賞#${e.prizeIndex + 1}`),
-      "を獲得しました！",
-    ],
+    "qhako.opinion": (e) => {
+      const opinionLabels: Record<string, string> = {
+        lowForest: "森林が少なすぎます。植林を増やしてください。",
+        highSea: "海域面積が広すぎます。埋め立てを検討してください。",
+        commerceOver:
+          "商業施設が過剰です。人口や産業とのバランスを見直してください。",
+        commerceUnder: "商業施設が不足しています。商業ビルを整備してください。",
+        lowFood: "食料備蓄が心許ないです。農場を増設してください。",
+        lowSafety: "治安が悪化しています。警察署の建設をお願いします。",
+        pollutionWarn:
+          "工場過多で公害の恐れがあります。森林や病院を増やしてください。",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        "の住民から意見：",
+        pBold(opinionLabels[e.opinionKey] ?? e.opinionKey),
+      ];
+    },
+    "qhako.vprize": (e) => {
+      const vprizeNames = [
+        "農業王",
+        "工業王",
+        "商業王",
+        "水産王",
+        "森林王",
+        "ミサイル王",
+        "ハリボテ王",
+        "怪獣王",
+        "石油王",
+        "災害王",
+        "船舶王",
+        "記念碑王",
+        "宇宙王",
+        "園芸王",
+      ];
+      return [
+        pName(fmtIsland(e.island)),
+        `が第${e.turn}ターンの`,
+        pBold(vprizeNames[e.prizeIndex] ?? `部門賞#${e.prizeIndex + 1}`),
+        "を獲得しました！",
+      ];
+    },
     "qhako.rocket": (e) => [
       pName(fmtIsland(e.island)),
       e.launched
@@ -1106,11 +1159,19 @@ export const ja = {
       pCmd(getCmdName(e.comId)),
       `（発射${e.fired} / 命中${e.hits} / 迎撃${e.intercepted} / 外れ${e.misses}）`,
     ],
-    "qhako.shipEvent": (e) => [
-      pName(fmtIsland(e.island)),
-      pPt(fmtPoint(e.point)),
-      `で艦船（${getLandName(e.shipKind, 0)}）を ${e.eventKey} しました。`,
-    ],
+    "qhako.shipEvent": (e) => {
+      const shipActions: Record<string, string> = {
+        built: "建造",
+        sold: "売却",
+        dispatched: "他島派遣",
+        appeared: "自然出現",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        pPt(fmtPoint(e.point)),
+        `で艦船（${getLandName(e.shipKind, 0)}）：${shipActions[e.eventKey] ?? e.eventKey}。`,
+      ];
+    },
     "qhako.possessVictory": (e) => [
       pName(fmtIsland(e.island)),
       "が",
@@ -1124,23 +1185,48 @@ export const ja = {
       pPt(fmtPoint(e.point)),
       `周辺を偵察（基地${e.bases} / 罠${e.traps}）。`,
     ],
-    "qhako.oceanEvent": (e) => [
-      pName(fmtIsland(e.island)),
-      ...(e.point ? [pPt(fmtPoint(e.point))] : []),
-      `：海域イベント（${e.eventKey}）が発生。`,
-    ],
-    "qhako.spaceEvent": (e) => [
-      pName(fmtIsland(e.island)),
-      ...(e.point ? [pPt(fmtPoint(e.point))] : []),
-      `：宇宙イベント（${e.eventKey}）が発生。`,
-    ],
-    "qhako.monsterBattle": (e) => [
-      pName(fmtIsland(e.island)),
-      "の育成怪獣",
-      pBold(e.monsterName),
-      ...(e.target ? ["が", pName(fmtIsland(e.target)), "に"] : ["が"]),
-      `（${e.eventKey}）！`,
-    ],
+    "qhako.oceanEvent": (e) => {
+      const oceanLabels: Record<string, string> = {
+        monsterKilled: "海域怪獣を撃破",
+        monsterHit: "海域怪獣に命中",
+        missileSplash: "海域ミサイル着弾",
+        monsterAttack: "海域怪獣が襲来・上陸",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+        `：${oceanLabels[e.eventKey] ?? `海域イベント（${e.eventKey}）`}。`,
+      ];
+    },
+    "qhako.spaceEvent": (e) => {
+      const spaceLabels: Record<string, string> = {
+        solarWind: "太陽風が発生",
+        rebellion: "宇宙施設が独立蜂起",
+        spaceMonsterAttack: "宇宙怪獣が地球へ特攻",
+      };
+      const label = e.eventKey.startsWith("cmd_")
+        ? `${getCmdName(Number(e.eventKey.slice(4)))}を実行`
+        : (spaceLabels[e.eventKey] ?? `宇宙イベント（${e.eventKey}）`);
+      return [
+        pName(fmtIsland(e.island)),
+        ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+        `：${label}。`,
+      ];
+    },
+    "qhako.monsterBattle": (e) => {
+      const battleLabels: Record<string, string> = {
+        hatched: "が孵化しました",
+        win: "勝利しました",
+        cupChampion: "が怪獣杯で優勝しました",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        "の育成怪獣",
+        pBold(e.monsterName),
+        ...(e.target ? ["が", pName(fmtIsland(e.target)), "に"] : [""]),
+        `${battleLabels[e.eventKey] ?? `（${e.eventKey}）`}！`,
+      ];
+    },
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), "が発見される。"],

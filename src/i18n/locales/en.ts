@@ -1064,6 +1064,28 @@ export const en = {
         redTide: "Red Tide",
         quake4hex: "Wide-Area Earthquake",
         giftFound: "Gift Discovered",
+        pollutionChain: "Pollution Spread",
+        bankruptcy: "Bank Bankruptcy",
+        portClosed: "Port Closure",
+        onsenEvent: "Hot Spring Shift",
+        emigration: "Emigration",
+        aidPresent: "Present Gifted",
+        colonyDrop: "Colony Drop",
+        spyAgent: "Spy Operation",
+        deathtrapKill: "Deathtrap Monster Kill",
+        unMonsterKill: "UN Monster Extermination",
+        warpMonster: "Monster Warped",
+        warpMonsterMiss: "Monster Warp Failed",
+        warpMeteor: "Meteor Warped",
+        monsEvo: "Pet Monster Evolved",
+        monsEvoFail: "Pet Monster Evolution Failed",
+        specialSpp: "Monster-Hunter Auto SPP Strike",
+        exchangePenaltyMissile: "Exchange Committee Penalty Strike",
+        surrender: "Surrender (Reparations Paid)",
+        antiNukeBlock: "Nuclear Launch Blocked by Anti-Nuke Movement",
+        allyAttackBlocked: "Friendly-Fire Attack Cancelled",
+        expoAward: "1.5M Pop Milestone Expo Gift",
+        quakeTsunami: "Quake-Triggered Megatsunami",
       };
       const label =
         labels[e.eventKey] ??
@@ -1078,18 +1100,50 @@ export const en = {
         ".",
       ];
     },
-    "qhako.opinion": (e) => [
-      "Citizens of ",
-      pName(fmtIsland(e.island)),
-      " say: ",
-      pBold(e.opinionKey),
-    ],
-    "qhako.vprize": (e) => [
-      pName(fmtIsland(e.island)),
-      ` won `,
-      pBold(`Department Prize #${e.prizeIndex + 1}`),
-      ` on Turn ${e.turn}!`,
-    ],
+    "qhako.opinion": (e) => {
+      const opinionLabels: Record<string, string> = {
+        lowForest: "Forests are too scarce; please plant more trees.",
+        highSea: "Too much sea area; consider reclaiming land.",
+        commerceOver: "Too many commercial buildings relative to population.",
+        commerceUnder: "Commercial buildings are lacking.",
+        lowFood: "Food reserves are running low; expand farms.",
+        lowSafety: "Crime is rising; please build a police station.",
+        pollutionWarn:
+          "Heavy industry risks pollution; add forests or hospitals.",
+      };
+      return [
+        "Citizens of ",
+        pName(fmtIsland(e.island)),
+        " say: ",
+        pBold(opinionLabels[e.opinionKey] ?? e.opinionKey),
+      ];
+    },
+    "qhako.vprize": (e) => {
+      const vprizeNames = [
+        "Farming King",
+        "Industry King",
+        "Commerce King",
+        "Fishery King",
+        "Forest King",
+        "Missile King",
+        "Decoy King",
+        "Monster King",
+        "Oil King",
+        "Disaster King",
+        "Fleet King",
+        "Monument King",
+        "Space King",
+        "Garden King",
+      ];
+      return [
+        pName(fmtIsland(e.island)),
+        " won ",
+        pBold(
+          vprizeNames[e.prizeIndex] ?? `Department Prize #${e.prizeIndex + 1}`,
+        ),
+        ` on Turn ${e.turn}!`,
+      ];
+    },
     "qhako.rocket": (e) => [
       pName(fmtIsland(e.island)),
       e.launched
@@ -1114,14 +1168,22 @@ export const en = {
       pName(fmtIsland(e.target)),
       ` (fired ${e.fired}, hit ${e.hits}, intercepted ${e.intercepted}, miss ${e.misses}).`,
     ],
-    "qhako.shipEvent": (e) => [
-      pName(fmtIsland(e.island)),
-      ` ${e.eventKey} `,
-      pBold(getLandName(e.shipKind, 0)),
-      " at ",
-      pPt(fmtPoint(e.point)),
-      ".",
-    ],
+    "qhako.shipEvent": (e) => {
+      const shipActions: Record<string, string> = {
+        built: "built",
+        sold: "sold",
+        dispatched: "dispatched",
+        appeared: "encountered",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        ` ${shipActions[e.eventKey] ?? e.eventKey} `,
+        pBold(getLandName(e.shipKind, 0)),
+        " at ",
+        pPt(fmtPoint(e.point)),
+        ".",
+      ];
+    },
     "qhako.possessVictory": (e) => [
       pName(fmtIsland(e.island)),
       " conquered ",
@@ -1136,23 +1198,48 @@ export const en = {
       pPt(fmtPoint(e.point)),
       ` (bases ${e.bases}, traps ${e.traps}).`,
     ],
-    "qhako.oceanEvent": (e) => [
-      pName(fmtIsland(e.island)),
-      ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
-      `: Ocean event (${e.eventKey}).`,
-    ],
-    "qhako.spaceEvent": (e) => [
-      pName(fmtIsland(e.island)),
-      ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
-      `: Space event (${e.eventKey}).`,
-    ],
-    "qhako.monsterBattle": (e) => [
-      pName(fmtIsland(e.island)),
-      "'s pet monster ",
-      pBold(e.monsterName),
-      ...(e.target ? [" vs ", pName(fmtIsland(e.target))] : []),
-      ` (${e.eventKey})!`,
-    ],
+    "qhako.oceanEvent": (e) => {
+      const oceanLabels: Record<string, string> = {
+        monsterKilled: "defeated an ocean monster",
+        monsterHit: "hit an ocean monster",
+        missileSplash: "ocean missile splashed",
+        monsterAttack: "was raided by an ocean monster",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
+        `: ${oceanLabels[e.eventKey] ?? `Ocean event (${e.eventKey})`}.`,
+      ];
+    },
+    "qhako.spaceEvent": (e) => {
+      const spaceLabels: Record<string, string> = {
+        solarWind: "Solar wind struck",
+        rebellion: "Space colony rebelled",
+        spaceMonsterAttack: "Space monster raided Earth",
+      };
+      const label = e.eventKey.startsWith("cmd_")
+        ? `executed ${getCmdName(Number(e.eventKey.slice(4)))}`
+        : (spaceLabels[e.eventKey] ?? `Space event (${e.eventKey})`);
+      return [
+        pName(fmtIsland(e.island)),
+        ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
+        `: ${label}.`,
+      ];
+    },
+    "qhako.monsterBattle": (e) => {
+      const battleLabels: Record<string, string> = {
+        hatched: "hatched",
+        win: "won",
+        cupChampion: "won the Monster Cup",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        "'s pet monster ",
+        pBold(e.monsterName),
+        ...(e.target ? [" vs ", pName(fmtIsland(e.target))] : []),
+        ` ${battleLabels[e.eventKey] ?? `(${e.eventKey})`}!`,
+      ];
+    },
   },
   history: {
     "history.discover": (e) => [pName(fmtIsland(e.island)), " was discovered."],
