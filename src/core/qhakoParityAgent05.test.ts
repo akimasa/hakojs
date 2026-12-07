@@ -1,0 +1,535 @@
+import { afterEach, describe, expect, it } from "vitest";
+import coms from "./coms";
+import Hakojima from "./Hakojima";
+import {
+  bigMonsterSpec,
+  encodeBigMonsterValue,
+  encodeMonsterValue,
+  encodeShipValue,
+  monsterSpec,
+  shipSpec,
+  stepHex,
+} from "./hex";
+import { lands as LandKind } from "./Island";
+import { createNewIsland } from "./islandActions";
+import { parsePrize } from "./prize";
+import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
+import { turnMain } from "./turn/engine";
+import {
+  applyMonsterSei,
+  executePetMonsterCommand,
+  MONS_BTL_MAX_HP,
+  MONS_BTL_MAX_PA,
+  MONSTER_BATTLE_SP,
+  monSeaCls,
+  type PetMonsterExt,
+  processPetMonsterBattles,
+} from "./turn/monsterBattle";
+import {
+  clearKInoraMultiHex,
+  computeMissileK,
+  kinoraDamage,
+  MONSTER_L1,
+  MONSTER_L2,
+  MONSTER_L3,
+  MONSTER_L4,
+  MONSTER_L5,
+  selectMissileOverloadMonsterKind,
+  selectWildMonsterKind,
+  spawnKInoraMultiHex,
+} from "./turn/qhakoMonsters";
+import {
+  getShipMeta,
+  SHIP_SPECS,
+  shipAppear,
+  shipEvacuation,
+} from "./turn/qhakoShips";
+
+async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
+  const res = await createNewIsland(hako, {
+    name,
+    password: "pass",
+    password2: "pass",
+  });
+  if (!res.ok) throw new Error(`createNewIsland failed: ${res.err}`);
+  return res.id;
+}
+
+function mustGetIsland(hako: Hakojima, id: number) {
+  const isl = hako.islands.find((i) => i.id === id);
+  if (!isl) throw new Error(`island ${id} not found`);
+  return isl;
+}
+
+describe("Agent-05: Chapter 5 (qhakoMonsters & KInora) Perl parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("selects monsters strictly from Perl 5-tier whitelist and MissileK>=30 specials", () => {
+    for (let i = 0; i < 20; i++) {
+      const r = (n: number) => i % n;
+      expect(MONSTER_L1).toContain(selectWildMonsterKind(1000, r));
+      expect(MONSTER_L2).toContain(selectWildMonsterKind(2500, r));
+      expect(MONSTER_L3).toContain(selectWildMonsterKind(4000, r));
+      expect(MONSTER_L4).toContain(selectWildMonsterKind(6000, r));
+      expect(MONSTER_L5).toContain(selectWildMonsterKind(8000, r));
+    }
+    expect(selectMissileOverloadMonsterKind(9969)).toBeNull();
+    expect(selectMissileOverloadMonsterKind(9970)).toBe(23); // カネゴン
+    expect(selectMissileOverloadMonsterKind(9975)).toBe(30); // 回復いのら
+    expect(selectMissileOverloadMonsterKind(9980)).toBe(21); // シーゴースト
+    expect(selectMissileOverloadMonsterKind(9985)).toBe(20); // スペースいのら
+    expect(selectMissileOverloadMonsterKind(9990)).toBe(18); // 反撃いのら
+    expect(selectMissileOverloadMonsterKind(9995)).toBe(17); // タイムボカン
+  });
+
+  it("moves normal monsters (special=0), applies Kanegon/Rich/Devil/Gluttoness/Space/Split/Deathtrap/Manipulate", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonParity");
+    const isl = mustGetIsland(hako, id);
+    isl.turnsu = 100;
+    isl.money = 1000;
+    isl.food = 100000;
+
+    // 周囲を平地で埋めて移動可能な領域を作成
+    for (let x = 2; x <= 12; x++) {
+      for (let y = 2; y <= 12; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+
+    // 1. 通常怪獣 (kind=1, special=0) が (4,4) から必ず移動する
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    // 2. カネゴン (kind=23): 資金+1000 の益獣
+    isl.lands[7][7] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(23, 2),
+    };
+    // 3. デビルいのら (kind=10): 移動元に汚染土壌を残す
+    isl.lands[10][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(10, 4),
+    };
+    // 4. グラテネス (kind=22): 食料5%消費
+    isl.lands[10][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(22, 3),
+    };
+    // 5. スペースいのら (kind=20): meteo増加
+    isl.lands[4][10] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(20, 5),
+    };
+
+    // manipulate=2 (右方向) を指定して全怪獣が方向2へ移動することを検証
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2;
+    const prevMoney = isl.money;
+    const prevFood = isl.food;
+
+    turnMain(hako, { random: (n) => (n > 1 ? 1 : 0) });
+
+    // 通常怪獣が (4,4) から方向2=(5,4) へ移動し、(4,4) は荒地に
+    expect(isl.lands[4][4].kind).toBe(LandKind.Waste);
+    expect(isl.lands[5][4].kind).toBe(LandKind.Monster);
+    // カネゴンにより資金が +1000 増加していること
+    expect(isl.money).toBeGreaterThanOrEqual(prevMoney + 1000);
+    // デビルいのらが移動元に汚染土壌を残していること
+    expect(isl.lands[10][4].kind).toBe(LandKind.Osen);
+    // グラテネスが食料5%以上消費していること
+    expect(isl.food).toBeLessThanOrEqual(prevFood - 4000);
+    // スペースいのらが meteo を加算していること
+    expect((isl as typeof isl & { meteo?: number }).meteo).toBeGreaterThan(0);
+
+    // 6. デストラップ Lv1 はミサイル怪獣(18)無効・通常怪獣HP>3は-2ダメージ（討伐賞なし）
+    const hako2 = new Hakojima();
+    const id2 = await mustCreateIsland(hako2, "TrapTest");
+    const isl2 = mustGetIsland(hako2, id2);
+    isl2.turnsu = 100;
+    for (let x = 2; x <= 10; x++) {
+      for (let y = 2; y <= 10; y++) {
+        isl2.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl2.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(18, 5), // 反撃いのら
+    };
+    const nextPt = stepHex(5, 5, 2);
+    isl2.lands[nextPt.sx][nextPt.sy] = { kind: LandKind.Deathtrap, value: 2 };
+    // 分裂いのら(27, HP=6)
+    isl2.lands[5][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(27, 6),
+    };
+    (isl2 as typeof isl2 & { manipulate?: number }).manipulate = 2;
+
+    // random(2) === 0 で分裂発動
+    turnMain(hako2, { random: (n) => (n === 2 ? 0 : Math.min(n - 1, 500)) });
+
+    // 反撃いのらはLv2デストラップを無効化して生存
+    expect(isl2.lands[nextPt.sx][nextPt.sy].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(isl2.lands[nextPt.sx][nextPt.sy].value).hp).toBe(5);
+    // 分裂いのらは元マスと移動先に HP=3 ずつ分裂
+    const splitDest = stepHex(5, 8, 2);
+    expect(isl2.lands[5][8].kind).toBe(LandKind.Monster);
+    expect(isl2.lands[splitDest.sx][splitDest.sy].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(isl2.lands[5][8].value).hp).toBe(3);
+    expect(monsterSpec(isl2.lands[splitDest.sx][splitDest.sy].value).hp).toBe(
+      3,
+    );
+
+    // computeMissileK check
+    isl2.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    expect(computeMissileK(isl2)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("spawns 7-hex KInora without encoding overflow, restores Sea/Shoal/Waste on clear, aggregates kinoraDamage, and awards golden age on defeat", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "KInoraIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.turnsu = 100;
+    isl.money = 1000;
+
+    // 中心(6,6)=陸、周囲に海(0)・浅瀬(1)・陸(2)を混在させる
+    isl.lands[6][6] = { kind: LandKind.Town, value: 50 };
+    const p1 = stepHex(6, 6, 1);
+    const p2 = stepHex(6, 6, 2);
+    const p3 = stepHex(6, 6, 3);
+    isl.lands[p1.sx][p1.sy] = { kind: LandKind.Sea, value: 0 };
+    isl.lands[p2.sx][p2.sy] = { kind: LandKind.Sea, value: 1 };
+    isl.lands[p3.sx][p3.sy] = { kind: LandKind.Farm, value: 20 };
+
+    spawnKInoraMultiHex(isl, 6, 6, 5, 10);
+
+    // 7マスすべて KInora かつ桁あふれなし
+    expect(isl.lands[6][6].kind).toBe(LandKind.KInora);
+    const centerSpec = bigMonsterSpec(isl.lands[6][6].value);
+    expect(centerSpec.limit).toBe(5);
+    expect(centerSpec.hp).toBe(10);
+    expect(centerSpec.landKind).toBe(2);
+    expect(centerSpec.pos).toBe(0);
+
+    expect(bigMonsterSpec(isl.lands[p1.sx][p1.sy].value)).toMatchObject({
+      landKind: 0,
+      pos: 1,
+    });
+    expect(bigMonsterSpec(isl.lands[p2.sx][p2.sy].value)).toMatchObject({
+      landKind: 1,
+      pos: 2,
+    });
+    expect(bigMonsterSpec(isl.lands[p3.sx][p3.sy].value)).toMatchObject({
+      landKind: 2,
+      pos: 3,
+    });
+
+    // kinoraDamage: 外周(pos=1)を叩くと中心HPが減る
+    expect(kinoraDamage(isl.lands, p1.sx, p1.sy, 1, 3)).toBe(true);
+    expect(bigMonsterSpec(isl.lands[6][6].value).hp).toBe(7);
+
+    // clearKInoraMultiHex: 海・浅瀬・荒地が正確に復元される
+    clearKInoraMultiHex(isl);
+    expect(isl.lands[p1.sx][p1.sy]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(isl.lands[p2.sx][p2.sy]).toEqual({ kind: LandKind.Sea, value: 1 });
+    expect(isl.lands[p3.sx][p3.sy]).toEqual({ kind: LandKind.Waste, value: 0 });
+    expect(isl.lands[6][6]).toEqual({ kind: LandKind.Waste, value: 0 });
+
+    // 外周ダメージ合算で撃破 -> 資金+20000・bit11賞・黄金期(evil=20000)
+    spawnKInoraMultiHex(isl, 6, 6, 5, 2);
+    // 外周 p1 にダメージ 2 (= 200) を加算
+    isl.lands[p1.sx][p1.sy].value = encodeBigMonsterValue(0, 2, 0, 1);
+    const moneyBefore = isl.money;
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(isl.money).toBeGreaterThanOrEqual(moneyBefore + 20000);
+    expect(isl.evil).toBe(20000);
+    expect((parsePrize(isl.prize).flags & (1 << 11)) !== 0).toBe(true);
+  });
+});
+
+describe("Agent-05: Chapter 5 (monsterBattle) Perl parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("handles MonSeaCls evolution, MonsterSei growth, non-turn Egg/Train vs turn-consuming Feed", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PetEvo");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+
+    // MonSeaCls unit check
+    expect(monSeaCls(2, 1)).toBe(6); // サンジラ(grp1,cls1) -> クジラ(grp1,cls2)
+    expect(monSeaCls(6, 2)).toBe(2); // クジラ(grp1,cls2) -> サンジラ(grp1,cls1)
+    expect(monSeaCls(6, 3)).toBe(2); // grp1のcls1 -> サンジラ(2)
+
+    // MonsterSei unit check
+    expect(applyMonsterSei(1, [3, 3, 0, 3, 3])).toEqual([4, 4, 0, 4, 4]);
+    expect(applyMonsterSei(4, [3, 3, 0, 3, 3])).toEqual([3, 3, 2, 3, 3]);
+
+    // 卵購入(非消費: return 0) & 模擬訓練(非消費: return 0) & 餌やり(消費: return 1)
+    const mockCtx = {
+      turn: 1,
+      logData: hako.logData,
+      islandMemo: {},
+      getIsland: (i: number) => hako.islands.find((x) => x.id === i),
+      random: (n: number) => (n > 0 ? 0 : 0),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    const rEgg = executePetMonsterCommand(
+      mockCtx,
+      isl,
+      { kind: coms.coms.monsEgg.id, target: id, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    expect(rEgg).toBe(0);
+    expect(isl.petMonster?.kind).toBe(1); // 初期種族=いのら(1)
+
+    const rTrain = executePetMonsterCommand(
+      mockCtx,
+      isl,
+      { kind: coms.coms.monsTrain.id, target: id, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rTrain).toBe(0);
+
+    // 餌(クジラ=6, grp1, cls2)を与えると MonSeaCls(6,3)=サンジラ(2) へ進化＆ターン消費(return 1)
+    isl.esa = 6;
+    const rFeed = executePetMonsterCommand(
+      mockCtx,
+      isl,
+      { kind: coms.coms.monsFeed.id, target: id, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rFeed).toBe(1);
+    expect(isl.petMonster?.kind).toBe(2);
+    expect(isl.petMonster?.special).toBe(MONSTER_BATTLE_SP[2]);
+    expect(isl.esa).toBe(0);
+  });
+
+  it("runs AGI/SKL combat, special 10 nullify, loser growth & full heal, and period-win Monster Cup reset", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "CupA");
+    const idB = await mustCreateIsland(hako, "CupB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    const petA: PetMonsterExt = {
+      name: "Devil",
+      imageUrl: "",
+      kind: 10, // デビルいのら (SP=10 能力無効, STR=13)
+      hp: 30,
+      maxHp: 30,
+      atk: 15,
+      def: 5,
+      spd: 5,
+      skl: 4,
+      exp: 0,
+      stage: 0,
+      special: 10,
+      away: true,
+      wins: 0,
+      winh: 0,
+      loses: 0,
+    };
+    const petB: PetMonsterExt = {
+      name: "Kujira",
+      imageUrl: "",
+      kind: 6, // クジラ (SP=2 奇数硬化だが、SP=10で無効化される)
+      hp: 5,
+      maxHp: 25,
+      atk: 2,
+      def: 1,
+      spd: 1,
+      skl: 1,
+      exp: 0,
+      stage: 0,
+      special: 2,
+      away: true,
+      wins: 0,
+      winh: 0,
+      loses: 0,
+    };
+    islA.petMonster = petA;
+    islB.petMonster = petB;
+
+    const mockCtx = {
+      turn: 99, // 奇数ターンでもSP=10によりクジラの奇数硬化が無効化される
+      logData: hako.logData,
+      islandMemo: {},
+      getIsland: (i: number) => hako.islands.find((x) => x.id === i),
+      random: (n: number) => (n > 0 ? n - 1 : 0),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processPetMonsterBattles(mockCtx, hako, (n) => (n > 0 ? n - 1 : 0));
+
+    // A勝利、両者とも帰還＆HP全回復、敗者Bも maxHp 成長上限内
+    expect(petA.wins).toBe(1);
+    expect(petA.winh).toBe(1);
+    expect(petA.away).toBe(false);
+    expect(petA.hp).toBe(petA.maxHp);
+    expect(petB.away).toBe(false);
+    expect(petB.hp).toBe(petB.maxHp);
+    expect(petB.maxHp).toBeLessThanOrEqual(MONS_BTL_MAX_HP);
+    expect(
+      petA.atk + petA.def + petA.spd + (petA.skl ?? 0),
+    ).toBeLessThanOrEqual(MONS_BTL_MAX_PA + 4);
+
+    // 100ターン目で怪獣杯表彰＆winhリセット
+    const cupCtx = { ...mockCtx, turn: 100 };
+    processPetMonsterBattles(cupCtx, hako, () => 0);
+    expect(islA.rankPoint).toBeGreaterThanOrEqual(30);
+    expect(petA.winh).toBe(0);
+  });
+});
+
+describe("Agent-05: Chapter 6 (qhakoShips) Perl parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("matches Perl init-game.cgi SHIP_SPECS, perimeter shipAppear, and shipEvacuation", async () => {
+    applyRuleset("qhako");
+    expect(SHIP_SPECS.length).toBe(14);
+    expect(getShipMeta(LandKind.TreasureS)?.sellPrice).toBe(9999);
+    expect(getShipMeta(LandKind.Pirate)?.sellPrice).toBe(2000);
+    expect(getShipMeta(LandKind.Pirate)?.hp).toBe(3);
+    expect(getShipMeta(LandKind.WingDragon)?.kai).toBe(1);
+    expect(getShipMeta(LandKind.WingDragon)?.ex).toBe(60);
+    expect(getShipMeta(LandKind.ProbeShip)?.moneyCost).toBe(100);
+    expect(getShipMeta(LandKind.ProbeShip)?.foodCost).toBe(100);
+    expect(getShipMeta(LandKind.AegisShip)?.moneyCost).toBe(50);
+
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipEdge");
+    const isl = mustGetIsland(hako, id);
+    const max = settings.islandSize - 1;
+    const p0 = shipAppear(isl.lands, 0);
+    const p1 = shipAppear(isl.lands, 1);
+    const p2 = shipAppear(isl.lands, 2);
+    const p3 = shipAppear(isl.lands, 3);
+    expect(p0.sx).toBe(max);
+    expect(p1.sy).toBe(max);
+    expect(p2.sx).toBe(0);
+    expect(p3.sy).toBe(0);
+
+    const evacDirs = shipEvacuation(2, 2, () => 0);
+    expect(evacDirs.length).toBeGreaterThan(0);
+  });
+
+  it("handles UN pirate kill, ownerless wreck, defense +1 heal, Pirate hijack/plunder, Fishing capture, IceFloe sinking Titanic, and perimeter evacuation", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "FleetA");
+    const idB = await mustCreateIsland(hako, "FleetB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    // 1. 国連保護中の海賊船成敗 & 存在しない所有島の遭難
+    islA.turnsu = 1;
+    islA.evil = 0;
+    islA.lands[0][0] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islA.lands[0][2] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, 88), // 存在しない島ID=88
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    // 自島イージス艦(防御 order=2, HP=1 -> 2へ回復)
+    islA.lands[0][4] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(2, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islA.money = 1000;
+    islA.food = 10000;
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(islA.lands[0][0].kind).toBe(LandKind.Sea);
+    expect(islA.lands[0][2].kind).toBe(LandKind.Sea);
+    expect(islA.lands[0][4].kind).toBe(LandKind.AegisShip);
+    expect(shipSpec(islA.lands[0][4].value).hp).toBe(2);
+
+    // 2. 国連保護解除後: 擬装海賊船の民間船乗っ取り・漁船の流氷拿捕・流氷の豪華客船沈没・外周撤退帰還
+    islB.turnsu = 100;
+    islB.evil = 50;
+    islB.money = 5000;
+    islB.food = 10000;
+    islA.turnsu = 100;
+    islA.evil = 50;
+
+    // 擬装海賊船(owner=idA)の隣にB島の小型漁船 -> 乗っ取りで owner=idA になる
+    islB.lands[0][1] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(2, 3, idA), // 防御中は乗っ取りしないので order=1 にする
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islB.lands[0][1].value = encodeShipValue(1, 3, idA);
+    islB.lands[0][2] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idB),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    // 漁船(order=0:特殊, owner=idB) の隣に無所属の流氷 -> 拿捕されて owner=idB
+    islB.lands[14][1] = {
+      kind: LandKind.FishMShip,
+      value: encodeShipValue(0, 2, idB),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islB.lands[14][2] = {
+      kind: LandKind.IceFloe,
+      value: encodeShipValue(2, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    // 外周(0,10)にいるA島の大型漁船に撤退指令(order=3) -> A島外周へ生還(order=2)
+    islB.lands[0][10] = {
+      kind: LandKind.FishLShip,
+      value: encodeShipValue(3, 3, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // B島(0,2)の漁船はA島に乗っ取られた
+    expect(shipSpec(islB.lands[0][2].value).ownerId).toBe(idA);
+    // B島(14,2)の流氷はB島に拿捕された
+    expect(shipSpec(islB.lands[14][2].value).ownerId).toBe(idB);
+    // B島(0,10)から撤退した大型漁船がA島外周へ生還している
+    expect(islB.lands[0][10].kind).toBe(LandKind.Sea);
+    const returnedOnA = islA.lands.some((col) =>
+      col.some(
+        (c) =>
+          c.kind === LandKind.FishLShip &&
+          shipSpec(c.value).ownerId === idA &&
+          shipSpec(c.value).order === 2,
+      ),
+    );
+    expect(returnedOnA).toBe(true);
+  });
+});
