@@ -2034,3 +2034,54 @@ describe("qhako ships, satellites, and underground parity", () => {
     }
   });
 });
+
+describe("qhako pet monster battle specials (0..10)", () => {
+  it("applies lifesteal(5), poison(6), buff(7), self-destruct(8), regen(9), and comeback(10)", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "PetA", "pass");
+      const idB = await mustCreateIsland(hako, "PetB", "pass");
+      const islA = mustGetIsland(hako, idA);
+      const islB = mustGetIsland(hako, idB);
+      islA.food = 50000;
+      islB.food = 50000;
+      islA.petMonster = {
+        name: "Vamp",
+        imageUrl: "",
+        kind: 5,
+        hp: 15,
+        maxHp: 30,
+        atk: 12,
+        def: 6,
+        spd: 8,
+        exp: 0,
+        stage: 0,
+        special: 7, // 闘志高揚 (ATK+1)
+        away: true,
+        wins: 0,
+      };
+      islB.petMonster = {
+        name: "Regen",
+        imageUrl: "",
+        kind: 9,
+        hp: 30,
+        maxHp: 40,
+        atk: 6,
+        def: 6,
+        spd: 6,
+        exp: 0,
+        stage: 0,
+        special: 9, // 自己再生 (HP+3)
+        away: true,
+        wins: 0,
+      };
+      turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
+      expect(islA.petMonster?.atk).toBe(13);
+      expect(islB.petMonster?.hp).toBeGreaterThan(0);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});

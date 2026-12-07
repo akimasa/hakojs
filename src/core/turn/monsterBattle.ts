@@ -131,21 +131,77 @@ export function processPetMonsterBattles(
     const mB = islB.petMonster;
     if (!mA || !mB) continue;
 
-    let dmgToB = Math.max(1, mA.atk - Math.floor(mB.def / 2) + random(4));
-    let dmgToA = Math.max(1, mB.atk - Math.floor(mA.def / 2) + random(4));
+    const computeAttack = (
+      atkMon: Island.PetMonster,
+      defMon: Island.PetMonster,
+    ): { dmg: number; heal: number; selfDestruct: boolean } => {
+      let dmg = Math.max(
+        1,
+        atkMon.atk - Math.floor(defMon.def / 2) + random(4),
+      );
+      let heal = 0;
+      let selfDestruct = false;
 
-    // 特殊技 8 = 自爆
-    if (mA.special === 8 && random(5) === 0) {
-      dmgToB += 15;
-      mA.hp = 0;
-    }
-    if (mB.special === 8 && random(5) === 0) {
-      dmgToA += 15;
-      mB.hp = 0;
-    }
+      // 攻撃側特殊技 (0..10)
+      switch (atkMon.special) {
+        case 1: // 連続攻撃
+          if (random(10) < 3) dmg = Math.floor(dmg * 1.5);
+          break;
+        case 2: // 痛恨の一撃
+          if (random(4) === 0) dmg += 8;
+          break;
+        case 5: // 吸血回復
+          heal = Math.max(1, Math.floor(dmg / 2));
+          break;
+        case 6: // 猛毒攻撃
+          dmg += 4;
+          break;
+        case 7: // 闘志高揚
+          atkMon.atk = Math.min(30, atkMon.atk + 1);
+          break;
+        case 8: // 自爆 (Perl原本: HP<=10で自爆、50%で100ダメージ、外れると自滅)
+          if (atkMon.hp <= 10 || random(5) === 0) {
+            selfDestruct = true;
+            dmg = random(2) === 0 ? 100 : 0;
+          }
+          break;
+        case 10: // 逆転の一撃
+          if (atkMon.hp * 2 <= atkMon.maxHp) dmg *= 2;
+          break;
+        default:
+          break;
+      }
 
-    mB.hp = Math.max(0, mB.hp - dmgToB);
-    mA.hp = Math.max(0, mA.hp - dmgToA);
+      // 防御側特殊技 (3: 鉄壁防御, 4: 先制回避)
+      if (defMon.special === 3 && random(10) < 4) {
+        dmg = Math.floor(dmg / 2);
+      } else if (
+        defMon.special === 4 &&
+        defMon.spd >= atkMon.spd &&
+        random(10) < 3
+      ) {
+        dmg = 0;
+      }
+      return { dmg, heal, selfDestruct };
+    };
+
+    const resA = computeAttack(mA, mB);
+    const resB = computeAttack(mB, mA);
+
+    if (resA.selfDestruct) mA.hp = 0;
+    if (resB.selfDestruct) mB.hp = 0;
+
+    mB.hp = Math.max(0, mB.hp - resA.dmg);
+    mA.hp = Math.max(0, mA.hp - resB.dmg);
+
+    if (mA.hp > 0) {
+      if (resA.heal > 0) mA.hp = Math.min(mA.maxHp, mA.hp + resA.heal);
+      if (mA.special === 9) mA.hp = Math.min(mA.maxHp, mA.hp + 3);
+    }
+    if (mB.hp > 0) {
+      if (resB.heal > 0) mB.hp = Math.min(mB.maxHp, mB.hp + resB.heal);
+      if (mB.special === 9) mB.hp = Math.min(mB.maxHp, mB.hp + 3);
+    }
 
     if (mB.hp === 0 && mA.hp > 0) {
       mA.wins++;
