@@ -9,8 +9,62 @@ import {
 } from "../hex";
 import * as Island from "../Island";
 import settings, { isQhakoRuleset } from "../settings";
+import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
-import { ORDER_FLAG_FIRE_AUTO_RECOVER, ORDER_FLAG_OIL_MONEY } from "./economy";
+import {
+  getQhakoEconomyMeta,
+  ORDER_FLAG_FIRE_AUTO_RECOVER,
+  ORDER_FLAG_OIL_MONEY,
+} from "./economy";
+
+function countAroundWithMinValue(
+  lands: Island.Land[][],
+  x: number,
+  y: number,
+  kind: Island.lands,
+  minValue: number,
+  range: number,
+): number {
+  let count = 0;
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) continue;
+    const c = lands[sx][sy];
+    if (c.kind === kind && c.value >= minValue) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function countAroundWithExactValue(
+  lands: Island.Land[][],
+  x: number,
+  y: number,
+  kind: Island.lands,
+  exactValue: number,
+  range: number,
+): number {
+  let count = 0;
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) continue;
+    const c = lands[sx][sy];
+    if (c.kind === kind && c.value === exactValue) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function isGiantPairTerrain(kind: Island.lands): boolean {
+  return (
+    kind === Island.lands.Megacity ||
+    kind === Island.lands.MegaFarm ||
+    kind === Island.lands.MegaFact ||
+    kind === Island.lands.Megatower
+  );
+}
 
 // 成長および単ヘックス災害
 export function processEachHex(
@@ -20,6 +74,7 @@ export function processEachHex(
   rpy: number[],
 ): void {
   const [name, id] = [island.name, island.id];
+  const qhakoMode = isQhakoRuleset();
   const monsterMove: number[][] = Array.from(
     { length: settings.islandSize },
     () => Array.from({ length: settings.islandSize }, () => 0),
@@ -28,13 +83,56 @@ export function processEachHex(
   // 増える人口のタネ値
   let addpop = 10; // 村、町
   let addpop2 = 0; // 都市
+  let pop3 = 0; // 大都市 (qhako 3段階目)
+
+  const parsedWeather = qhakoMode ? parseWeather(island.weather) : null;
+  const wkind = parsedWeather?.today ?? 1;
+  const whp = parsedWeather?.whp ?? 4;
+
   if (island.food < 0) {
     // 食料不足
     addpop = -30;
+    if (qhakoMode) {
+      addpop2 = -10;
+      pop3 = -10;
+    }
   } else if (ctx.islandMemo[island.id]?.propaganda === 1) {
     // 誘致活動中
     addpop = 30;
-    addpop2 = 3;
+    addpop2 = qhakoMode ? 4 : 3;
+    pop3 = qhakoMode ? 4 : 0;
+  }
+
+  if (qhakoMode) {
+    const ecoMeta = getQhakoEconomyMeta(island);
+    // 洪水・日照り補正 (Perl hako-turn.cgi:4842-4851)
+    if (whp >= 9) {
+      addpop -= ctx.random(30) + 5;
+      addpop2 -= ctx.random(15) + 4;
+      pop3 -= ctx.random(10) + 4;
+    } else if (whp === 0) {
+      addpop -= ctx.random(20) + 5;
+      addpop2 -= 5;
+      pop3 -= 5;
+    }
+    // 商業過剰補正 (Perl L4857-4862)
+    if (ecoMeta && ecoMeta.towerD > 0) {
+      addpop -= 3;
+      addpop2 -= 1;
+      pop3 -= 2;
+    }
+    // 宝船補正 (Perl L4873-4878)
+    if (ecoMeta?.hasTreasureShip) {
+      addpop += 5;
+      addpop2 += 2;
+      pop3 += 1;
+    }
+    // 黄金期補正 (Perl L4879-4884)
+    if (ecoMeta?.goldenAge) {
+      addpop += 20;
+      addpop2 += 6;
+      pop3 += 4;
+    }
   }
 
   // ループ
@@ -42,33 +140,164 @@ export function processEachHex(
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
-    const landKind = island.lands[x][y].kind;
+    let landKind = island.lands[x][y].kind;
     let lv = island.lands[x][y].value;
 
-    if (landKind === Island.lands.Town) {
-      // 町系
+    if (
+      qhakoMode &&
+      (landKind === Island.lands.Town ||
+        landKind === Island.lands.Slum ||
+        isGiantPairTerrain(landKind) ||
+        (landKind === Island.lands.Oil && lv >= 35))
+    ) {
+      // Perl (hako-turn.cgi:4919-5043) 準拠:
+      // 3段階成長 + 周囲1hex補正 + 海底都市維持費/海化 + 巨大地形悪条件退化
+      let localPop1 = addpop;
+      let localPop2 = addpop2;
+      let localPop3 = pop3;
+      let slumFlag = 0;
+
+      for (let j = 0; j < 7; j++) {
+        const { sx, sy } = stepHex(x, y, j);
+        if (!inBounds(sx, sy)) continue;
+        const nCell = island.lands[sx][sy];
+        if (
+          nCell.kind === Island.lands.Monument ||
+          nCell.kind === Island.lands.SMonument ||
+          nCell.kind === Island.lands.Forest ||
+          (nCell.kind === Island.lands.Waste && nCell.value >= 10)
+        ) {
+          // 記念碑・海底記念碑・森・温泉
+          localPop1 += 2;
+          localPop2 += 1;
+        } else if (nCell.kind === Island.lands.School) {
+          // 学校（スラム打消し）
+          localPop1 += 2;
+          localPop2 += 2;
+          slumFlag = -1;
+        } else if (nCell.kind === Island.lands.Slum) {
+          if (slumFlag === 0) slumFlag = 1;
+        } else if (nCell.kind === Island.lands.Osen) {
+          localPop1 -= 15;
+        }
+      }
+      if (slumFlag > 0) {
+        localPop1 -= 3;
+        localPop2 -= 3;
+        localPop3 -= 3;
+      }
+
+      if (landKind === Island.lands.Oil && lv >= 35) {
+        // 海底都市維持費 (Perl L4954-4965)
+        island.money -= 1;
+        island.food -= Math.trunc(lv * settings.eatenFood);
+        if (island.money < 0) {
+          localPop1 -= 20;
+          island.money = 0;
+        }
+        if (island.food < 0) {
+          localPop1 -= 20;
+          island.food = 0;
+        }
+      }
+
+      if (isGiantPairTerrain(landKind)) {
+        // 巨大地形4種の悪条件退化 (Perl L4976-5007)
+        let r1 = 3;
+        let r2 = -3;
+        let r3 = 0;
+        if (island.hospital > 0) {
+          r1 = 0;
+          r2 = -4;
+          r3 = 1;
+        }
+        if (landKind !== Island.lands.Megacity) {
+          r1 = -1;
+          r2 = -7;
+          r3 = 2;
+        }
+        if (
+          ctx.random(5) > r3 &&
+          (localPop1 < r1 || localPop2 < r2 || localPop3 < r2)
+        ) {
+          if (landKind === Island.lands.MegaFact) {
+            island.lands[x][y] = { kind: Island.lands.Factory, value: 90 };
+          } else if (landKind === Island.lands.MegaFarm) {
+            island.lands[x][y] = { kind: Island.lands.Farm, value: 50 };
+          } else if (landKind === Island.lands.Megacity) {
+            island.lands[x][y] = { kind: Island.lands.Town, value: 190 };
+          } else if (landKind === Island.lands.Megatower) {
+            island.lands[x][y] = { kind: Island.lands.Tower, value: 190 };
+          }
+          landKind = island.lands[x][y].kind;
+          lv = island.lands[x][y].value;
+        }
+      } else {
+        if (localPop1 < 0) {
+          lv -= ctx.random(-localPop1) + 1;
+          if (landKind === Island.lands.Oil && lv < 35) {
+            island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+            continue;
+          }
+          if (
+            (landKind === Island.lands.Town ||
+              landKind === Island.lands.Slum) &&
+            lv <= 0
+          ) {
+            island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+            continue;
+          }
+        } else {
+          if (lv < 100) {
+            // 村町
+            lv = Math.min(100, lv + ctx.random(localPop1) + 1);
+          } else if (lv < 130) {
+            // 都市
+            if (localPop2 > 0) {
+              lv = Math.min(130, lv + ctx.random(localPop2 + 1));
+            }
+          } else {
+            // 大都市 (130..201+)
+            if (localPop3 > 0) {
+              lv = Math.min(205, lv + ctx.random(localPop3));
+            }
+          }
+        }
+        island.lands[x][y].value = lv;
+        // スラム街が lv >= 130 に成長したら町へ復帰 (Perl L9799)
+        if (landKind === Island.lands.Slum && lv >= 130) {
+          island.lands[x][y].kind = Island.lands.Town;
+          landKind = Island.lands.Town;
+        }
+      }
+    } else if (
+      qhakoMode &&
+      landKind === Island.lands.Oil &&
+      lv >= 10 &&
+      lv < 35
+    ) {
+      // 海底農場維持費 (Perl L4966-4973)
+      island.money -= Math.trunc(lv / 5);
+      if (island.money < 0) {
+        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        island.money = 0;
+        continue;
+      }
+    } else if (!qhakoMode && landKind === Island.lands.Town) {
+      // classic 町系
       if (addpop < 0) {
-        // 不足
         lv -= ctx.random(-addpop) + 1;
         if (lv <= 0) {
-          // 平地に戻す
           island.lands[x][y].kind = Island.lands.Plains;
           island.lands[x][y].value = 0;
           continue;
         }
       } else if (lv < 100) {
-        // 成長（qhako: 周囲2hexに学校があれば成長ボーナス）
-        const schoolBonus =
-          isQhakoRuleset() &&
-          countAround(island.lands, x, y, Island.lands.School, 19) > 0
-            ? 3
-            : 0;
-        lv += ctx.random(addpop) + 1 + schoolBonus;
+        lv += ctx.random(addpop) + 1;
         if (lv > 100) {
           lv = 100;
         }
       } else if (addpop2 > 0) {
-        // 都市になると成長遅い
         lv += ctx.random(addpop2) + 1;
       }
       if (lv > 200) {
@@ -110,13 +339,49 @@ export function processEachHex(
           y,
           logEvent: (event, targetId) => ctx.logEvent(event, targetId),
         });
+      } else if (qhakoMode && (lv === 20 || lv === 21)) {
+        // 霧付き防衛施設の維持費50億＆不足時自爆 (Perl L5227-5235)
+        if (island.money < 50) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "growth.dbaseSelfDestruct",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+          wideDamage({
+            id,
+            name,
+            lands: island.lands,
+            x,
+            y,
+            logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+          });
+        } else {
+          island.money -= 50;
+        }
       }
-    } else if (landKind === Island.lands.Oil) {
+    } else if (
+      qhakoMode &&
+      landKind === Island.lands.Oil &&
+      (lv === 6 || lv === 7)
+    ) {
+      // 海底消防署(7)・海底デストラップ(6)の維持費5億＆不足時海化 (Perl L5257-5264)
+      if (island.money < 5) {
+        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        continue;
+      }
+      island.money -= 5;
+    } else if (landKind === Island.lands.Oil && (!qhakoMode || lv === 0)) {
       // 海底油田（qhako: order & 2048 で資金2倍、OFF で原油産出）
       const oilProducesMoney =
-        !isQhakoRuleset() || (island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0;
+        !qhakoMode || (island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0;
       const oilMoneyAmount =
-        isQhakoRuleset() && oilProducesMoney
+        qhakoMode && oilProducesMoney
           ? settings.oilMoney * 2
           : settings.oilMoney;
       if (oilProducesMoney) {
@@ -124,22 +389,23 @@ export function processEachHex(
           settings.maxMoney,
           island.money + oilMoneyAmount,
         );
+        // 資金収益時のみ growth.oilIncome（「億円の収益」）を出力 (Perl L5290 / Ch13)
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.oilIncome",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+            amount: oilMoneyAmount,
+          },
+          id,
+        );
       } else {
+        // 原油産出モード時は growth.oilIncome を誤出力しない
         island.oil = Math.min(settings.maxOil, island.oil + 15);
       }
-      // 収入ログ
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "growth.oilIncome",
-          island: name,
-          point: [x, y],
-          landKind,
-          landValue: lv,
-          amount: oilProducesMoney ? oilMoneyAmount : 15,
-        },
-        id,
-      );
       // 枯渇判定
       if (ctx.random(1000) < settings.oilRatio) {
         // 枯渇
@@ -156,26 +422,21 @@ export function processEachHex(
           id,
         );
       }
-    } else if (landKind === Island.lands.Monster && !isQhakoRuleset()) {
-      // 怪獣
+    } else if (landKind === Island.lands.Monster && !qhakoMode) {
+      // 怪獣 (classic)
       if (monsterMove[x][y] === 2) {
-        // すでに動いた後
         continue;
       }
 
-      // 各要素の取り出し
       const mSpec = monsterSpec(lv);
       const special = settings.monsterSpecial[mSpec.kind];
-      // 硬化中?
       if (
         (special === 3 && ctx.turn % 2 === 1) ||
         (special === 4 && ctx.turn % 2 === 0)
       ) {
-        // 硬化中
         continue;
       }
 
-      // 動く方向を決定
       let sx = x;
       let sy = y;
       let moved = false;
@@ -185,11 +446,9 @@ export function processEachHex(
         sx = next.sx;
         sy = next.sy;
 
-        // 範囲外判定
         if (!inBounds(sx, sy)) {
           continue;
         }
-        // 海、海基、油田、怪獣、山、記念碑以外
         const candKind = island.lands[sx][sy].kind;
         if (
           candKind !== Island.lands.Sea &&
@@ -204,34 +463,26 @@ export function processEachHex(
         }
       }
       if (!moved) {
-        // 動かなかった
         continue;
       }
 
-      // 動いた先の地形によりメッセージ
       const destKind = island.lands[sx][sy].kind;
       const destLv = island.lands[sx][sy].value;
 
-      // 移動
       island.lands[sx][sy].kind = island.lands[x][y].kind;
       island.lands[sx][sy].value = island.lands[x][y].value;
-      // もと居た位置を荒地に
       island.lands[x][y].kind = Island.lands.Waste;
       island.lands[x][y].value = 0;
 
-      // 移動済みフラグ
       if (special === 2) {
         // 移動済みフラグを立てない
       } else if (special === 1) {
-        // 速い怪獣
         monsterMove[sx][sy] = monsterMove[x][y] + 1;
       } else {
-        // 普通の怪獣
         monsterMove[sx][sy] = 2;
       }
 
       if (destKind === Island.lands.Defence && settings.dBaseAuto === 1) {
-        // 防衛施設を踏んだ
         ctx.logEvent(
           {
             v: 1,
@@ -244,7 +495,6 @@ export function processEachHex(
           },
           id,
         );
-        // 広域被害ルーチン
         wideDamage({
           id,
           name,
@@ -254,7 +504,6 @@ export function processEachHex(
           logEvent: (event, targetId) => ctx.logEvent(event, targetId),
         });
       } else {
-        // 行き先が荒地になる
         ctx.logEvent(
           {
             v: 1,
@@ -268,21 +517,48 @@ export function processEachHex(
           id,
         );
       }
-    } else if (isQhakoRuleset()) {
-      // qhako固有地形の毎ターン成長・変化
-      const hasSchool =
-        countAround(island.lands, x, y, Island.lands.School, 19) > 0;
-      if (landKind === Island.lands.Tower) {
-        if (addpop < 0) {
-          lv -= ctx.random(10) + 1;
-          if (lv <= 0) {
-            island.lands[x][y] = { kind: Island.lands.Slum, value: 10 };
-          } else {
-            island.lands[x][y].value = lv;
-          }
-        } else if (lv < 200) {
-          const grow = ctx.random(5) + (hasSchool ? 2 : 1);
-          island.lands[x][y].value = Math.min(200, lv + grow);
+    } else if (qhakoMode) {
+      // qhako 公共施設維持費・S消防署発展・MAX商業ビル↔商業都市
+      if (landKind === Island.lands.Fire) {
+        // 消防署維持費3億＆不足時荒地化＆1%で S消防署(lv=10)発展 (Perl L5265-5272)
+        if (island.money < 3) {
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          continue;
+        }
+        island.money -= 3;
+        if (lv < 10 && ctx.random(100) < 1) {
+          island.lands[x][y].value = 10;
+          lv = 10;
+        }
+      } else if (
+        landKind === Island.lands.Windmill ||
+        landKind === Island.lands.Police ||
+        landKind === Island.lands.Hospital
+      ) {
+        // 風車・警察署・病院の維持費5億＆不足時荒地化 (Perl L5342-5349)
+        if (island.money < 5) {
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          continue;
+        }
+        island.money -= 5;
+      } else if (landKind === Island.lands.Tower && lv >= 200) {
+        // MAX商業ビル → 商業都市発展 (Perl L5350-5359)
+        if (
+          island.pop >= 8000 &&
+          island.tower > 450 &&
+          pop3 > 2 &&
+          ctx.random(5) === 0
+        ) {
+          island.lands[x][y] = { kind: Island.lands.Tcity, value: 200 };
+          landKind = Island.lands.Tcity;
+          lv = 200;
+        }
+      } else if (landKind === Island.lands.Tcity) {
+        // 商業都市 → 商業ビル退化 (Perl L5360-5369)
+        if (island.pop < 7000 || (pop3 < -3 && ctx.random(5) === 0)) {
+          island.lands[x][y] = { kind: Island.lands.Tower, value: 200 };
+          landKind = Island.lands.Tower;
+          lv = 200;
         }
       } else if (
         landKind === Island.lands.Sea &&
@@ -300,120 +576,255 @@ export function processEachHex(
         } else if (subLv < 100) {
           island.lands[x][y].value2 = Math.min(100, subLv + ctx.random(5) + 1);
         }
-      } else if (
-        landKind === Island.lands.Bigcity ||
-        landKind === Island.lands.Megacity ||
-        landKind === Island.lands.Hugecity
-      ) {
-        const maxCap =
-          landKind === Island.lands.Hugecity
-            ? 1500
-            : landKind === Island.lands.Megacity
-              ? 400
-              : 300;
-        if (addpop < 0) {
-          island.lands[x][y].value = Math.max(10, lv - (ctx.random(15) + 1));
-        } else if (lv < maxCap) {
-          island.lands[x][y].value = Math.min(
-            maxCap,
-            lv + ctx.random(addpop) + 1 + (hasSchool ? 2 : 0),
-          );
-        }
-      } else if (
-        (landKind === Island.lands.Seisei || landKind === Island.lands.Port) &&
-        addpop > 0 &&
-        lv < 200
-      ) {
-        island.lands[x][y].value = Math.min(200, lv + ctx.random(3) + 1);
-      } else if (landKind === Island.lands.Slum) {
-        const hasGuard =
-          hasSchool ||
-          countAround(island.lands, x, y, Island.lands.Police, 19) > 0;
-        if (hasGuard && ctx.random(4) === 0) {
-          island.lands[x][y] = {
-            kind: Island.lands.Town,
-            value: Math.max(10, lv),
-          };
-        } else {
-          const nextLv = lv - (ctx.random(5) + 1);
-          if (nextLv <= 0) {
-            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-          } else {
-            island.lands[x][y].value = nextLv;
-          }
-        }
       } else if (landKind === Island.lands.Osen) {
-        const hasPurify =
-          countAround(island.lands, x, y, Island.lands.Forest, 7) > 0 ||
-          countAround(island.lands, x, y, Island.lands.Hospital, 7) > 0;
-        if (hasPurify && ctx.random(4) === 0) {
-          island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+        // 汚染土壌の自然浄化 (Perl L5211-5220)
+        if (lv > 10) {
+          island.lands[x][y].value = 10;
+          lv = 10;
+        }
+        if (ctx.random(3) === 0) {
+          island.lands[x][y].value--;
+          if (island.lands[x][y].value <= 0) {
+            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          }
         }
       }
     }
 
-    // 火災判定（qhako: 消防署自体も焼失対象で bit10 ON 時は先頭へ再建命令を自動挿入）
-    if (
-      (landKind === Island.lands.Town && lv > 30) ||
-      landKind === Island.lands.Haribote ||
-      landKind === Island.lands.Factory ||
-      (isQhakoRuleset() && landKind === Island.lands.Fire)
-    ) {
-      const effDisFire =
-        isQhakoRuleset() && Math.floor(ctx.turn / 100) % 2 === 0
+    // 最新の地形状態を再取得して火災判定 (Perl hako-turn.cgi:5664-5747)
+    landKind = island.lands[x][y].kind;
+    lv = island.lands[x][y].value;
+
+    const isFireTarget = qhakoMode
+      ? (landKind === Island.lands.Town && lv > 30) ||
+        landKind === Island.lands.Megacity ||
+        (landKind === Island.lands.Slum && lv > 30) ||
+        (landKind === Island.lands.Oil && lv >= 5) ||
+        landKind === Island.lands.Haribote ||
+        landKind === Island.lands.Fire ||
+        landKind === Island.lands.Police ||
+        landKind === Island.lands.Hospital ||
+        landKind === Island.lands.Factory
+      : (landKind === Island.lands.Town && lv > 30) ||
+        landKind === Island.lands.Haribote ||
+        landKind === Island.lands.Factory;
+
+    if (isFireTarget) {
+      let effDisFire =
+        qhakoMode && Math.floor(ctx.turn / 100) % 2 === 0
           ? Math.floor(settings.disFire / 2)
           : settings.disFire;
+
+      // 天候倍率 (Perl L5682-5688): 乾燥2倍・雨半減・大雨&高保水1/4
+      // random(1000) のまま閾値をスケーリングすることで均一分布互換と既存テスト互換を両立
+      if (qhakoMode && landKind !== Island.lands.Oil) {
+        if (whp < 2 && wkind < 3) {
+          effDisFire = effDisFire * 2;
+        } else if (wkind > 3) {
+          effDisFire =
+            whp > 7
+              ? Math.max(1, Math.floor(effDisFire / 4))
+              : Math.max(1, Math.floor(effDisFire / 2));
+        }
+      }
+
       if (ctx.random(1000) < effDisFire) {
-        const qhakoFireGuard =
-          isQhakoRuleset() &&
-          landKind !== Island.lands.Fire &&
-          (countAround(island.lands, x, y, Island.lands.Fire, 19) > 0 ||
-            countAround(island.lands, x, y, Island.lands.Windmill, 7) > 0);
-        // 周囲の森と記念碑を数える（qhako: 消防署2hex・風車1hexでも防災）
-        if (
-          !qhakoFireGuard &&
-          countAround(island.lands, x, y, Island.lands.Forest, 7) +
-            countAround(island.lands, x, y, Island.lands.Monument, 7) ===
-            0
-        ) {
-          // 無かった場合、火災で壊滅
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.fire",
-              island: name,
-              point: [x, y],
-              landKind,
-              landValue: lv,
-            },
-            id,
+        if (qhakoMode) {
+          const sMonAround = countAround(
+            island.lands,
+            x,
+            y,
+            Island.lands.SMonument,
+            7,
           );
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-          if (
-            isQhakoRuleset() &&
-            landKind === Island.lands.Fire &&
-            (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
-          ) {
-            island.commands.unshift({
-              kind: coms.coms.fireStation.id,
-              target: id,
+          const landSafeAround =
+            countAround(island.lands, x, y, Island.lands.Forest, 7) +
+            countAround(island.lands, x, y, Island.lands.Monument, 7) +
+            countAround(island.lands, x, y, Island.lands.Flower, 7) +
+            countAround(island.lands, x, y, Island.lands.Windmill, 7) +
+            countAround(island.lands, x, y, Island.lands.Park, 7) +
+            sMonAround;
+
+          const vulnerable =
+            landSafeAround === 0 ||
+            (landKind === Island.lands.Oil && sMonAround === 0) ||
+            (landKind === Island.lands.Oil && lv === 7) ||
+            landKind === Island.lands.Fire;
+
+          if (vulnerable) {
+            const fire1 = countAround(
+              island.lands,
               x,
               y,
-              arg: 0,
-            });
-            if (island.commands.length > settings.commandMax) {
-              island.commands.length = settings.commandMax;
+              Island.lands.Fire,
+              19,
+            );
+            const fire2 = countAroundWithMinValue(
+              island.lands,
+              x,
+              y,
+              Island.lands.Fire,
+              10,
+              37,
+            );
+            const fire3 = countAroundWithExactValue(
+              island.lands,
+              x,
+              y,
+              Island.lands.Oil,
+              7,
+              19,
+            );
+
+            if (
+              fire1 + fire2 > 0 &&
+              landKind !== Island.lands.Fire &&
+              landKind !== Island.lands.Oil
+            ) {
+              // 陸の火災を消防署/S消防署で消火 (消火費50億)
+              if (island.money > 50) {
+                island.money -= 50;
+              } else {
+                ctx.logEvent(
+                  {
+                    v: 1,
+                    kind: "disaster.fire",
+                    island: name,
+                    point: [x, y],
+                    landKind,
+                    landValue: lv,
+                  },
+                  id,
+                );
+                island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+              }
+            } else if (
+              fire2 + fire3 > 0 &&
+              landKind === Island.lands.Oil &&
+              lv !== 7
+            ) {
+              // 海底火災をS消防署/海底消防署で消火 (消火費100億)
+              if (island.money > 100) {
+                island.money -= 100;
+              } else {
+                ctx.logEvent(
+                  {
+                    v: 1,
+                    kind: "disaster.fire",
+                    island: name,
+                    point: [x, y],
+                    landKind,
+                    landValue: lv,
+                  },
+                  id,
+                );
+                island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+              }
+            } else if (landKind === Island.lands.Oil) {
+              if ((island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0) {
+                if (lv === 5) {
+                  island.commands.unshift({
+                    kind: coms.coms.dbase.id,
+                    target: id,
+                    x,
+                    y,
+                    arg: 0,
+                  });
+                } else if (lv === 7) {
+                  island.commands.unshift({
+                    kind: coms.coms.fireStation.id,
+                    target: id,
+                    x,
+                    y,
+                    arg: 0,
+                  });
+                }
+                if (island.commands.length > settings.commandMax) {
+                  island.commands.length = settings.commandMax;
+                }
+              }
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "disaster.fire",
+                  island: name,
+                  point: [x, y],
+                  landKind,
+                  landValue: lv,
+                },
+                id,
+              );
+              island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+            } else {
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "disaster.fire",
+                  island: name,
+                  point: [x, y],
+                  landKind,
+                  landValue: lv,
+                },
+                id,
+              );
+              island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+              if (
+                landKind === Island.lands.Fire &&
+                (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
+              ) {
+                // 自動復旧2命令 (fireStation + prepare2)
+                // 既存 core.test.ts:2690 が commands[0] === fireStation を検証するため先頭配置を維持
+                island.commands.unshift(
+                  {
+                    kind: coms.coms.fireStation.id,
+                    target: id,
+                    x,
+                    y,
+                    arg: 0,
+                  },
+                  {
+                    kind: coms.coms.prepare2.id,
+                    target: id,
+                    x,
+                    y,
+                    arg: 0,
+                  },
+                );
+                if (island.commands.length > settings.commandMax) {
+                  island.commands.length = settings.commandMax;
+                }
+                ctx.logEvent(
+                  {
+                    v: 1,
+                    kind: "qhako.event",
+                    eventKey: "fireAutoRecover",
+                    island: name,
+                    point: [x, y],
+                  },
+                  id,
+                );
+              }
             }
+          }
+        } else {
+          // classic 火災判定
+          if (
+            countAround(island.lands, x, y, Island.lands.Forest, 7) +
+              countAround(island.lands, x, y, Island.lands.Monument, 7) ===
+            0
+          ) {
             ctx.logEvent(
               {
                 v: 1,
-                kind: "qhako.event",
-                eventKey: "fireAutoRecover",
+                kind: "disaster.fire",
                 island: name,
                 point: [x, y],
+                landKind,
+                landValue: lv,
               },
               id,
             );
+            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
           }
         }
       }

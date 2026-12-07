@@ -11,6 +11,7 @@ import {
 } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import { estimateIsland } from "../hex";
+import * as Island from "../Island";
 import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
@@ -26,7 +27,11 @@ import {
   type TurnContext,
 } from "./context";
 import { processIslandDisastersAndPrizes } from "./disasters";
-import { applyQhakoIncome } from "./economy";
+import {
+  applyQhakoIncome,
+  capAndConvertResources,
+  getQhakoEconomyMeta,
+} from "./economy";
 import { processEachHex } from "./growth";
 import { mergeGiantFacilities } from "./merge";
 import { processPetMonsterBattles } from "./monsterBattle";
@@ -42,6 +47,7 @@ import { processUndergroundEconomy } from "./underground";
 
 export interface TurnOptions {
   random?: (i: number) => number;
+  now?: number;
 }
 
 function defaultRandom(i: number): number {
@@ -180,6 +186,29 @@ function isBattleFieldIsland(island: {
   return Boolean(island.isBattleField) || island.id > 90;
 }
 
+function computeSpacePopByIsland(hako: Hakojima): Map<number, number> {
+  const spacePopMap = new Map<number, number>();
+  const spaceMap = hako.spaceMap;
+  if (!spaceMap) return spacePopMap;
+  for (let x = 0; x < spaceMap.size; x++) {
+    for (let y = 0; y < spaceMap.size; y++) {
+      const cell = spaceMap.grid[x]?.[y];
+      if (
+        cell &&
+        cell.kind === Island.lands.SpaceCity &&
+        cell.nation &&
+        cell.nation > 0
+      ) {
+        spacePopMap.set(
+          cell.nation,
+          (spacePopMap.get(cell.nation) ?? 0) + cell.value,
+        );
+      }
+    }
+  }
+  return spacePopMap;
+}
+
 // 人口順にソート（人口が同じときは直前のターンの順番のまま）
 function sortIslandsByPop(hako: Hakojima): void {
   hako.islands = hako.islands
@@ -189,8 +218,12 @@ function sortIslandsByPop(hako: Hakojima): void {
 }
 
 export function turnMain(hako: Hakojima, options?: TurnOptions): void {
-  // 最終更新時間を更新
-  hako.islandLastTime += settings.unitTime * 1000;
+  // 最終更新時間を flexTime 対応の有効更新間隔で更新
+  const effectiveUnitSec = getEffectiveUnitTime(
+    options?.now ??
+      (hako.islandLastTime > 0 ? hako.islandLastTime : Date.now()),
+  );
+  hako.islandLastTime += effectiveUnitSec * 1000;
 
   // ターン番号
   hako.islandTurn++;
@@ -275,7 +308,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode) {
         processQhakoShips(ctx, island, rpx, rpy);
         processQhakoMonsters(ctx, hako, island, rpx, rpy);
-        mergeGiantFacilities(island);
+        const ecoMeta = getQhakoEconomyMeta(island);
+        mergeGiantFacilities(island, {
+          random: randomFn,
+          propaganda: islandMemo[island.id]?.propaganda === 1,
+          eventBonus: (ecoMeta?.fujiEventBonus ?? 0) > 0,
+        });
       }
     }
 
@@ -320,6 +358,26 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
+    // Perl (hako-turn.cgi:104-165) 準拠:
+    // 宇宙・海域・取引所・ペット怪獣を人口ソート・ターン杯判定の前に実行し、popspace を人口へ反映
+    if (qhakoMode) {
+      syncOceanMap(hako);
+      processOceanTurn(ctx, hako, randomFn);
+      processSpaceTurn(ctx, hako, randomFn);
+      processPetMonsterBattles(ctx, hako, randomFn);
+      processExchangeTurn(hako);
+
+      const spacePopMap = computeSpacePopByIsland(hako);
+      for (const island of hako.islands) {
+        if (islandMemo[island.id]?.dead === 1) continue;
+        capAndConvertResources(island);
+        const spacePop = spacePopMap.get(island.id) ?? 0;
+        if (spacePop > 0) {
+          island.pop += spacePop;
+        }
+      }
+    }
+
     // 人口順に安定ソートし、消滅した島を除外
     sortIslandsByPop(hako);
     hako.islands = hako.islands.filter(
@@ -330,13 +388,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     });
 
     if (qhakoMode) {
-      syncOceanMap(hako);
-      processOceanTurn(ctx, hako, randomFn);
-      processSpaceTurn(ctx, hako, randomFn);
-      processPetMonsterBattles(ctx, hako, randomFn);
       checkPossessVictory(ctx, hako);
       evaluateDepartmentPrizes(ctx, hako);
-      processExchangeTurn(hako);
       updateRankingsOnTurn(hako);
       recordCampShareHistory(hako);
     }
@@ -382,7 +435,7 @@ export function checkAndAdvanceTurn(
     const repeats = Math.max(1, settings.repeatTurn || 1);
     for (let r = 0; r < repeats; r++) {
       if (isGameEnded(hako)) break;
-      turnMain(hako, options);
+      turnMain(hako, { ...options, now });
     }
     return true;
   }
