@@ -327,7 +327,7 @@ export function executeQhakoCommand(
   }
 
   if (kind === Commands.warp.id) {
-    if (!isBuildableGround(landKind) || !inBounds(tx, ty)) {
+    if (!isBuildableGround(landKind)) {
       ctx.logData.logLandFail({
         id,
         name,
@@ -339,9 +339,25 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Warp, value: 0 };
-    if (isBuildableGround(island.lands[tx][ty].kind)) {
-      island.lands[tx][ty] = { kind: Island.lands.WarpR, value: 0 };
+    if (arg === 0) {
+      // Perl原本準拠: arg=0 は転送先島IDを value に持つ転移装置
+      const destIslandId = target > 0 ? target : id;
+      if (!ctx.getIsland(destIslandId)) {
+        return 0;
+      }
+      island.lands[x][y] = { kind: Island.lands.Warp, value: destIslandId };
+      // 自島かつ有効な第2座標が別マスに指定されていれば転移先装置も配置（互換補助）
+      if (
+        destIslandId === id &&
+        inBounds(tx, ty) &&
+        (tx !== x || ty !== y) &&
+        isBuildableGround(island.lands[tx][ty].kind)
+      ) {
+        island.lands[tx][ty] = { kind: Island.lands.WarpR, value: 1 };
+      }
+    } else {
+      // Perl原本準拠: arg!=0 は転移先装置（value=方角）
+      island.lands[x][y] = { kind: Island.lands.WarpR, value: arg };
     }
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });

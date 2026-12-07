@@ -136,7 +136,7 @@ export function processEachHex(
           id,
         );
       }
-    } else if (landKind === Island.lands.Monster) {
+    } else if (landKind === Island.lands.Monster && !isQhakoRuleset()) {
       // 怪獣
       if (monsterMove[x][y] === 2) {
         // すでに動いた後

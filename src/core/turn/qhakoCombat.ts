@@ -1,9 +1,11 @@
 import coms from "../coms";
-import { isAntiNukeDisabled } from "../gameMode";
+import { getWeaponCostMultiplier, isAntiNukeDisabled } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   addBaseExp,
+  bigMonsterSpec,
   countAround,
+  encodeBigMonsterValue,
   encodeMonsterValue,
   expToLevel,
   HEX_RANGE_2,
@@ -76,6 +78,7 @@ function applyMissileImpact(
   tx: number,
   ty: number,
   stealth: boolean,
+  basePos?: { bx: number; by: number },
 ): "hit" | "intercepted" | "miss" {
   const Commands = coms.coms;
   const tLands = defender.lands;
@@ -97,7 +100,10 @@ function applyMissileImpact(
     kind !== Commands.missileNCM.id;
   if (allowIntercept) {
     let intercepted = false;
-    if (hasAegisNearby(tLands, tx, ty)) {
+    if (
+      hasAegisNearby(tLands, tx, ty) ||
+      ((defender.satellites[2] ?? 0) > 0 && ctx.random(3) === 0)
+    ) {
       intercepted = true;
     } else {
       for (let i = 0; i < HEX_RANGE_2; i++) {
@@ -129,6 +135,11 @@ function applyMissileImpact(
   }
 
   const cell = tLands[tx][ty];
+
+  // 超巨大都市はミサイル無効
+  if (cell.kind === Island.lands.Hugecity) {
+    return "intercepted";
+  }
 
   // トランプめくり
   if (cell.kind === Island.lands.Trump) {
@@ -177,7 +188,10 @@ function applyMissileImpact(
     for (let i = 0; i < HEX_RANGE_2; i++) {
       const { sx, sy } = stepHex(tx, ty, i);
       if (!inBounds(sx, sy)) continue;
-      if (!isSeaKind(tLands[sx][sy].kind)) {
+      if (
+        !isSeaKind(tLands[sx][sy].kind) &&
+        tLands[sx][sy].kind !== Island.lands.Hugecity
+      ) {
         tLands[sx][sy] = {
           kind: i < 7 ? Island.lands.Osen : Island.lands.Waste,
           value: 0,
@@ -193,19 +207,37 @@ function applyMissileImpact(
   }
 
   // 破壊PP弾・SPP・その他弾頭
-  if (cell.kind === Island.lands.Monster || cell.kind === Island.lands.KInora) {
+  if (cell.kind === Island.lands.KInora) {
+    const bSpec = bigMonsterSpec(cell.value);
+    const dmg = kind === Commands.missileSPP.id ? 3 : 1;
+    const nextHp = bSpec.hp - dmg;
+    if (nextHp <= 0) {
+      clearKInoraMultiHex(defender);
+      const parsed = addMonsterPrize(parsePrize(attacker.prize), 36);
+      parsed.flags |= 1 << 11; // bit 11: 究想いのら賞
+      attacker.prize = formatPrize(parsed);
+      if (!stealth) {
+        defender.money = Math.min(settings.maxMoney, defender.money + 10000);
+      }
+    } else {
+      tLands[tx][ty].value = encodeBigMonsterValue(
+        bSpec.limit,
+        nextHp,
+        bSpec.landKind,
+        bSpec.pos,
+      );
+    }
+    return "hit";
+  }
+
+  if (cell.kind === Island.lands.Monster) {
     const spec = monsterSpec(cell.value);
+    const special = settings.monsterSpecial[spec.kind] ?? 0;
     const dmg = kind === Commands.missileSPP.id ? 3 : 1;
     const nextHp = spec.hp - dmg;
     if (nextHp <= 0) {
-      const isKinora = cell.kind === Island.lands.KInora;
       tLands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
-      let parsed = addMonsterPrize(parsePrize(attacker.prize), spec.kind);
-      if (isKinora) {
-        parsed = addMonsterPrize(parsed, 36);
-        parsed.flags |= 1 << 11; // bit 11: 究想いのら賞
-        clearKInoraMultiHex(defender);
-      }
+      const parsed = addMonsterPrize(parsePrize(attacker.prize), spec.kind);
       attacker.prize = formatPrize(parsed);
       if (!stealth) {
         defender.money = Math.min(
@@ -213,8 +245,30 @@ function applyMissileImpact(
           defender.money + (settings.monsterValue[spec.kind] ?? 500),
         );
       }
+      // ジバクレイ(15) / タイムボカン(17) 討伐時の周囲6マス道連れ自爆
+      if (spec.kind === 15 || spec.kind === 17) {
+        for (let d = 1; d <= 6; d++) {
+          const adj = stepHex(tx, ty, d);
+          if (!inBounds(adj.sx, adj.sy)) continue;
+          const adjCell = tLands[adj.sx][adj.sy];
+          if (
+            !isSeaKind(adjCell.kind) &&
+            adjCell.kind !== Island.lands.Mountain &&
+            adjCell.kind !== Island.lands.Hugecity
+          ) {
+            tLands[adj.sx][adj.sy] = { kind: Island.lands.Waste, value: 0 };
+          }
+        }
+      }
     } else {
       tLands[tx][ty].value = encodeMonsterValue(spec.kind, nextHp);
+      // 反撃能力 (special === 8): 50%で発射基地を反撃破壊
+      if (special === 8 && basePos && ctx.random(2) === 0) {
+        attacker.lands[basePos.bx][basePos.by] = {
+          kind: Island.lands.Waste,
+          value: 0,
+        };
+      }
     }
     return "hit";
   }
@@ -233,6 +287,15 @@ function applyMissileImpact(
   }
 
   if (!isSeaKind(cell.kind)) {
+    // 病院が周囲2hexにあれば町の被害を軽減（全壊させず人口半減）
+    if (
+      cell.kind === Island.lands.Town &&
+      cell.value > 10 &&
+      countAround(tLands, tx, ty, Island.lands.Hospital, 19) > 0
+    ) {
+      tLands[tx][ty].value = Math.max(1, Math.floor(cell.value / 2));
+      return "hit";
+    }
     tLands[tx][ty] = {
       kind: Island.lands.Waste,
       value: 0,
@@ -431,14 +494,51 @@ export function executeQhakoCombatCommand(
     }
     if (kind === Commands.sendSMonster.id) {
       ctx.islandMemo[tIsland.id].monstersend += 2;
-    } else if (inBounds(x, y)) {
-      const cell = tIsland.lands[x][y];
-      if (cell.kind !== Island.lands.Monster) {
-        tIsland.lands[x][y] = {
-          kind: Island.lands.Monster,
-          value: encodeMonsterValue(1, 5),
-        };
+    } else {
+      // 怪獣操作 / ST怪獣操作: 対象島の既存怪獣を指定座標(tx,ty)または方角(arg)へ操縦
+      let srcX = x;
+      let srcY = y;
+      if (
+        !inBounds(srcX, srcY) ||
+        tIsland.lands[srcX][srcY].kind !== Island.lands.Monster
+      ) {
+        const found = findMonsterOnIsland(tIsland.lands);
+        if (
+          !found ||
+          tIsland.lands[found.mx][found.my].kind !== Island.lands.Monster
+        ) {
+          return 0;
+        }
+        srcX = found.mx;
+        srcY = found.my;
       }
+      const mCell = tIsland.lands[srcX][srcY];
+      let destX = command.tx ?? -1;
+      let destY = command.ty ?? -1;
+      if (!inBounds(destX, destY) || (destX === srcX && destY === srcY)) {
+        const dir = arg >= 1 && arg <= 6 ? arg : ctx.random(6) + 1;
+        const nextPt = stepHex(srcX, srcY, dir);
+        destX = nextPt.sx;
+        destY = nextPt.sy;
+      }
+      if (!inBounds(destX, destY)) {
+        return 0;
+      }
+      const destCell = tIsland.lands[destX][destY];
+      if (
+        isSeaKind(destCell.kind) ||
+        destCell.kind === Island.lands.Mountain ||
+        destCell.kind === Island.lands.Hugecity ||
+        destCell.kind === Island.lands.Monster ||
+        destCell.kind === Island.lands.KInora
+      ) {
+        return 0;
+      }
+      tIsland.lands[destX][destY] = {
+        kind: Island.lands.Monster,
+        value: mCell.value,
+      };
+      tIsland.lands[srcX][srcY] = { kind: Island.lands.Waste, value: 0 };
     }
     ctx.logEvent(
       {
@@ -547,6 +647,11 @@ export function executeQhakoCombatCommand(
         }
       }
 
+      // 兵器保有時は1発あたり兵器を消費（戦争モード時は倍率適用）
+      const weaponUse = Math.max(1, Math.round(getWeaponCostMultiplier()));
+      if (island.weapon >= weaponUse) {
+        island.weapon -= weaponUse;
+      }
       for (const pt of targets) {
         const res = applyMissileImpact(
           ctx,
@@ -556,6 +661,7 @@ export function executeQhakoCombatCommand(
           pt.sx,
           pt.sy,
           stealth,
+          { bx, by },
         );
         if (res === "hit") {
           hits++;
@@ -568,6 +674,37 @@ export function executeQhakoCombatCommand(
       }
     }
     count++;
+  }
+
+  // 地下ミサイル基地(kind=7)からの追加発射（各1発）
+  if (remaining > 0 && island.underground.length > 0) {
+    for (const slot of island.underground) {
+      for (let ux = 0; ux < slot.grid.length && remaining > 0; ux++) {
+        for (
+          let uy = 0;
+          uy < (slot.grid[ux]?.length ?? 0) && remaining > 0;
+          uy++
+        ) {
+          if (slot.grid[ux][uy].kind === 7 && island.money >= cost) {
+            remaining--;
+            fired++;
+            island.money -= cost;
+            const res = applyMissileImpact(
+              ctx,
+              island,
+              tIsland,
+              kind,
+              x,
+              y,
+              stealth,
+            );
+            if (res === "hit") hits++;
+            else if (res === "intercepted") intercepted++;
+            else misses++;
+          }
+        }
+      }
+    }
   }
 
   if (fired === 0) {

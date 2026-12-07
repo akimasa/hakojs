@@ -1,6 +1,7 @@
 import type Hakojima from "../Hakojima";
 import { countAround, HEX_RANGE_4, inBounds, stepHex } from "../hex";
 import * as Island from "../Island";
+import { parsePrize } from "../prize";
 import settings from "../settings";
 import {
   evaluateIslandOpinions,
@@ -288,21 +289,84 @@ export function evaluateDepartmentPrizes(
     return;
   }
 
+  const countIslandCells = (
+    isl: Island.Island,
+    pred: (cell: Island.Land) => boolean,
+  ): number => {
+    let total = 0;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = isl.lands[x]?.[y];
+        if (cell && pred(cell)) total++;
+      }
+    }
+    return total;
+  };
+
+  // Perl 原本 @HprizeV (1..14) 準拠:
+  // 農業王・工業王・商業王・水産王・森林王・ミサイル王・ハリボテ王・怪獣王・石油王・災害王・船舶王・記念碑王・宇宙王・園芸王
   const metrics: Array<(isl: Island.Island) => number> = [
-    (i) => i.pop, // 0: 人口
-    (i) => i.area, // 1: 面積
-    (i) => i.money, // 2: 資金
-    (i) => i.food, // 3: 食料
-    (i) => i.ore, // 4: 鉱石
-    (i) => i.oil, // 5: 石油
-    (i) => i.weapon, // 6: 兵器
-    (i) => i.farm + i.sfarm, // 7: 農業
-    (i) => i.factory, // 8: 工業
-    (i) => i.tower, // 9: 商業
-    (i) => i.forest, // 10: 森林
-    (i) => i.mountain + i.seisei, // 11: 資源採掘
-    (i) => i.disasterCount, // 12: 災害
-    (i) => i.pop + i.area * 10 + i.money, // 13: 総合
+    (i) => i.farm + i.sfarm, // 0: 農業王 (Vprize1)
+    (i) => i.factory, // 1: 工業王 (Vprize2)
+    (i) => i.tower, // 2: 商業王 (Vprize3)
+    (i) =>
+      i.sfarm +
+      countIslandCells(
+        i,
+        (c) =>
+          (c.kind === Island.lands.Sea && c.value >= 2) ||
+          c.kind === Island.lands.FishSShip ||
+          c.kind === Island.lands.FishMShip ||
+          c.kind === Island.lands.FishLShip,
+      ) *
+        10, // 3: 水産王 (Vprize4)
+    (i) => i.forest, // 4: 森林王 (Vprize5)
+    (i) =>
+      countIslandCells(
+        i,
+        (c) => c.kind === Island.lands.Base || c.kind === Island.lands.Sbase,
+      ) +
+      i.underground.reduce(
+        (acc, slot) =>
+          acc + slot.grid.flat().filter((cell) => cell.kind === 7).length,
+        0,
+      ), // 5: ミサイル王 (Vprize6)
+    (i) => countIslandCells(i, (c) => c.kind === Island.lands.Haribote), // 6: ハリボテ王 (Vprize7)
+    (i) => {
+      let mask = parsePrize(i.prize).monstersMask;
+      let count = 0;
+      while (mask > 0n) {
+        count += Number(mask & 1n);
+        mask >>= 1n;
+      }
+      return count;
+    }, // 7: 怪獣王 (Vprize8)
+    (i) =>
+      i.oil +
+      i.seisei +
+      countIslandCells(i, (c) => c.kind === Island.lands.Oil) * 10, // 8: 石油王 (Vprize9)
+    (i) => i.disasterCount, // 9: 災害王 (Vprize10)
+    (i) => countIslandCells(i, (c) => c.kind >= 101 && c.kind <= 116), // 10: 船舶王 (Vprize11)
+    (i) =>
+      countIslandCells(
+        i,
+        (c) =>
+          c.kind === Island.lands.Monument || c.kind === Island.lands.SMonument,
+      ), // 11: 記念碑王 (Vprize12)
+    (i) => {
+      let count = 0;
+      for (let sx = 0; sx < hako.spaceMap.size; sx++) {
+        for (let sy = 0; sy < hako.spaceMap.size; sy++) {
+          if (hako.spaceMap.grid[sx][sy].nation === i.id) count++;
+        }
+      }
+      return count;
+    }, // 12: 宇宙王 (Vprize13)
+    (i) =>
+      countIslandCells(
+        i,
+        (c) => c.kind === Island.lands.Flower || c.kind === Island.lands.Park,
+      ), // 13: 園芸王 (Vprize14)
   ];
 
   metrics.forEach((metricFn, prizeIdx) => {
@@ -331,7 +395,7 @@ export function evaluateDepartmentPrizes(
       );
 
       // 災害部門1位には「災害の碑」(Monument value=8) を贈呈
-      if (prizeIdx === 12) {
+      if (prizeIdx === 9) {
         for (let x = 0; x < settings.islandSize; x++) {
           let placed = false;
           for (let y = 0; y < settings.islandSize; y++) {
