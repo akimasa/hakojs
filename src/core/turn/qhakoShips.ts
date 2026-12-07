@@ -1,5 +1,6 @@
 import coms from "../coms";
 import {
+  countAround,
   encodeMonsterValue,
   encodeShipValue,
   inBounds,
@@ -119,7 +120,8 @@ export function executeShipCommand(
   const cell = island.lands[x][y];
 
   if (kind === Commands.shipBuild.id) {
-    if (cell.kind !== Island.lands.Sea && cell.kind !== Island.lands.Oil) {
+    // Perl hako-turn.cgi $HcomShipbuild: 周囲2ヘクスに港(Port)が必要
+    if (countAround(island.lands, x, y, Island.lands.Port, 19) === 0) {
       ctx.logData.logLandFail({
         id: island.id,
         name: island.name,
@@ -131,10 +133,56 @@ export function executeShipCommand(
       });
       return 0;
     }
-    const rawMeta = SHIP_SPECS[arg % SHIP_SPECS.length];
-    const meta = rawMeta.playerBuildable
-      ? rawMeta
-      : BUILDABLE_SHIPS[arg % BUILDABLE_SHIPS.length];
+
+    let targetKind: Island.lands | null = null;
+    let underKind = cell.kind;
+    let underValue = cell.value;
+
+    if (
+      (cell.kind === Island.lands.Sea && cell.value > 0) ||
+      cell.kind === Island.lands.Oil
+    ) {
+      // 浅瀬または油田 -> 小型漁船
+      targetKind = Island.lands.FishSShip;
+    } else if (
+      cell.kind === Island.lands.FishSShip ||
+      cell.kind === Island.lands.FishMShip
+    ) {
+      // 自島の小型・中型漁船からの段階アップグレード
+      const curSpec = shipSpec(cell.value);
+      if (curSpec.ownerId !== island.id) return 0;
+      underKind = cell.kind2 ?? Island.lands.Sea;
+      underValue = cell.value2 ?? 1;
+      if (cell.kind === Island.lands.FishSShip) {
+        targetKind =
+          arg === 1
+            ? Island.lands.ProbeShip
+            : arg === 2
+              ? Island.lands.MonsShip
+              : Island.lands.FishMShip;
+      } else {
+        targetKind =
+          arg === 1
+            ? Island.lands.Titanic
+            : arg === 2
+              ? Island.lands.AegisShip
+              : Island.lands.FishLShip;
+      }
+    } else {
+      ctx.logData.logLandFail({
+        id: island.id,
+        name: island.name,
+        comId: kind,
+        landKind: cell.kind,
+        landValue: cell.value,
+        point: [x, y],
+        turn: ctx.turn,
+      });
+      return 0;
+    }
+
+    const meta =
+      SHIP_SPECS.find((s) => s.kind === targetKind) ?? BUILDABLE_SHIPS[0];
     // 軍艦系は鉱石・石油・兵器を消費（不足時は造船中止）
     const needOre = meta.oreCost ?? 0;
     const needOil = meta.oilCost ?? 0;
@@ -158,11 +206,12 @@ export function executeShipCommand(
     island.ore -= needOre;
     island.oil -= needOil;
     island.weapon -= needWeapon;
+    // 初期指令は防御 (2) (Perl: 21000 + $id)
     island.lands[x][y] = {
       kind: meta.kind,
-      value: encodeShipValue(1, meta.hp, island.id),
-      kind2: cell.kind,
-      value2: cell.value,
+      value: encodeShipValue(2, meta.hp, island.id),
+      kind2: underKind,
+      value2: underValue,
     };
     island.money -= cost;
     ctx.logEvent(

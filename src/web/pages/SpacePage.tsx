@@ -9,6 +9,7 @@ interface SpaceData {
     grid: Array<Array<{ kind: number; value: number; nation?: number }>>;
     bbs: string[];
   };
+  solarFlareTurn?: number;
   topIds: number[];
   islands: Array<{
     id: number;
@@ -66,6 +67,20 @@ export function SpacePage() {
       <h1>
         {locale.ui.layout.spaceMap} (Turn {data.turn})
       </h1>
+      {typeof data.solarFlareTurn === "number" && data.solarFlareTurn > 0 && (
+        <div className="mb-2 text-xs">
+          <strong>
+            {locale.code === "ja" ? "太陽風予報" : "Solar Wind Forecast"}:
+          </strong>{" "}
+          {data.solarFlareTurn <= data.turn
+            ? locale.code === "ja"
+              ? "太陽風発生中（宇宙施設・衛星に注意）"
+              : "Solar Wind Active"
+            : locale.code === "ja"
+              ? `あと ${data.solarFlareTurn - data.turn} ターン (Turn ${data.solarFlareTurn})`
+              : `In ${data.solarFlareTurn - data.turn} turns (Turn ${data.solarFlareTurn})`}
+        </div>
+      )}
       <SubmapGrid
         variant="space"
         size={size}

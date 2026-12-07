@@ -374,6 +374,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         return c.json(
           {
             spaceMap: hako.spaceMap,
+            solarFlareTurn: hako.spaceMap.solarWindTurn,
             topIds,
             islands: hako.islands.map((i) => ({
               id: i.id,

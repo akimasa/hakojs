@@ -1517,13 +1517,22 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     isl.money = 50000;
     isl.lands[0][0] = { kind: LandKind.Oil, value: 0 };
     isl.lands[0][1] = { kind: LandKind.Sea, value: 0 };
+    isl.lands[1][0] = { kind: LandKind.Port, value: 40 }; // 港が周囲2hexに必要
     isl.commands[0] = {
       kind: coms.coms.shipBuild.id,
       target: id,
       x: 0,
       y: 0,
-      arg: 5, // ProbeShip (104)
+      arg: 0, // 1段階目: 小型漁船
     };
+    isl.commands[1] = {
+      kind: coms.coms.shipBuild.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 1, // 2段階目: 海底探査船 (ProbeShip)
+    };
+    turnMain(hako, { random: () => 999 });
     turnMain(hako, { random: () => 999 });
     // 建造された艦船が裏地形(Oil)を保持または移動後にOilを復元
     const builtOrMoved =
