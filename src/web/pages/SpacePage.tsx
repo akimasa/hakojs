@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient } from "../lib/api";
 
@@ -58,43 +59,20 @@ export function SpacePage() {
 
   const size = data.spaceMap.size;
   const topSet = new Set(data.topIds);
+  const islandNameMap = new Map(data.islands.map((i) => [i.id, i.name]));
 
   return (
     <div className="p-2">
       <h1>
         {locale.ui.layout.spaceMap} (Turn {data.turn})
       </h1>
-      <div className="inline-block border border-[#444488] bg-[#0c0c24] p-2">
-        {Array.from({ length: size }, (_, y) => (
-          <div key={`space-row-${y}`} className="flex">
-            {Array.from({ length: size }, (_, x) => {
-              const cell = data.spaceMap.grid[x]?.[y] ?? {
-                kind: 0,
-                value: 0,
-              };
-              const isOccupied = cell.kind !== 0;
-              const isTopOwner = cell.nation ? topSet.has(cell.nation) : false;
-              return (
-                <div
-                  key={`space-${x}-${y}`}
-                  title={`(${x},${y}) ${locale.lands.symbol(cell.kind, cell.value)}`}
-                  className={`w-7 h-7 text-[11px] flex items-center justify-center border ${
-                    isTopOwner
-                      ? "border-[#ffcc44] bg-[#222266] text-[#ffee88]"
-                      : isOccupied
-                        ? "border-[#445588] bg-[#1a2244] text-[#cceeff]"
-                        : "border-[#1a1a3a] bg-[#08081a] text-[#445577]"
-                  }`}
-                >
-                  {isOccupied
-                    ? locale.lands.symbol(cell.kind, cell.value)
-                    : "·"}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+      <SubmapGrid
+        variant="space"
+        size={size}
+        grid={data.spaceMap.grid}
+        islandNameMap={islandNameMap}
+        topOwnerIds={topSet}
+      />
 
       {data.islands.length > 0 && (
         <div className="my-3">

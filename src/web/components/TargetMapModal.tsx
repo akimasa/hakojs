@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { lands as Lands } from "../../core/lands";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -12,6 +11,7 @@ import {
 import { CommandPopupMenu, type PopupMenuMode } from "./CommandPopupMenu";
 import { IslandHeader } from "./IslandHeader";
 import { IslandMap, type MapPointAnchor } from "./IslandMap";
+import { SubmapGrid } from "./SubmapGrid";
 
 type TargetTab = "island" | "underground" | "space" | "ocean";
 
@@ -321,99 +321,43 @@ export function TargetMapModal({
 
         {tab === "space" && spaceData && (
           <div className="flex justify-center">
-            <div className="inline-block border border-[#444488] bg-[#0c0c24] p-2">
-              {Array.from({ length: spaceData.spaceMap.size }, (_, y) => (
-                <div key={`tm-sp-r-${y}`} className="flex">
-                  {Array.from({ length: spaceData.spaceMap.size }, (_, x) => {
-                    const cell = spaceData.spaceMap.grid[x]?.[y] ?? {
-                      kind: 0,
-                      value: 0,
-                    };
-                    const occupied = cell.kind !== 0;
-                    return (
-                      <button
-                        key={`tm-sp-${x}-${y}`}
-                        type="button"
-                        title={`(${x},${y}) ${locale.lands.symbol(cell.kind, cell.value)}`}
-                        onClick={(e) => {
-                          onPickPoint(x, y);
-                          setPickedPoint({
-                            x,
-                            y,
-                            mode: "space",
-                            anchor: {
-                              clientX: e.clientX,
-                              clientY: e.clientY,
-                            },
-                          });
-                        }}
-                        className={`w-7 h-7 text-[11px] border cursor-pointer ${
-                          occupied
-                            ? "border-[#445588] bg-[#1a2244] text-[#cceeff]"
-                            : "border-[#1a1a3a] bg-[#08081a] text-[#445577]"
-                        }`}
-                      >
-                        {occupied
-                          ? locale.lands.symbol(cell.kind, cell.value)
-                          : "·"}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+            <SubmapGrid
+              variant="space"
+              size={spaceData.spaceMap.size}
+              grid={spaceData.spaceMap.grid}
+              topOwnerIds={new Set(spaceData.topIds)}
+              showBottomNavi={true}
+              onSelectCell={(x, y, _, anchor) => {
+                onPickPoint(x, y);
+                setPickedPoint({
+                  x,
+                  y,
+                  mode: "space",
+                  anchor,
+                });
+              }}
+            />
           </div>
         )}
 
         {tab === "ocean" && oceanData && (
           <div className="flex justify-center">
-            <div className="inline-block border border-[#4488aa] bg-[#226699] p-2">
-              {Array.from({ length: oceanData.oceanMap.size }, (_, y) => (
-                <div key={`tm-oc-r-${y}`} className="flex">
-                  {Array.from({ length: oceanData.oceanMap.size }, (_, x) => {
-                    const cell = oceanData.oceanMap.grid[x]?.[y] ?? {
-                      kind: 0,
-                      value: 0,
-                    };
-                    const isPlayer = cell.kind === Lands.OceanPlayer;
-                    const isMonster = cell.kind === Lands.OceanMonster;
-                    const label = isPlayer
-                      ? (oceanNameMap.get(cell.value) ?? `#${cell.value}`)
-                      : isMonster
-                        ? `K(${cell.value})`
-                        : "~";
-                    return (
-                      <button
-                        key={`tm-oc-${x}-${y}`}
-                        type="button"
-                        title={`(${x},${y}) ${label}`}
-                        onClick={(e) => {
-                          onPickPoint(x, y);
-                          setPickedPoint({
-                            x,
-                            y,
-                            mode: "ocean",
-                            anchor: {
-                              clientX: e.clientX,
-                              clientY: e.clientY,
-                            },
-                          });
-                        }}
-                        className={`w-8 h-8 text-xs border border-[#3377aa] cursor-pointer ${
-                          isPlayer
-                            ? "bg-[#55bb55] text-white font-bold"
-                            : isMonster
-                              ? "bg-[#cc3333] text-white font-bold"
-                              : "bg-[#3388bb] text-[#cceeff]"
-                        }`}
-                      >
-                        {isPlayer ? label.slice(0, 2) : label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+            <SubmapGrid
+              variant="ocean"
+              size={oceanData.oceanMap.size}
+              grid={oceanData.oceanMap.grid}
+              islandNameMap={oceanNameMap}
+              showBottomNavi={true}
+              onSelectCell={(x, y, _, anchor) => {
+                onPickPoint(x, y);
+                setPickedPoint({
+                  x,
+                  y,
+                  mode: "ocean",
+                  anchor,
+                });
+              }}
+            />
           </div>
         )}
 

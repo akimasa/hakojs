@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { lands as Lands } from "../../core/lands";
+import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient } from "../lib/api";
 
@@ -61,43 +62,18 @@ export function OceanPage() {
       <h1>
         {locale.ui.layout.oceanMap} (Turn {data.turn})
       </h1>
-      <div className="inline-block border border-[#4488aa] bg-[#226699] p-2">
-        {Array.from({ length: size }, (_, y) => (
-          <div key={`ocean-row-${y}`} className="flex">
-            {Array.from({ length: size }, (_, x) => {
-              const cell = data.oceanMap.grid[x]?.[y] ?? { kind: 0, value: 0 };
-              const isPlayer = cell.kind === Lands.OceanPlayer;
-              const isMonster = cell.kind === Lands.OceanMonster;
-              const label = isPlayer
-                ? (nameMap.get(cell.value) ?? `#${cell.value}`)
-                : isMonster
-                  ? `K(${cell.value})`
-                  : "~";
-              return (
-                <button
-                  key={`ocean-${x}-${y}`}
-                  type="button"
-                  title={`(${x},${y}) ${label}`}
-                  onClick={() => {
-                    if (isPlayer) {
-                      navigate(`/island/${cell.value}`);
-                    }
-                  }}
-                  className={`w-8 h-8 text-xs border border-[#3377aa] ${
-                    isPlayer
-                      ? "bg-[#55bb55] text-white font-bold cursor-pointer"
-                      : isMonster
-                        ? "bg-[#cc3333] text-white font-bold"
-                        : "bg-[#3388bb] text-[#cceeff]"
-                  }`}
-                >
-                  {isPlayer ? label.slice(0, 2) : label}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+      <SubmapGrid
+        variant="ocean"
+        size={size}
+        grid={data.oceanMap.grid}
+        islandNameMap={nameMap}
+        isCellClickable={(cell) => cell.kind === Lands.OceanPlayer}
+        onSelectCell={(_, __, cell) => {
+          if (cell.kind === Lands.OceanPlayer) {
+            navigate(`/island/${cell.value}`);
+          }
+        }}
+      />
 
       <hr className="my-3" />
       <form onSubmit={handlePostBbs} className="space-x-2 mb-2">
