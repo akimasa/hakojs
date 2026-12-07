@@ -14,6 +14,8 @@ export interface IslandMemo {
   afMissile: number;
   prepareCount: number;
   weatherAbortRemaining: number;
+  afEmigra: number;
+  foilHexes: Set<string>;
 }
 
 export interface TurnContext {
@@ -54,6 +56,8 @@ export function createIslandMemo(): IslandMemo {
     afMissile: 0,
     prepareCount: 0,
     weatherAbortRemaining: 10,
+    afEmigra: 0,
+    foilHexes: new Set<string>(),
   };
 }
 

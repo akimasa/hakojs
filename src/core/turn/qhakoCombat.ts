@@ -100,8 +100,11 @@ function applyMissileImpact(
   }
 
   // 防衛施設／海底防施／イージス艦迎撃（アルミ箔有効中は無効）
+  const foilLocal =
+    ctx.islandMemo[defender.id]?.foilHexes?.has(`${tx},${ty}`) ?? false;
   const allowIntercept =
     defender.foilTurns <= 0 &&
+    !foilLocal &&
     kind !== Commands.missileSPP.id &&
     kind !== Commands.missileNCM.id;
   if (allowIntercept) {
@@ -379,7 +382,34 @@ export function executeQhakoCombatCommand(
   const name = island.name;
   const turn = ctx.turn;
 
+  // ダミー命令 (68): 偽公開ログ＋機密ログ出力、コスト消費・ターン非消費 (Perl $HcomDummy)
   if (kind === Commands.dummyOrder.id) {
+    const fakeComId =
+      arg === 1
+        ? Commands.mountain.id
+        : arg === 2
+          ? Commands.reclaim.id
+          : Commands.farm.id;
+    island.money = Math.max(0, island.money - cost);
+    ctx.logData.logLandSuc({
+      id,
+      name,
+      comId: fakeComId,
+      point: [x, y],
+      turn,
+    });
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "dummyOrder",
+        island: name,
+        point: [x, y],
+      },
+      id,
+      undefined,
+      "secret",
+    );
     return 0;
   }
 
@@ -388,7 +418,27 @@ export function executeQhakoCombatCommand(
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
     if (!isDelayed) {
+      if (
+        tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+        tIsland.evil === 0
+      ) {
+        return 0;
+      }
+      island.evil += 30;
       island.money -= cost;
+      if (ctx.random(5) === 0) {
+        return 1;
+      }
+      if (countAround(tIsland.lands, x, y, Island.lands.Police, 37) > 0) {
+        return 1;
+      }
+      if (
+        inBounds(x, y) &&
+        isSeaKind(tIsland.lands[x][y].kind) &&
+        countAround(tIsland.lands, x, y, Island.lands.AegisShip, 37) > 0
+      ) {
+        return 1;
+      }
       const delayTurns = arg === 0 ? 3 : 1;
       ctx.enqueueDelayedCommand({
         executeTurn: turn + delayTurns,
@@ -406,7 +456,16 @@ export function executeQhakoCombatCommand(
       return 1;
     }
     if (arg === 1) {
-      tIsland.foilTurns = Math.max(tIsland.foilTurns, 3);
+      const tMemo = ctx.islandMemo[tIsland.id];
+      if (tMemo) {
+        for (let i = 0; i < HEX_RANGE_2; i++) {
+          const pt = stepHex(x, y, i);
+          if (inBounds(pt.sx, pt.sy)) {
+            tMemo.foilHexes.add(`${pt.sx},${pt.sy}`);
+          }
+        }
+      }
+      tIsland.foilTurns = Math.max(tIsland.foilTurns, 2);
     } else if (arg === 2) {
       for (let i = 0; i < 3; i++) {
         const px = rpx[i];
@@ -441,6 +500,13 @@ export function executeQhakoCombatCommand(
   if (kind === Commands.recon.id) {
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
+    if (
+      tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+      tIsland.evil === 0
+    ) {
+      return 0;
+    }
+    island.evil += 30;
     island.money -= cost;
     let baseCount = 0;
     let trapCount = 0;
