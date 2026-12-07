@@ -209,7 +209,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       estimateIsland(island);
       if (qhakoMode) {
         advanceWeather(island, randomFn);
-        applyQhakoIncome(island);
+        applyQhakoIncome(island, randomFn);
         processUndergroundEconomy(ctx, island);
       } else {
         applyIncome(island);

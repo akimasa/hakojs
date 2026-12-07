@@ -1269,14 +1269,14 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     isl.lands[2][6] = { kind: LandKind.Farm, value: 50 };
     isl.lands[3][6] = { kind: LandKind.Farm, value: 50 };
 
-    // 7マス超巨大都市: 中心 (8,8) と周囲6ヘクスをすべて Town >= 200 に配置
-    isl.lands[8][8] = { kind: LandKind.Town, value: 200 };
-    isl.lands[9][7] = { kind: LandKind.Town, value: 160 };
-    isl.lands[9][8] = { kind: LandKind.Town, value: 160 };
-    isl.lands[9][9] = { kind: LandKind.Town, value: 160 };
-    isl.lands[8][9] = { kind: LandKind.Town, value: 160 };
-    isl.lands[7][8] = { kind: LandKind.Town, value: 160 };
-    isl.lands[8][7] = { kind: LandKind.Town, value: 160 };
+    // 7マス超巨大都市: Perl原本準拠で中心 (8,8) に記念碑、周囲6ヘクスを Town >= 200 に配置
+    isl.lands[8][8] = { kind: LandKind.Monument, value: 0 };
+    isl.lands[9][7] = { kind: LandKind.Town, value: 200 };
+    isl.lands[9][8] = { kind: LandKind.Town, value: 200 };
+    isl.lands[9][9] = { kind: LandKind.Town, value: 200 };
+    isl.lands[8][9] = { kind: LandKind.Town, value: 200 };
+    isl.lands[7][8] = { kind: LandKind.Town, value: 200 };
+    isl.lands[8][7] = { kind: LandKind.Town, value: 200 };
 
     turnMain(hako, { random: () => 999 });
     expect(isl.lands[2][2].kind).toBe(LandKind.MegaFact);

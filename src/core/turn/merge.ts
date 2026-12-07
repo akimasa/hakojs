@@ -8,41 +8,36 @@ function findMergePartner(
   y: number,
   kind: Island.lands,
   minVal: number,
-): { sx: number; sy: number } | null {
+): { sx: number; sy: number; dir: number } | null {
   for (let i = 1; i < 7; i++) {
     const { sx, sy } = stepHex(x, y, i);
     if (!inBounds(sx, sy)) continue;
     const partner = lands[sx][sy];
     if (partner.kind === kind && partner.value >= minVal) {
-      return { sx, sy };
+      return { sx, sy, dir: i };
     }
   }
   return null;
 }
 
 /**
- * 2マス合体巨大施設4種（巨大都市/巨大ビル/巨大工場/巨大農場）と
- * 7マス超巨大都市の合体処理を実行し、合体発生件数を返す。
+ * 2マス合体巨大施設4種（巨大都市/巨大ビル/巨大工場/巨大農場、方角1..6をvalue2へ保持）と
+ * 7マス超巨大都市（Perl原本準拠: 記念碑中心＋周囲6ヘクスが都市Lv200または巨大都市）の合体処理。
  */
 export function mergeGiantFacilities(island: Island.Island): number {
   const lands = island.lands;
   const size = settings.islandSize;
   let mergedCount = 0;
 
-  // 1. 7マス超巨大都市（中心 + 周囲6ヘクス）
+  // 1. 7マス超巨大都市（記念碑中心 + 周囲6ヘクスが都市>=200 または 巨大都市）
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       const center = lands[x][y];
-      if (
-        !(
-          (center.kind === Island.lands.Town && center.value >= 200) ||
-          center.kind === Island.lands.Megacity
-        )
-      ) {
+      if (center.kind !== Island.lands.Monument) {
         continue;
       }
       let allReady = true;
-      let totalPop = center.value;
+      let totalPop = 0;
       const neighbors: Array<{ sx: number; sy: number }> = [];
       for (let i = 1; i < 7; i++) {
         const { sx, sy } = stepHex(x, y, i);
@@ -53,7 +48,7 @@ export function mergeGiantFacilities(island: Island.Island): number {
         const n = lands[sx][sy];
         if (
           !(
-            (n.kind === Island.lands.Town && n.value >= 150) ||
+            (n.kind === Island.lands.Town && n.value >= 200) ||
             n.kind === Island.lands.Megacity
           )
         ) {
@@ -64,7 +59,10 @@ export function mergeGiantFacilities(island: Island.Island): number {
         neighbors.push({ sx, sy });
       }
       if (allReady) {
-        lands[x][y] = { kind: Island.lands.Hugecity, value: totalPop };
+        lands[x][y] = {
+          kind: Island.lands.Hugecity,
+          value: Math.max(1000, totalPop),
+        };
         for (const n of neighbors) {
           lands[n.sx][n.sy] = { kind: Island.lands.Plains, value: 0 };
         }
@@ -73,7 +71,7 @@ export function mergeGiantFacilities(island: Island.Island): number {
     }
   }
 
-  // 2. 2マス合体巨大施設4種
+  // 2. 2マス合体巨大施設4種（合体方角 1..6 を value2 へ保持）
   const pairs: Array<{
     baseKind: Island.lands;
     minValue: number;
@@ -115,7 +113,11 @@ export function mergeGiantFacilities(island: Island.Island): number {
           );
           if (partner) {
             const sumVal = cell.value + lands[partner.sx][partner.sy].value;
-            lands[x][y] = { kind: spec.mergedKind, value: sumVal };
+            lands[x][y] = {
+              kind: spec.mergedKind,
+              value: sumVal,
+              value2: partner.dir,
+            };
             lands[partner.sx][partner.sy] = {
               kind: Island.lands.Plains,
               value: 0,

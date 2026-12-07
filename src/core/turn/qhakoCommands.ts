@@ -434,7 +434,12 @@ export function executeQhakoCommand(
       { land: Island.lands; initVal: number; stepVal?: number; maxVal?: number }
     >
   > = {
-    [Commands.bank.id]: { land: Island.lands.Bank, initVal: 0 },
+    [Commands.bank.id]: {
+      land: Island.lands.Bank,
+      initVal: 10,
+      stepVal: 10,
+      maxVal: 200,
+    },
     [Commands.tower.id]: {
       land: Island.lands.Tower,
       initVal: 20,

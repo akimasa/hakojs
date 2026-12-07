@@ -55,8 +55,13 @@ export function processEachHex(
           continue;
         }
       } else if (lv < 100) {
-        // 成長
-        lv += ctx.random(addpop) + 1;
+        // 成長（qhako: 周囲2hexに学校があれば成長ボーナス）
+        const schoolBonus =
+          isQhakoRuleset() &&
+          countAround(island.lands, x, y, Island.lands.School, 19) > 0
+            ? 3
+            : 0;
+        lv += ctx.random(addpop) + 1 + schoolBonus;
         if (lv > 100) {
           lv = 100;
         }
@@ -105,8 +110,11 @@ export function processEachHex(
         });
       }
     } else if (landKind === Island.lands.Oil) {
-      // 海底油田
+      // 海底油田（qhako: 原油も産出）
       island.money += settings.oilMoney;
+      if (isQhakoRuleset()) {
+        island.oil = Math.min(settings.maxOil, island.oil + 15);
+      }
       // 収入ログ
       ctx.logEvent(
         {
@@ -247,6 +255,88 @@ export function processEachHex(
           },
           id,
         );
+      }
+    } else if (isQhakoRuleset()) {
+      // qhako固有地形の毎ターン成長・変化
+      const hasSchool =
+        countAround(island.lands, x, y, Island.lands.School, 19) > 0;
+      if (landKind === Island.lands.Tower) {
+        if (addpop < 0) {
+          lv -= ctx.random(10) + 1;
+          if (lv <= 0) {
+            island.lands[x][y] = { kind: Island.lands.Slum, value: 10 };
+          } else {
+            island.lands[x][y].value = lv;
+          }
+        } else if (lv < 200) {
+          const grow = ctx.random(5) + (hasSchool ? 2 : 1);
+          island.lands[x][y].value = Math.min(200, lv + grow);
+        }
+      } else if (
+        landKind === Island.lands.Sea &&
+        island.lands[x][y].kind2 === Island.lands.Town
+      ) {
+        const subLv = island.lands[x][y].value2 ?? 10;
+        if (addpop < 0) {
+          const nextLv = subLv - (ctx.random(10) + 1);
+          if (nextLv <= 0) {
+            island.lands[x][y].kind2 = 0;
+            island.lands[x][y].value2 = 0;
+          } else {
+            island.lands[x][y].value2 = nextLv;
+          }
+        } else if (subLv < 100) {
+          island.lands[x][y].value2 = Math.min(100, subLv + ctx.random(5) + 1);
+        }
+      } else if (
+        landKind === Island.lands.Bigcity ||
+        landKind === Island.lands.Megacity ||
+        landKind === Island.lands.Hugecity
+      ) {
+        const maxCap =
+          landKind === Island.lands.Hugecity
+            ? 1500
+            : landKind === Island.lands.Megacity
+              ? 400
+              : 300;
+        if (addpop < 0) {
+          island.lands[x][y].value = Math.max(10, lv - (ctx.random(15) + 1));
+        } else if (lv < maxCap) {
+          island.lands[x][y].value = Math.min(
+            maxCap,
+            lv + ctx.random(addpop) + 1 + (hasSchool ? 2 : 0),
+          );
+        }
+      } else if (
+        (landKind === Island.lands.Seisei || landKind === Island.lands.Port) &&
+        addpop > 0 &&
+        lv < 200
+      ) {
+        island.lands[x][y].value = Math.min(200, lv + ctx.random(3) + 1);
+      } else if (landKind === Island.lands.Slum) {
+        const hasGuard =
+          hasSchool ||
+          countAround(island.lands, x, y, Island.lands.Police, 19) > 0;
+        if (hasGuard && ctx.random(4) === 0) {
+          island.lands[x][y] = {
+            kind: Island.lands.Town,
+            value: Math.max(10, lv),
+          };
+        } else {
+          const nextLv = lv - (ctx.random(5) + 1);
+          if (nextLv <= 0) {
+            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          } else {
+            island.lands[x][y].value = nextLv;
+          }
+        }
+      } else if (landKind === Island.lands.Osen) {
+        const hasPurify =
+          countAround(island.lands, x, y, Island.lands.Forest, 7) > 0 ||
+          countAround(island.lands, x, y, Island.lands.Hospital, 7) > 0;
+        if (hasPurify && ctx.random(4) === 0) {
+          island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+        }
       }
     }
 
