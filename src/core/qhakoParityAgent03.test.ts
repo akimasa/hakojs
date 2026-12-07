@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import coms from "./coms";
 import Hakojima from "./Hakojima";
-import { encodeBigMonsterValue, encodeShipValue, monsterSpec } from "./hex";
+import {
+  encodeBigMonsterValue,
+  encodeShipValue,
+  monsterSpec,
+  stepHex,
+} from "./hex";
 import { createNewIsland } from "./islandActions";
 import { lands as LandKind } from "./lands";
 import { formatPrize, parsePrize } from "./prize";
@@ -20,6 +25,12 @@ async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const created = getIsland(hako, res.id);
   if (created) created.absent = 0;
   return res.id;
+}
+
+function mustGetIsland(hako: Hakojima, id: number) {
+  const isl = getIsland(hako, id);
+  if (!isl) throw new Error(`Island ${id} not found`);
+  return isl;
 }
 
 const safeRandom = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
@@ -827,5 +838,349 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     // 5*1 + 5*2 + 5*6 = 45億（donothing の +10億も入るため 1000 + 45 + 10 = 1055付近）
     expect(isl.money).toBeGreaterThanOrEqual(1045);
     expect(isl.money).toBeLessThanOrEqual(1100);
+  });
+});
+
+describe("qhako parity agent-03 group 1 (missile defense, interception, SSSystem, warp)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("ignores normal missiles on Monument ($HmonumentMissile=1) while allowing destructive missiles", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "MonAtk");
+    const idB = await mustCreateIsland(hako, "MonDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 200;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.weather = 1114;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islB.weather = 1114;
+
+    for (let x = 0; x < 15; x++) {
+      for (let y = 0; y < 15; y++) {
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islB.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    islB.lands[5][5] = { kind: LandKind.Monument, value: 1 };
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+
+    // 通常PPミサイルは記念碑に効果なし
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(islB.lands[5][5]).toEqual({ kind: LandKind.Monument, value: 1 });
+
+    // 陸地破壊弾 (PLD) は記念碑を破壊して浅瀬にする
+    islA.commands[0] = {
+      kind: coms.coms.missilePLD.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(islB.lands[5][5].kind).toBe(LandKind.Sea);
+  });
+
+  it("downgrades S/SS defence on direct hit even inside aluminum foil and allows surrounding evolution roll", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "FoilAtk");
+    const idB = await mustCreateIsland(hako, "FoilDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 200;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.weather = 1114;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islB.weather = 1114;
+
+    for (let x = 0; x < 15; x++) {
+      for (let y = 0; y < 15; y++) {
+        islB.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islB.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    islB.lands[5][5] = { kind: LandKind.Defence, value: 3 }; // SS防衛
+    const adj = stepHex(5, 5, 1);
+    islB.lands[adj.sx][adj.sy] = { kind: LandKind.Defence, value: 0 }; // 隣接通常防衛
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+
+    // 1T目: アルミ箔派遣 (arg=1, 1T遅延)
+    islA.commands[0] = {
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 5 ? 1 : safeRandom(n)) });
+
+    // 2T目: アルミ箔発動中に (5,5) SS防衛へ直撃 -> S防衛(2)へ降格迎撃 & random(25)=0 で隣接防衛がS(2)進化
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 25 ? 0 : safeRandom(n)),
+    });
+    expect(islB.lands[5][5]).toEqual({ kind: LandKind.Defence, value: 2 });
+    expect(islB.lands[adj.sx][adj.sy]).toEqual({
+      kind: LandKind.Defence,
+      value: 2,
+    });
+  });
+
+  it("shares Aegis 5-intercept pool within a turn and consumes defense satellite (eis4) fuel on intercept", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "AegAtk");
+    const idB = await mustCreateIsland(hako, "AegDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 200;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.weather = 1114;
+    islB.money = 10000;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islB.weather = 1114;
+
+    for (let x = 0; x < 15; x++) {
+      for (let y = 0; y < 15; y++) {
+        islB.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islB.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    // イージス艦1隻 (5回分)
+    islB.lands[0][0] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(0, 5, idB),
+    };
+    // 防衛衛星 (eis4, 初期燃料 20)
+    islB.satellites[4] = 1;
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceSatellite,
+      value: 4,
+      value2: 20,
+      nation: idB,
+    };
+
+    // 攻撃基地: 高レベル基地を2基置いて1ターンに6発撃てるようにする
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+    islA.lands[2][3] = { kind: LandKind.Base, value: 200 };
+    islB.lands[6][6] = { kind: LandKind.Town, value: 50 };
+
+    // 6発発射: 最初の5発はイージス艦(random(3)===0)で迎撃(-500億)、6発目は防衛衛星(random(2)===0)で迎撃(燃料-1 + 毎ターン基礎-1 = 18)
+    const moneyBefore = islB.money;
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 6,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 3 || n === 2 || n === 7 ? 0 : safeRandom(n)),
+    });
+    // 5発イージス迎撃で500億消費 + 宇宙衛星維持費250億 = 約750億消費、町は無傷
+    expect(islB.lands[6][6].kind).toBe(LandKind.Town);
+    expect(moneyBefore - islB.money).toBeGreaterThanOrEqual(500);
+    // 防衛衛星燃料: 20 - 1(迎撃) - 1(毎ターン消費) = 18
+    expect(hako.spaceMap.grid[2][2].value2).toBe(18);
+  });
+
+  it("enforces attackRestrictTurn, SSS2 block, BF target restrictions, SSSystem disaster skip, and disHangen", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 10,
+      disHangen: 2,
+      disEarthquake: 100,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "RuleA");
+    const idB = await mustCreateIsland(hako, "RuleB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    hako.islandTurn = 5;
+    islA.startTurn = 0; // 経過 5 <= 10 -> 攻撃禁止
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 500;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.money = 50000;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+    islB.lands[5][5] = { kind: LandKind.Town, value: 100 };
+    islB.lands[12][12] = { kind: LandKind.Town, value: 100 };
+
+    // 攻撃制限ターン内: 偵察もミサイルも不発で資金/兵器消費なし
+    const weaponBefore = islA.weapon;
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.recon.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.weapon).toBe(weaponBefore);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Town);
+
+    // 攻撃制限解除後、BF島に対するSTミサイル・工作員は拒否
+    hako.islandTurn = 50;
+    islB.isBattleField = true;
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 2,
+    };
+    turnMain(hako, { random: (n) => (n === 19 ? 0 : safeRandom(n)) });
+    expect(islB.lands[5][5].kind).toBe(LandKind.Town);
+
+    // SSS1 発動中は地震が発生しない (disEarthquake=100, random(1000)=0 でもスキップ)
+    islB.isBattleField = false;
+    islB.disasterCount = 0;
+    islB.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 1000 ? 0 : safeRandom(n)) });
+    expect(islB.disasterCount).toBe(0);
+
+    // disHangen=2: turn=52 (floor(52/100)%2===0) で地震確率 100 -> 50 に半減されるため random(1000)=60 は不発
+    islB.disasterCount = 0;
+    islB.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: (n) => (n === 1000 ? 60 : safeRandom(n)) });
+    expect(islB.disasterCount).toBe(0);
+  });
+
+  it("handles Warp UN protection (evil=0), missing target no-op, WarpR direction without self-destruction", async () => {
+    applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpA");
+    const idB = await mustCreateIsland(hako, "WarpB");
+    const idC = await mustCreateIsland(hako, "WarpC");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    const islC = mustGetIsland(hako, idC);
+
+    for (const isl of [islA, islB, islC]) {
+      isl.money = 50000;
+      isl.food = 10000;
+      isl.weapon = 200;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < 15; x++) {
+        for (let y = 0; y < 15; y++) {
+          isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+    // 1) 不在島ID (99) へのワープ: 自島フォールバックせず何も破壊されない
+    islB.lands[5][5] = { kind: LandKind.Warp, value: 99 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(islB.lands[5][5]).toEqual({ kind: LandKind.Warp, value: 99 });
+
+    // 2) C島に WarpR(方向=3) を設置し、B島の Warp(value=idC) に命中 -> WarpR自身は無傷で方向3の隣接マスが海化
+    islB.lands[5][5] = { kind: LandKind.Warp, value: idC };
+    islC.lands[7][7] = { kind: LandKind.WarpR, value: 3 };
+    const dir3 = stepHex(7, 7, 3);
+    islC.lands[dir3.sx][dir3.sy] = { kind: LandKind.Town, value: 80 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(islC.lands[7][7]).toEqual({ kind: LandKind.WarpR, value: 3 });
+    expect(islC.lands[dir3.sx][dir3.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+    });
+
+    // 3) C島が国連保護 (evil=0) ならワープ中止
+    islC.evil = 0;
+    islC.lands[dir3.sx][dir3.sy] = { kind: LandKind.Town, value: 80 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    expect(islC.lands[dir3.sx][dir3.sy].kind).toBe(LandKind.Town);
   });
 });

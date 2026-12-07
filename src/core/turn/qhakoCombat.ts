@@ -219,6 +219,64 @@ export function executeQhakoCombatCommand(
   const name = island.name;
   const turn = ctx.turn;
 
+  // Perl hako-turn.cgi:886-919: 対象島あり攻撃系コマンド共通チェック（攻撃制限・SSS2・BF）
+  const isTargetCombatCmd =
+    kind === Commands.spyAgent.id ||
+    kind === Commands.recon.id ||
+    (kind === Commands.colonyDrop.id &&
+      !((arg === 1 || arg === 2) && target === id)) ||
+    kind === Commands.sendSMonster.id ||
+    kind === Commands.manipulateMonster.id ||
+    kind === Commands.manipulateMonsterST.id;
+
+  if (!isDelayed && isTargetCombatCmd) {
+    if (
+      target !== id &&
+      settings.attackRestrictTurn > 0 &&
+      turn - island.startTurn <= settings.attackRestrictTurn
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
+    const targetIsl = ctx.getIsland(target);
+    if (targetIsl) {
+      if (target !== id && isSss2ActiveTurn(targetIsl, turn)) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "sss2Blocked",
+            island: targetIsl.name,
+            point: [x, y],
+          },
+          targetIsl.id,
+          id,
+        );
+        return 1;
+      }
+      if (targetIsl.isBattleField || target > 90) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.cancel.noTargetPeople",
+            island: name,
+            comId: kind,
+          },
+          id,
+        );
+        return 0;
+      }
+    }
+  }
+
   // ダミー命令 (68): 偽公開ログ＋機密ログ出力、コスト消費・ターン非消費 (Perl $HcomDummy)
   if (kind === Commands.dummyOrder.id) {
     const fakeComId =
@@ -462,7 +520,7 @@ export function executeQhakoCombatCommand(
   if (kind === Commands.colonyDrop.id) {
     // arg === 1: 自島 SSS1 即時発動 (Perl L2073-2078)
     if (arg === 1 && target === id && !isDelayed) {
-      setSss1Active(island, true);
+      setSss1Active(island, true, turn);
       island.money -= cost;
       ctx.logEvent(
         {
@@ -490,7 +548,7 @@ export function executeQhakoCombatCommand(
         });
         return 1;
       }
-      setSss1Active(island, true);
+      setSss1Active(island, true, turn);
       setSss2ActiveTurn(island, turn);
       ctx.logEvent(
         {

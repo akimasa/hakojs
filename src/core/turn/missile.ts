@@ -49,16 +49,37 @@ const SHIP_SINK_EXP = [
   10, 5, 12, 4, 40, 35, 20, 30, 2, 4, 6, 60, 10, 10, 5, 5,
 ] as const;
 
-// SSS1 / SSS2 / NCMトランプ無効化の島単位状態（Island.ts を変更せず保持）
+// SSS1 / SSS2 / NCMトランプ無効化 / イージス艦ターン内共有プールの島単位状態（Island.ts を変更せず保持）
 const sss1State = new WeakMap<Island.Island, boolean>();
+const sss1TurnState = new WeakMap<Island.Island, number>();
 const sss2TurnState = new WeakMap<Island.Island, number>();
 const trumpCancelledState = new WeakMap<Island.Island, boolean>();
+const aegisPoolState = new WeakMap<
+  Island.Island,
+  { turn: number; remaining: number }
+>();
 
-export function setSss1Active(island: Island.Island, active: boolean): void {
+export function setSss1Active(
+  island: Island.Island,
+  active: boolean,
+  turn?: number,
+): void {
   sss1State.set(island, active);
+  if (active && turn !== undefined) {
+    sss1TurnState.set(island, turn);
+  } else if (!active) {
+    sss1TurnState.delete(island);
+  }
 }
 
 export function isSss1Active(island: Island.Island): boolean {
+  return sss1State.get(island) ?? false;
+}
+
+export function isSss1ActiveTurn(island: Island.Island, turn: number): boolean {
+  if (sss1TurnState.has(island)) {
+    return sss1TurnState.get(island) === turn;
+  }
   return sss1State.get(island) ?? false;
 }
 
@@ -68,6 +89,25 @@ export function setSss2ActiveTurn(island: Island.Island, turn: number): void {
 
 export function isSss2ActiveTurn(island: Island.Island, turn: number): boolean {
   return sss2TurnState.get(island) === turn;
+}
+
+// Perl hako-turn.cgi:9415-9418, 9583, 2432-2441, 6389: 1隻5回・ターン内共有のイージス艦迎撃プール
+export function getAegisPool(island: Island.Island, turn: number): number {
+  const entry = aegisPoolState.get(island);
+  if (entry && entry.turn === turn) {
+    return entry.remaining;
+  }
+  const initial = countAegisPool(island);
+  aegisPoolState.set(island, { turn, remaining: initial });
+  return initial;
+}
+
+export function setAegisPool(
+  island: Island.Island,
+  turn: number,
+  remaining: number,
+): void {
+  aegisPoolState.set(island, { turn, remaining: Math.max(0, remaining) });
 }
 
 export function isTrumpCancelled(island: Island.Island): boolean {
@@ -368,16 +408,46 @@ function countUnderseaDefenceAround(
   return count;
 }
 
-function countAegisShips(lands: Island.Land[][]): number {
-  let count = 0;
+function countAegisPool(island: Island.Island): number {
+  let pool = 0;
+  const lands = island.lands;
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
-      if (lands[x][y].kind === Island.lands.AegisShip) {
-        count++;
+      const cell = lands[x][y];
+      if (cell.kind === Island.lands.AegisShip) {
+        const spec = shipSpec(cell.value);
+        if (spec.order === 0 && spec.ownerId === island.id) {
+          pool += 5;
+        }
       }
     }
   }
-  return count;
+  return pool;
+}
+
+// Perl hako-turn.cgi:2443-2449, 9202-9211: 防衛衛星 (eis4) 迎撃時のエネルギー消費反映
+// processSpaceTurn で毎ターン基礎消費 -1 が引かれるため、迎撃1回につき燃料を -1（下限1、次フェイズで0へ到達）
+function consumeDefenseSatelliteFuel(
+  ctx: TurnContext,
+  targetIsland: Island.Island,
+): void {
+  const space = ctx.spaceMap;
+  if (!space) return;
+  for (let sx = 0; sx < space.size; sx++) {
+    for (let sy = 0; sy < space.size; sy++) {
+      const cell = space.grid[sx]?.[sy];
+      if (
+        cell &&
+        cell.kind === Island.lands.SpaceSatellite &&
+        cell.value === 4 &&
+        cell.nation === targetIsland.id &&
+        (cell.value2 ?? 0) > 0
+      ) {
+        cell.value2 = Math.max(1, (cell.value2 ?? 0) - 1);
+        return;
+      }
+    }
+  }
 }
 
 function getMissileWeaponCost(kind: number): number {
@@ -449,30 +519,54 @@ function findTrumpPair(
   return false;
 }
 
-function resolveWarpTarget(
+// Perl hako-turn.cgi:10812-10891: 転移装置 (Warp) からのミサイル(z=11) / 隕石(z=12) 転送先解決
+export function resolveWarpProjectileTarget(
   ctx: TurnContext,
-  defender: Island.Island,
-  tx: number,
-  ty: number,
+  warpTargetId: number,
+  rpx: number[],
+  rpy: number[],
 ): { targetIsland: Island.Island; wx: number; wy: number } | null {
-  const warpVal = defender.lands[tx][ty].value;
-  const destIsland =
-    warpVal > 0 ? (ctx.getIsland(warpVal) ?? defender) : defender;
+  if (warpTargetId <= 0) return null;
+  const destIsland = ctx.getIsland(warpTargetId);
+  if (!destIsland) return null;
+  // Perl L10819: 相手が途上国・国連保護（evil==0含む）なら中止
   if (
-    destIsland.id !== defender.id &&
     settings.unProtectionTurns > 0 &&
     (destIsland.turnsu + destIsland.evil < settings.unProtectionTurns ||
       destIsland.evil === 0)
   ) {
     return null;
   }
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      if (destIsland.lands[x][y].kind === Island.lands.WarpR) {
-        return { targetIsland: destIsland, wx: x, wy: y };
+
+  const totalPoints = settings.islandSize * settings.islandSize;
+  for (let idx = 0; idx < totalPoints; idx++) {
+    const rx = rpx[idx];
+    const ry = rpy[idx];
+    const cell = destIsland.lands[rx][ry];
+    if (cell.kind === Island.lands.Warp || cell.kind === Island.lands.WarpR) {
+      // 転移先装置の場合は方向値(1..60)を使用（0以下は1へクランプし自身破壊を防止）
+      const startDir =
+        cell.kind === Island.lands.WarpR
+          ? Math.max(1, Math.min(60, cell.value))
+          : 1;
+      for (let i = startDir; i < 61; i++) {
+        const pt = stepHex(rx, ry, i);
+        if (inBounds(pt.sx, pt.sy)) {
+          return { targetIsland: destIsland, wx: pt.sx, wy: pt.sy };
+        }
       }
+      // startDir..60 がすべて範囲外の場合も 1..startDir-1 を探索して自身破壊を回避
+      for (let i = 1; i < startDir; i++) {
+        const pt = stepHex(rx, ry, i);
+        if (inBounds(pt.sx, pt.sy)) {
+          return { targetIsland: destIsland, wx: pt.sx, wy: pt.sy };
+        }
+      }
+      break;
     }
   }
+
+  // 転移装置・転移先装置が見つからない場合はランダム座標へ着弾
   return {
     targetIsland: destIsland,
     wx: ctx.random(settings.islandSize),
@@ -605,7 +699,25 @@ export function executeQhakoMissileUnified(
     return 0;
   }
 
-  // SSS2 発動中の他島は攻撃を完全遮断
+  // Perl hako-turn.cgi:886-891: 開始後攻撃禁止 ($Hatkturn)
+  if (
+    id !== target &&
+    settings.attackRestrictTurn > 0 &&
+    turn - island.startTurn <= settings.attackRestrictTurn
+  ) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.cancel.noTargetPeople",
+        island: name,
+        comId: kind,
+      },
+      id,
+    );
+    return 0;
+  }
+
+  // Perl hako-turn.cgi:902-905: SSS2 発動中の他島は攻撃を完全遮断
   if (id !== target && isSss2ActiveTurn(tIsland, turn)) {
     ctx.logEvent(
       {
@@ -619,6 +731,24 @@ export function executeQhakoMissileUnified(
       id,
     );
     return 1;
+  }
+
+  // Perl hako-turn.cgi:906-918: Battle Field ($target > 90) は通常ミサイル/PPのみ許可
+  if (
+    (Boolean(tIsland.isBattleField) || target > 90) &&
+    kind !== Commands.missileNM.id &&
+    kind !== Commands.missilePP.id
+  ) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.cancel.noTargetPeople",
+        island: name,
+        comId: kind,
+      },
+      id,
+    );
+    return 0;
   }
 
   // 国連保護チェック & evil += 30 (他島攻撃時)
@@ -742,7 +872,6 @@ export function executeQhakoMissileUnified(
   let err = getMissileErrorRange(kind);
   let destMissile = isDestructiveMissile(kind);
   let isStealth = kind === Commands.missileST.id;
-  let aegisPool = countAegisShips(tIsland.lands);
   let flag = 0;
   let boat = 0;
 
@@ -914,10 +1043,38 @@ export function executeQhakoMissileUnified(
         err = getMissileErrorRange(kind);
         destMissile = isDestructiveMissile(kind);
         isStealth = kind === Commands.missileST.id;
-        aegisPool = countAegisShips(tIsland.lands);
         const nextDef = coms.comFromId(kind);
         cost = nextDef ? coms.getEffectiveCommandCost(nextDef) : cost;
         costSpec = computeCostSpec(target, cost);
+
+        if (
+          id !== target &&
+          settings.attackRestrictTurn > 0 &&
+          turn - island.startTurn <= settings.attackRestrictTurn
+        ) {
+          return 1;
+        }
+        if (id !== target && isSss2ActiveTurn(tIsland, turn)) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "sss2Blocked",
+              island: tIsland.name,
+              point: [x, y],
+            },
+            tIsland.id,
+            id,
+          );
+          return 1;
+        }
+        if (
+          (Boolean(tIsland.isBattleField) || target > 90) &&
+          kind !== Commands.missileNM.id &&
+          kind !== Commands.missilePP.id
+        ) {
+          return 1;
+        }
 
         if (id !== target) {
           island.evil += 30;
@@ -1028,22 +1185,26 @@ export function executeQhakoMissileUnified(
           }
         }
 
-        // イージス艦迎撃（座標無関係・カウント消費・1/3 & 資金100消費）
-        if (id !== target && aegisPool > 0) {
-          aegisPool--;
-          if (ctx.random(3) === 0 && tIsland.money > 100) {
-            tIsland.money -= 100;
-            mslogCtD++;
-            continue;
+        // イージス艦迎撃（ターン内共有プール・1隻5回・1/3 & 資金100消費）
+        if (id !== target) {
+          const curAegis = getAegisPool(tIsland, turn);
+          if (curAegis > 0) {
+            setAegisPool(tIsland, turn, curAegis - 1);
+            if (ctx.random(3) === 0 && tIsland.money > 100) {
+              tIsland.money -= 100;
+              mslogCtD++;
+              continue;
+            }
           }
         }
 
-        // 防衛衛星 (satellites[4] = eis4) 1/2迎撃
+        // 防衛衛星 (satellites[4] = eis4) 1/2迎撃 & 燃料消費
         if (
           id !== target &&
           (tIsland.satellites[4] ?? 0) > 0 &&
           ctx.random(2) === 0
         ) {
+          consumeDefenseSatelliteFuel(ctx, tIsland);
           mslogCtD++;
           continue;
         }
@@ -1064,40 +1225,36 @@ export function executeQhakoMissileUnified(
       const point: [number, number] = [x, y];
       const targetPoint: [number, number] = [tx, ty];
 
-      // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定（工作員アルミ箔の2hex範囲は無効）
+      // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定（Perl L2465-2512: 直撃降格判定はアルミ箔より優先）
       const foilLocal =
         ctx.islandMemo[tIsland.id]?.foilHexes?.has(`${tx},${ty}`) ?? false;
       let defence = 0;
-      let directHitDowngraded = false;
 
-      if (!foilLocal && kind !== Commands.missileMGM.id) {
+      if (kind !== Commands.missileMGM.id) {
         if (
           tL === Island.lands.Defence ||
           (tL === Island.lands.Oil && tLv === 5)
         ) {
-          // 防衛施設／海底防衛への直撃時のみ降格して迎撃
+          // 防衛施設／海底防衛への直撃時はアルミ箔範囲内でも S/SS 降格迎撃
           if (tL === Island.lands.Defence) {
             if (tLv === 2) {
               tLand[tx][ty].value = 0;
               defence = 1;
-              directHitDowngraded = true;
             } else if (tLv === 3) {
               tLand[tx][ty].value = 2;
               defence = 1;
-              directHitDowngraded = true;
             } else if (tLv === 11) {
               tLand[tx][ty].value = 10;
               defence = 1;
-              directHitDowngraded = true;
             } else if (tLv === 21) {
               tLand[tx][ty].value = 20;
               defence = 1;
-              directHitDowngraded = true;
             }
           }
         } else if (
-          countAround(tLand, tx, ty, Island.lands.Defence, HEX_RANGE_2) > 0 ||
-          countUnderseaDefenceAround(tLand, tx, ty, HEX_RANGE_2) > 0
+          !foilLocal &&
+          (countAround(tLand, tx, ty, Island.lands.Defence, HEX_RANGE_2) > 0 ||
+            countUnderseaDefenceAround(tLand, tx, ty, HEX_RANGE_2) > 0)
         ) {
           defence = 1;
         }
@@ -1120,8 +1277,8 @@ export function executeQhakoMissileUnified(
             "secret",
           );
         }
-        // 通常迎撃時 1/25 で周囲防衛施設が S / SS 進化
-        if (!directHitDowngraded && ctx.random(25) === 0) {
+        // Perl L2520-2547: 迎撃時 1/25 で周囲防衛施設(i=1..18)が S / SS 進化
+        if (ctx.random(25) === 0) {
           for (let di = 1; di < HEX_RANGE_2; di++) {
             const pt = stepHex(tx, ty, di);
             if (!inBounds(pt.sx, pt.sy)) continue;
@@ -1148,17 +1305,14 @@ export function executeQhakoMissileUnified(
         continue;
       }
 
-      // 転移装置 (Warp)
+      // 転移装置 (Warp): Perl L2553-2559, L10812-10891
       if (tL === Island.lands.Warp) {
-        const warped = resolveWarpTarget(ctx, tIsland, tx, ty);
+        const warped = resolveWarpProjectileTarget(ctx, tLv, rpx, rpy);
         if (warped) {
-          const wCell = warped.targetIsland.lands[warped.wx][warped.wy];
-          if (wCell.kind !== Island.lands.Hugecity) {
-            warped.targetIsland.lands[warped.wx][warped.wy] = {
-              kind: Island.lands.Sea,
-              value: 0,
-            };
-          }
+          warped.targetIsland.lands[warped.wx][warped.wy] = {
+            kind: Island.lands.Sea,
+            value: 0,
+          };
         }
         continue;
       }
@@ -1204,11 +1358,12 @@ export function executeQhakoMissileUnified(
         continue;
       }
 
-      // 効果なし hex 判定 (Perl L2608-2617)
+      // 効果なし hex 判定 (Perl init-game.cgi:491 $HmonumentMissile=1, hako-turn.cgi:2608-2617)
       if (
         (tL === Island.lands.Sea && tLv === 0) ||
         (((tL === Island.lands.Sea && tLv <= 1) ||
           (tL === Island.lands.Osen && kind !== Commands.bioMissile.id) ||
+          tL === Island.lands.Monument ||
           tL === Island.lands.SMonument ||
           tL === Island.lands.Sbase ||
           tL === Island.lands.Mountain) &&
