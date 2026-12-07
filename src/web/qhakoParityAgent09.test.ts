@@ -1,0 +1,325 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
+import coms from "../core/coms";
+import { CommandListPanel } from "./components/CommandListPanel";
+import { IslandHeader } from "./components/IslandHeader";
+import { LocalBbs } from "./components/LocalBbs";
+import { I18nProvider } from "./i18n/I18nContext";
+import type { CommandDefMap, SummarySettings } from "./lib/api";
+import {
+  buildUpdateScheduleTimes,
+  formatHomeMonthName,
+  getCampPopTrend,
+  shouldShowDisasterHalfLife,
+} from "./pages/HomePage";
+import { getPetGrowthLabel, resolveViewerCustomBg } from "./pages/IslandPage";
+import {
+  filterUpdatedExchangeOffers,
+  formatMonthName,
+} from "./pages/LoginPage";
+
+const memoryStorage = new Map<string, string>();
+if (typeof globalThis.localStorage === "undefined") {
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (k: string) => memoryStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        memoryStorage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        memoryStorage.delete(k);
+      },
+      clear: () => {
+        memoryStorage.clear();
+      },
+    },
+    configurable: true,
+  });
+}
+
+const baseSettings: SummarySettings = {
+  ruleset: "qhako",
+  gameMode: "normal",
+  lastTurn: 0,
+  repeatTurn: 0,
+  survivalInterval: 6,
+  survivalPrize: 0,
+  unProtectionTurns: 30,
+  unitArea: "00万坪",
+  unitFood: "00トン",
+  unitMoney: "億円",
+  unitPop: "00人",
+  unitTime: 3600,
+  unitTree: "00本",
+  costChangeName: 0,
+  baseLevelUp: [20, 60, 120, 200, 250],
+  sBaseLevelUp: [50, 200, 250],
+  maxIsland: 20,
+  hideMoneyMode: 1,
+  useLbbs: 1,
+  lbbsMax: 10,
+  monsterImage: Array.from({ length: 36 }, (_, i) => `monster${i}.gif`),
+  monsterImage2: Array.from({ length: 36 }, (_, i) => `monster${i}b.gif`),
+  monsterName: Array.from({ length: 36 }, (_, i) => `怪獣${i}`),
+  monsterSpecial: Array.from({ length: 36 }, () => 0),
+  monumentImage: ["monument0.gif", "monument1.gif"],
+  monumentName: ["モノリス", "平和記念"],
+  prize: ["ターン杯", "繁栄賞"],
+  islandSize: 16,
+  commandMax: 30,
+  debug: 0,
+  disableBuyCommand: false,
+};
+
+function renderWithProviders(node: React.ReactElement): string {
+  return renderToStaticMarkup(
+    createElement(MemoryRouter, null, createElement(I18nProvider, null, node)),
+  );
+}
+
+describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", () => {
+  it("renders $HcomShipM (ID 82) with target island and direction in CommandListPanel", () => {
+    const html = renderWithProviders(
+      createElement(CommandListPanel, {
+        commands: [{ kind: 82, x: 0, y: 0, arg: 3, target: 2 }],
+        commandsMap: coms.coms as unknown as CommandDefMap,
+        slotNumber: 1,
+        commandsDirty: false,
+        getIslandDisplayName: (id: number) =>
+          id === 2 ? "テスト島" : "無人島",
+        onSelectSlot: () => {},
+        onOpenQuantityPopup: () => {},
+        onMoveCommand: () => {},
+        onDeleteCommandAt: () => {},
+        onExecuteAutoCommand: () => {},
+      }),
+    );
+    expect(html).toContain("テスト島");
+    expect(html).toContain("(右下)");
+  });
+
+  it("renders Battle Field simplified header and notice in IslandHeader", () => {
+    const html = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 91,
+          name: "BF1",
+          isBattleField: true,
+          pop: 0,
+          money: 0,
+          food: 0,
+          area: 0,
+          farm: 0,
+          factory: 0,
+          mountain: 0,
+          weather: 1235,
+        },
+        settings: baseSettings,
+      }),
+    );
+    expect(html).toContain("Battle Field");
+    expect(html).toContain("湿度");
+    expect(html).toContain("91");
+  });
+
+  it("shows ally mark in IslandHeader only when allyFlg > 0", () => {
+    const island = {
+      id: 1,
+      name: "自島",
+      ally: 1,
+      pop: 100,
+      money: 1000,
+      food: 1000,
+      area: 50,
+      farm: 10,
+      factory: 10,
+      mountain: 5,
+    };
+    const disabledHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island,
+        settings: {
+          ...baseSettings,
+          allyFlg: 0,
+        } as SummarySettings,
+      }),
+    );
+    expect(disabledHtml).not.toContain("同盟軍");
+
+    const enabledHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island,
+        settings: {
+          ...baseSettings,
+          allyFlg: 1,
+        } as SummarySettings,
+      }),
+    );
+    expect(enabledHtml).toContain("＋");
+    expect(enabledHtml).toContain("同盟軍");
+  });
+
+  it("reflects lbbsAuth and lbbsAnon settings in LocalBbs", () => {
+    const noAuthHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "テスト",
+        bbs: [],
+        settings: {
+          ...baseSettings,
+          lbbsAuth: 0,
+          lbbsAnon: 0,
+        } as SummarySettings,
+        mode: "tourist",
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(noAuthHtml).not.toContain("自島:");
+    expect(noAuthHtml).not.toContain("観光客");
+
+    const authNoAnonHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "テスト",
+        bbs: [],
+        settings: {
+          ...baseSettings,
+          lbbsAuth: 1,
+          lbbsAnon: 0,
+        } as SummarySettings,
+        mode: "tourist",
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(authNoAnonHtml).toContain("自島:");
+    expect(authNoAnonHtml).not.toContain("観光客");
+
+    const authWithAnonHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "テスト",
+        bbs: [],
+        settings: {
+          ...baseSettings,
+          lbbsAuth: 1,
+          lbbsAnon: 1,
+        } as SummarySettings,
+        mode: "tourist",
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(authWithAnonHtml).toContain("観光客");
+  });
+
+  it("evaluates useBgImage based on viewer preference rather than target owner", () => {
+    // Target owner has useBgImage: false, but viewer allows BG -> show BG
+    expect(
+      resolveViewerCustomBg(
+        { customBg: "https://example.com/bg.png", useBgImage: false },
+        true,
+      ),
+    ).toBe("https://example.com/bg.png");
+    // Target owner has useBgImage: true, but viewer disabled BG -> hide BG
+    expect(
+      resolveViewerCustomBg(
+        { customBg: "https://example.com/bg.png", useBgImage: true },
+        false,
+      ),
+    ).toBe("");
+    // No viewer preference -> show BG
+    expect(
+      resolveViewerCustomBg(
+        { customBg: "https://example.com/bg.png", useBgImage: false },
+        null,
+      ),
+    ).toBe("https://example.com/bg.png");
+  });
+
+  it("computes pet growth stage labels and filters infoExchange2 by rtime <= cmdtime", () => {
+    expect(getPetGrowthLabel({ atk: 2, def: 2, spd: 2, stage: 0 }, true)).toBe(
+      "幼年",
+    );
+    expect(getPetGrowthLabel({ atk: 5, def: 5, spd: 5, stage: 1 }, true)).toBe(
+      "壮年",
+    );
+    expect(
+      getPetGrowthLabel({ atk: 10, def: 10, spd: 10, stage: 2 }, true),
+    ).toBe("老年");
+
+    const offers = [
+      {
+        id: 1,
+        sellerId: 1,
+        sellResource: "food",
+        sellAmount: 100,
+        wantResource: "money",
+        wantAmount: 500,
+        bidderId: 0,
+        bidAmount: 0,
+        rtime: 1000,
+      },
+      {
+        id: 2,
+        sellerId: 2,
+        sellResource: "ore",
+        sellAmount: 20,
+        wantResource: "money",
+        wantAmount: 200,
+        bidderId: 3,
+        bidAmount: 200,
+        rtime: 2000,
+      },
+      {
+        id: 3,
+        sellerId: -99999,
+        sellResource: "oil",
+        sellAmount: 10,
+        wantResource: "money",
+        wantAmount: 100,
+        bidderId: 0,
+        bidAmount: 0,
+        rtime: 3000,
+      },
+    ];
+    const filtered = filterUpdatedExchangeOffers(offers, 1500);
+    expect(filtered.map((o) => o.id)).toEqual([2]);
+  });
+
+  it("formats Japanese traditional month names for development header", () => {
+    expect(formatMonthName(0, true)).toBe("睦月");
+    expect(formatMonthName(11, true)).toBe("師走");
+    expect(formatMonthName(12, true)).toBe("睦月");
+  });
+});
+
+describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
+  it("formats Japanese traditional month names and disaster half-life condition", () => {
+    expect(formatHomeMonthName(0, true)).toBe("睦月");
+    expect(formatHomeMonthName(5, true)).toBe("水無月");
+    expect(formatHomeMonthName(11, true)).toBe("師走");
+    expect(formatHomeMonthName(0, false)).toBe("Jan");
+
+    // disHangen === 2 only, even 100-turn blocks (0..99, 200..299)
+    expect(shouldShowDisasterHalfLife(50, 0)).toBe(false);
+    expect(shouldShowDisasterHalfLife(50, 1)).toBe(false);
+    expect(shouldShowDisasterHalfLife(50, 2)).toBe(true);
+    expect(shouldShowDisasterHalfLife(150, 2)).toBe(false);
+    expect(shouldShowDisasterHalfLife(250, 2)).toBe(true);
+  });
+
+  it("computes camp population trend arrows (↑/↓/→) matching Perl hako-top.cgi", () => {
+    expect(getCampPopTrend(1000, 1200, 50, 100)).toBe("↑");
+    expect(getCampPopTrend(1200, 1000, 50, 100)).toBe("↓");
+    expect(getCampPopTrend(1000, 1050, 50, 100)).toBe("→");
+    expect(getCampPopTrend(1000, 1200, 100, 100)).toBe("");
+  });
+
+  it("builds flexTime / TOURNAMENTTIME update schedule with next update highlighted", () => {
+    const baseMs = Date.UTC(2026, 11, 7, 0, 0, 0);
+    const schedule = buildUpdateScheduleTimes(baseMs, [6, 6, 6, 6], 1);
+    expect(schedule).toHaveLength(4);
+    expect(schedule.filter((s) => s.isNext)).toHaveLength(1);
+  });
+});
