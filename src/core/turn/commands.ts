@@ -29,6 +29,43 @@ export function executeCommand(
     return 1;
   }
 
+  // qhako: 地ならし(prepare2) + arg=22 で全荒地(value<=1)を自動展開
+  if (
+    isQhakoRuleset() &&
+    peeked.kind === Commands.prepare2.id &&
+    peeked.arg === 22
+  ) {
+    island.commands.shift();
+    const expanded: Island.Command[] = [];
+    const totalPoints = settings.islandSize * settings.islandSize;
+    for (let i = 0; i < totalPoints; i++) {
+      const sx = rpx[i];
+      const sy = rpy[i];
+      const c = island.lands[sx][sy];
+      if (c.kind === Island.lands.Waste && c.value <= 1) {
+        expanded.push({
+          kind: Commands.prepare2.id,
+          target: island.id,
+          x: sx,
+          y: sy,
+          arg: 0,
+        });
+      }
+    }
+    if (expanded.length > 0) {
+      island.commands.unshift(...expanded);
+      island.commands.length = settings.commandMax;
+    } else {
+      island.commands.push({
+        kind: Commands.donothing.id,
+        x: 0,
+        y: 0,
+        arg: 0,
+        target: 0,
+      });
+    }
+  }
+
   // コマンド取り出し（最初のを取り出し、以降を詰めて最後に資金繰り）
   const command = island.commands.shift();
   if (!command) {
@@ -51,6 +88,7 @@ export function executeSingleCommand(
   command: Island.Command,
   rpx: number[],
   rpy: number[],
+  isDelayed = false,
 ): number {
   const Commands = coms.coms;
 
@@ -98,8 +136,8 @@ export function executeSingleCommand(
 
   island.absent = 0;
 
-  // コストチェック
-  if (cost > 0) {
+  // コストチェック（遅延実行時は登録時に控除済み）
+  if (!isDelayed && cost > 0) {
     // 金の場合
     if (island.money < cost) {
       ctx.logEvent(
@@ -113,7 +151,7 @@ export function executeSingleCommand(
       );
       return 0;
     }
-  } else if (cost < 0) {
+  } else if (!isDelayed && cost < 0) {
     // 食料の場合
     if (island.food < -cost) {
       ctx.logEvent(
@@ -687,6 +725,21 @@ export function executeSingleCommand(
       return 0;
     }
 
+    // qhakoモード: 怪獣派遣は1ターン遅延キューへ投入（Perl doCommandLate 準拠）
+    if (isQhakoRuleset() && !isDelayed) {
+      island.money -= cost;
+      ctx.enqueueDelayedCommand({
+        executeTurn: turn + 1,
+        islandId: id,
+        kind,
+        target,
+        x,
+        y,
+        arg,
+      });
+      return 1;
+    }
+
     // メッセージ
     ctx.logEvent(
       {
@@ -699,7 +752,9 @@ export function executeSingleCommand(
       target,
     );
     ctx.islandMemo[tIsland.id].monstersend++;
-    island.money -= cost;
+    if (!isDelayed) {
+      island.money -= cost;
+    }
     return 1;
   }
 
@@ -848,6 +903,7 @@ export function executeSingleCommand(
       cost,
       rpx,
       rpy,
+      isDelayed,
     );
     if (combatResult !== null) {
       return combatResult;

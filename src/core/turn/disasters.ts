@@ -407,6 +407,38 @@ export function processIslandDisastersAndPrizes(
           },
           id,
         );
+      } else if (isQhakoRuleset() && landKind === Island.lands.Warp) {
+        // qhako: 転移装置への隕石落下は相手島の転移先装置へ転送（Perl logWarpMeteo 準拠）
+        const tIsland = ctx.getIsland(lv);
+        if (tIsland) {
+          const size = settings.islandSize;
+          outer: for (let rx = 0; rx < size; rx++) {
+            for (let ry = 0; ry < size; ry++) {
+              if (tIsland.lands[rx][ry].kind === Island.lands.WarpR) {
+                const wp = stepHex(rx, ry, ctx.random(6) + 1);
+                if (inBounds(wp.sx, wp.sy)) {
+                  tIsland.lands[wp.sx][wp.sy] = {
+                    kind: Island.lands.Sea,
+                    value: 0,
+                  };
+                  ctx.logEvent(
+                    {
+                      v: 1,
+                      kind: "qhako.event",
+                      eventKey: "warpMeteor",
+                      island: name,
+                      point,
+                    },
+                    id,
+                    tIsland.id,
+                  );
+                }
+                break outer;
+              }
+            }
+          }
+        }
+        continue;
       } else if (landKind === Island.lands.Monster) {
         ctx.logEvent(
           {

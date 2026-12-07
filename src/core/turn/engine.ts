@@ -158,6 +158,7 @@ function processDelayedCommands(
       },
       rpx,
       rpy,
+      true,
     );
   }
 }

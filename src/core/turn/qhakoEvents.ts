@@ -117,6 +117,86 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
+  // 公害の周囲連鎖（既存の汚染土壌から周囲1hexへ拡散、周囲2hexに病院があれば抑止）
+  if (ctx.random(100) < 25) {
+    let chained = false;
+    for (let i = 0; i < totalPoints && !chained; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (lands[px][py].kind !== Island.lands.Osen) continue;
+      for (let d = 1; d <= 6; d++) {
+        const adj = stepHex(px, py, d);
+        if (!inBounds(adj.sx, adj.sy)) continue;
+        const aCell = lands[adj.sx][adj.sy];
+        if (
+          (aCell.kind === Island.lands.Plains ||
+            aCell.kind === Island.lands.Town ||
+            aCell.kind === Island.lands.Farm) &&
+          countAround(lands, adj.sx, adj.sy, Island.lands.Hospital, 19) === 0
+        ) {
+          lands[adj.sx][adj.sy] = { kind: Island.lands.Osen, value: 0 };
+          island.disasterCount++;
+          logQhakoEvent(ctx, island, "pollutionChain", undefined, [
+            adj.sx,
+            adj.sy,
+          ]);
+          chained = true;
+          break;
+        }
+      }
+    }
+  }
+
+  // 銀行倒産（銀行が平地化し、資金の一部を喪失）
+  if (ctx.random(1000) < 5) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (lands[px][py].kind === Island.lands.Bank) {
+        const loss = Math.floor(island.money * 0.25);
+        island.money = Math.max(0, island.money - loss);
+        lands[px][py] = { kind: Island.lands.Plains, value: 0 };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "bankruptcy", loss, [px, py]);
+        break;
+      }
+    }
+  }
+
+  // 港閉鎖（港が閉鎖・荒地化）
+  if (ctx.random(1000) < 5) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (lands[px][py].kind === Island.lands.Port) {
+        lands[px][py] = { kind: Island.lands.Waste, value: 0 };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "portClosed", undefined, [px, py]);
+        break;
+      }
+    }
+  }
+
+  // 温泉沈下・再噴火（Sea value===2 の温泉が沈下または再噴火）
+  if (ctx.random(1000) < 8) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (
+        lands[px][py].kind === Island.lands.Sea &&
+        lands[px][py].value === 2
+      ) {
+        const erupt = ctx.random(2) === 0;
+        lands[px][py] = erupt
+          ? { kind: Island.lands.Mountain, value: 0 }
+          : { kind: Island.lands.Sea, value: 1 };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "onsenEvent", erupt ? 1 : 0, [px, py]);
+        break;
+      }
+    }
+  }
+
   // 赤潮（12〜3月は発生しない）
   if (!winter && island.sfarm > 0 && ctx.random(1000) < 15) {
     for (let i = 0; i < totalPoints; i++) {

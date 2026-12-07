@@ -1439,7 +1439,7 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     expect(islB.lands[5][5].value).toBe(2);
     expect(islB.lands[5][6].kind).toBe(LandKind.Bank); // 迎撃された
 
-    // 工作員(arg=1 アルミ箔) -> 誘導弾が防施を貫通して銀行強奪成功
+    // 工作員(arg=1 アルミ箔: 1ターン遅延キュー投入 -> 翌ターン到達) -> 誘導弾が防施を貫通して銀行強奪成功
     islA.commands[0] = {
       kind: coms.coms.spyAgent.id,
       target: idB,
@@ -1447,6 +1447,8 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
       y: 0,
       arg: 1,
     };
+    turnMain(hako, { random: safeRandom });
+    expect(hako.delayedCommands.length).toBe(1);
     turnMain(hako, { random: safeRandom });
     expect(islB.foilTurns).toBeGreaterThan(0);
 

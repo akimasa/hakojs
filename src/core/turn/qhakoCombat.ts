@@ -259,6 +259,7 @@ export function executeQhakoCombatCommand(
   cost: number,
   rpx: number[],
   rpy: number[],
+  isDelayed = false,
 ): number | null {
   const Commands = coms.coms;
   const { kind, target, x, y } = command;
@@ -273,17 +274,26 @@ export function executeQhakoCombatCommand(
 
   // 工作員派遣 (66): arg=0地震, arg=1アルミ箔, arg=2焼討ち
   if (kind === Commands.spyAgent.id) {
-    // 警察署が周囲3hex(37マス)にあれば工作員を阻止
-    const spyTarget = ctx.getIsland(target);
-    if (
-      spyTarget &&
-      countAround(spyTarget.lands, x, y, Island.lands.Police, 37) > 0
-    ) {
-      return 1;
-    }
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
-    island.money -= cost;
+    if (!isDelayed) {
+      island.money -= cost;
+      const delayTurns = arg === 0 ? 3 : 1;
+      ctx.enqueueDelayedCommand({
+        executeTurn: turn + delayTurns,
+        islandId: id,
+        kind,
+        target,
+        x,
+        y,
+        arg,
+      });
+      return 1;
+    }
+    // 警察署が周囲3hex(37マス)にあれば工作員を阻止
+    if (countAround(tIsland.lands, x, y, Island.lands.Police, 37) > 0) {
+      return 1;
+    }
     if (arg === 1) {
       tIsland.foilTurns = Math.max(tIsland.foilTurns, 3);
     } else if (arg === 2) {
@@ -354,7 +364,19 @@ export function executeQhakoCombatCommand(
   if (kind === Commands.colonyDrop.id) {
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
-    island.money -= cost;
+    if (!isDelayed) {
+      island.money -= cost;
+      ctx.enqueueDelayedCommand({
+        executeTurn: turn + 3,
+        islandId: id,
+        kind,
+        target,
+        x,
+        y,
+        arg,
+      });
+      return 1;
+    }
     for (let i = 0; i < HEX_RANGE_3; i++) {
       const { sx, sy } = stepHex(x, y, i);
       if (!inBounds(sx, sy)) continue;
@@ -389,7 +411,22 @@ export function executeQhakoCombatCommand(
   ) {
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
-    island.money -= cost;
+    if (kind === Commands.sendSMonster.id && !isDelayed) {
+      island.money -= cost;
+      ctx.enqueueDelayedCommand({
+        executeTurn: turn + 2,
+        islandId: id,
+        kind,
+        target,
+        x,
+        y,
+        arg,
+      });
+      return 1;
+    }
+    if (!isDelayed) {
+      island.money -= cost;
+    }
     if (kind === Commands.sendSMonster.id) {
       ctx.islandMemo[tIsland.id].monstersend += 2;
     } else if (inBounds(x, y)) {

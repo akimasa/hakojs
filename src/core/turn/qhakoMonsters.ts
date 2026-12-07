@@ -41,6 +41,59 @@ function moveMonsterStep(
     const pt = stepHex(x, y, ctx.random(6) + 1);
     if (!inBounds(pt.sx, pt.sy)) continue;
     const dest = lands[pt.sx][pt.sy];
+    if (dest.kind === Island.lands.Warp) {
+      // 転移装置を踏んだ怪獣を相手島の転移先装置へ転送（Perl logWarpMons 準拠）
+      const targetIsland = ctx.getIsland(dest.value);
+      let warped = false;
+      if (targetIsland) {
+        const size = settings.islandSize;
+        outer: for (let rx = 0; rx < size; rx++) {
+          for (let ry = 0; ry < size; ry++) {
+            if (targetIsland.lands[rx][ry].kind === Island.lands.WarpR) {
+              for (let d = 1; d <= 6; d++) {
+                const wp = stepHex(rx, ry, d);
+                if (!inBounds(wp.sx, wp.sy)) continue;
+                const wCell = targetIsland.lands[wp.sx][wp.sy];
+                if (canMonsterStep(wCell.kind, allowSea)) {
+                  targetIsland.lands[wp.sx][wp.sy] = {
+                    kind: Island.lands.Monster,
+                    value: encodeMonsterValue(mKind, mHp),
+                  };
+                  lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+                  ctx.logEvent(
+                    {
+                      v: 1,
+                      kind: "qhako.event",
+                      eventKey: "warpMonster",
+                      island: island.name,
+                      point: [pt.sx, pt.sy],
+                    },
+                    island.id,
+                    targetIsland.id,
+                  );
+                  warped = true;
+                  break outer;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (warped) {
+        return null;
+      }
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "warpMonsterMiss",
+          island: island.name,
+          point: [x, y],
+        },
+        island.id,
+      );
+      return { nx: x, ny: y };
+    }
     if (dest.kind === Island.lands.Deathtrap) {
       lands[x][y] = { kind: Island.lands.Waste, value: 0 };
       lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
