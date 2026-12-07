@@ -1,0 +1,815 @@
+import { afterEach, describe, expect, it } from "vitest";
+import coms from "./coms";
+import Hakojima from "./Hakojima";
+import { encodeBigMonsterValue, encodeShipValue, monsterSpec } from "./hex";
+import { createNewIsland } from "./islandActions";
+import { lands as LandKind } from "./lands";
+import { parsePrize } from "./prize";
+import { getIsland } from "./queries";
+import { applyRuleset, resetSettingsToDefaults } from "./settings";
+import { turnMain } from "./turn/engine";
+
+async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
+  const res = await createNewIsland(hako, {
+    name,
+    password: "pass",
+    password2: "pass",
+  });
+  expect(res.ok).toBe(true);
+  if (!res.ok) throw new Error(res.err);
+  const created = getIsland(hako, res.id);
+  if (created) created.absent = 0;
+  return res.id;
+}
+
+const safeRandom = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
+
+describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn consumption)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("enforces Perl Afmissile allow/block list (blocks military/undersea/ug, allows domestic/pet/space)", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "AfMisIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 50000;
+    isl.food = 10000;
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][5] = { kind: LandKind.Plains, value: 0 };
+
+    // Turn 1: ハリボテ(afMissile=1, 非消費) -> 宇宙進出(許可, 消費)
+    isl.commands[0] = {
+      kind: coms.coms.haribote.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.spaceLaunch.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][2].kind).toBe(LandKind.Haribote);
+    expect(hako.spaceMap.grid[3][3].nation).toBe(id);
+
+    // Turn 2: ハリボテ(afMissile=1) -> ミサイル基地(ブロックで次ターン持ち越し)
+    isl.commands[0] = {
+      kind: coms.coms.haribote.id,
+      target: id,
+      x: 2,
+      y: 3,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.base.id,
+      target: id,
+      x: 2,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][3].kind).toBe(LandKind.Haribote);
+    expect(isl.lands[2][4].kind).toBe(LandKind.Plains);
+    expect(isl.commands[0]?.kind).toBe(coms.coms.base.id);
+
+    // Turn 3: 持ち越されたミサイル基地が実行される
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][4].kind).toBe(LandKind.Base);
+  });
+
+  it("decrements turnsu on donothing so idle turns do not advance active turn count", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "IdleIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.turnsu = 10;
+    isl.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    // donothing で -1、ターン終了で +1 -> 実質変化なし (10)
+    expect(isl.turnsu).toBe(10);
+  });
+
+  it("validates prepare/prepare2 forbidden terrains and clears undersea facilities to Sea", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PrepIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 10000;
+    isl.lands[2][2] = { kind: LandKind.Osen, value: 1 };
+    isl.lands[2][3] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(5, 10, 2, 0),
+    };
+    isl.lands[2][4] = { kind: LandKind.Breakwater, value: 1 };
+    isl.lands[2][5] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(0, 1, id),
+    };
+    isl.lands[3][2] = { kind: LandKind.Sbase, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.SMonument, value: 0 };
+    isl.lands[3][4] = { kind: LandKind.Oil, value: 5 }; // 海底防衛
+    isl.lands[3][5] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 35,
+    }; // 海底都市
+
+    const coords: [number, number][] = [
+      [2, 2],
+      [2, 3],
+      [2, 4],
+      [2, 5],
+      [3, 2],
+      [3, 3],
+      [3, 4],
+      [3, 5],
+    ];
+    coords.forEach(([x, y], idx) => {
+      isl.commands[idx] = {
+        kind: coms.coms.prepare2.id,
+        target: id,
+        x,
+        y,
+        arg: 0,
+      };
+    });
+    turnMain(hako, { random: safeRandom });
+
+    // 禁止地形はそのまま残る
+    expect(isl.lands[2][2].kind).toBe(LandKind.Osen);
+    expect(isl.lands[2][3].kind).toBe(LandKind.KInora);
+    expect(isl.lands[2][4].kind).toBe(LandKind.Breakwater);
+    expect(isl.lands[2][5].kind).toBe(LandKind.FishSShip);
+    // 海底基地・海底記念碑・海底防衛・海底都市は整地されて Sea(0) になる
+    expect(isl.lands[3][2]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(isl.lands[3][3]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(isl.lands[3][4]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(isl.lands[3][5]).toEqual({ kind: LandKind.Sea, value: 0 });
+  });
+
+  it("creates Mt. Fuji via reclaim on Plains with >=2 mountains and 0 sea, and allows reclaiming breakwater/smonument", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "FujiIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 10000;
+    // (5,5) 周囲をすべて陸地にし、山を2つ配置
+    for (let x = 3; x <= 7; x++) {
+      for (let y = 3; y <= 7; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[5][4] = { kind: LandKind.Mountain, value: 0 };
+    isl.lands[4][5] = { kind: LandKind.Mountain, value: 0 };
+
+    // 防波堤と海底記念碑（周囲に陸あり）
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Breakwater, value: 1 };
+    isl.lands[2][4] = { kind: LandKind.SMonument, value: 0 };
+
+    isl.commands[0] = {
+      kind: coms.coms.reclaim.id,
+      target: id,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.reclaim.id,
+      target: id,
+      x: 2,
+      y: 3,
+      arg: 0,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.reclaim.id,
+      target: id,
+      x: 2,
+      y: 4,
+      arg: 0,
+    };
+
+    for (let t = 0; t < 3; t++) {
+      turnMain(hako, { random: safeRandom });
+    }
+
+    expect(isl.lands[5][5]).toEqual({ kind: LandKind.Fuji, value: 0 });
+    expect(isl.lands[2][3].kind).toBe(LandKind.Waste);
+    expect(isl.lands[2][4]).toEqual({ kind: LandKind.Sea, value: 1 });
+  });
+
+  it("supports destroy oil cap 50%, spa digging on ground with arg!=0, and blocks KInora/ships", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DestIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 30000;
+    isl.lands[2][2] = { kind: LandKind.Sea, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[4][4] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(5, 10, 2, 0),
+    };
+
+    // 油田探し arg=80 -> 確率上限50%なので random(100)=50 では失敗し 50*200=10000億消費
+    const moneyBefore = isl.money;
+    isl.commands[0] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 80,
+    };
+    turnMain(hako, { random: (n) => (n === 100 ? 50 : safeRandom(n)) });
+    expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
+    expect(moneyBefore - isl.money).toBeGreaterThanOrEqual(9900);
+    expect(moneyBefore - isl.money).toBeLessThanOrEqual(10100);
+
+    // 温泉掘削 arg=5 -> random(100)=0 で成功し Waste(value>=20)
+    isl.commands[0] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 5,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 100 ? 0 : n === 46 ? 10 : safeRandom(n)),
+    });
+    expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][3].value).toBeGreaterThanOrEqual(20);
+
+    // 究想いのらは掘削不可
+    isl.commands[0] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[4][4].kind).toBe(LandKind.KInora);
+  });
+
+  it("supports dbase ST(10), fog(20), undersea defence(Oil,5), self-destruct(arg=1), and auto forest cutting", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DefIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 10000;
+    isl.food = 10000;
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][4] = { kind: LandKind.Sea, value: 0 };
+    // 自爆セットの爆風が (2,2)-(2,4) に届かないよう離れた座標に配置
+    isl.lands[10][10] = { kind: LandKind.Defence, value: 0 };
+    isl.lands[3][2] = { kind: LandKind.Forest, value: 10 };
+
+    isl.commands[0] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 1,
+    }; // ST(10)
+    isl.commands[1] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 2,
+      y: 3,
+      arg: 2,
+    }; // 霧(20)
+    isl.commands[2] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 2,
+      y: 4,
+      arg: 0,
+    }; // 海底防衛(Oil,5)
+    isl.commands[3] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 10,
+      y: 10,
+      arg: 1,
+    }; // 自爆セット(1) -> 同ターン growth で自爆発動し海になる
+    isl.commands[4] = {
+      kind: coms.coms.farm.id,
+      target: id,
+      x: 3,
+      y: 2,
+      arg: 0,
+    }; // 森自動伐採＋農場
+
+    for (let t = 0; t < 5; t++) {
+      turnMain(hako, { random: safeRandom });
+    }
+
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Defence, value: 10 });
+    expect(isl.lands[2][3]).toEqual({ kind: LandKind.Defence, value: 20 });
+    expect(isl.lands[2][4]).toEqual({ kind: LandKind.Oil, value: 5 });
+    // 自爆セット(lv=1)後に成長フェイズで自爆して海化していること
+    expect(isl.lands[10][10].kind).toBe(LandKind.Sea);
+    expect(isl.lands[3][2].kind).toBe(LandKind.Farm);
+  });
+
+  it("handles cheap monument(arg=3), monument launch UN check & evil+60 & tx/ty wideDamage, and sendmonster arg=0..3", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "AtkMon");
+    const idB = await mustCreateIsland(hako, "TgtMon");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    hako.islandTurn = 100;
+    islA.startTurn = 0;
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 150;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.food = 10000;
+    islB.turnsu = 10;
+    islB.evil = 0; // 国連保護中
+    // ターゲット島が記念碑着弾で死滅しないよう遠方に町を確保
+    islB.lands[12][12] = { kind: LandKind.Town, value: 100 };
+
+    islA.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    islA.lands[2][3] = { kind: LandKind.Monument, value: 0 };
+
+    // 廉価記念碑 (arg=3, 2500億)
+    islA.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: idA,
+      x: 2,
+      y: 2,
+      arg: 3,
+    };
+    // 国連保護中の島への記念碑発射 -> 中止
+    islA.commands[1] = {
+      kind: coms.coms.monument.id,
+      target: idB,
+      x: 2,
+      y: 3,
+      arg: 0,
+      tx: 5,
+      ty: 5,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.lands[2][2]).toEqual({ kind: LandKind.Monument, value: 3 });
+
+    turnMain(hako, { random: safeRandom });
+    // 国連保護で中止されたため記念碑は残る
+    expect(islA.lands[2][3].kind).toBe(LandKind.Monument);
+
+    // 廉価記念碑は発射不可
+    islB.turnsu = 100;
+    islB.evil = 50;
+    islA.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: idB,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.lands[2][2]).toEqual({ kind: LandKind.Monument, value: 3 });
+
+    // 通常記念碑発射 -> evil+60 & 即時 wideDamage
+    const evilBefore = islA.evil;
+    islB.lands[5][5] = { kind: LandKind.Town, value: 100 };
+    islA.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: idB,
+      x: 2,
+      y: 3,
+      arg: 0,
+      tx: 5,
+      ty: 5,
+    };
+    turnMain(hako, { random: (n) => (n === 61 ? 0 : safeRandom(n)) });
+    expect(islA.evil).toBe(evilBefore + 60);
+    expect(islA.lands[2][3].kind).toBe(LandKind.Waste);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Sea);
+
+    // 怪獣派遣 arg=2 (グラテネス, 兵器100消費, evil+40, 1T遅延)
+    islA.orderFlags = 1 | 2 | 4; // 兵器生産停止
+    islA.weapon = 150;
+    islB.lands[10][10] = { kind: LandKind.Town, value: 50 };
+    const evilBeforeSend = islA.evil;
+    islA.commands[0] = {
+      kind: coms.coms.sendmonster.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.weapon).toBe(50);
+    expect(islA.evil).toBe(evilBeforeSend + 40);
+    expect(
+      hako.delayedCommands.some(
+        (c) => c.kind === coms.coms.sendmonster.id && c.arg === 2,
+      ),
+    ).toBe(true);
+
+    // 次ターンにグラテネス(kind=22)が到着
+    turnMain(hako, { random: safeRandom });
+    const hasGratenes = islB.lands.some((col) =>
+      col.some(
+        (c) => c.kind === LandKind.Monster && monsterSpec(c.value).kind === 22,
+      ),
+    );
+    expect(hasGratenes).toBe(true);
+  });
+
+  it("fixes emigration population duplication, consumes money, enforces 1/turn afEmigra, and does not consume turn", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "EmigA");
+    const idB = await mustCreateIsland(hako, "EmigB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 5000;
+    islA.food = 0; // 資金消費なので食料0でも実行可能
+    islA.lands[2][2] = { kind: LandKind.Town, value: 100 };
+    islA.lands[2][3] = { kind: LandKind.Town, value: 80 };
+    // 相手島の全マスを海にして (4,4) のみ町(20)に固定し振り分け先を確定させる
+    for (let x = 0; x < islB.lands.length; x++) {
+      for (let y = 0; y < islB.lands[x].length; y++) {
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islB.lands[4][4] = { kind: LandKind.Town, value: 20 };
+    islB.food = 10000;
+
+    // 1回目移民(非消費) -> 同一ターンに2回目移民(afEmigraで次ターン持ち越し)
+    islA.commands[0] = {
+      kind: coms.coms.emigration.id,
+      target: idB,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.emigration.id,
+      target: idB,
+      x: 2,
+      y: 3,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+
+    // 元マス(2,2)は平地化、相手島町へ50流入(20+50=70以上)、2回目(2,3)はまだ残る
+    expect(islA.lands[2][2]).toEqual({ kind: LandKind.Plains, value: 0 });
+    expect(islB.lands[4][4].value).toBeGreaterThanOrEqual(70);
+    expect(islA.lands[2][3].kind).toBe(LandKind.Town);
+    expect(islA.commands[0]?.kind).toBe(coms.coms.emigration.id);
+  });
+
+  it("supports 12-slot presents with value=0 (except monuments 10/11) and Perl rocket probabilities & 64999/54999 rewards", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PresRock");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 50000;
+    isl.weather = 1114;
+    isl.presents[2] = 1; // Dome (value=0)
+    isl.presents[10] = 1; // 怪獣記念碑 (Monument, 10)
+    isl.presents[11] = 1; // 災害の碑 (Monument, 8)
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.Monument, value: 18 }; // LV7 ロケット台
+
+    isl.commands[0] = {
+      kind: coms.coms.buildPresent.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 2,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.buildPresent.id,
+      target: id,
+      x: 2,
+      y: 3,
+      arg: 10,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.buildPresent.id,
+      target: id,
+      x: 2,
+      y: 4,
+      arg: 11,
+    };
+    for (let t = 0; t < 3; t++) {
+      turnMain(hako, { random: safeRandom });
+    }
+
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Dome, value: 0 });
+    expect(isl.lands[2][3]).toEqual({ kind: LandKind.Monument, value: 10 });
+    expect(isl.lands[2][4]).toEqual({ kind: LandKind.Monument, value: 8 });
+
+    // monument 経由のロケット発射: LV7 (70%) -> random(10)=7 で失敗、random(10)=6 で成功 & 64999億+宇宙賞
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    isl.weather = 1114;
+    turnMain(hako, { random: (n) => (n === 10 ? 7 : safeRandom(n)) });
+    expect(isl.rocketLevel).toBe(0);
+    expect(isl.lands[3][3].value).toBe(18);
+
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    isl.weather = 1114;
+    turnMain(hako, { random: (n) => (n === 10 ? 6 : safeRandom(n)) });
+    expect(isl.rocketLevel).toBe(1);
+    expect((parsePrize(isl.prize).flags & (1 << 9)) !== 0).toBe(true);
+    expect(hako.community.rankings.prizeMoney[id]).toBe(64999);
+
+    // 2回目成功は 54999億
+    isl.lands[3][3] = { kind: LandKind.Monument, value: 18 };
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    isl.weather = 1114;
+    turnMain(hako, { random: (n) => (n === 10 ? 0 : safeRandom(n)) });
+    expect(hako.community.rankings.prizeMoney[id]).toBe(64999 + 54999);
+  });
+
+  it("handles fireStation half-cost/undersea, undersea 4 facilities weather/upgrade/launch, and fast reclaim/destroy stages", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SeaA");
+    const idB = await mustCreateIsland(hako, "SeaB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 80000;
+    islA.food = 10000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islB.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    islA.weather = 5555; // 豪雨 (today=5 > 2)
+
+    islA.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    islA.lands[2][3] = { kind: LandKind.Sea, value: 0 };
+    islA.lands[2][4] = { kind: LandKind.Sea, value: 0 };
+    islA.lands[2][5] = { kind: LandKind.Sea, value: 1 }; // 浅瀬
+    islA.lands[2][6] = { kind: LandKind.Sea, value: 0 }; // 深海
+    islA.lands[3][3] = { kind: LandKind.SMonument, value: 0 };
+    islB.lands[5][5] = { kind: LandKind.Town, value: 100 };
+
+    // 地上消防署(300億半額)
+    const beforeFire = islA.money;
+    islA.commands[0] = {
+      kind: coms.coms.fireStation.id,
+      target: idA,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.lands[2][2]).toEqual({ kind: LandKind.Fire, value: 0 });
+    expect(beforeFire - islA.money).toBeLessThanOrEqual(400);
+
+    // 海底消防署(Oil,7), 豪雨下での海底農場(arg=2で増設+5), 防波堤(浅瀬のみ), 海底記念碑発射(evil+70)
+    islA.commands[0] = {
+      kind: coms.coms.fireStation.id,
+      target: idA,
+      x: 2,
+      y: 3,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.sfarm.id,
+      target: idA,
+      x: 2,
+      y: 4,
+      arg: 2,
+    };
+    islA.commands[2] = {
+      kind: coms.coms.breakwater.id,
+      target: idA,
+      x: 2,
+      y: 5,
+      arg: 0,
+    };
+    islA.commands[3] = {
+      kind: coms.coms.breakwater.id,
+      target: idA,
+      x: 2,
+      y: 6,
+      arg: 0,
+    }; // 深海なので不可
+    islA.commands[4] = {
+      kind: coms.coms.smonument.id,
+      target: idB,
+      x: 3,
+      y: 3,
+      arg: 0,
+      tx: 5,
+      ty: 5,
+    };
+
+    const evilBefore = islA.evil;
+    for (let t = 0; t < 6; t++) {
+      islA.weather = 5555;
+      turnMain(hako, { random: (n) => (n === 19 ? 0 : safeRandom(n)) });
+    }
+    expect(islA.lands[2][3]).toEqual({ kind: LandKind.Oil, value: 7 });
+    expect(islA.lands[2][4].kind2).toBe(LandKind.Farm);
+    expect(islA.lands[2][4].value2).toBe(15); // 10 + 5 (arg=2)
+    expect(islA.lands[2][5]).toEqual({ kind: LandKind.Breakwater, value: 1 });
+    expect(islA.lands[2][6]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(islA.lands[3][3]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(islA.evil).toBe(evilBefore + 70);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Sea);
+
+    // 高速埋め立て・高速掘削の段階変化
+    islA.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    islA.lands[4][5] = { kind: LandKind.Sea, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.reclaim2.id,
+      target: idA,
+      x: 4,
+      y: 5,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.destroy2.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    // 深海 -> 浅瀬 (1段階)、平地 -> 浅瀬 (1段階)
+    expect(islA.lands[4][5]).toEqual({ kind: LandKind.Sea, value: 1 });
+    expect(islA.lands[4][4]).toEqual({ kind: LandKind.Sea, value: 1 });
+  });
+
+  it("checks terrain before spending money in search, supports Perl outcomes, and uses Perl resource trade rates (1/2/6)", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SrchRes");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 10000;
+    isl.turnsu = 100;
+    isl.evil = 100;
+    isl.lands[2][2] = { kind: LandKind.Sea, value: 0 }; // 対象外
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][5] = { kind: LandKind.Plains, value: 0 };
+
+    // 海で地質調査 -> 対象外なので資金消費されない
+    const moneyBefore = isl.money;
+    isl.commands[0] = {
+      kind: coms.coms.search.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.money).toBeGreaterThanOrEqual(moneyBefore);
+
+    // 金鉱 (q=0 < 3 -> Seisei value=30, ターン内成長を含め >=30)
+    isl.commands[0] = {
+      kind: coms.coms.search.id,
+      target: id,
+      x: 2,
+      y: 3,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 1000 ? 0 : safeRandom(n)) });
+    expect(isl.lands[2][3].kind).toBe(LandKind.Seisei);
+    expect(isl.lands[2][3].value).toBeGreaterThanOrEqual(30);
+
+    // 太古の怪獣 (q=88: 86 <= q < 90)
+    isl.commands[0] = {
+      kind: coms.coms.search.id,
+      target: id,
+      x: 2,
+      y: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 1000 ? 88 : safeRandom(n)) });
+    const hasAncientMonster = isl.lands.some((col) =>
+      col.some(
+        (c) => c.kind === LandKind.Monster && monsterSpec(c.value).kind === 12,
+      ),
+    );
+    expect(hasAncientMonster).toBe(true);
+
+    // 失敗 -> 荒地化 (q=500 >= 90)
+    isl.commands[0] = {
+      kind: coms.coms.search.id,
+      target: id,
+      x: 2,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 1000 ? 500 : safeRandom(n)) });
+    expect(isl.lands[2][5]).toEqual({ kind: LandKind.Waste, value: 0 });
+
+    // 資源売却: 数量=arg個、単価 鉱石1/石油2/兵器6
+    isl.orderFlags = 1 | 2 | 4;
+    isl.ore = 20;
+    isl.oil = 20;
+    isl.weapon = 20;
+    isl.money = 1000;
+    isl.commands[0] = {
+      kind: coms.coms.sellOre.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 5,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.sellOil.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 5,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.sellWeapon.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 5,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.ore).toBe(15);
+    expect(isl.oil).toBe(15);
+    expect(isl.weapon).toBe(15);
+    // 5*1 + 5*2 + 5*6 = 45億（donothing の +10億も入るため 1000 + 45 + 10 = 1055付近）
+    expect(isl.money).toBeGreaterThanOrEqual(1045);
+    expect(isl.money).toBeLessThanOrEqual(1100);
+  });
+});

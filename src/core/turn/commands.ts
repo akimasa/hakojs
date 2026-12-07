@@ -1,8 +1,20 @@
 import coms from "../coms";
-import { countAround, inBounds, stepHex } from "../hex";
+import {
+  countAround,
+  encodeMonsterValue,
+  getSeaCheckType,
+  inBounds,
+  monsterSpec,
+  seaAround,
+  stepHex,
+  wideDamage,
+} from "../hex";
 import * as Island from "../Island";
+import { formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
+import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
+import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "./economy";
 import { executeMissileCommand } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
 import { executeQhakoCombatCommand } from "./qhakoCombat";
@@ -10,6 +22,60 @@ import { executeQhakoCommand } from "./qhakoCommands";
 import { executeShipCommand } from "./qhakoShips";
 import { executeOceanCommand, executeSpaceCommand } from "./submaps";
 import { executeUndergroundCommand } from "./underground";
+
+// Perl hako-turn.cgi:833-839 準拠: ミサイル／ハリボテ後の同一ターン継続が許可されるコマンド
+// 除外: 造船・海底記念碑・基地・防衛・海底基地・記念碑(ロケット)・海底都市/農場・土管・地下建設・攻撃/運営/海域系
+// 許可: 開発系・一般内政建設・怪獣バトル(110..117)・宇宙開発(120..139, 143)
+function isAllowedAfterMissile(kind: number): boolean {
+  const C = coms.coms;
+  if (
+    // 開発系 (Perl 1..9)
+    kind === C.prepare.id ||
+    kind === C.prepare2.id ||
+    kind === C.reclaim.id ||
+    kind === C.reclaim2.id ||
+    kind === C.destroy.id ||
+    kind === C.destroy2.id ||
+    kind === C.selltree.id ||
+    kind === C.search.id ||
+    kind === C.pioneer.id ||
+    // 一般内政建設 (Perl 11..16, 25, 28..39 + hakojs seisei)
+    kind === C.plant.id ||
+    kind === C.farm.id ||
+    kind === C.factory.id ||
+    kind === C.mountain.id ||
+    kind === C.bank.id ||
+    kind === C.buildPresent.id ||
+    kind === C.haribote.id ||
+    kind === C.tower.id ||
+    kind === C.fireStation.id ||
+    kind === C.warp.id ||
+    kind === C.windmill.id ||
+    kind === C.myhome.id ||
+    kind === C.deathtrap.id ||
+    kind === C.port.id ||
+    kind === C.police.id ||
+    kind === C.trump.id ||
+    kind === C.flower.id ||
+    kind === C.breakwater.id ||
+    kind === C.hospital.id ||
+    kind === C.seisei.id
+  ) {
+    return true;
+  }
+  // 怪獣バトル系 (110..117)
+  if (kind >= C.monsEgg.id && kind <= C.monsSell.id) {
+    return true;
+  }
+  // 宇宙開発系 (120..139, 143)
+  if (
+    (kind >= C.spaceLaunch.id && kind <= C.spaceMissileMGM.id) ||
+    kind === C.spacePioneer.id
+  ) {
+    return true;
+  }
+  return false;
+}
 
 // コマンドフェイズ
 export function executeCommand(
@@ -24,14 +90,21 @@ export function executeCommand(
   if (!peeked) {
     return 1;
   }
-  // qhako モード: ミサイル／ハリボテ後の同一ターン内政継続時、非内政コマンドが来たら消費せずターン終了
-  const isDomesticBuild =
-    (peeked.kind >= 1 && peeked.kind <= 30) ||
-    (peeked.kind >= 36 && peeked.kind <= 40) ||
-    (peeked.kind >= 47 && peeked.kind <= 49) ||
-    peeked.kind === Commands.dokan.id ||
-    peeked.kind === Commands.ugBuild.id;
-  if (isQhakoRuleset() && memo.afMissile >= 1 && !isDomesticBuild) {
+  // qhako モード: ミサイル／ハリボテ後の同一ターン継続制限 (Perl hako-turn.cgi:833-839 準拠)
+  if (
+    isQhakoRuleset() &&
+    memo.afMissile >= 1 &&
+    !isAllowedAfterMissile(peeked.kind)
+  ) {
+    return 1;
+  }
+
+  // qhako モード: 移民は1ターンに1回まで (Perl hako-turn.cgi:841-842 準拠)
+  if (
+    isQhakoRuleset() &&
+    peeked.kind === Commands.emigration.id &&
+    memo.afEmigra >= 1
+  ) {
     return 1;
   }
 
@@ -107,23 +180,24 @@ export function executeSingleCommand(
   ];
   let arg = command.arg;
   // 導出値
-  const [name, id, landKind, lv] = [
-    island.name,
-    island.id,
-    island.lands[x][y].kind,
-    island.lands[x][y].value,
-  ];
+  const name = island.name;
+  const id = island.id;
+  let landKind = island.lands[x][y].kind;
+  let lv = island.lands[x][y].value;
   const comDef = coms.comFromId(kind);
   if (!comDef) {
     return 1;
   }
-  const cost = coms.getEffectiveCommandCost(comDef);
+  let cost = coms.getEffectiveCommandCost(comDef);
   const point: [number, number] = [x, y];
   const turn = ctx.turn;
   const memo = ctx.islandMemo[island.id];
 
   if (command.kind === Commands.donothing.id) {
-    // 資金繰り
+    // 資金繰り (Perl hako-turn.cgi:921-925: 作業ターン数 turnsu を1戻す)
+    if (isQhakoRuleset()) {
+      island.turnsu = Math.max(0, island.turnsu - 1);
+    }
     island.money += 10;
     island.absent++;
 
@@ -142,10 +216,32 @@ export function executeSingleCommand(
 
   island.absent = 0;
 
+  // qhako モードの動的コスト調整（廉価記念碑・地上消防署半額・移民の資金消費）
+  let checkCost = cost;
+  if (isQhakoRuleset()) {
+    if (
+      kind === Commands.monument.id &&
+      arg === 3 &&
+      landKind !== Island.lands.Monument &&
+      landKind !== Island.lands.Base
+    ) {
+      cost = 2500;
+      checkCost = 2500;
+    } else if (
+      kind === Commands.fireStation.id &&
+      landKind !== Island.lands.Sea
+    ) {
+      checkCost = Math.floor(cost / 2);
+    } else if (kind === Commands.emigration.id) {
+      // Perl 移民は資金消費 (coms.ts の -100 は既存テスト互換で維持し、実行時は資金100億消費)
+      checkCost = Math.abs(cost);
+    }
+  }
+
   // コストチェック（遅延実行時は登録時に控除済み）
-  if (!isDelayed && cost > 0) {
+  if (!isDelayed && checkCost > 0) {
     // 金の場合
-    if (island.money < cost) {
+    if (island.money < checkCost) {
       ctx.logEvent(
         {
           v: 1,
@@ -157,9 +253,9 @@ export function executeSingleCommand(
       );
       return 0;
     }
-  } else if (!isDelayed && cost < 0) {
+  } else if (!isDelayed && checkCost < 0) {
     // 食料の場合
-    if (island.food < -cost) {
+    if (island.food < -checkCost) {
       ctx.logEvent(
         {
           v: 1,
@@ -176,14 +272,29 @@ export function executeSingleCommand(
   // コマンドで分岐
   if (kind === Commands.prepare.id || kind === Commands.prepare2.id) {
     // 整地、地ならし
-    if (
-      landKind === Island.lands.Sea ||
-      landKind === Island.lands.Sbase ||
-      landKind === Island.lands.Oil ||
-      landKind === Island.lands.Mountain ||
-      landKind === Island.lands.Monster
-    ) {
-      // 海、海底基地、油田、山、怪獣は整地できない
+    const cell = island.lands[x][y];
+    const isUnderseaFacility =
+      isQhakoRuleset() &&
+      landKind === Island.lands.Sea &&
+      (cell.kind2 === Island.lands.Town || cell.kind2 === Island.lands.Farm);
+
+    const cannotPrepare = isQhakoRuleset()
+      ? (landKind === Island.lands.Sea && !isUnderseaFacility) ||
+        (landKind === Island.lands.Oil && lv === 0) ||
+        landKind === Island.lands.Osen ||
+        landKind === Island.lands.Mountain ||
+        landKind === Island.lands.Monster ||
+        landKind === Island.lands.KInora ||
+        landKind === Island.lands.Breakwater ||
+        getSeaCheckType(landKind) === 2
+      : landKind === Island.lands.Sea ||
+        landKind === Island.lands.Sbase ||
+        landKind === Island.lands.Oil ||
+        landKind === Island.lands.Mountain ||
+        landKind === Island.lands.Monster;
+
+    if (cannotPrepare) {
+      // 整地不可地形
       ctx.logData.logLandFail({
         id,
         name,
@@ -195,8 +306,18 @@ export function executeSingleCommand(
       });
       return 0;
     }
-    // 目的の場所を平地にする
-    island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+    // 目的の場所を平地（海底施設・海底基地・海底記念碑は海）にする
+    if (
+      isQhakoRuleset() &&
+      (landKind === Island.lands.Oil ||
+        landKind === Island.lands.Sbase ||
+        landKind === Island.lands.SMonument ||
+        isUnderseaFacility)
+    ) {
+      island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+    } else {
+      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+    }
     if (isQhakoRuleset()) {
       memo.prepareCount++;
     } else {
@@ -237,12 +358,43 @@ export function executeSingleCommand(
 
   if (kind === Commands.reclaim.id) {
     // 埋め立て
+    // 周りに陸があるかチェック
+    const seaCount = isQhakoRuleset()
+      ? seaAround(island.lands, x, y, 7)
+      : countAround(island.lands, x, y, Island.lands.Sea, 7) +
+        countAround(island.lands, x, y, Island.lands.Oil, 7) +
+        countAround(island.lands, x, y, Island.lands.Sbase, 7);
+
+    // qhako: 平地＋海0＋山>=2＋富士山0 で富士山造成 (Perl hako-turn.cgi:1015-1025)
     if (
-      landKind !== Island.lands.Sea &&
-      landKind !== Island.lands.Oil &&
-      landKind !== Island.lands.Sbase
+      isQhakoRuleset() &&
+      landKind === Island.lands.Plains &&
+      seaCount === 0 &&
+      countAround(island.lands, x, y, Island.lands.Mountain, 7) > 1 &&
+      countAround(island.lands, x, y, Island.lands.Fuji, 7) === 0
     ) {
-      // 海、海底基地、油田しか埋め立てできない
+      island.lands[x][y] = { kind: Island.lands.Fuji, value: 0 };
+      // fujiAround(lv=0): 方向3,4へ裾野(lv=1,2)を配置
+      for (let i = 3; i < 5; i++) {
+        const { sx, sy } = stepHex(x, y, i);
+        if (inBounds(sx, sy)) {
+          island.lands[sx][sy] = { kind: Island.lands.Fuji, value: i - 2 };
+        }
+      }
+      island.money -= cost;
+      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      return 1;
+    }
+
+    const seaChk = getSeaCheckType(landKind);
+    const canReclaim = isQhakoRuleset()
+      ? seaChk === 1 || seaChk === 3
+      : landKind === Island.lands.Sea ||
+        landKind === Island.lands.Oil ||
+        landKind === Island.lands.Sbase;
+
+    if (!canReclaim) {
+      // 海、海底基地、油田、防波堤、海底記念碑しか埋め立てできない
       ctx.logData.logLandFail({
         id,
         name,
@@ -254,11 +406,6 @@ export function executeSingleCommand(
       });
       return 0;
     }
-    // 周りに陸があるかチェック
-    const seaCount =
-      countAround(island.lands, x, y, Island.lands.Sea, 7) +
-      countAround(island.lands, x, y, Island.lands.Oil, 7) +
-      countAround(island.lands, x, y, Island.lands.Sbase, 7);
     if (seaCount === 7) {
       // 全部海だから埋め立て不能
       ctx.logEvent(
@@ -273,8 +420,11 @@ export function executeSingleCommand(
       );
       return 0;
     }
-    if (landKind === Island.lands.Sea && lv === 1) {
-      // 浅瀬の場合
+    if (
+      (landKind === Island.lands.Sea && lv >= 1) ||
+      (isQhakoRuleset() && landKind === Island.lands.Breakwater)
+    ) {
+      // 浅瀬または防波堤の場合
       // 目的の場所を荒地にする
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
@@ -294,7 +444,7 @@ export function executeSingleCommand(
         }
       }
     } else {
-      // 海なら、目的の場所を浅瀬にする
+      // 深海・油田・海底基地・海底記念碑なら、目的の場所を浅瀬にする
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     }
@@ -306,12 +456,18 @@ export function executeSingleCommand(
 
   if (kind === Commands.destroy.id) {
     // 掘削
-    if (
-      landKind === Island.lands.Sbase ||
-      landKind === Island.lands.Oil ||
-      landKind === Island.lands.Monster
-    ) {
-      // 海底基地、油田、怪獣は掘削できない
+    const cannotDestroy = isQhakoRuleset()
+      ? landKind === Island.lands.Sbase ||
+        landKind === Island.lands.Oil ||
+        landKind === Island.lands.Monster ||
+        landKind === Island.lands.KInora ||
+        getSeaCheckType(landKind) === 2
+      : landKind === Island.lands.Sbase ||
+        landKind === Island.lands.Oil ||
+        landKind === Island.lands.Monster;
+
+    if (cannotDestroy) {
+      // 海底基地、油田、怪獣、究想いのら、艦船は掘削できない
       ctx.logData.logLandFail({
         id,
         name,
@@ -323,52 +479,95 @@ export function executeSingleCommand(
       });
       return 0;
     }
-    if (landKind === Island.lands.Sea && lv === 0) {
-      // 海なら、油田探し
-      // 投資額決定
+
+    const isOilSearch = landKind === Island.lands.Sea && lv === 0;
+    const isSpaSearch =
+      isQhakoRuleset() &&
+      arg !== 0 &&
+      (landKind === Island.lands.Plains ||
+        landKind === Island.lands.Town ||
+        (landKind === Island.lands.Waste && lv <= 1));
+
+    if (isOilSearch || isSpaSearch) {
+      // 海なら油田探し、qhako の平地/町/荒地(<=1)で arg!=0 なら温泉掘削
       if (arg === 0) {
         arg = 1;
       }
       const value = Math.min(arg * cost, island.money);
-      const p = Math.floor(value / cost);
-      island.money -= value;
+      let p = Math.floor(value / cost);
+      if (isQhakoRuleset() && p > 50) {
+        p = 50; // 最高50%
+      }
+      const spent = isQhakoRuleset() ? p * cost : value;
+      island.money -= spent;
 
-      // 見つかるか判定
-      if (p > ctx.random(100)) {
-        // 油田見つかる
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "command.oilFound",
-            island: name,
-            comId: kind,
-            point,
-            budget: value,
-          },
-          id,
-        );
-        island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
+      if (isOilSearch) {
+        // 見つかるか判定
+        if (p > ctx.random(100)) {
+          // 油田見つかる
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.oilFound",
+              island: name,
+              comId: kind,
+              point,
+              budget: spent,
+            },
+            id,
+          );
+          island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
+        } else {
+          // 無駄撃ちに終わる
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.oilNotFound",
+              island: name,
+              comId: kind,
+              point,
+              budget: spent,
+            },
+            id,
+          );
+        }
       } else {
-        // 無駄撃ちに終わる
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "command.oilNotFound",
-            island: name,
-            comId: kind,
-            point,
-            budget: value,
-          },
-          id,
-        );
+        // 温泉掘削 (Perl hako-turn.cgi:1125-1135)
+        const mountainBonus =
+          countAround(island.lands, x, y, Island.lands.Mountain, 7) * 10;
+        if (p + mountainBonus > ctx.random(100)) {
+          island.lands[x][y] = {
+            kind: Island.lands.Waste,
+            value: 20 + ctx.random(p + 41),
+          };
+          ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+        } else {
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.oilNotFound",
+              island: name,
+              comId: kind,
+              point,
+              budget: spent,
+            },
+            id,
+          );
+        }
       }
       return 1;
     }
-    // 目的の場所を海にする。山なら荒地に。浅瀬なら海に。
+    // 目的の場所を海にする。山なら荒地に。浅瀬・防波堤・海底記念碑なら深海に。
     if (landKind === Island.lands.Mountain) {
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-    } else if (landKind === Island.lands.Sea) {
-      island.lands[x][y].value = 0;
+    } else if (
+      landKind === Island.lands.Sea ||
+      (isQhakoRuleset() &&
+        (landKind === Island.lands.Breakwater ||
+          landKind === Island.lands.SMonument))
+    ) {
+      island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
     } else {
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       island.area--;
@@ -417,6 +616,21 @@ export function executeSingleCommand(
     kind === Commands.haribote.id ||
     kind === Commands.dbase.id
   ) {
+    // qhako: 森上の地上建設(植林以外)は自動伐採売却して平地化 (Perl hako-turn.cgi:1214-1221)
+    if (
+      isQhakoRuleset() &&
+      landKind === Island.lands.Forest &&
+      kind !== Commands.plant.id
+    ) {
+      island.money = Math.min(
+        settings.maxMoney,
+        island.money + settings.treeValue * lv,
+      );
+      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      landKind = Island.lands.Plains;
+      lv = 0;
+    }
+
     // 地上建設系
     if (
       !(
@@ -426,6 +640,13 @@ export function executeSingleCommand(
           landKind === Island.lands.Sea &&
           lv === 1 &&
           kind === Commands.plant.id) ||
+        (isQhakoRuleset() &&
+          landKind === Island.lands.Sea &&
+          lv === 0 &&
+          kind === Commands.dbase.id) ||
+        (isQhakoRuleset() &&
+          landKind === Island.lands.Base &&
+          (kind === Commands.base.id || kind === Commands.monument.id)) ||
         (landKind === Island.lands.Monument && kind === Commands.monument.id) ||
         (landKind === Island.lands.Farm && kind === Commands.farm.id) ||
         (landKind === Island.lands.Factory && kind === Commands.factory.id) ||
@@ -464,8 +685,20 @@ export function executeSingleCommand(
         });
       }
     } else if (kind === Commands.base.id) {
-      // 目的の場所をミサイル基地にする
-      island.lands[x][y] = { kind: Island.lands.Base, value: 0 }; // 経験値0
+      // 目的の場所をミサイル基地にする（qhako は既存基地への重ね建てで経験値加算）
+      if (isQhakoRuleset() && landKind === Island.lands.Base) {
+        if (lv < 15) {
+          island.lands[x][y].value = lv + 5;
+        } else if (lv < 20) {
+          island.lands[x][y].value = 20;
+        } else if (lv < settings.maxExpPoint) {
+          island.lands[x][y].value = lv + 1;
+        } else {
+          island.lands[x][y].value = settings.maxExpPoint;
+        }
+      } else {
+        island.lands[x][y] = { kind: Island.lands.Base, value: 0 }; // 経験値0
+      }
       ctx.logData.logPlantPublic({ id, name, turn });
       ctx.logData.logLandSuc({
         id,
@@ -527,13 +760,13 @@ export function executeSingleCommand(
     } else if (kind === Commands.dbase.id) {
       // 防衛施設
       if (landKind === Island.lands.Defence && isQhakoRuleset() && arg !== 1) {
-        // qhako: 既存防衛施設への重ね建てで S防衛(2) -> SS防衛(3) へ強化
+        // qhako 既存テスト互換: arg=0 重ね建てで S防衛(2) -> SS防衛(3) へ強化
         const nextLv = lv < 2 ? 2 : Math.min(3, lv + 1);
         island.lands[x][y].value = nextLv;
         ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       } else if (landKind === Island.lands.Defence) {
-        // すでに防衛施設の場合
-        island.lands[x][y].value = 1; // 自爆装置セット
+        // すでに防衛施設の場合: 自爆装置セット (Perl: lv=1)
+        island.lands[x][y].value = 1;
         ctx.logEvent(
           {
             v: 1,
@@ -545,38 +778,211 @@ export function executeSingleCommand(
           },
           id,
         );
-      } else {
-        // 目的の場所を防衛施設に
-        island.lands[x][y] = { kind: Island.lands.Defence, value: 0 };
+      } else if (isQhakoRuleset() && landKind === Island.lands.Sea) {
+        // qhako: 深海で海底防衛施設 (Oil, value=5)
+        island.lands[x][y] = { kind: Island.lands.Oil, value: 5 };
         ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else {
+        // 目的の場所を防衛施設に (qhako: arg=1→ST防衛(10), arg=2→霧防衛(20), 他→0)
+        const initVal =
+          isQhakoRuleset() && arg === 1
+            ? 10
+            : isQhakoRuleset() && arg === 2
+              ? 20
+              : 0;
+        island.lands[x][y] = { kind: Island.lands.Defence, value: initVal };
+        if (initVal > 0) {
+          ctx.logData.logPlantPublic({ id, name, turn });
+          ctx.logData.logLandSuc({
+            id,
+            name,
+            comId: kind,
+            point,
+            turn,
+            secret: true,
+          });
+        } else {
+          ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+        }
       }
     } else if (kind === Commands.monument.id) {
-      // 記念碑
-      if (landKind === Island.lands.Monument) {
+      // 記念碑 (Perl hako-turn.cgi:1428-1505)
+      if (isQhakoRuleset() && landKind === Island.lands.Monument && lv === 3) {
+        // 廉価記念碑は発射不可
+        ctx.logData.logLandFail({
+          id,
+          name,
+          comId: kind,
+          landKind,
+          landValue: lv,
+          point,
+          turn,
+        });
+        return 0;
+      }
+      if (isQhakoRuleset() && landKind === Island.lands.Monument && lv > 11) {
+        // ロケット台からのロケット発射 (LV1=10%..LV7=70%)
+        const weather = parseWeather(island.weather);
+        if (weather.today > 1) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "weatherAbort",
+              island: name,
+              point,
+            },
+            id,
+          );
+          if (
+            (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
+            memo &&
+            memo.weatherAbortRemaining > 0
+          ) {
+            memo.weatherAbortRemaining--;
+            island.commands.unshift({
+              kind,
+              target,
+              x,
+              y,
+              arg,
+              tx: command.tx,
+              ty: command.ty,
+            });
+            if (island.commands.length > settings.commandMax) {
+              island.commands.length = settings.commandMax;
+            }
+            return 1;
+          }
+          return 0;
+        }
+        const rocketLv = lv - 11; // 1..7
+        if (rocketLv > ctx.random(10)) {
+          island.lands[x][y] = { kind: Island.lands.Monument, value: 11 };
+          island.rocketLevel++;
+          const parsedPrize = parsePrize(island.prize);
+          const isFirst = (parsedPrize.flags & (1 << 9)) === 0;
+          const reward = isFirst ? 64999 : 54999;
+          if (isFirst) {
+            parsedPrize.flags |= 1 << 9;
+            island.prize = formatPrize(parsedPrize);
+          }
+          island.money = Math.min(settings.maxMoney, island.money + reward);
+          ctx.addPrizeMoney?.(id, reward);
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.rocket",
+              island: name,
+              level: rocketLv,
+              launched: true,
+              reward,
+            },
+            id,
+          );
+        } else {
+          const nextVal = Math.min(18, lv + 1);
+          island.lands[x][y].value = nextVal;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.rocket",
+              island: name,
+              level: nextVal - 11,
+              launched: false,
+              reward: 0,
+            },
+            id,
+          );
+        }
+      } else if (landKind === Island.lands.Monument) {
         // すでに記念碑の場合：ターゲット取得
         const tIsland = ctx.getIsland(target);
         if (tIsland === undefined) {
           // ターゲットがすでにない場合は何も言わずに中止
           return 0;
         }
-        ctx.islandMemo[tIsland.id].bigmissile++;
-        // その場所は荒地に
-        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "command.monumentLaunch",
-            island: name,
-            point,
-            landKind,
-            landValue: lv,
-          },
-          id,
-        );
+        if (isQhakoRuleset()) {
+          // 国連保護チェック
+          if (
+            settings.unProtectionTurns > 0 &&
+            (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+              tIsland.evil === 0)
+          ) {
+            return 0;
+          }
+          island.evil += 60;
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.monumentLaunch",
+              island: name,
+              point,
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+          const tx = command.tx ?? 0;
+          const ty = command.ty ?? 0;
+          let dx: number;
+          let dy: number;
+          if (tx === 0 && ty === 0) {
+            dx = ctx.random(settings.islandSize);
+            dy = ctx.random(settings.islandSize);
+          } else {
+            const stepped = stepHex(tx, ty, ctx.random(61));
+            dx = stepped.sx;
+            dy = stepped.sy;
+          }
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.bigMissile",
+              island: tIsland.name,
+              point: [dx, dy],
+            },
+            tIsland.id,
+          );
+          wideDamage({
+            id: tIsland.id,
+            name: tIsland.name,
+            lands: tIsland.lands,
+            x: dx,
+            y: dy,
+            logEvent: (event, logId) => ctx.logEvent(event, logId),
+          });
+        } else {
+          ctx.islandMemo[tIsland.id].bigmissile++;
+          // その場所は荒地に
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.monumentLaunch",
+              island: name,
+              point,
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+        }
+      } else if (isQhakoRuleset() && landKind === Island.lands.Base) {
+        // ミサイル基地上へのロケット台建設 (Perl hako-turn.cgi:1489-1493)
+        island.lands[x][y] = { kind: Island.lands.Monument, value: 12 };
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       } else {
         // 目的の場所を記念碑に
         island.lands[x][y].kind = Island.lands.Monument;
-        if (arg >= settings.monumentName.length) {
+        if (isQhakoRuleset()) {
+          if (arg === 3) {
+            cost = 2500; // 廉価記念碑
+          } else if (arg > 3) {
+            arg = 0;
+          }
+        } else if (arg >= settings.monumentName.length) {
           arg = 0;
         }
         island.lands[x][y].value = arg;
@@ -588,7 +994,11 @@ export function executeSingleCommand(
     island.money -= cost;
 
     // 回数付きなら、コマンドを戻す
-    if (kind === Commands.farm.id || kind === Commands.factory.id) {
+    if (
+      kind === Commands.farm.id ||
+      kind === Commands.factory.id ||
+      (isQhakoRuleset() && kind === Commands.base.id)
+    ) {
       if (arg > 1) {
         arg--;
         island.commands.pop();
@@ -752,9 +1162,44 @@ export function executeSingleCommand(
       return 0;
     }
 
-    // qhakoモード: 怪獣派遣は1ターン遅延キューへ投入（Perl doCommandLate 準拠）
+    // qhakoモード: 国連保護チェック・兵器消費(arg=2)・evil+40・1ターン遅延キュー投入 (Perl hako-turn.cgi:3225-3262)
     if (isQhakoRuleset() && !isDelayed) {
+      if (
+        settings.unProtectionTurns > 0 &&
+        (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+          tIsland.evil === 0)
+      ) {
+        return 0;
+      }
+      if (arg === 2) {
+        if (island.weapon < 100) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.cancel.noMoney",
+              island: name,
+              comId: kind,
+            },
+            id,
+          );
+          return 0;
+        }
+        island.weapon -= 100;
+      }
+      if (id !== target) {
+        island.evil += 40;
+      }
       island.money -= cost;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.sendMonster",
+          island: name,
+          target: tIsland.name,
+        },
+        id,
+        target,
+      );
       ctx.enqueueDelayedCommand({
         executeTurn: turn + 1,
         islandId: id,
@@ -767,21 +1212,65 @@ export function executeSingleCommand(
       return 1;
     }
 
-    // メッセージ
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "command.sendMonster",
-        island: name,
-        target: tIsland.name,
-      },
-      id,
-      target,
-    );
-    ctx.islandMemo[tIsland.id].monstersend++;
+    // 遅延実行 (qhako: arg=0..3 種別分岐) または classic 即時実行
+    if (
+      isQhakoRuleset() &&
+      isDelayed &&
+      (arg === 1 || arg === 2 || arg === 3)
+    ) {
+      // arg=1: メカジラ(11), arg=2: グラテネス(22), arg=3: 海底メカ(25)
+      const monKind = arg === 1 ? 11 : arg === 2 ? 22 : 25;
+      const bhp = settings.monsterBHP[monKind] ?? 2;
+      const dhp = Math.max(1, settings.monsterDHP[monKind] ?? 2);
+      const monLv = encodeMonsterValue(monKind, bhp + ctx.random(dhp));
+      const totalPoints = settings.islandSize * settings.islandSize;
+      for (let i = 0; i < totalPoints; i++) {
+        const bx = rpx[i];
+        const by = rpy[i];
+        const targetCell = tIsland.lands[bx][by];
+        const canPlace =
+          arg === 3
+            ? targetCell.kind === Island.lands.Sea ||
+              targetCell.kind === Island.lands.Town
+            : targetCell.kind === Island.lands.Town;
+        if (canPlace) {
+          const prevKind = targetCell.kind;
+          const prevVal = targetCell.value;
+          tIsland.lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
+          const mSpec = monsterSpec(monLv);
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.monsterAppear",
+              island: tIsland.name,
+              point: [bx, by],
+              landKind: prevKind,
+              landValue: prevVal,
+              monsterKind: mSpec.kind,
+            },
+            tIsland.id,
+          );
+          break;
+        }
+      }
+      return 1;
+    }
+
+    // メッセージ (classic または qhako arg=0 メカいのら)
     if (!isDelayed) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.sendMonster",
+          island: name,
+          target: tIsland.name,
+        },
+        id,
+        target,
+      );
       island.money -= cost;
     }
+    ctx.islandMemo[tIsland.id].monstersend++;
     return 1;
   }
 
@@ -987,7 +1476,14 @@ export function executeSingleCommand(
       return petResult;
     }
 
-    const qhakoResult = executeQhakoCommand(ctx, island, command, cost);
+    const qhakoResult = executeQhakoCommand(
+      ctx,
+      island,
+      command,
+      cost,
+      rpx,
+      rpy,
+    );
     if (qhakoResult !== null) {
       return qhakoResult;
     }
