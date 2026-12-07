@@ -967,6 +967,47 @@ describe("Hono API routes", () => {
       settings.gameMode = prevGameMode;
     }
   });
+
+  it("allows island owner to join/leave camp via POST /api/camp/join and rejects same-resource exchange", async () => {
+    const { app } = setupServer();
+    const createRes = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "CampJoinIsl",
+        password: "pass",
+        password2: "pass",
+      }),
+    });
+    const created = (await createRes.json()) as { id: number };
+    const joinRes = await app.request("/api/camp/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: created.id,
+        password: "pass",
+        ally: 3,
+      }),
+    });
+    expect(joinRes.status).toBe(200);
+    const joinBody = (await joinRes.json()) as { ok: boolean; ally: number };
+    expect(joinBody.ok).toBe(true);
+    expect(joinBody.ally).toBe(3);
+
+    const badExRes = await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: created.id,
+        password: "pass",
+        sellResource: "money",
+        sellAmount: 100,
+        wantResource: "money",
+        wantAmount: 100,
+      }),
+    });
+    expect(badExRes.status).toBe(400);
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {

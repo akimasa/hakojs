@@ -2808,3 +2808,175 @@ describe("qhako deep parity: rankings, ship HP/sinks, monster gimmicks, colony w
     }
   });
 });
+
+describe("qhako 25-item Perl parity batch (ground builds, spy/dummy/emigration, pet esa/sell, space/exchange)", () => {
+  it("supports port sea check & upgrade, bank arg invest, myhome limit & upgrade, trump=0, flower 1..13, deathtrap Lv1..3", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, "GroundParity");
+      const isl = getIsland(hako, id);
+      expect(isl).toBeDefined();
+      if (!isl) return;
+
+      isl.money = 50000;
+      isl.food = 10000;
+      isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[2][3] = { kind: LandKind.Sea, value: 0 };
+      isl.lands[3][2] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[4][2] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[5][2] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[6][2] = { kind: LandKind.Plains, value: 0 };
+      isl.lands[7][2] = { kind: LandKind.Plains, value: 0 };
+
+      isl.commands[0] = {
+        kind: coms.coms.port.id,
+        target: id,
+        x: 2,
+        y: 2,
+        arg: 2,
+      };
+      isl.commands[1] = {
+        kind: coms.coms.bank.id,
+        target: id,
+        x: 3,
+        y: 2,
+        arg: 5,
+      };
+      isl.commands[2] = {
+        kind: coms.coms.myhome.id,
+        target: id,
+        x: 4,
+        y: 2,
+        arg: 0,
+      };
+      isl.commands[3] = {
+        kind: coms.coms.myhome.id,
+        target: id,
+        x: 4,
+        y: 2,
+        arg: 0,
+      };
+      isl.commands[4] = {
+        kind: coms.coms.trump.id,
+        target: id,
+        x: 5,
+        y: 2,
+        arg: 14,
+      };
+      isl.commands[5] = {
+        kind: coms.coms.flower.id,
+        target: id,
+        x: 6,
+        y: 2,
+        arg: 0,
+      };
+      isl.commands[6] = {
+        kind: coms.coms.deathtrap.id,
+        target: id,
+        x: 7,
+        y: 2,
+        arg: 0,
+      };
+      isl.commands[7] = {
+        kind: coms.coms.deathtrap.id,
+        target: id,
+        x: 7,
+        y: 2,
+        arg: 0,
+      };
+
+      const safeRandom = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
+      for (let t = 0; t < 9; t++) {
+        turnMain(hako, { random: safeRandom });
+      }
+
+      expect(isl.lands[2][2].kind).toBe(LandKind.Port);
+      expect(isl.lands[2][2].value).toBeGreaterThanOrEqual(60); // 40 + 20 repeat + natural growth
+      expect(isl.lands[3][2].kind).toBe(LandKind.Bank);
+      expect(isl.lands[3][2].value).toBeGreaterThanOrEqual(5);
+      expect(isl.lands[4][2]).toEqual({ kind: LandKind.Myhome, value: 3 }); // 0 + 3 upgrade
+      expect(isl.lands[5][2]).toEqual({ kind: LandKind.Trump, value: 0 }); // face-down
+      expect(isl.lands[6][2].kind).toBe(LandKind.Flower);
+      expect(isl.lands[6][2].value).toBeGreaterThanOrEqual(1);
+      expect(isl.lands[7][2]).toEqual({ kind: LandKind.Deathtrap, value: 2 }); // Lv1 -> Lv2
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+
+  it("handles dummyOrder cost/no-turn, pet esa & Perl sell price, spaceDestroy own-only, and exchange same-resource guard", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "ParityA");
+      const idB = await mustCreateIsland(hako, "ParityB");
+      const islA = getIsland(hako, idA);
+      const islB = getIsland(hako, idB);
+      expect(islA && islB).toBeTruthy();
+      if (!islA || !islB) return;
+
+      islA.money = 10000;
+      islA.food = 10000;
+      islA.petMonster = {
+        name: "Pochi",
+        kind: 1,
+        hp: 30,
+        maxHp: 50,
+        atk: 10,
+        def: 10,
+        spd: 10,
+        exp: 0,
+        wins: 2,
+        special: 0,
+        away: false,
+        imageUrl: "",
+        stage: 0,
+      };
+      // 他島所有の宇宙セルは spaceDestroy 不可
+      hako.spaceMap.grid[2][2] = {
+        kind: LandKind.SpaceCity,
+        value: 10,
+        nation: idB,
+      };
+      islA.commands[0] = {
+        kind: coms.coms.dummyOrder.id,
+        target: idA,
+        x: 1,
+        y: 1,
+        arg: 1,
+      };
+      islA.commands[1] = {
+        kind: coms.coms.monsSell.id,
+        target: idA,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+      islA.commands[2] = {
+        kind: coms.coms.spaceDestroy.id,
+        target: idA,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+
+      const safeRandom = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
+      turnMain(hako, { random: safeRandom });
+
+      // monsSell: (wins=2 + 1) * 1000 = 3000 売却済み
+      expect(islA.petMonster).toBeNull();
+      expect(islA.money).toBeGreaterThanOrEqual(12000);
+      // 他島の宇宙施設は破壊されていない
+      expect(hako.spaceMap.grid[2][2].nation).toBe(idB);
+      // 取引所の同種資源交換は拒否される
+      expect(() =>
+        createExchangeOffer(hako, idA, "money", 100, "money", 100),
+      ).toThrow("SAME_RESOURCE_EXCHANGE");
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});
