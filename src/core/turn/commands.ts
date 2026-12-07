@@ -25,7 +25,13 @@ export function executeCommand(
     return 1;
   }
   // qhako モード: ミサイル／ハリボテ後の同一ターン内政継続時、非内政コマンドが来たら消費せずターン終了
-  if (isQhakoRuleset() && memo.afMissile >= 1 && peeked.kind >= 31) {
+  const isDomesticBuild =
+    (peeked.kind >= 1 && peeked.kind <= 30) ||
+    (peeked.kind >= 36 && peeked.kind <= 40) ||
+    (peeked.kind >= 47 && peeked.kind <= 49) ||
+    peeked.kind === Commands.dokan.id ||
+    peeked.kind === Commands.ugBuild.id;
+  if (isQhakoRuleset() && memo.afMissile >= 1 && !isDomesticBuild) {
     return 1;
   }
 
@@ -821,7 +827,10 @@ export function executeSingleCommand(
     }
     // 援助系：ターゲット取得
     const tIsland = ctx.getIsland(target);
-    if (tIsland === undefined) {
+    if (
+      tIsland === undefined ||
+      (isQhakoRuleset() && (tIsland.isBattleField || tIsland.id > 90))
+    ) {
       ctx.logEvent(
         {
           v: 1,

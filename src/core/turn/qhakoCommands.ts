@@ -557,7 +557,7 @@ export function executeQhakoCommand(
       return 0;
     }
     const tIsland = ctx.getIsland(target);
-    if (!tIsland) {
+    if (!tIsland || tIsland.isBattleField || tIsland.id > 90) {
       return 0;
     }
     island[resOp.resource] -= amount;

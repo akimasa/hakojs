@@ -163,6 +163,13 @@ function processDelayedCommands(
   }
 }
 
+function isBattleFieldIsland(island: {
+  id: number;
+  isBattleField?: boolean;
+}): boolean {
+  return Boolean(island.isBattleField) || island.id > 90;
+}
+
 // 人口順にソート（人口が同じときは直前のターンの順番のまま）
 function sortIslandsByPop(hako: Hakojima): void {
   hako.islands = hako.islands
@@ -207,7 +214,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         continue;
       }
       estimateIsland(island);
-      if (qhakoMode) {
+      if (qhakoMode && isBattleFieldIsland(island)) {
+        // Battle Field (ID 91..99) は収入・天候処理をスキップ（Perl L612 準拠）
+      } else if (qhakoMode) {
         advanceWeather(island, randomFn);
         applyQhakoIncome(island, randomFn);
         processUndergroundEconomy(ctx, island);
@@ -270,16 +279,19 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && island.foilTurns > 0) {
         island.foilTurns--;
       }
-      processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
-      if (qhakoMode) {
-        processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
+      const isBf = qhakoMode && isBattleFieldIsland(island);
+      if (!isBf) {
+        processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
+        if (qhakoMode) {
+          processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
+        }
       }
 
-      // 死滅判定
+      // 死滅判定（Battle Field は人口0でも消滅しない）
       const memo = islandMemo[island.id];
       if (memo.dead === 1) {
         island.pop = 0;
-      } else if (island.pop === 0) {
+      } else if (!isBf && island.pop === 0) {
         memo.dead = 1;
         // 死滅メッセージ
         ctx.logEvent(
@@ -326,11 +338,15 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       hako.islands.length > 0 &&
       hako.islandTurn % settings.turnPrizeUnit === 0
     ) {
-      const topIsland = hako.islands[0];
-      ctx.logPrize(topIsland.id, topIsland.name, 0, hako.islandTurn);
-      const parsed = parsePrize(topIsland.prize);
-      parsed.turns.push(hako.islandTurn);
-      topIsland.prize = formatPrize(parsed);
+      const topIsland = qhakoMode
+        ? hako.islands.find((isl) => !isBattleFieldIsland(isl))
+        : hako.islands[0];
+      if (topIsland) {
+        ctx.logPrize(topIsland.id, topIsland.name, 0, hako.islandTurn);
+        const parsed = parsePrize(topIsland.prize);
+        parsed.turns.push(hako.islandTurn);
+        topIsland.prize = formatPrize(parsed);
+      }
     }
 
     // ログ書き出し・保持ターン超過分を削除
