@@ -1,5 +1,11 @@
 import type Hakojima from "./Hakojima";
-import { encodeMonsterValue, isSeaKind } from "./hex";
+import {
+  encodeMonsterValue,
+  HEX_RANGE_2,
+  inBounds,
+  isSeaKind,
+  stepHex,
+} from "./hex";
 import * as Island from "./Island";
 import settings from "./settings";
 
@@ -255,27 +261,70 @@ export function applyAdminPunish(
     island.money = Math.floor(island.money / 2);
   } else if (k === 1) {
     island.food = Math.floor(island.food / 2);
-  } else if (
-    k === 2 ||
-    k === 3 ||
-    k === 4 ||
-    k === 5 ||
-    k === 6 ||
-    k === 7 ||
-    k === 8
-  ) {
-    // 地震・津波・台風・隕石・巨大隕石・噴火・火災相当の局地破壊
-    for (let x = 0; x < settings.islandSize; x++) {
-      let hit = false;
-      for (let y = 0; y < settings.islandSize; y++) {
-        const cell = island.lands[x][y];
-        if (!isSeaKind(cell.kind, true) && cell.kind !== Island.lands.Waste) {
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-          hit = true;
-          break;
+  } else if (k >= 2 && k <= 8) {
+    // 地震(2)・津波(3)・台風(4)・隕石(5)・巨大隕石(6)・噴火(7)・火災(8)の本格災害処理
+    const size = settings.islandSize;
+    let cx = -1;
+    let cy = -1;
+    for (let x = 0; x < size && cx < 0; x++) {
+      for (let y = 0; y < size && cx < 0; y++) {
+        const c = island.lands[x][y];
+        if (!isSeaKind(c.kind, true) && c.kind !== Island.lands.Waste) {
+          cx = x;
+          cy = y;
         }
       }
-      if (hit && k !== 6) break;
+    }
+    if (cx >= 0 && cy >= 0) {
+      if (k === 5) {
+        // 隕石: 1マス浅瀬化
+        island.lands[cx][cy] = { kind: Island.lands.Sea, value: 1 };
+      } else if (k === 6) {
+        // 巨大隕石: 中心深海化＋周囲6マス浅瀬/荒地化
+        island.lands[cx][cy] = { kind: Island.lands.Sea, value: 0 };
+        for (let d = 1; d <= 6; d++) {
+          const pt = stepHex(cx, cy, d);
+          if (!inBounds(pt.sx, pt.sy)) continue;
+          const c = island.lands[pt.sx][pt.sy];
+          if (c.kind !== Island.lands.Hugecity) {
+            island.lands[pt.sx][pt.sy] = {
+              kind: isSeaKind(c.kind, true)
+                ? Island.lands.Sea
+                : Island.lands.Waste,
+              value: 0,
+            };
+          }
+        }
+      } else if (k === 7) {
+        // 噴火: 中心を山化＋周囲6マス荒地化
+        island.lands[cx][cy] = { kind: Island.lands.Mountain, value: 0 };
+        for (let d = 1; d <= 6; d++) {
+          const pt = stepHex(cx, cy, d);
+          if (!inBounds(pt.sx, pt.sy)) continue;
+          const c = island.lands[pt.sx][pt.sy];
+          if (!isSeaKind(c.kind, true) && c.kind !== Island.lands.Hugecity) {
+            island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+          }
+        }
+      } else {
+        // 地震(2)・津波(3)・台風(4)・火災(8): 周囲2hex範囲の該当施設を最大4マス破壊
+        let hits = 0;
+        const limit = k === 8 ? 3 : 4;
+        for (let i = 0; i < HEX_RANGE_2 && hits < limit; i++) {
+          const pt = stepHex(cx, cy, i);
+          if (!inBounds(pt.sx, pt.sy)) continue;
+          const c = island.lands[pt.sx][pt.sy];
+          if (
+            !isSeaKind(c.kind, true) &&
+            c.kind !== Island.lands.Waste &&
+            c.kind !== Island.lands.Mountain &&
+            c.kind !== Island.lands.Hugecity
+          ) {
+            island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+            hits++;
+          }
+        }
+      }
     }
   } else if (k === 9) {
     // 怪獣出現

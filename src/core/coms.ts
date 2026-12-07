@@ -573,6 +573,12 @@ const commandDefs = {
     id: 143,
     qhakoOnly: true,
   },
+  surrender: {
+    name: "降伏",
+    cost: 0,
+    id: 144,
+    qhakoOnly: true,
+  },
   // 運営系
   donothing: {
     name: "資金繰り",

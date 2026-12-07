@@ -634,5 +634,36 @@ export function executeQhakoCommand(
     return 1;
   }
 
+  // 降伏コマンド (144): 対象島へ降伏・賠償金支払・占有解除
+  if (kind === Commands.surrender.id) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland || tIsland.id === id) {
+      return 0;
+    }
+    const payment = Math.min(5000, Math.floor(island.money / 2));
+    island.money = Math.max(0, island.money - payment);
+    tIsland.money = Math.min(settings.maxMoney, tIsland.money + payment);
+    tIsland.rankPoint += 30;
+    for (let sx = 0; sx < settings.islandSize; sx++) {
+      for (let sy = 0; sy < settings.islandSize; sy++) {
+        if (island.lands[sx][sy].nation === tIsland.id) {
+          island.lands[sx][sy].nation = 0;
+        }
+      }
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "surrender",
+        island: name,
+        amount: payment,
+      },
+      id,
+      tIsland.id,
+    );
+    return 1;
+  }
+
   return null;
 }

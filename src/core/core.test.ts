@@ -27,10 +27,12 @@ import Hakojima from "./Hakojima";
 import {
   AX,
   AY,
+  bigMonsterSpec,
   camouflageLands,
   encodeBigMonsterValue,
   encodeMonsterValue,
   encodeShipValue,
+  estimateIsland,
   HEX_RANGE_4,
   monsterSpec,
   seaAround,
@@ -2194,5 +2196,203 @@ describe("qhako Perl parity: costs, delayed commands, warp, Ashura, KInora multi
     } finally {
       applyRuleset(prevRuleset);
     }
+  });
+});
+
+describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth, ships, submaps, punish, surrender)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("prevents double monster movement, preserves KInora encoding on SPP hit, and manipulates existing monster", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "AtkIsl");
+    const idB = await mustCreateIsland(hako, "DefIsl");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    hako.islandTurn = 100;
+    islA.money = 50000;
+    islA.turnsu = 100;
+    islB.turnsu = 100;
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    // 究想いのら HP=10 を配置して SPP(dmg=3) を1発当てても bigMonsterSpec が破損せず HP=7 になる
+    islB.lands[5][5] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(5, 10, LandKind.Plains, 0),
+    };
+    // 既存怪獣 (kind=1, HP=3) を (3,3) に配置し、怪獣操作で (3,4) へ移動させる
+    islB.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    islB.lands[3][4] = { kind: LandKind.Plains, value: 0 };
+
+    islA.commands[0] = {
+      kind: coms.coms.missileSPP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.manipulateMonster.id,
+      target: idB,
+      x: 3,
+      y: 3,
+      tx: 3,
+      ty: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // KInora の limit/hp が正常にデコード可能で HP が減っていること
+    expect(islB.lands[5][5].kind).toBe(LandKind.KInora);
+    const kSpec = bigMonsterSpec(islB.lands[5][5].value);
+    expect(kSpec.hp).toBe(7);
+    expect(kSpec.limit).toBe(4);
+    // 怪獣は二重移動されず (3,3) に留まっていること（次ターンに怪獣操作で (3,4) へ移動）
+    expect(islB.lands[3][3].kind).toBe(LandKind.Monster);
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    // 怪獣操作で (3,3) は荒地になり、(3,4) へ移動していること
+    expect(islB.lands[3][3].kind).toBe(LandKind.Waste);
+    expect(islB.lands[3][4].kind).toBe(LandKind.Monster);
+  });
+
+  it("builds cross-island Warp/WarpR, awards Perl @HprizeV department prizes, and handles surrender & admin punish disasters", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpA");
+    const idB = await mustCreateIsland(hako, "WarpB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 20000;
+    islB.money = 10000;
+    islA.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    islB.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    islB.lands[4][4] = { kind: LandKind.Flower, value: 0 };
+    islB.lands[4][5] = { kind: LandKind.Park, value: 0 };
+    islB.lands[6][6] = { kind: LandKind.Town, value: 50, nation: idA };
+
+    // A島に B島行き転移装置(arg=0)、B島に転移先装置(arg=2)を建設
+    islA.commands[0] = {
+      kind: coms.coms.warp.id,
+      target: idB,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    islB.commands[0] = {
+      kind: coms.coms.warp.id,
+      target: idB,
+      x: 2,
+      y: 2,
+      arg: 2,
+    };
+    // 20ターン目で部門賞(園芸王 index=13)がB島へ授与されること
+    hako.islandTurn = 19;
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(islA.lands[2][2]).toEqual({ kind: LandKind.Warp, value: idB });
+    expect(islB.lands[2][2]).toEqual({ kind: LandKind.WarpR, value: 2 });
+    expect(islB.vprizes[13]).toBeGreaterThanOrEqual(1);
+
+    // 降伏コマンド(144): B島がA島へ降伏し賠償金支払＆占有解除
+    const prevAMoney = islA.money;
+    islB.commands[0] = {
+      kind: coms.coms.surrender.id,
+      target: idA,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(islA.money).toBeGreaterThan(prevAMoney);
+    expect(islB.lands[6][6].nation).toBe(0);
+
+    // 管理人制裁 k=7 (噴火) で山が生成されること
+    applyAdminPunish(hako, islA, 7);
+    const hasMountain = islA.lands.some((col) =>
+      col.some((c) => c.kind === LandKind.Mountain),
+    );
+    expect(hasMountain).toBe(true);
+  });
+
+  it("supports spacePioneer(143), ship dispatch/return, and underground city pop in estimateIsland", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ShipA");
+    const idB = await mustCreateIsland(hako, "ShipB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    islA.money = 50000;
+    islA.food = 5000;
+    islA.lands[0][0] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(0, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islB.lands[0][0] = { kind: LandKind.Sea, value: 0 };
+
+    // 地下都市を追加して estimateIsland に合算されることを確認
+    const basePop = islA.pop;
+    islA.underground.push({
+      x: 5,
+      y: 5,
+      grid: [
+        [
+          { kind: 4, value: 40 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 1, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+      ],
+    });
+    estimateIsland(islA);
+    expect(islA.pop).toBe(basePop + 40);
+
+    // 艦船派遣(指令7) -> 宇宙入植(143)
+    islA.commands[0] = {
+      kind: coms.coms.shipOrder.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 7,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.spacePioneer.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    const shippedToB = islB.lands.some((col) =>
+      col.some((c) => c.kind === LandKind.FishSShip),
+    );
+    expect(shippedToB).toBe(true);
+    expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.SpaceCity);
+    expect(hako.spaceMap.grid[4][4].nation).toBe(idA);
   });
 });
