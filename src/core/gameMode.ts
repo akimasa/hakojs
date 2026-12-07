@@ -1,6 +1,11 @@
-import type { TournamentPhase } from "./community";
+import type {
+  GameModeFlags,
+  TournamentMatchRecord,
+  TournamentPhase,
+} from "./community";
+import coms from "./coms";
 import type Hakojima from "./Hakojima";
-import type * as Island from "./Island";
+import * as Island from "./Island";
 import settings from "./settings";
 
 // 簡易トーナメント Perl qhako 5.54 デフォルト定数 (hako-init.cgi:131-148)
@@ -10,26 +15,212 @@ export const TOURNAMENT_DEVELOP_TURNS = 8;
 export const TOURNAMENT_FIGHT_TURNS = 6;
 export const TOURNAMENT_FINAL_TURNS = 12;
 
+// Perl hako-init.cgi:134, 137, 140, 144-145 フェーズ別更新間隔（時間単位）＆移行待機時間（秒）
+export const TOURNAMENT_TIME_QUALIFYING: readonly number[] = [
+  4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0,
+];
+export const TOURNAMENT_TIME_DEVELOP: readonly number[] = [
+  4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0,
+];
+export const TOURNAMENT_TIME_FIGHT: readonly number[] = [8, 0, 8, 0, 8, 0];
+export const TOURNAMENT_INTER_TIME = 3600 * 20;
+export const TOURNAMENT_INTER_TIME_2 = 3600 * 2;
+
+// Perl hako-turn.cgi:822-827 怪獣トーナメント禁止コマンド6種
+const TOURNAMENT_MONSTER_FORBIDDEN_COMMANDS: ReadonlySet<number> = new Set([
+  coms.coms.monsEgg.id,
+  coms.coms.monsEnsei.id,
+  coms.coms.monsTettai.id,
+  coms.coms.monsEsaAid.id,
+  coms.coms.monsAid.id,
+  coms.coms.monsSell.id,
+]);
+
+interface ExtendedSettingsWithFlags {
+  gameModeFlags?: GameModeFlags;
+  warFlg?: number | boolean;
+  survFlg?: number | boolean;
+  tournamentMode?: 0 | 1 | 2;
+  consolationMatch?: number | boolean;
+}
+
 /**
- * flexTime を考慮した有効なターン更新間隔（秒）を返す。
+ * 戦争/サバイバル/トーナメントの独立フラグを解決する（単一 gameMode enum と後方互換）。
+ * Perl hako-init.cgi:125-167 準拠。
  */
-export function getEffectiveUnitTime(nowMs = Date.now()): number {
-  const flex = settings.flexTime;
+export function getGameModeFlags(hako?: Hakojima): {
+  war: boolean;
+  survival: boolean;
+  tournament: 0 | 1 | 2;
+} {
+  const overrides = hako?.community?.settingsOverrides?.gameModeFlags;
+  const ext = settings as unknown as ExtendedSettingsWithFlags;
+  const settingsFlags = ext.gameModeFlags;
+
+  const war =
+    Boolean(overrides?.war ?? settingsFlags?.war ?? ext.warFlg) ||
+    settings.gameMode === "war";
+  const survival =
+    Boolean(overrides?.survival ?? settingsFlags?.survival ?? ext.survFlg) ||
+    settings.gameMode === "survival";
+
+  let tournament: 0 | 1 | 2 = 0;
+  const rawTournament =
+    overrides?.tournament ?? settingsFlags?.tournament ?? ext.tournamentMode;
+  if (rawTournament === 2 || rawTournament === 1 || rawTournament === 0) {
+    tournament = rawTournament;
+  } else if (settings.gameMode === "tournament_monster") {
+    tournament = 2;
+  } else if (settings.gameMode === "tournament") {
+    tournament = 1;
+  }
+
+  return { war, survival, tournament };
+}
+
+/**
+ * 独立ゲームモードフラグを設定する（undefined で解除）。
+ */
+export function setGameModeFlags(flags: GameModeFlags | undefined): void {
+  const ext = settings as unknown as ExtendedSettingsWithFlags;
+  if (flags === undefined) {
+    delete ext.gameModeFlags;
+  } else {
+    ext.gameModeFlags = { ...flags };
+  }
+}
+
+export function isWarMode(hako?: Hakojima): boolean {
+  return getGameModeFlags(hako).war;
+}
+
+export function isSurvivalMode(hako?: Hakojima): boolean {
+  return getGameModeFlags(hako).survival;
+}
+
+export function getTournamentMode(hako?: Hakojima): 0 | 1 | 2 {
+  return getGameModeFlags(hako).tournament;
+}
+
+export function isTournamentMode(hako?: Hakojima): boolean {
+  return getTournamentMode(hako) > 0;
+}
+
+/**
+ * Perl hako-init.cgi:124: トーナメント時は $Hallyflg を強制無効化する。
+ */
+export function isAllyFeatureEnabled(hako?: Hakojima): boolean {
+  if (isTournamentMode(hako)) {
+    return false;
+  }
+  return settings.allyFlg !== 0;
+}
+
+/**
+ * Perl hako-init.cgi:124: トーナメント時は陣営作戦本部参照も強制無効化する。
+ */
+export function isAllyDispEnabled(hako?: Hakojima): boolean {
+  if (!isAllyFeatureEnabled(hako)) {
+    return false;
+  }
+  return settings.allyDisp !== 0;
+}
+
+/**
+ * Perl hako-init.cgi:124: トーナメント時は $Hpossess を 0 に強制無効化する。
+ */
+export function getEffectivePossessThreshold(hako?: Hakojima): number {
+  if (isTournamentMode(hako)) {
+    return 0;
+  }
+  return Math.max(0, settings.possessThreshold);
+}
+
+export function isPossessVictoryEnabled(hako?: Hakojima): boolean {
+  return getEffectivePossessThreshold(hako) > 0;
+}
+
+/**
+ * トーナメントフェーズ別の更新間隔（秒）を返す (Perl hako-top.cgi:31-49)。
+ */
+export function getTournamentPhaseUnitTime(
+  phase: TournamentPhase,
+  turnCount = 0,
+): number {
+  const count = Math.max(0, Math.trunc(turnCount));
+  let table: readonly number[] | null = null;
+  if (phase === "idle" || phase === "qualifying") {
+    table = TOURNAMENT_TIME_QUALIFYING;
+  } else if (phase === "develop") {
+    table = TOURNAMENT_TIME_DEVELOP;
+  } else if (phase === "battle" || phase === "final" || phase === "repechage") {
+    table = TOURNAMENT_TIME_FIGHT;
+  }
+  if (!table || table.length === 0) {
+    return settings.unitTime;
+  }
+  return 3600 * table[count % table.length];
+}
+
+/**
+ * トーナメント開発・戦闘・終了フェーズでは新規参入を停止する (Perl hako-top.cgi:37-44)。
+ */
+export function isTournamentEntryClosed(hako: Hakojima): boolean {
+  if (!isTournamentMode(hako)) {
+    return false;
+  }
+  const phase = hako.community.tournament.phase;
+  return phase !== "idle" && phase !== "qualifying";
+}
+
+/**
+ * トーナメント開発・戦闘中の $HmaxIsland = 0 を反映した実効島数上限。
+ */
+export function getEffectiveMaxIsland(hako: Hakojima): number {
+  if (isTournamentEntryClosed(hako)) {
+    return 0;
+  }
+  return settings.maxIsland;
+}
+
+/**
+ * flexTime（ターン剰余方式 Perl hako-top.cgi:31-52）を考慮した有効なターン更新間隔（秒）を返す。
+ * トーナメント時は @HtmTime1..3、通常時は @HflexTime（数値配列は時間単位×3600、旧スロット配列は unitTime 秒）をターン剰余で参照。
+ */
+export function getEffectiveUnitTime(
+  turnOrNowMs?: number,
+  hako?: Hakojima,
+): number {
+  if (hako && isTournamentMode(hako)) {
+    const tournament = hako.community.tournament;
+    return getTournamentPhaseUnitTime(
+      tournament.phase,
+      tournament.turnCount ?? 0,
+    );
+  }
+  const flex = settings.flexTime as unknown;
   if (!Array.isArray(flex) || flex.length === 0) {
     return settings.unitTime;
   }
-  const hour = new Date(nowMs).getHours();
-  for (const slot of flex) {
-    if (slot.startHour <= slot.endHour) {
-      if (hour >= slot.startHour && hour < slot.endHour) {
-        return slot.unitTime;
-      }
-    } else {
-      // 日跨ぎ（例: 22..6）
-      if (hour >= slot.startHour || hour < slot.endHour) {
-        return slot.unitTime;
-      }
-    }
+  const turn =
+    hako !== undefined
+      ? Math.max(0, Math.trunc(hako.islandTurn))
+      : typeof turnOrNowMs === "number" &&
+          Number.isFinite(turnOrNowMs) &&
+          turnOrNowMs >= 0
+        ? Math.trunc(turnOrNowMs)
+        : 0;
+  const entry = flex[turn % flex.length];
+  if (typeof entry === "number" && Number.isFinite(entry)) {
+    return Math.max(0, 3600 * entry);
+  }
+  if (
+    entry &&
+    typeof entry === "object" &&
+    "unitTime" in entry &&
+    typeof (entry as { unitTime: unknown }).unitTime === "number"
+  ) {
+    return Math.max(0, (entry as { unitTime: number }).unitTime);
   }
   return settings.unitTime;
 }
@@ -41,6 +232,12 @@ export function isGameEnded(hako: Hakojima): boolean {
   if (hako.community.gameEnded) {
     return true;
   }
+  if (
+    isTournamentMode(hako) &&
+    hako.community.tournament.phase === "finished"
+  ) {
+    return true;
+  }
   if (settings.lastTurn > 0 && hako.islandTurn >= settings.lastTurn) {
     return true;
   }
@@ -50,26 +247,178 @@ export function isGameEnded(hako: Hakojima): boolean {
 /**
  * 戦争モード用の兵器消費倍率。
  */
-export function getWeaponCostMultiplier(): number {
-  return settings.gameMode === "war" ? 0.1 : 1;
+export function getWeaponCostMultiplier(hako?: Hakojima): number {
+  return isWarMode(hako) ? 0.1 : 1;
 }
 
 /**
  * 戦争モードでは反核運動を無効化する。
  */
-export function isAntiNukeDisabled(): boolean {
-  return settings.gameMode === "war";
+export function isAntiNukeDisabled(hako?: Hakojima): boolean {
+  return isWarMode(hako);
 }
 
 /**
  * 新規島作成時に戦争モード（Perl hako-make.cgi:253-257 準拠: 資金のみ2倍、orderFlags=0）を適用する。
  */
-export function applyWarModeToNewIsland(island: Island.Island): void {
-  if (settings.gameMode !== "war") {
+export function applyWarModeToNewIsland(
+  island: Island.Island,
+  hako?: Hakojima,
+): void {
+  if (!isWarMode(hako)) {
     return;
   }
   island.money = Math.min(settings.maxMoney, island.money * 2);
   island.orderFlags = 0;
+}
+
+/**
+ * トーナメント中の対戦相手IDを返す（不戦勝時は -1、未決定時は undefined）。
+ */
+export function getTournamentOpponentId(
+  hako: Hakojima,
+  islandId: number,
+): number | undefined {
+  const pair = hako.community.tournament.pairs.find(
+    (p) =>
+      p.winnerId === undefined &&
+      (p.islandAId === islandId || p.islandBId === islandId),
+  );
+  if (!pair) return undefined;
+  return pair.islandAId === islandId ? pair.islandBId : pair.islandAId;
+}
+
+/**
+ * Perl hako-turn.cgi:779-788: トーナメント中のコマンド目標島を強制置換する。
+ * 対戦相手不在時は自島、対戦相手存在時は自島以外へのターゲットを対戦相手に強制置換。
+ */
+export function resolveTournamentCommandTarget(
+  hako: Hakojima,
+  island: Island.Island,
+  rawTarget: number,
+): number {
+  if (!isTournamentMode(hako)) {
+    return rawTarget;
+  }
+  const oppId = getTournamentOpponentId(hako, island.id);
+  const opponentExists =
+    oppId !== undefined &&
+    oppId > 0 &&
+    hako.islands.some((isl) => isl.id === oppId);
+  if (!opponentExists) {
+    return island.id;
+  }
+  if (rawTarget !== island.id) {
+    return oppId;
+  }
+  return island.id;
+}
+
+/**
+ * Perl hako-turn.cgi:822-831: 怪獣トーナメント時の禁止コマンド判定。
+ */
+export function isTournamentCommandForbidden(
+  commandKind: number,
+  hako?: Hakojima,
+): boolean {
+  if (getTournamentMode(hako) !== 2) {
+    return false;
+  }
+  return TOURNAMENT_MONSTER_FORBIDDEN_COMMANDS.has(commandKind);
+}
+
+/**
+ * Perl hako-turn.cgi:802-819: 怪獣トーナメント戦闘期間中の自動遠征。
+ */
+export function applyTournamentMonsterAutoExpedition(
+  hako: Hakojima,
+  island: Island.Island,
+): boolean {
+  if (getTournamentMode(hako) !== 2) {
+    return false;
+  }
+  const phase = hako.community.tournament.phase;
+  if (phase !== "battle" && phase !== "final") {
+    return false;
+  }
+  const oppId = getTournamentOpponentId(hako, island.id);
+  if (!oppId || oppId <= 0) {
+    return false;
+  }
+  const opponent = hako.islands.find((isl) => isl.id === oppId);
+  if (!opponent || !island.petMonster || !opponent.petMonster) {
+    return false;
+  }
+  // 相手怪獣が自島滞在(away=false)または対戦相手未設定(targetId=0)なら自動遠征
+  if (
+    !opponent.petMonster.away ||
+    !opponent.petMonster.targetId ||
+    opponent.petMonster.targetId === 0
+  ) {
+    if (island.petMonster.away && island.petMonster.targetId === opponent.id) {
+      return false;
+    }
+    island.petMonster.away = true;
+    island.petMonster.targetId = opponent.id;
+    opponent.petMonster.targetId = island.id;
+    hako.logData.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "tournament_monster_auto_expedition",
+        island: `${island.name}→${opponent.name}`,
+      },
+      hako.islandTurn,
+      island.id,
+      opponent.id,
+    );
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Perl hako-turn.cgi:5441-5454: 非戦闘期間の転移装置(Warp)をお花(Flower)へ変換する。
+ */
+export function convertTournamentWarpsToFlowers(
+  hako: Hakojima,
+  random: (n: number) => number = (n) => Math.floor(Math.random() * n),
+): number {
+  if (!isTournamentMode(hako)) {
+    return 0;
+  }
+  const phase = hako.community.tournament.phase;
+  if (phase === "battle" || phase === "final") {
+    return 0;
+  }
+  let converted = 0;
+  const size = settings.islandSize;
+  for (const island of hako.islands) {
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        const cell = island.lands[x]?.[y];
+        if (cell && cell.kind === Island.lands.Warp) {
+          island.lands[x][y] = {
+            kind: Island.lands.Flower,
+            value: (Math.abs(Math.trunc(random(13))) % 13) + 1,
+          };
+          converted++;
+          hako.logData.pushEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "tournament_warp_to_flower",
+              island: island.name,
+              point: [x, y],
+            },
+            hako.islandTurn,
+            island.id,
+          );
+        }
+      }
+    }
+  }
+  return converted;
 }
 
 function getNextRoundLabel(
@@ -95,6 +444,41 @@ function pushTournamentLog(logs: string[], entry: string): void {
   }
 }
 
+function pushTournamentHistory(hako: Hakojima, message: string): void {
+  hako.history.push({ turn: hako.islandTurn, log: message });
+  if (hako.history.length > settings.historyMax) {
+    hako.history = hako.history.slice(
+      hako.history.length - settings.historyMax,
+    );
+  }
+}
+
+function pushMatchRecord(
+  records: TournamentMatchRecord[],
+  record: TournamentMatchRecord,
+): void {
+  records.unshift(record);
+  if (records.length > 50) {
+    records.length = 50;
+  }
+}
+
+function clearIslandFromOcean(hako: Hakojima, islandId: number): void {
+  if (!hako.oceanMap?.grid) return;
+  for (let x = 0; x < hako.oceanMap.size; x++) {
+    for (let y = 0; y < hako.oceanMap.size; y++) {
+      const cell = hako.oceanMap.grid[x]?.[y];
+      if (
+        cell &&
+        cell.kind === Island.lands.OceanPlayer &&
+        cell.value === islandId
+      ) {
+        hako.oceanMap.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+    }
+  }
+}
+
 function getDevelopEndTurn(round: number): number {
   return (
     TOURNAMENT_QUALIFYING_TURN +
@@ -111,7 +495,10 @@ function getBattleEndTurn(round: number, phase: TournamentPhase): number {
   );
 }
 
-function processTournamentTurn(hako: Hakojima): void {
+function processTournamentTurn(
+  hako: Hakojima,
+  random: (n: number) => number,
+): void {
   const tournament = hako.community.tournament;
   if (tournament.phase === "finished") {
     return;
@@ -119,6 +506,13 @@ function processTournamentTurn(hako: Hakojima): void {
   if (tournament.phase === "idle") {
     tournament.phase = "qualifying";
     tournament.round = 0;
+    tournament.turnCount = 0;
+  }
+  tournament.turnCount = (tournament.turnCount ?? 0) + 1;
+
+  // 非戦闘期間は転移装置を花化 (Perl hako-turn.cgi:5441-5454)
+  if (tournament.phase !== "battle" && tournament.phase !== "final") {
+    convertTournamentWarpsToFlowers(hako, random);
   }
 
   const getActiveSurvivors = (): Island.Island[] =>
@@ -134,14 +528,29 @@ function processTournamentTurn(hako: Hakojima): void {
       return;
     }
     const ranked = getActiveSurvivors();
-    // 上位16島を通過させ、残りを予選落ちとする (Perl hako-turn.cgi:441-448)
+    if (!tournament.matchRecords) tournament.matchRecords = [];
+    // 上位16島を通過させ、残りを予選落ちとしてリストから削除 (Perl hako-turn.cgi:441-448)
+    const removedIds = new Set<number>();
     for (let i = TOURNAMENT_QUALIFYING_MAX; i < ranked.length; i++) {
       const loser = ranked[i];
-      tournament.eliminatedIds.push(loser.id);
+      if (!tournament.eliminatedIds.includes(loser.id)) {
+        tournament.eliminatedIds.push(loser.id);
+      }
+      removedIds.add(loser.id);
       pushTournamentLog(
         tournament.logs,
         `T${hako.islandTurn} [qualifying] ${loser.name} 予選落ち (人口:${loser.pop})`,
       );
+      pushMatchRecord(tournament.matchRecords, {
+        turn: hako.islandTurn,
+        phase: "qualifying",
+        winnerId: 0,
+        winnerName: "",
+        loserId: loser.id,
+        loserName: loser.name,
+        outcome: "lose_out",
+        loserPop: loser.pop,
+      });
       hako.logData.pushEvent(
         {
           v: 1,
@@ -152,9 +561,15 @@ function processTournamentTurn(hako: Hakojima): void {
         hako.islandTurn,
         loser.id,
       );
+      pushTournamentHistory(hako, `${loser.name}、予選落ちで沈没。`);
+      clearIslandFromOcean(hako, loser.id);
+    }
+    if (removedIds.size > 0) {
+      hako.islands = hako.islands.filter((isl) => !removedIds.has(isl.id));
     }
     tournament.phase = "develop";
     tournament.round = 1;
+    tournament.turnCount = 0;
     tournament.pairs = [];
     return;
   }
@@ -168,6 +583,7 @@ function processTournamentTurn(hako: Hakojima): void {
     if (survivors.length <= 1) {
       const champ = survivors[0] ?? hako.islands[0];
       tournament.phase = "finished";
+      tournament.turnCount = 0;
       if (champ) {
         hako.community.gameEnded = true;
         hako.community.gameWinnerId = champ.id;
@@ -182,6 +598,7 @@ function processTournamentTurn(hako: Hakojima): void {
           hako.islandTurn,
           champ.id,
         );
+        pushTournamentHistory(hako, `${champ.name}、優勝！！`);
       }
       return;
     }
@@ -207,7 +624,19 @@ function processTournamentTurn(hako: Hakojima): void {
       }
     }
 
-    tournament.phase = survivors.length <= 2 ? "final" : "battle";
+    const nextIsFinal = survivors.length <= 2;
+    tournament.phase = nextIsFinal ? "final" : "battle";
+    tournament.turnCount = 0;
+    // Perl hako-turn.cgi:340-342: 決勝戦以外は開発→戦闘間に $HinterTime を空ける
+    if (!nextIsFinal && hako.islandLastTime > 0) {
+      hako.islandLastTime += TOURNAMENT_INTER_TIME * 1000;
+    }
+    // 怪獣トーナメント時は戦闘開始時に自動遠征を試行
+    if (getTournamentMode(hako) === 2) {
+      for (const isl of survivors) {
+        applyTournamentMonsterAutoExpedition(hako, isl);
+      }
+    }
     return;
   }
 
@@ -217,17 +646,25 @@ function processTournamentTurn(hako: Hakojima): void {
       tournament.phase,
     );
     if (hako.islandTurn < battleEnd) {
+      if (getTournamentMode(hako) === 2) {
+        for (const isl of getActiveSurvivors()) {
+          applyTournamentMonsterAutoExpedition(hako, isl);
+        }
+      }
       return;
     }
 
     const activeBeforeMatch = getActiveSurvivors();
     const remainingBeforeMatch = activeBeforeMatch.length;
+    const isFinalMatch =
+      tournament.phase === "final" || remainingBeforeMatch <= 2;
     const roundLabel = getNextRoundLabel(
       tournament.round,
       remainingBeforeMatch,
     );
     let winCount = 0;
     const roundLosers: Island.Island[] = [];
+    if (!tournament.matchRecords) tournament.matchRecords = [];
 
     for (const pair of tournament.pairs) {
       if (pair.winnerId !== undefined) continue;
@@ -246,19 +683,33 @@ function processTournamentTurn(hako: Hakojima): void {
           tournament.logs,
           `T${hako.islandTurn} [${tournament.phase}] ${a.name} 不戦勝 -> ${roundLabel}`,
         );
-        hako.logData.pushEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "tournament_advance",
-            island: a.name,
-          },
-          hako.islandTurn,
-          a.id,
-        );
+        pushMatchRecord(tournament.matchRecords, {
+          turn: hako.islandTurn,
+          phase: tournament.phase,
+          winnerId: a.id,
+          winnerName: a.name,
+          loserId: -1,
+          loserName: "不戦勝",
+          outcome: "bye",
+          winnerPop: a.pop,
+          loserPop: 0,
+        });
+        if (!isFinalMatch) {
+          hako.logData.pushEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "tournament_advance",
+              island: a.name,
+            },
+            hako.islandTurn,
+            a.id,
+          );
+        }
         continue;
       }
 
+      // 相手沈没による勝利 (Perl hako-turn.cgi:391-395)
       if (!a || !b) {
         const survivor = a ?? b;
         if (survivor) {
@@ -269,6 +720,29 @@ function processTournamentTurn(hako: Hakojima): void {
             tournament.logs,
             `T${hako.islandTurn} [${tournament.phase}] ${survivor.name} 勝利(相手沈没) -> ${roundLabel}`,
           );
+          pushMatchRecord(tournament.matchRecords, {
+            turn: hako.islandTurn,
+            phase: tournament.phase,
+            winnerId: survivor.id,
+            winnerName: survivor.name,
+            loserId: -2,
+            loserName: "沈没",
+            outcome: "opponent_sunk",
+            winnerPop: survivor.pop,
+            loserPop: 0,
+          });
+          if (!isFinalMatch) {
+            hako.logData.pushEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "tournament_advance",
+                island: survivor.name,
+              },
+              hako.islandTurn,
+              survivor.id,
+            );
+          }
         }
         continue;
       }
@@ -285,29 +759,31 @@ function processTournamentTurn(hako: Hakojima): void {
         tournament.logs,
         `T${hako.islandTurn} [${tournament.phase}] ${winner.name}(${winner.pop}) vs ${loser.name}(${loser.pop}) -> ${winner.name} ${roundLabel}`,
       );
-      hako.logData.pushEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "tournament_advance",
-          island: winner.name,
-        },
-        hako.islandTurn,
-        winner.id,
-      );
+      // 決勝では通常進出ログを二重出力せず、優勝ログのみ出力する (Perl hako-turn.cgi:11095-11102)
+      if (!isFinalMatch) {
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "tournament_advance",
+            island: winner.name,
+          },
+          hako.islandTurn,
+          winner.id,
+        );
+      }
 
-      if (!tournament.matchRecords) tournament.matchRecords = [];
-      tournament.matchRecords.unshift({
+      pushMatchRecord(tournament.matchRecords, {
         turn: hako.islandTurn,
         phase: tournament.phase,
         winnerId: winner.id,
         winnerName: winner.name,
         loserId: loser.id,
         loserName: loser.name,
+        outcome: "win",
+        winnerPop: winner.pop,
+        loserPop: loser.pop,
       });
-      if (tournament.matchRecords.length > 50) {
-        tournament.matchRecords.length = 50;
-      }
       if (!tournament.loserMaps) tournament.loserMaps = {};
       tournament.loserMaps[loser.id] = {
         islandName: loser.name,
@@ -319,9 +795,13 @@ function processTournamentTurn(hako: Hakojima): void {
 
     // 敗者復活: 決勝以外で勝者数が奇数のとき、敗者の中で最大人口の島を復活
     // (Perl hako-turn.cgi:401-418)
+    const ext = settings as unknown as ExtendedSettingsWithFlags;
+    const consolationEnabled =
+      ext.consolationMatch === undefined ? true : Boolean(ext.consolationMatch);
     let consolationIsland: Island.Island | undefined;
     if (
-      tournament.phase !== "final" &&
+      !isFinalMatch &&
+      consolationEnabled &&
       winCount % 2 === 1 &&
       roundLosers.length > 0
     ) {
@@ -331,9 +811,31 @@ function processTournamentTurn(hako: Hakojima): void {
           tournament.logs,
           `T${hako.islandTurn} [${tournament.phase}] ${consolationIsland.name} 敗者復活！`,
         );
+        pushMatchRecord(tournament.matchRecords, {
+          turn: hako.islandTurn,
+          phase: tournament.phase,
+          winnerId: consolationIsland.id,
+          winnerName: consolationIsland.name,
+          loserId: 0,
+          loserName: "",
+          outcome: "consolation",
+          winnerPop: consolationIsland.pop,
+        });
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "tournament_consolation",
+            island: consolationIsland.name,
+          },
+          hako.islandTurn,
+          consolationIsland.id,
+        );
       }
     }
 
+    // 敗退した島の除去 (Perl hako-turn.cgi:401-418: 決勝終了時以外はリスト削除・歴史記録)
+    const removedLoserIds = new Set<number>();
     for (const loser of roundLosers) {
       if (consolationIsland && loser.id === consolationIsland.id) {
         continue;
@@ -341,11 +843,21 @@ function processTournamentTurn(hako: Hakojima): void {
       if (!tournament.eliminatedIds.includes(loser.id)) {
         tournament.eliminatedIds.push(loser.id);
       }
+      if (!isFinalMatch) {
+        loser.pop = 0;
+        removedLoserIds.add(loser.id);
+        pushTournamentHistory(hako, `${loser.name}、敗退で沈没。`);
+        clearIslandFromOcean(hako, loser.id);
+      }
+    }
+    if (removedLoserIds.size > 0) {
+      hako.islands = hako.islands.filter((isl) => !removedLoserIds.has(isl.id));
     }
 
     const remaining = getActiveSurvivors();
-    if (tournament.phase === "final" || remaining.length <= 1) {
+    if (isFinalMatch || remaining.length <= 1) {
       tournament.phase = "finished";
+      tournament.turnCount = 0;
       const champ = remaining[0] ?? activeBeforeMatch[0];
       if (champ) {
         hako.community.gameEnded = true;
@@ -361,10 +873,12 @@ function processTournamentTurn(hako: Hakojima): void {
           hako.islandTurn,
           champ.id,
         );
+        pushTournamentHistory(hako, `${champ.name}、優勝！！`);
       }
     } else {
       tournament.phase = "develop";
       tournament.round++;
+      tournament.turnCount = 0;
       tournament.pairs = [];
     }
   }
@@ -372,12 +886,15 @@ function processTournamentTurn(hako: Hakojima): void {
 
 /**
  * ターン終了時のゲームモード処理（終了ターン上限 / サバイバル / トーナメント）。
+ * Perl hako-turn.cgi:439-474: トーナメント有効時はサバイバル沈没を行わず、戦争モード等は併用可能。
  */
 export function processGameModeTurnEnd(
   hako: Hakojima,
-  _random: (n: number) => number,
+  random: (n: number) => number,
 ): void {
-  if (settings.gameMode === "survival") {
+  if (isTournamentMode(hako)) {
+    processTournamentTurn(hako, random);
+  } else if (isSurvivalMode(hako)) {
     const candidates = hako.islands.filter(
       (isl) => !isl.isBattleField && !isl.predelete,
     );
@@ -391,6 +908,7 @@ export function processGameModeTurnEnd(
     if (candidates.length >= 2 && shouldEliminate) {
       const lowest = candidates[candidates.length - 1];
       hako.islands = hako.islands.filter((isl) => isl.id !== lowest.id);
+      clearIslandFromOcean(hako, lowest.id);
       hako.logData.pushEvent(
         {
           v: 1,
@@ -426,11 +944,6 @@ export function processGameModeTurnEnd(
         );
       }
     }
-  } else if (
-    settings.gameMode === "tournament" ||
-    settings.gameMode === "tournament_monster"
-  ) {
-    processTournamentTurn(hako);
   }
 
   if (

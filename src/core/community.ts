@@ -52,6 +52,12 @@ export interface OwnerProfile {
   useBgImage?: boolean;
 }
 
+export interface GameModeFlags {
+  war?: boolean;
+  survival?: boolean;
+  tournament?: 0 | 1 | 2;
+}
+
 export interface PersistedGameSettings {
   unitTime?: number;
   lastTurn?: number;
@@ -62,6 +68,7 @@ export interface PersistedGameSettings {
     | "survival"
     | "tournament"
     | "tournament_monster";
+  gameModeFlags?: GameModeFlags;
   possessThreshold?: number;
   debug?: number;
   topLogTurn?: number;
@@ -196,6 +203,13 @@ export type TournamentPhase =
   | "final"
   | "finished";
 
+export type TournamentMatchOutcome =
+  | "win"
+  | "bye"
+  | "opponent_sunk"
+  | "lose_out"
+  | "consolation";
+
 export interface TournamentMatchRecord {
   turn: number;
   phase: TournamentPhase;
@@ -203,6 +217,9 @@ export interface TournamentMatchRecord {
   winnerName: string;
   loserId: number;
   loserName: string;
+  outcome?: TournamentMatchOutcome;
+  winnerPop?: number;
+  loserPop?: number;
 }
 
 export interface TournamentLoserMap {
@@ -215,6 +232,7 @@ export interface TournamentLoserMap {
 export interface TournamentState {
   phase: TournamentPhase;
   round: number;
+  turnCount?: number;
   pairs: TournamentPair[];
   eliminatedIds: number[];
   logs: string[];
@@ -244,6 +262,7 @@ export function createDefaultTournamentState(): TournamentState {
   return {
     phase: "idle",
     round: 0,
+    turnCount: 0,
     pairs: [],
     eliminatedIds: [],
     logs: [],
@@ -297,6 +316,11 @@ export function applyPersistedGameSettings(hako: Hakojima): void {
   if (overrides.repeatTurn !== undefined)
     settings.repeatTurn = overrides.repeatTurn;
   if (overrides.gameMode !== undefined) settings.gameMode = overrides.gameMode;
+  if (overrides.gameModeFlags !== undefined) {
+    (settings as unknown as { gameModeFlags?: GameModeFlags }).gameModeFlags = {
+      ...overrides.gameModeFlags,
+    };
+  }
   if (overrides.possessThreshold !== undefined)
     settings.possessThreshold = overrides.possessThreshold;
   if (overrides.debug !== undefined) settings.debug = overrides.debug;

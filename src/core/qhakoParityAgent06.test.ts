@@ -1,5 +1,24 @@
 import { afterEach, describe, expect, it } from "vitest";
 import coms from "./coms";
+import {
+  applyTournamentMonsterAutoExpedition,
+  applyWarModeToNewIsland,
+  convertTournamentWarpsToFlowers,
+  getEffectiveMaxIsland,
+  getEffectivePossessThreshold,
+  getEffectiveUnitTime,
+  getGameModeFlags,
+  getTournamentPhaseUnitTime,
+  getWeaponCostMultiplier,
+  isAllyDispEnabled,
+  isAllyFeatureEnabled,
+  isAntiNukeDisabled,
+  isTournamentCommandForbidden,
+  isTournamentEntryClosed,
+  processGameModeTurnEnd,
+  resolveTournamentCommandTarget,
+  setGameModeFlags,
+} from "./gameMode";
 import Hakojima from "./Hakojima";
 import {
   camouflageLands,
@@ -20,7 +39,12 @@ import * as Island from "./Island";
 import { createNewIsland } from "./islandActions";
 import Log from "./Log";
 import { formatPrize, parsePrize } from "./prize";
-import { getIsland } from "./queries";
+import {
+  getCamouflagedIsland,
+  getIsland,
+  getIslandsCamouflagedSummary,
+  getSummary,
+} from "./queries";
 import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
 import { createIslandMemo, type TurnContext } from "./turn/context";
 import { processIslandDisastersAndPrizes } from "./turn/disasters";
@@ -710,5 +734,310 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
     expect(hako.islandTurn).toBe(26);
     expect(hako.spaceMap.grid[7][7].kind).toBe(Island.lands.SpaceEarth);
     expect(HEX_RANGE_2).toBe(19);
+  });
+});
+
+describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", () => {
+  afterEach(() => {
+    setGameModeFlags(undefined);
+    resetSettingsToDefaults();
+  });
+
+  it("supports combined game mode flags (war + survival / war + tournament) with backward compatibility", () => {
+    applyRuleset("qhako", {
+      gameMode: "normal",
+      allyFlg: 1,
+      possessThreshold: 120,
+    });
+    setGameModeFlags({ war: true, survival: true });
+    expect(getGameModeFlags()).toEqual({
+      war: true,
+      survival: true,
+      tournament: 0,
+    });
+    expect(getWeaponCostMultiplier()).toBe(0.1);
+    expect(isAntiNukeDisabled()).toBe(true);
+    expect(isAllyFeatureEnabled()).toBe(true);
+    expect(getEffectivePossessThreshold()).toBe(120);
+
+    const isl = new Island.Island();
+    isl.money = 500;
+    isl.orderFlags = 7;
+    applyWarModeToNewIsland(isl);
+    expect(isl.money).toBe(1000);
+    expect(isl.orderFlags).toBe(0);
+
+    // トーナメント併用時は allyFlg=0・possessThreshold=0 が強制無効化される
+    setGameModeFlags({ war: true, tournament: 2 });
+    expect(isAllyFeatureEnabled()).toBe(false);
+    expect(isAllyDispEnabled()).toBe(false);
+    expect(getEffectivePossessThreshold()).toBe(0);
+    expect(isAntiNukeDisabled()).toBe(true);
+  });
+
+  it("uses Perl turn-modulo flexTime and tournament phase unit times", () => {
+    applyRuleset("qhako", { unitTime: 21600 });
+    (settings as unknown as { flexTime: number[] }).flexTime = [4, 6, 8];
+    expect(getEffectiveUnitTime(0)).toBe(4 * 3600);
+    expect(getEffectiveUnitTime(1)).toBe(6 * 3600);
+    expect(getEffectiveUnitTime(2)).toBe(8 * 3600);
+    expect(getEffectiveUnitTime(3)).toBe(4 * 3600);
+
+    // トーナメントフェーズ別更新間隔 (@HtmTime1..3)
+    expect(getTournamentPhaseUnitTime("qualifying", 0)).toBe(4 * 3600);
+    expect(getTournamentPhaseUnitTime("qualifying", 1)).toBe(0);
+    expect(getTournamentPhaseUnitTime("battle", 0)).toBe(8 * 3600);
+    expect(getTournamentPhaseUnitTime("battle", 1)).toBe(0);
+
+    applyRuleset("qhako", { gameMode: "tournament" });
+    const hako = new Hakojima();
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.turnCount = 0;
+    expect(getEffectiveUnitTime(0, hako)).toBe(8 * 3600);
+    expect(isTournamentEntryClosed(hako)).toBe(true);
+    expect(getEffectiveMaxIsland(hako)).toBe(0);
+  });
+
+  it("enforces tournament target override, monster forbidden commands, auto-expedition, and warp-to-flower conversion", async () => {
+    applyRuleset("qhako", { gameMode: "tournament_monster" });
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "TA",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "TB",
+      password: "p",
+      password2: "p",
+    });
+    const rC = await createNewIsland(hako, {
+      name: "TC",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok && rC.ok).toBe(true);
+    if (!rA.ok || !rB.ok || !rC.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    // 禁止コマンド6種判定
+    expect(isTournamentCommandForbidden(coms.coms.monsEgg.id, hako)).toBe(true);
+    expect(isTournamentCommandForbidden(coms.coms.monsEnsei.id, hako)).toBe(
+      true,
+    );
+    expect(isTournamentCommandForbidden(coms.coms.monsTettai.id, hako)).toBe(
+      true,
+    );
+    expect(isTournamentCommandForbidden(coms.coms.monsEsaAid.id, hako)).toBe(
+      true,
+    );
+    expect(isTournamentCommandForbidden(coms.coms.monsAid.id, hako)).toBe(true);
+    expect(isTournamentCommandForbidden(coms.coms.monsSell.id, hako)).toBe(
+      true,
+    );
+    expect(isTournamentCommandForbidden(coms.coms.monsTrain.id, hako)).toBe(
+      false,
+    );
+
+    // 非戦闘期間は転移装置をお花へ変換
+    hako.community.tournament.phase = "develop";
+    islA.lands[2][2] = { kind: Island.lands.Warp, value: islB.id };
+    expect(convertTournamentWarpsToFlowers(hako, () => 4)).toBe(1);
+    expect(islA.lands[2][2]).toEqual({ kind: Island.lands.Flower, value: 5 });
+
+    // 対戦相手強制置換（他島指定 -> 対戦相手、自島指定 -> 自島、対戦相手なし -> 自島）
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.pairs = [
+      { islandAId: islA.id, islandBId: islB.id },
+    ];
+    expect(resolveTournamentCommandTarget(hako, islA, rC.id)).toBe(islB.id);
+    expect(resolveTournamentCommandTarget(hako, islA, islA.id)).toBe(islA.id);
+    const islC = getIsland(hako, rC.id);
+    if (!islC) return;
+    expect(resolveTournamentCommandTarget(hako, islC, islA.id)).toBe(islC.id);
+
+    // 怪獣自動遠征
+    islA.petMonster = {
+      name: "PetA",
+      imageUrl: "",
+      kind: 1,
+      hp: 10,
+      maxHp: 10,
+      atk: 5,
+      def: 5,
+      spd: 5,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 0,
+    };
+    islB.petMonster = {
+      name: "PetB",
+      imageUrl: "",
+      kind: 1,
+      hp: 10,
+      maxHp: 10,
+      atk: 5,
+      def: 5,
+      spd: 5,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 0,
+    };
+    expect(applyTournamentMonsterAutoExpedition(hako, islA)).toBe(true);
+    expect(islA.petMonster.away).toBe(true);
+    expect(islA.petMonster.targetId).toBe(islB.id);
+    expect(islB.petMonster.targetId).toBe(islA.id);
+  });
+
+  it("handles tournament elimination removal, history, FightView records, opponent sunk log, and avoids duplicate final logs", async () => {
+    applyRuleset("qhako", { gameMode: "tournament", maxIsland: 20 });
+    const hako = new Hakojima();
+    const ids: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await createNewIsland(hako, {
+        name: `T${i + 1}`,
+        password: "p",
+        password2: "p",
+      });
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        ids.push(r.id);
+        const created = getIsland(hako, r.id);
+        if (created) created.pop = (4 - i) * 1000;
+      }
+    }
+
+    // 予選通過 -> 開発 -> 1回戦 (T1 vs T4, T2 vs T3)
+    hako.islandTurn = 48;
+    processGameModeTurnEnd(hako, () => 0);
+    hako.islandTurn = 56;
+    processGameModeTurnEnd(hako, () => 0);
+    expect(hako.community.tournament.phase).toBe("battle");
+    // T4 を途中沈没させる -> T1 は相手沈没勝利
+    hako.islands = hako.islands.filter((i) => i.id !== ids[3]);
+    hako.islandTurn = 62;
+    processGameModeTurnEnd(hako, () => 0);
+    // T3 は敗退でリストから削除され history に記録される
+    expect(getIsland(hako, ids[2])).toBeUndefined();
+    expect(
+      hako.history.some(
+        (h) => h.log.includes("T3") && h.log.includes("敗退で沈没"),
+      ),
+    ).toBe(true);
+    expect(
+      hako.community.tournament.matchRecords?.some(
+        (m) => m.winnerId === ids[0] && m.outcome === "opponent_sunk",
+      ),
+    ).toBe(true);
+    expect(
+      hako.logData
+        .getLog()
+        .some(
+          (l) => l.log.includes("tournament_advance") && l.log.includes("T1"),
+        ),
+    ).toBe(true);
+
+    // 決勝 (T1 vs T2): 進出ログを二重出力せず優勝ログと history のみ出力
+    hako.islandTurn = 70; // develop end
+    processGameModeTurnEnd(hako, () => 0);
+    expect(hako.community.tournament.phase).toBe("final");
+    hako.islandTurn = 82; // final end (70 + 12)
+    processGameModeTurnEnd(hako, () => 0);
+    expect(hako.community.tournament.phase).toBe("finished");
+    expect(hako.community.gameWinnerId).toBe(ids[0]);
+    const finalNewLogs = hako.logData.getLog().filter((l) => l.turn === 82);
+    expect(
+      finalNewLogs.filter((l) => l.log.includes("tournament_win")),
+    ).toHaveLength(1);
+    expect(
+      finalNewLogs.filter((l) => l.log.includes("tournament_advance")),
+    ).toHaveLength(0);
+    expect(
+      hako.history.some(
+        (h) => h.log.includes("T1") && h.log.includes("優勝！！"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fixes queries.ts disHangen===2, cumulative allex, possess/winP/loseP, and tourist Warp/WarpR/Missile masking", async () => {
+    applyRuleset("qhako", { disHangen: 0, hideMoneyMode: 2 });
+    const hako = new Hakojima();
+    hako.islandTurn = 50; // Math.floor(50/100) % 2 === 0
+    const rA = await createNewIsland(hako, {
+      name: "QA",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "QB",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    // disHangen=0 なら disasterHalfLife は false、disHangen=2 のときのみ true
+    expect(getSummary(hako).disasterHalfLife).toBe(false);
+    settings.disHangen = 1;
+    expect(getSummary(hako).disasterHalfLife).toBe(false);
+    settings.disHangen = 2;
+    expect(getSummary(hako).disasterHalfLife).toBe(true);
+
+    // allex は基地 value 合計ではなく累積値 island.allex を参照
+    islA.lands[1][1] = { kind: Island.lands.Base, value: 99 };
+    islA.allex = 420;
+    (islA as unknown as { missileA: number }).missileA = 17;
+
+    // 占有: islB の 3 マスを islA が占有 -> islB.possess = totalCells - 3, islB.loseP = 3, islA.winP = 3
+    islB.lands[0][0].nation = islA.id;
+    islB.lands[0][1].nation = islA.id;
+    islB.lands[0][2].nation = islA.id;
+
+    const summaries = getIslandsCamouflagedSummary(hako);
+    const sumA = summaries.find((s) => s.id === islA.id);
+    const sumB = summaries.find((s) => s.id === islB.id);
+    if (!sumA || !sumB) return;
+    expect(sumA.warExp).toBe(420);
+    expect(sumA.allex).toBe(420);
+    expect(sumA.winP).toBe(3);
+    expect(sumB.loseP).toBe(3);
+    expect(sumB.possess).toBe(settings.islandSize * settings.islandSize - 3);
+
+    // 観光画面の Warp/WarpR/MissileK/MissileA マスク
+    islA.lands[3][3] = { kind: Island.lands.Warp, value: islB.id };
+    islA.lands[3][4] = { kind: Island.lands.WarpR, value: 4 };
+    const tourist = getCamouflagedIsland(hako, islA.id, {
+      viewerIslandId: islB.id,
+    });
+    if (!tourist) return;
+    expect(tourist.lands[3][3]).toEqual({ kind: Island.lands.Warp, value: 0 });
+    expect(tourist.lands[3][4]).toEqual({ kind: Island.lands.Warp, value: 0 });
+    expect(tourist.missileK).toBeUndefined();
+    expect(tourist.missileA).toBeUndefined();
+
+    // オーナー視点および hideMoneyMode=1 では実値を返す
+    const ownerView = getCamouflagedIsland(hako, islA.id, {
+      viewerIslandId: islA.id,
+    });
+    if (!ownerView) return;
+    expect(ownerView.lands[3][3]).toEqual({
+      kind: Island.lands.Warp,
+      value: islB.id,
+    });
+    expect(ownerView.lands[3][4]).toEqual({
+      kind: Island.lands.WarpR,
+      value: 4,
+    });
+    expect(ownerView.missileK).toBeGreaterThan(0);
+    expect(ownerView.missileA).toBe(17);
   });
 });

@@ -5,9 +5,13 @@ import {
   type PublicMoney,
 } from "../i18n";
 import { sanitizeCustomCss, sanitizeSafeUrl } from "./community";
-import { getEffectiveUnitTime, isGameEnded } from "./gameMode";
+import {
+  getEffectiveMaxIsland,
+  getEffectiveUnitTime,
+  isGameEnded,
+} from "./gameMode";
 import type Hakojima from "./Hakojima";
-import { camouflageLands, computeIslandMetrics } from "./hex";
+import { camouflageLands, computeIslandMetrics, expToLevel } from "./hex";
 import * as Island from "./Island";
 import { maskBbsForViewer } from "./islandActions";
 import * as lib from "./lib";
@@ -24,6 +28,55 @@ export interface ExtendedIslandSummary extends Island.IslandSummary {
   spacePop: number;
   prevRank: number;
   turnsu: number;
+  allex: number;
+}
+
+export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
+  allex: number;
+  missileK?: number;
+  missileA?: number;
+}
+
+interface IslandExtendedRuntimeFields {
+  winP?: number;
+  loseP?: number;
+  possess?: number;
+  missileA?: number;
+}
+
+function computeRawMissileK(island: Island.Island): number {
+  let total = 0;
+  const size = settings.islandSize;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
+        total += expToLevel(cell);
+      }
+    }
+  }
+  for (const slot of island.underground) {
+    // 地上出口の土管が生存している地下スロットのみ加算
+    if (
+      slot.x >= 0 &&
+      slot.y >= 0 &&
+      island.lands[slot.x]?.[slot.y]?.kind !== Island.lands.Dokan
+    ) {
+      continue;
+    }
+    for (const row of slot.grid) {
+      for (const uCell of row) {
+        if (uCell.kind === 7) {
+          total += expToLevel({
+            kind: Island.lands.Base,
+            value: uCell.value,
+          });
+        }
+      }
+    }
+  }
+  return total;
 }
 
 export function getIsland(
@@ -104,12 +157,15 @@ export function getCamouflagedIsland(
   hako: Hakojima,
   id: number,
   options?: { viewerIslandId?: number; isAdmin?: boolean },
-): Island.CamouflagedIsland | undefined {
+): ExtendedCamouflagedIsland | undefined {
   const idx = hako.islands.findIndex((ele) => ele.id === id);
   if (idx < 0) {
     return undefined;
   }
   const island = hako.islands[idx];
+  const isOwner = options?.viewerIslandId === island.id;
+  const isPrivilegedViewer = isOwner || Boolean(options?.isAdmin);
+
   // 天候濃霧による島全体 fog=true は撤廃し、局所濃霧（霧怪獣・霧防衛）のみをマップに適用
   const weatherFog =
     isQhakoRuleset() && parseWeather(island.weather).today === WEATHER_FOG;
@@ -118,7 +174,7 @@ export function getCamouflagedIsland(
       ? getIsland(hako, options.viewerIslandId)
       : undefined;
   const maskedBbs = maskBbsForViewer(island.bbs, island, {
-    isOwner: options?.viewerIslandId === island.id,
+    isOwner,
     isAdmin: options?.isAdmin,
     viewerIslandId: options?.viewerIslandId,
     viewerAlly: viewerIsland?.ally,
@@ -128,9 +184,36 @@ export function getCamouflagedIsland(
     viewerIslandId: options?.viewerIslandId,
     fog: false,
   });
+
+  // Perl hako-map.cgi:1225-1258: 観光者には Warp/WarpR の移動先ID・方向をマスク
+  if (!isPrivilegedViewer) {
+    for (let x = 0; x < camouflagedLands.length; x++) {
+      const col = camouflagedLands[x];
+      if (!col) continue;
+      for (let y = 0; y < col.length; y++) {
+        const cell = col[y];
+        if (
+          cell &&
+          (cell.kind === Island.lands.Warp || cell.kind === Island.lands.WarpR)
+        ) {
+          cell.kind = Island.lands.Warp;
+          cell.value = 0;
+        }
+      }
+    }
+  }
+
   const hasFogTile = camouflagedLands.some((col) =>
     col.some((cell) => cell.fog),
   );
+
+  // Perl hako-map.cgi:729-770: MissileK / MissileA は owner・admin・hideMoneyMode===1 のみ実値表示、観光時は機密(null)
+  const canSeeSecretMilitary =
+    isPrivilegedViewer || settings.hideMoneyMode === 1;
+  const rawMissileK = computeRawMissileK(island);
+  const ext = island as unknown as IslandExtendedRuntimeFields;
+  const rawMissileA = typeof ext.missileA === "number" ? ext.missileA : 0;
+
   return {
     rank: idx + 1,
     name: island.name,
@@ -178,12 +261,16 @@ export function getCamouflagedIsland(
     school: island.school,
     isBattleField: island.isBattleField,
     underground: island.underground.map((slot) => ({
-      x: -1,
-      y: -1,
+      x: isPrivilegedViewer ? slot.x : -1,
+      y: isPrivilegedViewer ? slot.y : -1,
       grid: slot.grid,
     })),
     satellites: island.satellites,
     petMonster: island.petMonster,
+    warExp: island.allex,
+    allex: island.allex,
+    missileK: canSeeSecretMilitary ? rawMissileK : undefined,
+    missileA: canSeeSecretMilitary ? rawMissileA : undefined,
   };
 }
 
@@ -203,10 +290,27 @@ export function getIslandsCamouflagedSummary(
     }
   }
 
+  // 全島の nation 占有マスを集計（winP/loseP 未設定時のライブフォールバック用）
+  const liveWinMap = new Map<number, number>();
+  for (const isl of hako.islands) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = isl.lands[x]?.[y];
+        if (
+          cell?.nation !== undefined &&
+          cell.nation > 0 &&
+          cell.nation !== isl.id
+        ) {
+          liveWinMap.set(cell.nation, (liveWinMap.get(cell.nation) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
   return hako.islands.map((island, idx) => {
     let monsterCount = 0;
-    let warExp = 0;
-    let occupiedCells = 0;
+    let selfPossessedCells = 0;
+    let occupiedByOthers = 0;
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = island.lands[x]?.[y];
@@ -216,23 +320,23 @@ export function getIslandsCamouflagedSummary(
           cell.kind === Island.lands.KInora
         ) {
           monsterCount++;
-        } else if (
-          cell.kind === Island.lands.Base ||
-          cell.kind === Island.lands.Sbase
-        ) {
-          warExp += cell.value;
         }
         if (
           cell.nation !== undefined &&
           cell.nation > 0 &&
           cell.nation !== island.id
         ) {
-          occupiedCells++;
+          occupiedByOthers++;
+        } else {
+          // Perl hako-turn.cgi:9610, 9928: $LandCount{0} は自島未占有(自占有)マス数
+          selfPossessedCells++;
         }
       }
     }
     const pair = tournament.pairs.find(
-      (p) => p.islandAId === island.id || p.islandBId === island.id,
+      (p) =>
+        p.winnerId === undefined &&
+        (p.islandAId === island.id || p.islandBId === island.id),
     );
     const opponentId = pair
       ? pair.islandAId === island.id
@@ -240,14 +344,14 @@ export function getIslandsCamouflagedSummary(
         : pair.islandAId
       : undefined;
     const opponent =
-      opponentId !== undefined ? getIsland(hako, opponentId) : undefined;
+      opponentId !== undefined && opponentId > 0
+        ? getIsland(hako, opponentId)
+        : undefined;
     const metrics = computeIslandMetrics(island, hako.spaceMap);
     const oceanPos = oceanCoords.get(island.id);
-    const ext = island as unknown as {
-      winP?: number;
-      loseP?: number;
-      possess?: number;
-    };
+    const ext = island as unknown as IslandExtendedRuntimeFields;
+    // Perl hako-top.cgi:516: 獲得経験値は基地現在値合計ではなく累積値 $island->{'allex'}
+    const warExp = island.allex;
 
     return {
       rank: idx + 1,
@@ -255,9 +359,13 @@ export function getIslandsCamouflagedSummary(
       turnsu: island.turnsu,
       oceanX: oceanPos ? oceanPos.x : -1,
       oceanY: oceanPos ? oceanPos.y : -1,
-      winP: typeof ext.winP === "number" ? ext.winP : 0,
-      loseP: typeof ext.loseP === "number" ? ext.loseP : 0,
-      possess: typeof ext.possess === "number" ? ext.possess : occupiedCells,
+      winP:
+        typeof ext.winP === "number"
+          ? ext.winP
+          : (liveWinMap.get(island.id) ?? 0),
+      loseP: typeof ext.loseP === "number" ? ext.loseP : occupiedByOthers,
+      possess:
+        typeof ext.possess === "number" ? ext.possess : selfPossessedCells,
       name: island.name,
       id: island.id,
       prize: island.prize,
@@ -298,6 +406,7 @@ export function getIslandsCamouflagedSummary(
       presents: island.presents,
       monsterCount,
       warExp,
+      allex: island.allex,
       tournamentOpponentName: opponent?.name ?? "",
       militaryPower: metrics.militaryPower,
       shipCount: metrics.shipCount,
@@ -310,9 +419,10 @@ export function getIslandsCamouflagedSummary(
 
 export function getSummary(hako: Hakojima) {
   const islands = getIslandsCamouflagedSummary(hako);
+  const nonBfIslands = hako.islands.filter((isl) => !isl.isBattleField);
   const totalWorldPop = Math.max(
     1,
-    islands.reduce((acc, item) => acc + item.pop, 0),
+    nonBfIslands.reduce((acc, item) => acc + item.pop, 0),
   );
   const campMap = new Map<
     number,
@@ -325,8 +435,8 @@ export function getSummary(hako: Hakojima) {
       totalMilitary: number;
     }
   >();
-  for (const isl of hako.islands) {
-    const metrics = computeIslandMetrics(isl, hako.spaceMap);
+  for (const isl of nonBfIslands) {
+    const missileK = computeRawMissileK(isl);
     const cur = campMap.get(isl.ally) ?? {
       ally: isl.ally,
       islandCount: 0,
@@ -338,14 +448,15 @@ export function getSummary(hako: Hakojima) {
     cur.islandCount++;
     cur.totalPop += isl.pop;
     cur.totalArea += isl.area;
-    cur.totalMoney += isl.money;
-    cur.totalMilitary += metrics.militaryPower;
+    // Perl hako-turn.cgi:491-492: 経済力 = money + food/10, 軍事力 = MissileK * 200 + weapon
+    cur.totalMoney += isl.money + Math.floor(isl.food / 10);
+    cur.totalMilitary += missileK * 200 + isl.weapon;
     campMap.set(isl.ally, cur);
   }
   const campSummary = [...campMap.values()]
     .map((c) => ({
       ...c,
-      sharePercent: Math.round((c.totalPop / totalWorldPop) * 1000) / 10,
+      sharePercent: Math.round((c.totalPop / totalWorldPop) * 10000) / 100,
     }))
     .sort((a, b) => b.totalPop - a.totalPop);
 
@@ -358,9 +469,11 @@ export function getSummary(hako: Hakojima) {
       hako.islandTurn,
       hako.spaceMap.solarWindTurn,
     ),
-    disasterHalfLife: Math.floor(hako.islandTurn / 100) % 2 === 0,
+    // Perl hako-top.cgi:281-287: $Hdishangen == 2 のときのみ 100T 周期で半減中表示
+    disasterHalfLife:
+      settings.disHangen === 2 && Math.floor(hako.islandTurn / 100) % 2 === 0,
     campSummary,
-    effectiveUnitTime: getEffectiveUnitTime(),
+    effectiveUnitTime: getEffectiveUnitTime(hako.islandTurn, hako),
     gameEnded: isGameEnded(hako),
     gameWinnerName: hako.community.gameWinnerName,
     tournament: hako.community.tournament,
@@ -382,7 +495,7 @@ export function getSummary(hako: Hakojima) {
       costChangeName: settings.costChangeName,
       baseLevelUp: settings.baseLevelUp,
       sBaseLevelUp: settings.sBaseLevelUp,
-      maxIsland: settings.maxIsland,
+      maxIsland: getEffectiveMaxIsland(hako),
       hideMoneyMode: settings.hideMoneyMode,
       useLbbs: settings.useLbbs,
       lbbsMax: settings.lbbsMax,
