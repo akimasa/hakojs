@@ -6,10 +6,13 @@ import {
   bigMonsterSpec,
   countAround,
   encodeBigMonsterValue,
+  encodeMonsterValue,
+  encodeShipValue,
   expToLevel,
   inBounds,
   isSeaKind,
   monsterSpec,
+  shipSpec,
   stepHex,
 } from "../hex";
 import * as Island from "../Island";
@@ -392,6 +395,14 @@ export function executeMissileCommand(
           }
           // 硬化中じゃない
           if (mSpec.hp <= 1) {
+            // qhako: いのらゴースト(5)は討伐時に1/5でジバクレイ(15)へ変異して生存
+            if (isQhakoRuleset() && mSpec.kind === 5 && ctx.random(5) === 0) {
+              const jHp =
+                (settings.monsterBHP[15] ?? 2) +
+                ctx.random((settings.monsterDHP[15] ?? 2) + 1);
+              tLand[tx][ty].value = encodeMonsterValue(15, jHp);
+              continue;
+            }
             // 怪獣しとめた（経験値）
             addBaseExp(island, bx, by, settings.monsterExp[mSpec.kind] ?? 0);
             logMissileResult({
@@ -404,10 +415,17 @@ export function executeMissileCommand(
               monsterKind: mSpec.kind,
             });
 
-            // 収入
+            // 収入（qhako: Battle Field上の怪獣は攻撃側へ帰属）
             const value = settings.monsterValue[mSpec.kind] ?? 0;
             if (value > 0) {
-              tIsland.money += value;
+              const isBfTarget =
+                isQhakoRuleset() && (tIsland.isBattleField || tIsland.id > 90);
+              const receiver = isBfTarget ? island : tIsland;
+              receiver.money = Math.min(
+                settings.maxMoney,
+                receiver.money + value,
+              );
+              ctx.addPrizeMoney?.(receiver.id, value);
               ctx.logEvent(
                 {
                   v: 1,
@@ -415,7 +433,7 @@ export function executeMissileCommand(
                   monsterKind: mSpec.kind,
                   amount: value,
                 },
-                target,
+                receiver.id,
               );
             }
 
@@ -426,6 +444,11 @@ export function executeMissileCommand(
             );
             island.prize = formatPrize(parsed);
 
+            // qhako: ゴールドゴースト(31)討伐時は純金の碑(Monument value=9)を残す
+            if (isQhakoRuleset() && mSpec.kind === 31) {
+              tLand[tx][ty] = { kind: Island.lands.Monument, value: 9 };
+              continue;
+            }
             // ジバクレイ(15) / タイムボカン(17) 討伐時の道連れ自爆
             if (isQhakoRuleset() && (mSpec.kind === 15 || mSpec.kind === 17)) {
               for (let d = 1; d <= 6; d++) {
@@ -468,7 +491,14 @@ export function executeMissileCommand(
           const bSpec = bigMonsterSpec(tLv);
           if (bSpec.hp <= 1) {
             addBaseExp(island, bx, by, 100);
-            tIsland.money = Math.min(settings.maxMoney, tIsland.money + 10000);
+            const isBfTarget =
+              Boolean(tIsland.isBattleField) || tIsland.id > 90;
+            const kReceiver = isBfTarget ? island : tIsland;
+            kReceiver.money = Math.min(
+              settings.maxMoney,
+              kReceiver.money + 10000,
+            );
+            ctx.addPrizeMoney?.(kReceiver.id, 10000);
             const parsed = parsePrize(island.prize);
             parsed.flags |= 2048;
             clearKInoraMultiHex(tIsland); // bit11: 究想いのら賞
@@ -492,6 +522,35 @@ export function executeMissileCommand(
             );
             continue;
           }
+        } else if (isQhakoRuleset() && tL >= 101 && tL <= 116) {
+          // qhako: 艦船への命中・HP減算・撃沈処理
+          const sSpec = shipSpec(tLv);
+          const nextHp = sSpec.hp - 1;
+          if (nextHp <= 0) {
+            const cell = tLand[tx][ty];
+            tLand[tx][ty] = {
+              kind: cell.kind2 ?? Island.lands.Sea,
+              value: cell.value2 ?? 0,
+            };
+            ctx.addShipSink?.(id, 1);
+          } else {
+            tLand[tx][ty].value = encodeShipValue(
+              sSpec.order,
+              nextHp,
+              sSpec.ownerId,
+            );
+          }
+          logMissileResult({
+            v: 1,
+            kind: "missile.hit",
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
+          continue;
         } else {
           // 通常地形
           if (

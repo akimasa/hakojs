@@ -7,12 +7,14 @@ import {
   countAround,
   encodeBigMonsterValue,
   encodeMonsterValue,
+  encodeShipValue,
   expToLevel,
   HEX_RANGE_2,
   HEX_RANGE_3,
   inBounds,
   isSeaKind,
   monsterSpec,
+  shipSpec,
   stepHex,
 } from "../hex";
 import * as Island from "../Island";
@@ -221,7 +223,10 @@ function applyMissileImpact(
       parsed.flags |= 1 << 11; // bit 11: 究想いのら賞
       attacker.prize = formatPrize(parsed);
       if (!stealth) {
-        defender.money = Math.min(settings.maxMoney, defender.money + 10000);
+        const isBfTarget = Boolean(defender.isBattleField) || defender.id > 90;
+        const kReceiver = isBfTarget ? attacker : defender;
+        kReceiver.money = Math.min(settings.maxMoney, kReceiver.money + 10000);
+        ctx.addPrizeMoney?.(kReceiver.id, 10000);
       }
     } else {
       tLands[tx][ty].value = encodeBigMonsterValue(
@@ -240,14 +245,27 @@ function applyMissileImpact(
     const dmg = kind === Commands.missileSPP.id ? 3 : 1;
     const nextHp = spec.hp - dmg;
     if (nextHp <= 0) {
-      tLands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+      // いのらゴースト(5)は討伐時に1/5でジバクレイ(15)へ変異して生存
+      if (spec.kind === 5 && ctx.random(5) === 0) {
+        const jHp =
+          (settings.monsterBHP[15] ?? 2) +
+          ctx.random((settings.monsterDHP[15] ?? 2) + 1);
+        tLands[tx][ty].value = encodeMonsterValue(15, jHp);
+        return "hit";
+      }
+      // ゴールドゴースト(31)討伐時は純金の碑(Monument value=9)を残す
+      tLands[tx][ty] =
+        spec.kind === 31
+          ? { kind: Island.lands.Monument, value: 9 }
+          : { kind: Island.lands.Waste, value: 0 };
       const parsed = addMonsterPrize(parsePrize(attacker.prize), spec.kind);
       attacker.prize = formatPrize(parsed);
-      if (!stealth) {
-        defender.money = Math.min(
-          settings.maxMoney,
-          defender.money + (settings.monsterValue[spec.kind] ?? 500),
-        );
+      const bounty = settings.monsterValue[spec.kind] ?? 500;
+      if (!stealth && bounty > 0) {
+        const isBfTarget = Boolean(defender.isBattleField) || defender.id > 90;
+        const receiver = isBfTarget ? attacker : defender;
+        receiver.money = Math.min(settings.maxMoney, receiver.money + bounty);
+        ctx.addPrizeMoney?.(receiver.id, bounty);
       }
       // ジバクレイ(15) / タイムボカン(17) 討伐時の周囲6マス道連れ自爆
       if (spec.kind === 15 || spec.kind === 17) {
@@ -266,6 +284,18 @@ function applyMissileImpact(
       }
     } else {
       tLands[tx][ty].value = encodeMonsterValue(spec.kind, nextHp);
+      // バイオミサイル被弾時のクジラ(6)/キング(7)/メタル(8) 汚染変異 -> イダテン(13) or ラピット(14)
+      if (
+        kind === Commands.bioMissile.id &&
+        (spec.kind === 6 || spec.kind === 7 || spec.kind === 8) &&
+        ctx.random(4) === 0
+      ) {
+        const mutKind = ctx.random(2) === 0 ? 13 : 14;
+        const mutHp =
+          (settings.monsterBHP[mutKind] ?? 2) +
+          ctx.random((settings.monsterDHP[mutKind] ?? 2) + 1);
+        tLands[tx][ty].value = encodeMonsterValue(mutKind, mutHp);
+      }
       // 反撃能力 (special === 8): 50%で発射基地を反撃破壊
       if (special === 8 && basePos && ctx.random(2) === 0) {
         attacker.lands[basePos.bx][basePos.by] = {
@@ -290,6 +320,27 @@ function applyMissileImpact(
     return "hit";
   }
 
+  // 艦船命中（!isSeaKind より先に判定し、HP減算・撃沈時は下層地形復元＆撃沈数加算）
+  if (cell.kind >= 101 && cell.kind <= 116) {
+    const sSpec = shipSpec(cell.value);
+    const dmg = kind === Commands.missileSPP.id ? 3 : 1;
+    const nextHp = sSpec.hp - dmg;
+    if (nextHp <= 0) {
+      tLands[tx][ty] = {
+        kind: cell.kind2 ?? Island.lands.Sea,
+        value: cell.value2 ?? 0,
+      };
+      ctx.addShipSink?.(attacker.id, 1);
+    } else {
+      tLands[tx][ty].value = encodeShipValue(
+        sSpec.order,
+        nextHp,
+        sSpec.ownerId,
+      );
+    }
+    return "hit";
+  }
+
   if (!isSeaKind(cell.kind)) {
     // 病院が周囲2hexにあれば町の被害を軽減（全壊させず人口半減）
     if (
@@ -304,15 +355,6 @@ function applyMissileImpact(
       kind: Island.lands.Waste,
       value: 0,
       nation: attacker.id,
-    };
-    return "hit";
-  }
-
-  // 艦船命中
-  if (cell.kind >= 101 && cell.kind <= 116) {
-    tLands[tx][ty] = {
-      kind: cell.kind2 ?? Island.lands.Sea,
-      value: cell.value2 ?? 0,
     };
     return "hit";
   }

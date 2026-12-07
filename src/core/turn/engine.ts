@@ -116,6 +116,16 @@ function createTurnContext(
     enqueueDelayedCommand: (cmd) => {
       hako.delayedCommands.push(cmd);
     },
+    addPrizeMoney: (islandId, amount) => {
+      if (amount <= 0) return;
+      hako.community.rankings.prizeMoney[islandId] =
+        (hako.community.rankings.prizeMoney[islandId] ?? 0) + amount;
+    },
+    addShipSink: (islandId, count = 1) => {
+      if (count <= 0) return;
+      hako.community.rankings.shipSinks[islandId] =
+        (hako.community.rankings.shipSinks[islandId] ?? 0) + count;
+    },
   };
 }
 

@@ -338,6 +338,7 @@ export function executeQhakoCommand(
       island.rocketLevel++;
       const reward = 10000;
       island.money = Math.min(settings.maxMoney, island.money + reward);
+      ctx.addPrizeMoney?.(id, reward);
       const parsedPrize = parsePrize(island.prize);
       parsedPrize.flags |= 1 << 9;
       island.prize = formatPrize(parsedPrize);

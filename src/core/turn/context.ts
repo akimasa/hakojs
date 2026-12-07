@@ -39,6 +39,8 @@ export interface TurnContext {
     turnPrize?: number,
   ): void;
   enqueueDelayedCommand(cmd: Omit<Island.DelayedCommand, "id">): void;
+  addPrizeMoney?: (islandId: number, amount: number) => void;
+  addShipSink?: (islandId: number, count?: number) => void;
 }
 
 export function createIslandMemo(): IslandMemo {

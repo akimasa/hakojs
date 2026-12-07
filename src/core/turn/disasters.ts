@@ -393,7 +393,21 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 9. 隕石判定
-  if (ctx.random(1000) < effRate(settings.disMeteo)) {
+  let spaceInoraBonus = 0;
+  if (isQhakoRuleset()) {
+    for (let sx = 0; sx < settings.islandSize; sx++) {
+      for (let sy = 0; sy < settings.islandSize; sy++) {
+        const c = lands[sx][sy];
+        if (
+          c.kind === Island.lands.Monster &&
+          Math.floor(c.value / 100) === 20
+        ) {
+          spaceInoraBonus += 20;
+        }
+      }
+    }
+  }
+  if (ctx.random(1000) < effRate(settings.disMeteo) + spaceInoraBonus) {
     let first = true;
     while (first || ctx.random(2) === 0) {
       first = false;
