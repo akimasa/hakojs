@@ -86,7 +86,11 @@ export function processQhakoDisastersAndEvents(
   }
 
   // 3. 環境・社会災害（公害・犯罪・赤潮・銀行倒産/港閉鎖）
-  if (island.factory > island.forest * 20 + 40 && ctx.random(100) < 20) {
+  const halfLife = Math.floor(ctx.turn / 100) % 2 === 0;
+  if (
+    island.factory > island.forest * 20 + 40 &&
+    ctx.random(100) < (halfLife ? 10 : 20)
+  ) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
@@ -199,7 +203,7 @@ export function processQhakoDisastersAndEvents(
   }
 
   // 赤潮（12〜3月は発生しない）
-  if (!winter && island.sfarm > 0 && ctx.random(1000) < 15) {
+  if (!winter && island.sfarm > 0 && ctx.random(1000) < (halfLife ? 7 : 15)) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];

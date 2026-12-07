@@ -2192,6 +2192,8 @@ describe("qhako Perl parity: costs, delayed commands, warp, Ashura, KInora multi
       // colonyDrop enqueues with 3-turn delay
       islA.startTurn = -100;
       islA.money = 50000;
+      islA.weapon = 300;
+      islB.weather = 1114;
       islA.commands[0] = {
         kind: coms.coms.colonyDrop.id,
         target: idB,
@@ -2529,6 +2531,8 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
 
     hako.islandTurn = 100;
     islA.money = 80000;
+    islA.weapon = 300;
+    islB.weather = 1114;
     islB.lands[5][5] = { kind: LandKind.Town, value: 100 };
     islB.lands[5][6] = { kind: LandKind.Defence, value: 3 }; // SS防衛
 

@@ -38,10 +38,15 @@ export function processIslandDisastersAndPrizes(
       }
     }
   }
+  const halfLifeDiv =
+    isQhakoRuleset() && Math.floor(ctx.turn / 100) % 2 === 0 ? 2 : 1;
+  const effRate = (r: number) => Math.floor(r / halfLifeDiv);
+
   const eqThreshold = isQhakoRuleset()
     ? Math.max(
         1,
-        (memo.prepare2 + 1) * settings.disEarthquake - amusementCount * 2,
+        (memo.prepare2 + 1) * effRate(settings.disEarthquake) -
+          amusementCount * 2,
       )
     : (memo.prepare2 + 1) * settings.disEarthquake;
   if (ctx.random(1000) < eqThreshold) {
@@ -142,7 +147,7 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 3. 津波判定
-  if (ctx.random(1000) < settings.disTsunami) {
+  if (ctx.random(1000) < effRate(settings.disTsunami)) {
     // 津波発生
     ctx.logEvent({ v: 1, kind: "disaster.tsunamiStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
@@ -189,7 +194,7 @@ export function processIslandDisastersAndPrizes(
       (rMon <
         Math.max(
           1,
-          settings.disMonster * island.area -
+          effRate(settings.disMonster) * island.area -
             (isQhakoRuleset() ? zooCount * 5 : 0),
         ) &&
         pop >= settings.disMonsBorder1) ||
@@ -302,7 +307,7 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 6. 台風判定
-  if (ctx.random(1000) < settings.disTyphoon) {
+  if (ctx.random(1000) < effRate(settings.disTyphoon)) {
     // 台風発生
     ctx.logEvent({ v: 1, kind: "disaster.typhoonStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
@@ -337,7 +342,7 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 7. 巨大隕石判定
-  if (ctx.random(1000) < settings.disHugeMeteo) {
+  if (ctx.random(1000) < effRate(settings.disHugeMeteo)) {
     // 落下
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
@@ -388,7 +393,7 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 9. 隕石判定
-  if (ctx.random(1000) < settings.disMeteo) {
+  if (ctx.random(1000) < effRate(settings.disMeteo)) {
     let first = true;
     while (first || ctx.random(2) === 0) {
       first = false;
@@ -511,7 +516,7 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 10. 噴火判定（qhako: 周囲2hexに学校があれば抑止）
-  if (ctx.random(1000) < settings.disEruption) {
+  if (ctx.random(1000) < effRate(settings.disEruption)) {
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
     if (

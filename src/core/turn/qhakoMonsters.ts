@@ -231,7 +231,10 @@ export function processQhakoMonsters(
   const spawnThreshold = Math.max(1, 5 - zooCount);
   if (
     island.pop >= 4000 &&
-    ctx.random(1000) < spawnThreshold &&
+    ctx.random(1000) <
+      (Math.floor(ctx.turn / 100) % 2 === 0
+        ? Math.floor(spawnThreshold / 2)
+        : spawnThreshold) &&
     !underUnProtection
   ) {
     const tier = Math.min(4, Math.floor(island.pop / 2000));

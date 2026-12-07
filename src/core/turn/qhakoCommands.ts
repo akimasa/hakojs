@@ -407,6 +407,49 @@ export function executeQhakoCommand(
     return 1;
   }
 
+  if (
+    kind === Commands.breakwater.id ||
+    kind === Commands.scity.id ||
+    kind === Commands.sfarm.id ||
+    kind === Commands.smonument.id
+  ) {
+    // Perl hako-turn.cgi L1655: 海底施設建設は濃霧/雨/豪雨 ($wkind > 2) で中止
+    if (parseWeather(island.weather).today > 2) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "weatherAbort",
+          island: name,
+          point,
+        },
+        id,
+      );
+      const memo = ctx.islandMemo[id];
+      if (
+        (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
+        memo &&
+        memo.weatherAbortRemaining > 0
+      ) {
+        memo.weatherAbortRemaining--;
+        island.commands.unshift({
+          kind,
+          target,
+          x,
+          y,
+          arg,
+          tx: command.tx,
+          ty: command.ty,
+        });
+        if (island.commands.length > settings.commandMax) {
+          island.commands.length = settings.commandMax;
+        }
+        return 1;
+      }
+      return 0;
+    }
+  }
+
   if (kind === Commands.breakwater.id) {
     if (landKind !== Island.lands.Sea) {
       ctx.logData.logLandFail({

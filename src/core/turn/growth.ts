@@ -359,7 +359,11 @@ export function processEachHex(
       landKind === Island.lands.Factory ||
       (isQhakoRuleset() && landKind === Island.lands.Fire)
     ) {
-      if (ctx.random(1000) < settings.disFire) {
+      const effDisFire =
+        isQhakoRuleset() && Math.floor(ctx.turn / 100) % 2 === 0
+          ? Math.floor(settings.disFire / 2)
+          : settings.disFire;
+      if (ctx.random(1000) < effDisFire) {
         const qhakoFireGuard =
           isQhakoRuleset() &&
           landKind !== Island.lands.Fire &&

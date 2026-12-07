@@ -20,7 +20,10 @@ import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import { parseWeather, WEATHER_FOG, WEATHER_HEAVY_RAIN } from "../weather";
 import type { TurnContext } from "./context";
-import { ORDER_FLAG_AUTO_MONSTER_MISSILE } from "./economy";
+import {
+  ORDER_FLAG_AUTO_MONSTER_MISSILE,
+  ORDER_FLAG_KEEP_WEATHER_ABORT,
+} from "./economy";
 import { clearKInoraMultiHex } from "./qhakoMonsters";
 
 function isQhakoMissileId(kind: number): boolean {
@@ -431,7 +434,58 @@ export function executeQhakoCombatCommand(
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
     if (!isDelayed) {
+      // Perl hako-turn.cgi L2140: コロニー落しには兵器 200 が必要
+      if (island.weapon < 200) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.cancel.noMoney",
+            island: name,
+            comId: kind,
+          },
+          id,
+        );
+        return 0;
+      }
+      // Perl L2142: 標的島が天候不順 ($wkind > 1) かつ軍事衛星なしなら中止 (bit 9 で保持可)
+      const targetWeather = parseWeather(tIsland.weather);
+      const hasMilSat = (island.satellites[3] ?? 0) > 0;
+      if (targetWeather.today > 1 && !hasMilSat) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "weatherAbort",
+            island: name,
+            point: [x, y],
+          },
+          id,
+        );
+        const memo = ctx.islandMemo[id];
+        if (
+          (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
+          memo &&
+          memo.weatherAbortRemaining > 0
+        ) {
+          memo.weatherAbortRemaining--;
+          island.commands.unshift({
+            kind,
+            target,
+            x,
+            y,
+            arg,
+            tx: command.tx,
+            ty: command.ty,
+          });
+          if (island.commands.length > settings.commandMax) {
+            island.commands.length = settings.commandMax;
+          }
+          return 1;
+        }
+        return 0;
+      }
       island.money -= cost;
+      island.weapon -= 200;
       ctx.enqueueDelayedCommand({
         executeTurn: turn + 3,
         islandId: id,
