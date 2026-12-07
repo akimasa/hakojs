@@ -7,18 +7,34 @@ import type { TurnContext } from "./context";
 const MAX_UG_SLOTS = 5;
 const UG_GRID_SIZE = 3;
 
+// Perl qhako 5.54 ($HcomDokan) 準拠の 3x3 地下レイアウト:
+// y=0: [0=地下空間, 1=出口(土管), 0=地下空間]
+// y=1: [3=地下(建設可), 2=梯子, 3=地下(建設可)]
+// y=2: [3=地下(建設可), 2=梯子, 3=地下(建設可)]
 function createUndergroundSlot(x: number, y: number): Island.UndergroundSlot {
-  const grid: Island.UndergroundCell[][] = Array.from(
-    { length: UG_GRID_SIZE },
-    () =>
-      Array.from({ length: UG_GRID_SIZE }, () => ({
-        kind: 0,
-        value: 0,
-      })),
-  );
-  // 中央に地下出口(1)
-  grid[1][1] = { kind: 1, value: 0 };
+  const grid: Island.UndergroundCell[][] = [
+    [
+      { kind: 0, value: 0 },
+      { kind: 3, value: 0 },
+      { kind: 3, value: 0 },
+    ],
+    [
+      { kind: 1, value: 0 },
+      { kind: 2, value: 0 },
+      { kind: 2, value: 0 },
+    ],
+    [
+      { kind: 0, value: 0 },
+      { kind: 3, value: 0 },
+      { kind: 3, value: 0 },
+    ],
+  ];
   return { x, y, grid };
+}
+
+function isBuildableUndergroundCell(cell: Island.UndergroundCell): boolean {
+  // 地下(3)または既存の地下施設(4..8)のみ建設・建替可（空間0/出口1/梯子2は不可）
+  return cell.kind === 3 || (cell.kind >= 4 && cell.kind <= 8);
 }
 
 export function executeUndergroundCommand(
@@ -72,7 +88,7 @@ export function executeUndergroundCommand(
     if (!slot) return 0;
     const ux = tx % UG_GRID_SIZE;
     const uy = ty % UG_GRID_SIZE;
-    if (ux === 1 && uy === 1) return 0; // 出口マスには上書き不可
+    if (!isBuildableUndergroundCell(slot.grid[ux][uy])) return 0; // 空間(0)・出口(1)・梯子(2)には建設不可
 
     // 地下5施設: 4=地下都市, 5=地下農場, 6=地下工場, 7=地下基地, 8=地下合成石油
     const facilityKinds = [4, 5, 6, 7, 8] as const;
@@ -131,9 +147,9 @@ export function processUndergroundEconomy(
           }
         }
 
-        // 食料不足時の地下施設崩壊
+        // 食料不足時の地下施設崩壊（地下空き枠 3 へ戻す）
         if (island.food < 0 && cell.kind >= 4 && cell.kind <= 8) {
-          slot.grid[ux][uy] = { kind: 0, value: 0 };
+          slot.grid[ux][uy] = { kind: 3, value: 0 };
         }
       }
     }

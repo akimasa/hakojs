@@ -1593,7 +1593,16 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
       y: 4,
       arg: 4, // 地下合成石油工場 (kind 8)
       tx: 0,
-      ty: 0,
+      ty: 1, // Perl 3x3 レイアウトの建設可能マス (Road=3)
+    };
+    isl.commands[2] = {
+      kind: coms.coms.ugBuild.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+      tx: 1,
+      ty: 1, // 梯子(2)マスには建設不可
     };
     turnMain(hako, { random: safeRandom });
     turnMain(hako, { random: safeRandom });
@@ -1601,7 +1610,10 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
 
     expect(isl.lands[4][4].kind).toBe(LandKind.Dokan);
     expect(isl.underground).toHaveLength(1);
-    expect(isl.underground[0]?.grid[0][0].kind).toBe(8);
+    expect(isl.underground[0]?.grid[1][0].kind).toBe(1); // 出口(土管)
+    expect(isl.underground[0]?.grid[1][1].kind).toBe(2); // 梯子(上書き不可)
+    expect(isl.underground[0]?.grid[0][0].kind).toBe(0); // 地下空間
+    expect(isl.underground[0]?.grid[0][1].kind).toBe(8); // 地下合成石油工場
     expect(isl.oil).toBeGreaterThan(0);
 
     // 観光者ビューでは入口座標が (-1, -1) に隠蔽される
@@ -1609,10 +1621,10 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     expect(camo?.underground?.[0]?.x).toBe(-1);
     expect(camo?.underground?.[0]?.y).toBe(-1);
 
-    // 食料不足で地下施設が崩壊する
+    // 食料不足で地下施設が崩壊する（空き枠 Road=3 へ戻る）
     isl.food = -100;
     turnMain(hako, { random: safeRandom });
-    expect(isl.underground[0]?.grid[0][0].kind).toBe(0);
+    expect(isl.underground[0]?.grid[0][1].kind).toBe(3);
   });
 
   it("4b & 4c: syncs ocean map, fires ocean missile, launches space facilities & satellites", async () => {
