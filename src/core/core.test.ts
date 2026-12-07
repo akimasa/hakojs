@@ -2691,3 +2691,118 @@ describe("qhako Battle Field protection, Afmissile IDs, and Perl orderFlags pari
     }
   });
 });
+
+describe("qhako deep parity: rankings, ship HP/sinks, monster gimmicks, colony weapon, undersea weather", () => {
+  it("records prizeMoney & shipSinks, turns Gold Ghost(31) into Pure Gold Monument, and credits BF bounty to attacker", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "HunterA");
+      const islA = getIsland(hako, idA);
+      expect(islA).toBeDefined();
+      if (!islA) return;
+
+      const bfRes = createBattleField(hako, "BF-Hunt");
+      expect(bfRes.ok).toBe(true);
+      if (!bfRes.ok) return;
+      const bfIsl = getIsland(hako, bfRes.id);
+      expect(bfIsl).toBeDefined();
+      if (!bfIsl) return;
+
+      islA.startTurn = -100;
+      islA.money = 10000;
+      islA.food = 10000;
+      islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+      // BF上にゴールドゴースト(31, HP=1)と小型漁船(HP=1)を配置
+      bfIsl.lands[5][5] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(31, 1),
+      };
+      bfIsl.lands[6][6] = {
+        kind: LandKind.FishSShip,
+        value: encodeShipValue(2, 1, bfIsl.id),
+        kind2: LandKind.Sea,
+        value2: 1,
+      };
+      islA.commands[0] = {
+        kind: coms.coms.missilePP.id,
+        target: bfIsl.id,
+        x: 5,
+        y: 5,
+        arg: 1,
+      };
+      islA.commands[1] = {
+        kind: coms.coms.missilePP.id,
+        target: bfIsl.id,
+        x: 6,
+        y: 6,
+        arg: 1,
+      };
+
+      const bullseyeRandom = (n: number) =>
+        n === 7 ? 0 : n > 0 ? Math.min(n - 1, 500) : 0;
+      turnMain(hako, { random: bullseyeRandom });
+      turnMain(hako, { random: bullseyeRandom });
+
+      // ゴールドゴースト討伐で純金の碑(Monument value=9)になり、BF報奨金が攻撃側と賞金ランキングへ加算
+      expect(bfIsl.lands[5][5]).toEqual({ kind: LandKind.Monument, value: 9 });
+      expect(hako.community.rankings.prizeMoney[idA]).toBeGreaterThanOrEqual(
+        9999,
+      );
+      // 小型漁船撃沈で下層地形(浅瀬)へ戻り、撃沈数ランキングへ加算
+      expect(bfIsl.lands[6][6].kind).toBe(LandKind.Sea);
+      expect(hako.community.rankings.shipSinks[idA]).toBe(1);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+
+  it("blocks colonyDrop without 200 weapon and aborts undersea build in bad weather", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "ColonyNoWpn");
+      const idB = await mustCreateIsland(hako, "ColonyTgt");
+      const islA = getIsland(hako, idA);
+      const islB = getIsland(hako, idB);
+      expect(islA && islB).toBeTruthy();
+      if (!islA || !islB) return;
+
+      islA.startTurn = -100;
+      islA.money = 50000;
+      islA.weapon = 50; // 200未満
+      islA.lands[2][2] = { kind: LandKind.Sea, value: 0 };
+      islA.weather = 5555; // 豪雨 (today=5 > 2)
+      islB.weather = 1114;
+
+      islA.commands[0] = {
+        kind: coms.coms.colonyDrop.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 0,
+      };
+      islA.commands[1] = {
+        kind: coms.coms.scity.id,
+        target: idA,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+
+      const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+      turnMain(hako, { random: safeRandom });
+
+      // 兵器不足でコロニー落しは遅延投入されない
+      expect(
+        hako.delayedCommands.some((c) => c.kind === coms.coms.colonyDrop.id),
+      ).toBe(false);
+      // 豪雨のため海底都市建設も中止される
+      expect(islA.lands[2][2].kind).toBe(LandKind.Sea);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});
