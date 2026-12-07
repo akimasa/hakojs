@@ -12,8 +12,9 @@ import {
 } from "./hex";
 import { lands as LandKind } from "./Island";
 import { createNewIsland } from "./islandActions";
-import { parsePrize } from "./prize";
+import { formatPrize, parsePrize } from "./prize";
 import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
+import { createIslandMemo, type TurnContext } from "./turn/context";
 import { turnMain } from "./turn/engine";
 import {
   applyMonsterSei,
@@ -44,6 +45,17 @@ import {
   shipAppear,
   shipEvacuation,
 } from "./turn/qhakoShips";
+import {
+  executeOceanCommand,
+  executeSpaceCommand,
+  getEarthAttackCount,
+  isSolarWindActive,
+  processOceanTurn,
+  processSpaceTurn,
+  type SpaceSubmapState,
+  spaceEstimate,
+  spaceHex,
+} from "./turn/submaps";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -531,5 +543,323 @@ describe("Agent-05: Chapter 6 (qhakoShips) Perl parity", () => {
       ),
     );
     expect(returnedOnA).toBe(true);
+  });
+});
+
+function makeSubmapCtx(
+  hako: Hakojima,
+  randomFn: (n: number) => number,
+): TurnContext {
+  const islandMemo: TurnContext["islandMemo"] = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+    islandMemo[isl.id].oldPop = isl.pop;
+  }
+  return {
+    turn: hako.islandTurn,
+    logData: hako.logData,
+    islandMemo,
+    oceanMap: hako.oceanMap,
+    spaceMap: hako.spaceMap,
+    getAllIslands: () => hako.islands,
+    getIsland: (id) => hako.islands.find((i) => i.id === id),
+    random: randomFn,
+    logEvent: (event, id, targetId = 0, mode = "public") =>
+      hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode),
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
+}
+
+function grantSpacePrize(isl: { prize: string }): void {
+  const p = parsePrize(isl.prize);
+  p.flags |= 512;
+  isl.prize = formatPrize(p);
+}
+
+describe("Agent-05: Group 1 - Space map Perl parity (submaps.ts)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("persists solar wind on spaceMap without WeakMap, disables satellites & space king during solar wind, and runs two-phase spaceEstimate(0)/(1)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SolarIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.pop = 500;
+    isl.money = 10000;
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 20;
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      value2: 100,
+      nation: id,
+    };
+    isl.satellites[0] = 1;
+
+    const ctx = makeSubmapCtx(hako, () => 0);
+    spaceEstimate(ctx, hako, 0, () => 0);
+
+    // 太陽風が永続フィールド上で有効化され、solarWindTurn は開始ターンのまま保持される
+    expect(isSolarWindActive(hako.spaceMap)).toBe(true);
+    expect(hako.spaceMap.solarWindTurn).toBe(20);
+    // 太陽風中は宇宙衛星が無効化され、宇宙王(spa)からも除外される
+    expect(isl.satellites[0]).toBe(0);
+    spaceEstimate(ctx, hako, 1, () => 0);
+    expect((hako.spaceMap as SpaceSubmapState).space).toBe(0);
+
+    // JSON 永続化往復後も太陽風状態が保持される (WeakMap 解消)
+    const cloned = JSON.parse(
+      JSON.stringify(hako.spaceMap),
+    ) as SpaceSubmapState;
+    expect(isSolarWindActive(cloned)).toBe(true);
+
+    // 8ターン経過後に収束すると衛星と宇宙王スコアが復活する
+    hako.islandTurn = 28;
+    const ctxEnd = makeSubmapCtx(hako, () => 0);
+    spaceEstimate(ctxEnd, hako, 0, () => 0);
+    expect(isSolarWindActive(hako.spaceMap)).toBe(false);
+    expect(isl.satellites[0]).toBe(1);
+    spaceEstimate(ctxEnd, hako, 1, () => 0);
+    expect(String((hako.spaceMap as SpaceSubmapState).space)).toContain(
+      `${id},200`,
+    );
+  });
+
+  it("computes detailed space dissatisfaction ($di), space food balance, 5x efficiency, and anomaly reset", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceEco");
+    const isl = mustGetIsland(hako, id);
+    isl.pop = 200; // spop=100 -> pop < spop*3 (+7), no farm (+4), damage=0 (-3) => di=+8
+    isl.money = 1000;
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 100;
+
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      value2: 10,
+      nation: id,
+    };
+    hako.spaceMap.grid[2][3] = {
+      kind: LandKind.SpaceFactory,
+      value: 500, // 5x効率 (100 * 5 = 500) で全500が稼働し 500 * 5 = 2500億収入
+      value2: 0,
+      nation: id,
+    };
+    // 異常値セル (value > 500, Monster > 4000)
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceFactory,
+      value: 999,
+      value2: 50,
+      nation: id,
+    };
+    hako.spaceMap.grid[3][4] = {
+      kind: LandKind.Monster,
+      value: 5000,
+      value2: 0,
+      nation: 0,
+    };
+
+    const ctx = makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0));
+    spaceEstimate(ctx, hako, 0, (n) => (n > 0 ? n - 1 : 0));
+
+    // 異常値が完成ユニット (SpaceUnit lv=10) にリセットされていること
+    expect(hako.spaceMap.grid[3][3]).toEqual({
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.spaceMap.grid[3][4]).toEqual({
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 0,
+      nation: 0,
+    });
+
+    // 宇宙食料収支: farm=0 -> foodP=0, pop=100 -> foodC=20, food=-20
+    const sp = hako.spaceMap as SpaceSubmapState;
+    expect(sp.foodP).toBe(0);
+    expect(sp.foodC).toBe(Math.trunc(100 * settings.eatenFood));
+    expect(sp.food).toBe(-Math.trunc(100 * settings.eatenFood));
+
+    // 5倍稼働倍率で工場 500 規模全稼働 -> +2500億
+    spaceHex(ctx, hako, (n) => (n === 1000000 ? 999999 : n === 100 ? 99 : 0));
+    expect(isl.money).toBe(3500);
+
+    // mode=1 で詳細不満度 $di (+7 +4 -3 = +8) が加算される
+    spaceEstimate(ctx, hako, 1, () => 0);
+    expect(hako.spaceMap.grid[2][2].value2).toBe(18);
+  });
+
+  it("charges 1000 money on spaceFood and adds to shared space food, slides back 4 space build commands, consumes weapon in war mode, and syncs satellites", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "CmdA");
+    const idB = await mustCreateIsland(hako, "CmdB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    grantSpacePrize(islA);
+    islA.money = 10000;
+    islA.food = 500;
+    islA.weapon = 100;
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 100;
+
+    const ctx = makeSubmapCtx(hako, () => 0);
+
+    // 1. 宇宙食料打上げ: 資金1000消費 + 共有食料庫へ +300
+    const foodRes = executeSpaceCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.spaceFood.id, target: idA, x: 2, y: 2, arg: 3 },
+      coms.coms.spaceFood.cost,
+    );
+    expect(foodRes).toBe(1);
+    expect(islA.money).toBe(9000);
+    expect(islA.food).toBe(200);
+    expect((hako.spaceMap as SpaceSubmapState).food).toBe(300);
+
+    // 2. 宇宙建設4コマンドの回数付き差し戻し (arg=3 -> 先頭に arg=2)
+    islA.commands = [];
+    const buildRes = executeSpaceCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.spaceLaunch.id, target: idA, x: 4, y: 4, arg: 3 },
+      coms.coms.spaceLaunch.cost,
+    );
+    expect(buildRes).toBe(1);
+    expect(islA.commands[0]?.kind).toBe(coms.coms.spaceLaunch.id);
+    expect(islA.commands[0]?.arg).toBe(2);
+
+    // 3. 衛星占領・破壊時の island.satellites 整合
+    hako.spaceMap.grid[5][5] = {
+      kind: LandKind.SpaceSatellite,
+      value: 2,
+      value2: 100,
+      nation: idB,
+    };
+    islB.satellites[2] = 1;
+    islA.satellites[2] = 0;
+    const occRes = executeSpaceCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.spaceOccupy.id, target: idA, x: 5, y: 5, arg: 0 },
+      coms.coms.spaceOccupy.cost,
+    );
+    expect(occRes).toBe(1);
+    expect(islB.satellites[2]).toBe(0);
+    expect(islA.satellites[2]).toBe(1);
+
+    // 4. 戦争モード時の宇宙/海域ミサイル兵器消費 (cost < 500 -> int(cost / 10))
+    settings.gameMode = "war";
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      nation: idA,
+    };
+    const moneyBeforeWar = islA.money;
+    const weaponBeforeWar = islA.weapon;
+    const smRes = executeSpaceCommand(
+      makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0)),
+      islA,
+      { kind: coms.coms.spaceMissilePP.id, target: idA, x: 3, y: 3, arg: 1 },
+      200,
+    );
+    expect(smRes).toBe(1);
+    expect(islA.money).toBe(moneyBeforeWar);
+    expect(islA.weapon).toBe(weaponBeforeWar - 20);
+
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    const omRes = executeOceanCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idA, x: 3, y: 3, arg: 1 },
+      50,
+    );
+    expect(omRes).toBe(1);
+    expect(islA.money).toBe(moneyBeforeWar);
+    expect(islA.weapon).toBe(weaponBeforeWar - 20 - 5);
+  });
+
+  it("handles space monster Earth attack (HearthAttack), SpaceDefence self-destruct, disSHugeMeteo=25*area, and area/sea-linked monster spawns", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "EarthDef");
+    const isl = mustGetIsland(hako, id);
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 100;
+
+    // 1. 宇宙防衛施設を踏んだ宇宙怪獣の自衛自爆 (wideDamageSpace mode=0 -> 消滅)
+    hako.spaceMap.grid[4][7] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(32, 5),
+    };
+    hako.spaceMap.grid[5][7] = {
+      kind: LandKind.SpaceDefence,
+      value: 0,
+      nation: id,
+    };
+    // random(4)=1 (!==0), random(3)=0 (horizontal -> dir=2 right toward Earth(7,7))
+    const defCtx = makeSubmapCtx(hako, (n) => (n === 4 ? 1 : 0));
+    processSpaceTurn(defCtx, hako, (n) => (n === 4 ? 1 : 0));
+    expect(hako.spaceMap.grid[4][7].kind).toBe(LandKind.Sea);
+    expect(hako.spaceMap.grid[5][7].kind).toBe(LandKind.Sea);
+
+    // 2. 地球(7,7)の左隣(6,7)から宇宙怪獣が地球到達 -> HearthAttack++
+    hako.islandTurn = 21;
+    hako.spaceMap.grid[6][7] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(32, 5),
+    };
+    const earthCtx = makeSubmapCtx(hako, (n) => (n === 4 ? 1 : 0));
+    processSpaceTurn(earthCtx, hako, (n) => (n === 4 ? 1 : 0));
+    expect(getEarthAttackCount(hako.spaceMap)).toBe(1);
+    expect(hako.spaceMap.grid[6][7].kind).toBe(LandKind.Sea);
+
+    // 3. 宇宙巨大隕石確率: 25 * area (area=1 -> 24 < 25 で発動)
+    hako.islandTurn = 22;
+    for (let x = 0; x < hako.spaceMap.size; x++) {
+      for (let y = 0; y < hako.spaceMap.size; y++) {
+        if (x === 7 && y === 7) continue;
+        hako.spaceMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceFactory,
+      value: 50,
+      value2: 40,
+      nation: id,
+    };
+    const meteoCtx = makeSubmapCtx(hako, (n) => (n === 1000000 ? 24 : n - 1));
+    processSpaceTurn(meteoCtx, hako, (n) => (n === 1000000 ? 24 : n - 1));
+    expect(hako.spaceMap.grid[2][2].kind).toBe(LandKind.Sea);
+
+    // 4. 海域怪獣出現: random(8000) === 1 で海マスに出現
+    for (let x = 0; x < hako.oceanMap.size; x++) {
+      for (let y = 0; y < hako.oceanMap.size; y++) {
+        hako.oceanMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    let spawnedOnce = false;
+    const oceanRng = (n: number) => {
+      if (n === 8000 && !spawnedOnce) {
+        spawnedOnce = true;
+        return 1;
+      }
+      return 0;
+    };
+    const oceanCtx = makeSubmapCtx(hako, oceanRng);
+    processOceanTurn(oceanCtx, hako, oceanRng);
+    const oceanMons = hako.oceanMap.grid
+      .flat()
+      .filter((c) => c.kind === LandKind.OceanMonster).length;
+    expect(oceanMons).toBe(1);
+    void isl;
   });
 });

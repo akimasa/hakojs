@@ -20,15 +20,87 @@ import type { TurnContext } from "./context";
 export const OCEAN_LOG_ID = 888;
 export const SPACE_LOG_ID = 999;
 
-interface SolarWindState {
-  active: boolean;
-  startTurn: number;
+// Perl init-game.cgi:150, 294, 317-318, 322
+const SPACE_EFFICIENCY = 5;
+const SPACE_INCOME = 5;
+const DIS_SPACE_HUGE_METEO = 25;
+const DIS_SPACE_MONSTER_WITH = 30000;
+const DIS_SPACE_MONSTER_NONE = 10000;
+const DIS_SEA_MONSTER = 8000;
+
+export interface SpaceSubmapState extends Island.SubmapState {
+  solarWindActive?: boolean;
+  solarWindLastTurn?: number;
+  lastEstimate0Turn?: number;
+  food?: number;
+  foodP?: number;
+  foodC?: number;
+  area?: number;
+  pop?: number;
+  farm?: number;
+  factory?: number;
+  space?: string | number;
+  earthAttack?: number;
+  spaceMonsterCount?: number;
 }
 
-const solarWindStateMap = new WeakMap<Island.SubmapState, SolarWindState>();
+interface SpaceIslandExt extends Island.Island {
+  spop?: number;
+  spop2?: number;
+  spaceHasFarm?: number;
+  spaceHasFactory?: number;
+  spa?: number;
+  popspace?: number;
+  comsfood?: number;
+  displus?: number;
+}
 
 export function isSolarWindActive(space: Island.SubmapState): boolean {
-  return solarWindStateMap.get(space)?.active ?? false;
+  const ext = space as SpaceSubmapState;
+  if (!ext.solarWindActive) return false;
+  if (
+    ext.solarWindTurn !== undefined &&
+    ext.solarWindLastTurn !== undefined &&
+    ext.solarWindTurn > ext.solarWindLastTurn
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function getEarthAttackCount(space: Island.SubmapState): number {
+  return (space as SpaceSubmapState).earthAttack ?? 0;
+}
+
+function getSatelliteType(cell: Island.Land): number {
+  return cell.value >= 1000 ? Math.floor(cell.value / 1000) : cell.value;
+}
+
+function decrementSatelliteOwner(
+  ctx: TurnContext,
+  ownerId: number | undefined,
+  cell: Island.Land,
+): void {
+  if (!ownerId || cell.kind !== Island.lands.SpaceSatellite) return;
+  const satType = getSatelliteType(cell);
+  const owner = ctx.getIsland(ownerId);
+  if (owner && satType >= 0 && satType < owner.satellites.length) {
+    owner.satellites[satType] = Math.max(
+      0,
+      (owner.satellites[satType] ?? 0) - 1,
+    );
+  }
+}
+
+function incrementSatelliteOwner(
+  owner: Island.Island | undefined,
+  cell: Island.Land,
+): void {
+  if (!owner || cell.kind !== Island.lands.SpaceSatellite) return;
+  const satType = getSatelliteType(cell);
+  if (satType >= 0 && satType < owner.satellites.length) {
+    owner.satellites[satType] = (owner.satellites[satType] ?? 0) + 1;
+  }
 }
 
 function inSubmapBounds(size: number, x: number, y: number): boolean {
@@ -216,14 +288,26 @@ export function executeOceanCommand(
         ? 8
         : 1;
 
+  // Perl hako-turn.cgi:4045-4049: 戦争モードではコスト500未満のミサイルは資金の代わりに兵器消費
+  const useWeapon = settings.gameMode === "war" && cost < 500;
+  const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
+
   let fired = 0;
   for (const base of bases) {
     let shots = base.level;
-    while (shots > 0 && remaining > 0 && island.money >= cost) {
+    while (
+      shots > 0 &&
+      remaining > 0 &&
+      (useWeapon ? island.weapon >= unitCost : island.money >= unitCost)
+    ) {
       shots--;
       remaining--;
       fired++;
-      island.money -= cost;
+      if (useWeapon) {
+        island.weapon -= unitCost;
+      } else {
+        island.money -= unitCost;
+      }
 
       let r = err > 1 ? ctx.random(err) : 0;
       if (kind === Commands.oceanMissileST.id && r === 7) {
@@ -391,28 +475,36 @@ export function processOceanTurn(
     coords[j] = tmp;
   }
 
-  // 海域怪獣の出現（HP 3倍: シーいのら(9) or シーゴースト(21)）
-  if (settings.disMonster > 0 && random(100) < 8) {
-    const rx = safeRand(random, size);
-    const ry = safeRand(random, size);
-    if (ocean.grid[rx][ry].kind === Island.lands.Sea) {
-      const mKind = random(2) === 0 ? 9 : 21;
-      const bhp = settings.monsterBHP[mKind] ?? 3;
-      const dhp = settings.monsterDHP[mKind] ?? 2;
-      const hp = (bhp + (dhp > 0 ? random(dhp) : 0)) * 3;
-      ocean.grid[rx][ry] = {
-        kind: Island.lands.OceanMonster,
-        value: encodeMonsterValue(mKind, Math.min(99, hp)),
-      };
-    }
-  }
-
   const moved: number[][] = Array.from({ length: size }, () =>
     Array.from({ length: size }, () => 0),
   );
 
   for (const [x, y] of coords) {
     const cell = ocean.grid[x][y];
+    if (cell.kind === Island.lands.Sea) {
+      // Perl hako-turn.cgi:9322-9331: 各海マスごとに 1/$HdisSeaMonster (1/8000) で海域怪獣出現（HP 3倍）
+      if (settings.disMonster > 0 && random(DIS_SEA_MONSTER) === 1) {
+        const mKind = random(2) === 0 ? 9 : 21;
+        const bhp = settings.monsterBHP[mKind] ?? 3;
+        const dhp = settings.monsterDHP[mKind] ?? 2;
+        const hp = (bhp + (dhp > 0 ? random(dhp) : 0)) * 3;
+        ocean.grid[x][y] = {
+          kind: Island.lands.OceanMonster,
+          value: encodeMonsterValue(mKind, Math.min(99, hp)),
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.oceanEvent",
+            island: "海域",
+            eventKey: "monsterCome",
+            point: [x, y],
+          },
+          OCEAN_LOG_ID,
+        );
+      }
+      continue;
+    }
     if (cell.kind !== Island.lands.OceanMonster) continue;
     if (moved[x][y] >= 2) continue;
 
@@ -512,6 +604,9 @@ export function wideDamageSpace(
       cell.kind === Island.lands.Sea
     ) {
       continue;
+    }
+    if (cell.kind === Island.lands.SpaceSatellite && cell.nation) {
+      decrementSatelliteOwner(ctx, cell.nation, cell);
     }
     if (mode === 0 || i === 0) {
       space.grid[sx][sy] = {
@@ -645,10 +740,18 @@ export function executeSpaceCommand(
           ? 7
           : 1;
 
+    // Perl hako-turn.cgi:3598-3602: 戦争モードではコスト500未満の宇宙ミサイルは兵器消費
+    const useWeapon = settings.gameMode === "war" && cost < 500;
+    const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
+
     let fired = 0;
     for (const base of bases) {
       let shots = base.level;
-      while (shots > 0 && remaining > 0 && island.money >= cost) {
+      while (
+        shots > 0 &&
+        remaining > 0 &&
+        (useWeapon ? island.weapon >= unitCost : island.money >= unitCost)
+      ) {
         shots--;
         remaining--;
         fired++;
@@ -683,7 +786,11 @@ export function executeSpaceCommand(
           continue;
         }
 
-        island.money -= cost;
+        if (useWeapon) {
+          island.weapon -= unitCost;
+        } else {
+          island.money -= unitCost;
+        }
 
         const r = err > 1 ? ctx.random(err) : 0;
         const pt = stepHex(aimX, aimY, r);
@@ -803,7 +910,10 @@ export function executeSpaceCommand(
               };
             } else {
               dest.value2 = curFuel;
-              if (ctx.random(5) === 0) dest.nation = 0;
+              if (ctx.random(5) === 0) {
+                decrementSatelliteOwner(ctx, dest.nation, dest);
+                dest.nation = 0;
+              }
             }
           } else {
             dest.value -= dmg;
@@ -846,16 +956,17 @@ export function executeSpaceCommand(
     return fired > 0 ? 1 : 0;
   }
 
-  // 宇宙食料打上げ (123)
+  // 宇宙食料打上げ (123) (Perl hako-turn.cgi:3565-3574, 4002)
   if (kind === Commands.spaceFood.id) {
-    const foodUse = Math.min(island.food, Math.max(100, (arg || 1) * 100));
+    const launchQty = (arg <= 0 ? 1 : arg) * 100;
+    const foodUse = Math.min(island.food, launchQty);
     island.food = Math.max(0, island.food - foodUse);
-    island.spaceDissatisfaction = Math.max(0, island.spaceDissatisfaction - 15);
-    const dest = space.grid[x][y];
-    if (dest.kind === Island.lands.SpaceCity && dest.nation === island.id) {
-      dest.value = Math.min(200, dest.value + Math.floor(foodUse / 20));
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 6);
-    }
+    island.money -= cost;
+    const spaceExt = space as SpaceSubmapState;
+    spaceExt.food = (spaceExt.food ?? 0) + foodUse;
+    const islExt = island as SpaceIslandExt;
+    islExt.comsfood = foodUse;
+    island.spaceDissatisfaction = Math.max(0, island.spaceDissatisfaction - 6);
     ctx.logEvent(
       {
         v: 1,
@@ -896,6 +1007,10 @@ export function executeSpaceCommand(
       }
       island.money -= cost;
       if (ctx.random(count) === 0) {
+        if (dest.kind === Island.lands.SpaceSatellite) {
+          decrementSatelliteOwner(ctx, dest.nation, dest);
+          incrementSatelliteOwner(island, dest);
+        }
         dest.nation = island.id;
         dest.value2 = Math.max(0, (dest.value2 ?? 0) - 20);
       } else {
@@ -978,6 +1093,7 @@ export function executeSpaceCommand(
         targetCell.kind !== Island.lands.SpaceEarth &&
         targetCell.nation !== island.id
       ) {
+        decrementSatelliteOwner(ctx, targetCell.nation, targetCell);
         space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
       }
       if (satCell) satCell.value2 = curEn - 20;
@@ -1029,6 +1145,7 @@ export function executeSpaceCommand(
       return 0;
     }
     const wasOwn = dest.nation === island.id;
+    decrementSatelliteOwner(ctx, dest.nation, dest);
     island.money -= cost;
     space.grid[x][y] = {
       kind: Island.lands.Sea,
@@ -1155,8 +1272,13 @@ export function executeSpaceCommand(
     const satIdx = kind - Commands.satWeather.id;
     if (dest.kind === Island.lands.SpaceSatellite) {
       // 追加建設: 燃料 +75 (上限200)
+      const prevNation = dest.nation ?? 0;
       dest.value2 = Math.min(200, (dest.value2 ?? 0) + 75);
       dest.nation = island.id;
+      if (prevNation !== island.id) {
+        decrementSatelliteOwner(ctx, prevNation, dest);
+        incrementSatelliteOwner(island, dest);
+      }
     } else if (isBuildBase) {
       island.satellites[satIdx] = (island.satellites[satIdx] ?? 0) + 1;
       space.grid[x][y] = {
@@ -1173,6 +1295,22 @@ export function executeSpaceCommand(
   }
 
   island.money -= cost;
+  // Perl hako-turn.cgi:4003-4012: 宇宙建設4コマンドは回数付き (arg > 1) なら arg-1 で先頭に差し戻す
+  if (
+    (kind === Commands.spaceLaunch.id ||
+      kind === Commands.spaceFarm.id ||
+      kind === Commands.spaceFactory.id ||
+      kind === Commands.spaceBase.id) &&
+    arg > 1
+  ) {
+    island.commands.unshift({
+      ...command,
+      arg: arg - 1,
+    });
+    if (island.commands.length > settings.commandMax) {
+      island.commands.pop();
+    }
+  }
   ctx.logEvent(
     {
       v: 1,
@@ -1187,276 +1325,690 @@ export function executeSpaceCommand(
   return 1;
 }
 
-export function processSpaceTurn(
+/**
+ * Perl hako-turn.cgi:8910-9132 `spaceEstimate($mode)` 準拠。
+ * - mode=0: 太陽風判定（永続 `space.solarWindTurn`/`solarWindActive`）、ユニット建設自動進行、
+ *           宇宙労働力 `spop2` (`$HspaceEfficiency = 5`)、宇宙食料収支 (`foodP`/`foodC`/`food`)、
+ *           衛星フラグ同期（太陽風中は衛星無効化＆宇宙王除外）、異常値リセット。
+ * - mode=1: 宇宙不満度 (`$di`) 詳細計算、`popspace`・宇宙資産スコア `spa` 集計、
+ *           食料上限カット、宇宙資産トップ5 (`space.space`) 更新。
+ */
+export function spaceEstimate(
+  ctx: TurnContext,
+  hako: Hakojima,
+  mode: 0 | 1,
+  random: (n: number) => number,
+): void {
+  const space = hako.spaceMap as SpaceSubmapState;
+  const size = space.size;
+  ensureSpaceEarth(space);
+
+  if (mode === 0) {
+    // 1. 太陽風判定 (Perl spaceEstimate:8916-8935)
+    const wasActive = isSolarWindActive(space);
+    let swActive = false;
+    if (space.solarWindTurn === undefined || space.solarWindTurn < 10) {
+      space.solarWindTurn = ctx.turn + random(30) + 30;
+    } else if (space.solarWindTurn <= ctx.turn - 8) {
+      if (random(5) === 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: "宇宙",
+            eventKey: "solarWindEnd",
+          },
+          SPACE_LOG_ID,
+        );
+        space.solarWindTurn = ctx.turn + random(30) + 30;
+      } else {
+        swActive = true;
+      }
+    } else if (space.solarWindTurn <= ctx.turn) {
+      swActive = true;
+      if (!wasActive) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: "宇宙",
+            eventKey: "solarWind",
+          },
+          SPACE_LOG_ID,
+        );
+      }
+    }
+    space.solarWindActive = swActive;
+    space.solarWindLastTurn = ctx.turn;
+    space.earthAttack = 0;
+
+    for (const isl of hako.islands) {
+      const ext = isl as SpaceIslandExt;
+      ext.spop = 0;
+      ext.spop2 = 0;
+      ext.spaceHasFarm = 0;
+      ext.spaceHasFactory = 0;
+      ext.spa = 0;
+      ext.popspace = 0;
+      isl.satellites = [0, 0, 0, 0, 0];
+    }
+  } else {
+    for (const isl of hako.islands) {
+      const ext = isl as SpaceIslandExt;
+      ext.spa = 0;
+      ext.popspace = 0;
+      isl.satellites = [0, 0, 0, 0, 0];
+    }
+  }
+
+  const solarWind = isSolarWindActive(space);
+  const islandById = new Map<number, Island.Island>();
+  for (const isl of hako.islands) {
+    islandById.set(isl.id, isl);
+  }
+
+  let pop = 0;
+  let area = 0;
+  let farm = 0;
+  let factory = 0;
+  let spaceMonsterCount = 0;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let cell = space.grid[x][y];
+      const kind = cell.kind;
+      if (kind === Island.lands.Sea || kind === Island.lands.SpaceEarth) {
+        cell.nation = 0;
+        cell.value2 = 0;
+      } else {
+        area++;
+      }
+
+      const id = cell.nation ?? 0;
+      let owner = id > 0 ? islandById.get(id) : undefined;
+      if (!owner) {
+        cell.nation = 0;
+      }
+
+      // mode=1 かつ非太陽風時: 宇宙不満度 ($di) 詳細計算 (Perl L8951-8999)
+      if (mode === 1 && !solarWind && owner) {
+        const ext = owner as SpaceIslandExt;
+        const spop = Math.trunc(ext.spop ?? 0);
+        let di = 0;
+        if (owner.pop < spop * 3) {
+          di = 7;
+        } else if (owner.pop < spop * 4) {
+          di = 3;
+        } else if (owner.pop < spop * 5) {
+          di = 1;
+        } else if (spop < 1) {
+          di = 3;
+        }
+        if ((ext.spaceHasFarm ?? 0) !== 1) {
+          di += 4;
+        }
+        if ((ext.comsfood ?? 0) > 0) {
+          di -= 6;
+        }
+        const oldPop = ctx.islandMemo[owner.id]?.oldPop ?? owner.pop;
+        const displus = ext.displus ?? 0;
+        const damage = oldPop - (owner.pop + displus);
+        if (damage >= 3000) {
+          di += 24;
+        } else if (damage >= 1000) {
+          di += 18;
+        } else if (damage >= 400) {
+          di += 12;
+        } else if (damage >= 200) {
+          di += 8;
+        } else if (damage >= 70) {
+          di += 4;
+        } else if (damage >= 30) {
+          di += 2;
+        } else if (damage > -50) {
+          di -= 3;
+        } else if (damage > -100) {
+          di -= 6;
+        } else if (damage > -200) {
+          di -= 10;
+        } else {
+          di -= 15;
+        }
+        if (cell.nation === owner.id && kind !== Island.lands.SpaceSatellite) {
+          cell.value2 = (cell.value2 ?? 0) + di;
+        }
+      }
+
+      // 宗主島滅亡・放棄時 (Perl L9001-9007)
+      if (owner && (ctx.islandMemo[owner.id]?.dead === 1 || owner.pop <= 0)) {
+        owner = undefined;
+        cell.nation = 0;
+        if (kind !== Island.lands.SpaceSatellite) {
+          cell.value2 = Math.max(0, (cell.value2 ?? 0) - 30);
+        }
+      }
+
+      const ownerExt = owner as SpaceIslandExt | undefined;
+      if (kind === Island.lands.SpaceCity) {
+        if (cell.value > 200) cell.value = 200;
+        pop += cell.value;
+        if (ownerExt) {
+          if (mode === 1) {
+            ownerExt.popspace = (ownerExt.popspace ?? 0) + cell.value;
+          } else {
+            ownerExt.spop = (ownerExt.spop ?? 0) + cell.value;
+            // Perl init-game.cgi:150 ($HspaceEfficiency = 5)
+            ownerExt.spop2 =
+              (ownerExt.spop2 ?? 0) + cell.value * SPACE_EFFICIENCY;
+          }
+          ownerExt.spa = (ownerExt.spa ?? 0) + cell.value + 20;
+        } else {
+          cell.nation = 0;
+        }
+      } else if (kind === Island.lands.SpaceUnit) {
+        if (mode === 0) {
+          if (cell.value === 0) {
+            cell.value = 1;
+          } else if (cell.value !== 20) {
+            cell.value = 10;
+          }
+        }
+        if (ownerExt) {
+          ownerExt.spa = (ownerExt.spa ?? 0) + 20;
+        }
+      } else if (kind === Island.lands.SpaceFarm) {
+        farm += cell.value;
+        if (ownerExt) {
+          ownerExt.spaceHasFarm = 1;
+          ownerExt.spa = (ownerExt.spa ?? 0) + cell.value * 5;
+        } else {
+          cell.nation = 0;
+        }
+      } else if (kind === Island.lands.SpaceFactory) {
+        factory += cell.value;
+        if (ownerExt) {
+          ownerExt.spaceHasFactory = 1;
+          ownerExt.spa = (ownerExt.spa ?? 0) + cell.value * 5;
+        } else {
+          cell.nation = 0;
+        }
+      } else if (kind === Island.lands.SpaceSatellite && !solarWind) {
+        // Perl L9055-9063: 太陽風中は宇宙衛星を無効化＆宇宙王スコア除外
+        if (owner && ownerExt) {
+          const satType = getSatelliteType(cell);
+          const satEn =
+            cell.value >= 1000 ? cell.value % 1000 : (cell.value2 ?? 0);
+          ownerExt.spa = (ownerExt.spa ?? 0) + satEn * 2;
+          if (satType >= 0 && satType < owner.satellites.length) {
+            owner.satellites[satType] = (owner.satellites[satType] ?? 0) + 1;
+          }
+        } else {
+          cell.nation = 0;
+        }
+      } else if (kind === Island.lands.SpaceBase) {
+        if (ownerExt) {
+          ownerExt.spa = (ownerExt.spa ?? 0) + 150;
+        }
+      } else if (kind === Island.lands.SpaceDefence) {
+        if (ownerExt) {
+          ownerExt.spa = (ownerExt.spa ?? 0) + 120;
+        }
+      } else if (kind === Island.lands.Monster) {
+        spaceMonsterCount++;
+      }
+
+      // 異常値リセット (Perl L9072-9090)
+      if (cell.kind === Island.lands.Monster) {
+        if (cell.value > 4000) {
+          cell = {
+            kind: Island.lands.SpaceUnit,
+            value: 10,
+            value2: 0,
+            nation: 0,
+          };
+          space.grid[x][y] = cell;
+        }
+      } else if (
+        cell.value > 500 &&
+        cell.kind !== Island.lands.SpaceSatellite
+      ) {
+        cell = {
+          kind: Island.lands.SpaceUnit,
+          value: 10,
+          value2: 0,
+          nation: 0,
+        };
+        space.grid[x][y] = cell;
+      }
+
+      if (cell.kind !== Island.lands.SpaceSatellite) {
+        const curDis = cell.value2 ?? 0;
+        if (curDis < 0) {
+          cell.value2 = 0;
+        } else if (curDis > 200) {
+          cell.value2 = 200;
+        }
+      }
+    }
+  }
+
+  space.area = area;
+  space.pop = pop;
+  space.farm = farm;
+  space.factory = factory;
+  space.spaceMonsterCount = spaceMonsterCount;
+
+  if (mode === 0) {
+    // Perl L9098-9106: 宇宙食料収支 (foodP, foodC, food)
+    space.foodP = farm * 10;
+    space.foodC = Math.trunc(pop * settings.eatenFood);
+    space.food = (space.food ?? 0) + space.foodP - space.foodC;
+    space.lastEstimate0Turn = ctx.turn;
+  } else {
+    // Perl L9107-9131: 食料上限カット・宇宙資産トップ5更新
+    if ((space.food ?? 0) > settings.maxFood) {
+      space.food = settings.maxFood;
+    }
+    for (const isl of hako.islands) {
+      const ext = isl as SpaceIslandExt;
+      ext.comsfood = 0;
+      ext.displus = 0;
+    }
+    const ranked = hako.islands
+      .map((isl, idx) => ({
+        id: isl.id,
+        spa: (isl as SpaceIslandExt).spa ?? 0,
+        idx,
+      }))
+      .sort((a, b) => b.spa - a.spa || a.idx - b.idx);
+    if (ranked.length > 0 && ranked[0].spa > 0) {
+      const pairs: Array<number | string> = [];
+      for (let i = 0; i < 5; i++) {
+        if (i < ranked.length) {
+          pairs.push(ranked[i].id, ranked[i].spa);
+        } else {
+          pairs.push("", "");
+        }
+      }
+      space.space = pairs.join(",");
+    } else {
+      space.space = 0;
+    }
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:9135-9307 `spaceHex` & 10181-10323 `monmove(mode=3)` 準拠。
+ */
+export function spaceHex(
   ctx: TurnContext,
   hako: Hakojima,
   random: (n: number) => number,
 ): void {
-  const space = hako.spaceMap;
+  const space = hako.spaceMap as SpaceSubmapState;
   const size = space.size;
   const { ex: earthX, ey: earthY } = ensureSpaceEarth(space);
+  const solarWind = isSolarWindActive(space);
+  const spaceArea = space.area ?? 0;
+  const monsterSpawnDenom =
+    (space.spaceMonsterCount ?? 0) > 0
+      ? DIS_SPACE_MONSTER_WITH
+      : DIS_SPACE_MONSTER_NONE;
 
-  // 1. 太陽風状態更新 (Perl spaceEstimate:8916-8935: 最低8T継続・収束後30+random(30)Tで再発)
-  let swState = solarWindStateMap.get(space);
-  if (!swState) {
-    swState = { active: false, startTurn: 0 };
-    solarWindStateMap.set(space, swState);
-  }
-  if (space.solarWindTurn === undefined) {
-    space.solarWindTurn = ctx.turn + 30 + random(30);
-  }
-  if (swState.active) {
-    if (ctx.turn >= swState.startTurn + 8 && random(5) === 0) {
-      swState.active = false;
-      space.solarWindTurn = ctx.turn + 30 + random(30);
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.spaceEvent",
-          island: "宇宙",
-          eventKey: "solarWindEnd",
-        },
-        SPACE_LOG_ID,
-      );
-    }
-  } else if (ctx.turn >= space.solarWindTurn) {
-    swState.active = true;
-    swState.startTurn = ctx.turn;
-    space.solarWindTurn = ctx.turn + 30 + random(30);
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.spaceEvent",
-        island: "宇宙",
-        eventKey: "solarWind",
-      },
-      SPACE_LOG_ID,
-    );
-  }
-  const solarWind = swState.active;
-
-  // 2. 開始集計 (spaceEstimate(0) 相当): ユニット建設自動進行・宇宙労働力 spop2 算出
-  const spop2Map = new Map<number, number>();
-  let spaceArea = 0;
+  // ランダム順走査 (Perl L9147)
+  const coords: Array<[number, number]> = [];
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
-      const cell = space.grid[x][y];
-      if (
-        cell.kind === Island.lands.Sea ||
-        cell.kind === Island.lands.SpaceEarth
-      ) {
-        cell.nation = 0;
-        cell.value2 = 0;
-        continue;
-      }
-      spaceArea++;
-      if (cell.nation) {
-        const owner = hako.islands.find((i) => i.id === cell.nation);
-        if (!owner) {
-          cell.nation = 0;
-          cell.value2 = Math.max(0, (cell.value2 ?? 0) - 30);
-        } else if (cell.kind === Island.lands.SpaceCity) {
-          spop2Map.set(
-            owner.id,
-            (spop2Map.get(owner.id) ?? 0) + cell.value * 2,
-          );
-        }
-      }
-      // ユニット自動建設進行 (0 -> 1 -> 10; 20は破壊ユニットのまま)
-      if (cell.kind === Island.lands.SpaceUnit) {
-        if (cell.value === 0) {
-          cell.value = 1;
-        } else if (cell.value !== 20) {
-          cell.value = 10;
-        }
-      }
+      coords.push([x, y]);
     }
   }
+  for (let i = coords.length - 1; i > 0; i--) {
+    const j = safeRand(random, i + 1);
+    const tmp = coords[i];
+    coords[i] = coords[j];
+    coords[j] = tmp;
+  }
 
-  // 3. 宇宙セル成長・経済・衛星燃料消費＆落下・不満度波及・巨大隕石 (spaceHex 相当)
-  const movedSpaceMons = new Set<string>();
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
-      const cell = space.grid[x][y];
+  const spaceMove: number[][] = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => 0),
+  );
+
+  for (const [x, y] of coords) {
+    const cell = space.grid[x][y];
+    if (
+      cell.kind === Island.lands.Sea ||
+      cell.kind === Island.lands.SpaceEarth
+    ) {
+      continue;
+    }
+    const owner = cell.nation
+      ? hako.islands.find((i) => i.id === cell.nation)
+      : undefined;
+    const ownerExt = owner as SpaceIslandExt | undefined;
+
+    // 収入: 宇宙農場・宇宙工場は spop2 消費で lv * 5 億 (Perl L9155-9164)
+    if (
+      owner &&
+      ownerExt &&
+      (cell.kind === Island.lands.SpaceFarm ||
+        cell.kind === Island.lands.SpaceFactory)
+    ) {
+      const avail = ownerExt.spop2 ?? 0;
+      const used = Math.min(avail, cell.value);
+      if (used > 0) {
+        owner.money = Math.min(
+          settings.maxMoney,
+          owner.money + used * SPACE_INCOME,
+        );
+        ownerExt.spop2 = avail - used;
+      }
+    }
+
+    if (cell.kind === Island.lands.SpaceCity) {
+      // Perl L9166-9197: 宇宙怪獣出現 (spaceArea / 30000 or 10000) or 宇宙都市成長
+      const monRoll = random(monsterSpawnDenom);
       if (
-        cell.kind === Island.lands.Sea ||
-        cell.kind === Island.lands.SpaceEarth
+        !solarWind &&
+        settings.disMonster > 0 &&
+        spaceArea > 0 &&
+        monRoll >= 1 &&
+        monRoll <= spaceArea
       ) {
+        const mKind = spaceArea < 80 ? 32 : 32 + safeRand(random, 4);
+        const bhp = settings.monsterBHP[mKind] ?? 2;
+        const dhp = settings.monsterDHP[mKind] ?? 2;
+        const hp = bhp + (dhp > 0 ? safeRand(random, dhp) : 0);
+        space.grid[x][y] = {
+          kind: Island.lands.Monster,
+          value: encodeMonsterValue(mKind, hp),
+          value2: 0,
+          nation: 0,
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: "宇宙",
+            eventKey: "spaceMonsterCome",
+            point: [x, y],
+          },
+          SPACE_LOG_ID,
+        );
         continue;
       }
-      const owner = cell.nation
-        ? hako.islands.find((i) => i.id === cell.nation)
-        : undefined;
-
-      // 収入: 宇宙農場・宇宙工場は spop2 消費で lv * 5 億
-      if (
-        owner &&
-        (cell.kind === Island.lands.SpaceFarm ||
-          cell.kind === Island.lands.SpaceFactory)
-      ) {
-        const avail = spop2Map.get(owner.id) ?? 0;
-        const used = Math.min(avail, cell.value);
-        if (used > 0) {
-          owner.money = Math.min(settings.maxMoney, owner.money + used * 5);
-          spop2Map.set(owner.id, avail - used);
-        }
+      const growMax = cell.value < 100 ? 18 : cell.value < 150 ? 9 : 3;
+      const nextVal = cell.value + random(growMax);
+      if (nextVal > 200) {
+        cell.value = 200;
+      } else if (nextVal <= 0) {
+        space.grid[x][y] = {
+          kind: Island.lands.SpaceUnit,
+          value: 10,
+          value2: cell.value2 ?? 0,
+          nation: cell.nation ?? 0,
+        };
+      } else {
+        cell.value = nextVal;
       }
-
-      if (cell.kind === Island.lands.SpaceCity) {
-        // 宇宙都市自動成長
-        const growMax = cell.value < 100 ? 18 : cell.value < 150 ? 9 : 3;
-        cell.value = Math.min(200, cell.value + random(growMax));
+      if (owner) {
+        owner.spaceDissatisfaction++;
+      }
+    } else if (cell.kind === Island.lands.SpaceUnit && cell.value === 10) {
+      // 完成ユニットの自動都市化 (1/10 & countGrow)
+      if (random(10) === 0 && countGrow(space.grid, x, y) > 0) {
+        space.grid[x][y] = {
+          kind: Island.lands.SpaceCity,
+          value: 1,
+          value2: 10,
+          nation: cell.nation ?? 0,
+        };
+      }
+    } else if (cell.kind === Island.lands.SpaceSatellite) {
+      // Perl spaceHex:9198-9225: 衛星燃料毎ターン-1、維持費 (e+1)*50億、燃料0で落下
+      const fuel = cell.value2 ?? 0;
+      const satType = getSatelliteType(cell);
+      if (fuel > 0) {
+        cell.value2 = fuel - 1;
         if (owner) {
-          owner.spaceDissatisfaction++;
-          cell.value2 = (cell.value2 ?? 0) + 1;
+          const upkeep = (satType + 1) * 50;
+          owner.money -= upkeep;
+          if (owner.money < 0) {
+            owner.money = 0;
+            cell.value2 = 0;
+          }
         }
-      } else if (cell.kind === Island.lands.SpaceUnit && cell.value === 10) {
-        // 完成ユニットの自動都市化 (1/10 & countGrow)
-        if (random(10) === 0 && countGrow(space.grid, x, y) > 0) {
-          space.grid[x][y] = {
-            kind: Island.lands.SpaceCity,
-            value: 1,
-            value2: 10,
-            nation: cell.nation ?? 0,
-          };
-        }
-      } else if (cell.kind === Island.lands.SpaceSatellite) {
-        // Perl spaceHex:9198-9225: 衛星燃料毎ターン-1、維持費 (e+1)*50億、燃料0で落下
-        const fuel = cell.value2 ?? 0;
-        const satType = cell.value;
-        if (fuel > 0) {
-          cell.value2 = fuel - 1;
-          if (owner) {
-            const upkeep = (satType + 1) * 50;
-            owner.money -= upkeep;
-            if (owner.money < 0) {
-              owner.money = 0;
-              cell.value2 = 0;
-            }
+      } else {
+        decrementSatelliteOwner(ctx, cell.nation, cell);
+        space.grid[x][y] = {
+          kind: Island.lands.Sea,
+          value: 0,
+          value2: 0,
+          nation: 0,
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: owner?.name ?? "宇宙",
+            eventKey: "satelliteFall",
+            point: [x, y],
+          },
+          owner?.id ?? SPACE_LOG_ID,
+          SPACE_LOG_ID,
+        );
+        continue;
+      }
+    } else if (
+      cell.kind === Island.lands.SpaceFactory &&
+      (cell.value2 ?? 0) > 30 &&
+      !solarWind &&
+      random(1000000) < spaceArea * DIS_SPACE_HUGE_METEO
+    ) {
+      // Perl init-game.cgi:294, hako-turn.cgi:9248: 宇宙巨大隕石 (25 * area)
+      wideDamageSpace(ctx, space, x, y, HEX_RANGE_1, 1);
+      continue;
+    } else if (cell.kind === Island.lands.Monster && !solarWind) {
+      // Perl hako-turn.cgi:9226-9246, 10181-10323: 宇宙怪獣移動
+      if (spaceMove[x][y] >= 2) continue;
+
+      const { kind: mKind } = monsterSpec(cell.value);
+      const special = settings.monsterSpecial[mKind] ?? 0;
+
+      // 移動方向決定 (mKind 32/33/35 は 75% で中心(地球)方向へ誘導)
+      let dir = 0;
+      if (random(4) !== 0 && (mKind === 32 || mKind === 33 || mKind === 35)) {
+        if (random(3) === 0) {
+          if (x > earthX) {
+            dir = 5;
+          } else if (x < earthX) {
+            dir = 2;
           }
         } else {
-          if (owner && (owner.satellites[satType] ?? 0) > 0) {
-            owner.satellites[satType]--;
+          if (y > earthY) {
+            dir = random(2) === 0 ? 1 : 6;
+          } else if (y < earthY) {
+            dir = random(2) === 0 ? 3 : 4;
           }
-          space.grid[x][y] = {
-            kind: Island.lands.Sea,
-            value: 0,
-            value2: 0,
-            nation: 0,
-          };
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "qhako.spaceEvent",
-              island: owner?.name ?? "宇宙",
-              eventKey: "satelliteFall",
-              point: [x, y],
-            },
-            owner?.id ?? SPACE_LOG_ID,
-            SPACE_LOG_ID,
-          );
-          continue;
         }
-      } else if (
-        cell.kind === Island.lands.SpaceFactory &&
-        (cell.value2 ?? 0) > 30 &&
-        !solarWind &&
-        random(1000000) < spaceArea * 10
-      ) {
-        // 宇宙巨大隕石
-        wideDamageSpace(ctx, space, x, y, HEX_RANGE_1, 1);
-        continue;
-      } else if (
-        cell.kind === Island.lands.Monster &&
-        !solarWind &&
-        !movedSpaceMons.has(`${x},${y}`)
-      ) {
-        // 宇宙怪獣移動（地球 (7,7) 方向）
-        const dx = Math.sign(earthX - x);
-        const dy = Math.sign(earthY - y);
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx === earthX && ny === earthY) {
-          space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
-          if (hako.islands.length > 0) {
-            const targetIsl =
-              hako.islands[safeRand(random, hako.islands.length)];
-            const px = safeRand(random, settings.islandSize);
-            const py = safeRand(random, settings.islandSize);
-            if (targetIsl.lands[px]?.[py]?.kind === Island.lands.Town) {
-              targetIsl.lands[px][py] = {
-                kind: Island.lands.Monster,
-                value: cell.value,
-              };
-              ctx.logEvent(
-                {
-                  v: 1,
-                  kind: "qhako.spaceEvent",
-                  island: targetIsl.name,
-                  eventKey: "spaceMonsterAttack",
-                  point: [px, py],
-                },
-                targetIsl.id,
-                SPACE_LOG_ID,
-              );
-            }
-          }
-          continue;
-        }
+      }
+
+      let destX = -1;
+      let destY = -1;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const d = dir === 0 ? safeRand(random, 6) + 1 : dir;
+        const pt = stepHex(x, y, d);
+        if (!inSubmapBounds(size, pt.sx, pt.sy)) continue;
+        const cand = space.grid[pt.sx][pt.sy];
         if (
-          inSubmapBounds(size, nx, ny) &&
-          space.grid[nx][ny].kind !== Island.lands.SpaceEarth &&
-          space.grid[nx][ny].kind !== Island.lands.Monster
+          cand.kind === Island.lands.Monster ||
+          cand.kind === Island.lands.Mountain ||
+          cand.kind === Island.lands.KInora ||
+          cand.kind === Island.lands.Myhome ||
+          cand.kind === Island.lands.OceanPlayer ||
+          cand.kind === Island.lands.Fuji ||
+          cand.kind === Island.lands.Monument ||
+          cand.kind === Island.lands.SMonument ||
+          (cand.kind === Island.lands.Defence && cand.value === 3)
         ) {
-          space.grid[nx][ny] = cell;
-          space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
-          movedSpaceMons.add(`${nx},${ny}`);
+          continue;
         }
-        continue;
+        destX = pt.sx;
+        destY = pt.sy;
+        break;
       }
 
-      // 不満度変動 & 独立蜂起＆周囲1hex波及 (Perl spaceHex:9264-9305)
-      if (cell.kind === Island.lands.SpaceUnit) {
-        cell.value2 = 20;
-      } else if (!cell.nation) {
-        cell.value2 = Math.max(0, (cell.value2 ?? 0) - 4);
-      }
+      if (destX < 0 || destY < 0) continue;
 
-      const dis = cell.value2 ?? 0;
-      if (dis > 30 && cell.nation && owner) {
-        const prob = dis < 45 ? 1 : dis < 60 ? 3 : dis < 100 ? 8 : 20;
-        if (random(100) < prob) {
-          const prevNation = cell.nation;
-          cell.value2 = Math.max(0, dis - 25);
-          cell.nation = 0;
+      const destCell = space.grid[destX][destY];
+      const destKind = destCell.kind;
+
+      // 移動元を虚無(Sea)へクリア
+      space.grid[x][y] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        value2: 0,
+        nation: 0,
+      };
+
+      if (destKind === Island.lands.SpaceEarth) {
+        // Perl L10249-10252, L6072-6087: 地球到達 (HearthAttack++)
+        space.earthAttack = (space.earthAttack ?? 0) + 1;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: "宇宙",
+            eventKey: "spaceMonsterEarthAttack",
+            point: [destX, destY],
+          },
+          SPACE_LOG_ID,
+        );
+        // 地球襲来による島への怪獣出現（町、無ければ森か基地へフォールバック）
+        if (hako.islands.length > 0) {
+          const targetIsl = hako.islands[safeRand(random, hako.islands.length)];
+          const iSize = settings.islandSize;
+          let placed = false;
+          const townSpots: Array<[number, number]> = [];
+          const fallbackSpots: Array<[number, number]> = [];
+          for (let lx = 0; lx < iSize; lx++) {
+            for (let ly = 0; ly < iSize; ly++) {
+              const lk = targetIsl.lands[lx]?.[ly]?.kind;
+              if (lk === Island.lands.Town) {
+                townSpots.push([lx, ly]);
+              } else if (
+                lk === Island.lands.Forest ||
+                lk === Island.lands.Base
+              ) {
+                fallbackSpots.push([lx, ly]);
+              }
+            }
+          }
+          const pool = townSpots.length > 0 ? townSpots : fallbackSpots;
+          if (pool.length > 0) {
+            const [px, py] = pool[safeRand(random, pool.length)];
+            targetIsl.lands[px][py] = {
+              kind: Island.lands.Monster,
+              value: cell.value,
+            };
+            placed = true;
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.spaceEvent",
+                island: targetIsl.name,
+                eventKey: "spaceMonsterAttack",
+                point: [px, py],
+              },
+              targetIsl.id,
+              SPACE_LOG_ID,
+            );
+          }
+          void placed;
+        }
+      } else {
+        if (destKind === Island.lands.SpaceSatellite && destCell.nation) {
+          decrementSatelliteOwner(ctx, destCell.nation, destCell);
+        }
+        space.grid[destX][destY] = {
+          kind: Island.lands.Monster,
+          value: cell.value,
+          value2: 0,
+          nation: 0,
+        };
+        if (destKind === Island.lands.SpaceDefence) {
+          // Perl L10312-10315: 宇宙防衛施設を踏むと自衛自爆 (wideDamageSpace range=7, mode=0)
+          wideDamageSpace(ctx, space, destX, destY, HEX_RANGE_1, 0);
           ctx.logEvent(
             {
               v: 1,
               kind: "qhako.spaceEvent",
-              island: owner.name,
-              eventKey: "rebellion",
-              point: [x, y],
+              island: "宇宙",
+              eventKey: "spaceDefenceSelfDestruct",
+              point: [destX, destY],
             },
-            owner.id,
             SPACE_LOG_ID,
           );
-          // 周囲1hexへ不満度波及 (同所属+10 / 他所属-5)
-          for (let d = 1; d < HEX_RANGE_1; d++) {
-            const pt = stepHex(x, y, d);
-            if (!inSubmapBounds(size, pt.sx, pt.sy)) continue;
-            const adj = space.grid[pt.sx][pt.sy];
-            if (adj.nation === prevNation) {
-              adj.value2 = Math.min(200, (adj.value2 ?? 0) + 10);
-            } else if (adj.nation && adj.nation > 0) {
-              adj.value2 = Math.max(0, (adj.value2 ?? 0) - 5);
-            }
+        } else {
+          // 移動済みフラグ更新 (Perl L9238-9246)
+          if (special === 2) {
+            // 移動済みフラグを立てない
+          } else if (special === 1) {
+            spaceMove[destX][destY] = spaceMove[x][y] + 1;
+          } else {
+            spaceMove[destX][destY] = 2;
+          }
+        }
+      }
+      continue;
+    }
+
+    // 不満度変動 & 独立蜂起＆周囲1hex波及 (Perl spaceHex:9264-9305)
+    if (cell.kind === Island.lands.SpaceUnit) {
+      cell.value2 = 20;
+    } else if (!cell.nation && cell.kind !== Island.lands.SpaceSatellite) {
+      cell.value2 = Math.max(0, (cell.value2 ?? 0) - 4);
+    }
+
+    const dis = cell.value2 ?? 0;
+    if (
+      dis > 30 &&
+      cell.nation &&
+      owner &&
+      cell.kind !== Island.lands.SpaceSatellite
+    ) {
+      const prob = dis < 45 ? 1 : dis < 60 ? 3 : dis < 100 ? 8 : 20;
+      if (random(100) < prob) {
+        const prevNation = cell.nation;
+        cell.value2 = Math.max(0, dis - 25);
+        cell.nation = 0;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: owner.name,
+            eventKey: "rebellion",
+            point: [x, y],
+          },
+          owner.id,
+          SPACE_LOG_ID,
+        );
+        // 周囲1hexへ不満度波及 (同所属+10 / 他所属-5)
+        for (let d = 1; d < HEX_RANGE_1; d++) {
+          const pt = stepHex(x, y, d);
+          if (!inSubmapBounds(size, pt.sx, pt.sy)) continue;
+          const adj = space.grid[pt.sx][pt.sy];
+          if (adj.kind === Island.lands.SpaceSatellite) continue;
+          if (adj.nation === prevNation) {
+            adj.value2 = Math.min(200, (adj.value2 ?? 0) + 10);
+          } else if (adj.nation && adj.nation > 0) {
+            adj.value2 = Math.max(0, (adj.value2 ?? 0) - 5);
           }
         }
       }
     }
   }
 
-  // 4. 気象衛星緩和 (太陽風中は停止)
+  // 気象衛星緩和 (太陽風中は停止)
   if (!solarWind) {
     for (const island of hako.islands) {
       if ((island.satellites[0] ?? 0) > 0) {
@@ -1467,16 +2019,17 @@ export function processSpaceTurn(
       }
     }
   }
+}
 
-  // 5. 宇宙怪獣出現 (太陽風中は停止)
-  if (!solarWind && settings.disMonster > 0 && random(1000) < 12) {
-    const sx = safeRand(random, size);
-    const sy = safeRand(random, size);
-    if (space.grid[sx][sy].kind === Island.lands.Sea) {
-      space.grid[sx][sy] = {
-        kind: Island.lands.Monster,
-        value: encodeMonsterValue(32 + safeRand(random, 4), 10),
-      };
-    }
+export function processSpaceTurn(
+  ctx: TurnContext,
+  hako: Hakojima,
+  random: (n: number) => number,
+): void {
+  const space = hako.spaceMap as SpaceSubmapState;
+  if (space.lastEstimate0Turn !== ctx.turn) {
+    spaceEstimate(ctx, hako, 0, random);
   }
+  spaceHex(ctx, hako, random);
+  spaceEstimate(ctx, hako, 1, random);
 }
