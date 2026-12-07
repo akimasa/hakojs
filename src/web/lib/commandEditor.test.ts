@@ -11,6 +11,7 @@ import {
   filterCommandsByCategory,
   formatCellCommands,
   getCommandCategory,
+  getCommandUsageHint,
   getShortcutKeyForCommand,
   insertCommand,
   isMissileCommand,
@@ -238,5 +239,14 @@ describe("commandEditor", () => {
   it("includes Phase 6 P and Y shortcut key mappings", () => {
     expect(SHORTCUT_KEY_TO_COMMAND_ID.P).toBe(43);
     expect(SHORTCUT_KEY_TO_COMMAND_ID.Y).toBe(1);
+  });
+});
+
+describe("qhako spacePioneer(143) & surrender(144) categorization", () => {
+  it("classifies spacePioneer(143) as space and surrender(144) as manage with hints", () => {
+    expect(getCommandCategory(143)).toBe("space");
+    expect(getCommandCategory(144)).toBe("manage");
+    expect(getCommandUsageHint(143, true)).toContain("宇宙マップ");
+    expect(getCommandUsageHint(144, true)).toContain("降伏");
   });
 });

@@ -2396,3 +2396,111 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     expect(hako.spaceMap.grid[4][4].nation).toBe(idA);
   });
 });
+
+describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, antiNuke, ally guard)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("upgrades Defence to S(2)/SS(3) and Fire to S-Fire(>=10), awards space prize(bit9) and 1.5M expo(bit10)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DetailIsl");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.money = 80000;
+    isl.food = 10000;
+    isl.lands[2][2] = { kind: LandKind.Defence, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Fire, value: 5 };
+    isl.lands[2][4] = { kind: LandKind.Monument, value: 18 }; // Rocket Lv7
+    // 150万人 (pop >= 15000) を満たす超巨大都市を配置
+    isl.lands[4][4] = { kind: LandKind.Hugecity, value: 15000 };
+
+    isl.commands[0] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.fireStation.id,
+      target: id,
+      x: 2,
+      y: 3,
+      arg: 0,
+    };
+    isl.commands[3] = {
+      kind: coms.coms.rocket.id,
+      target: id,
+      x: 2,
+      y: 4,
+      arg: 0,
+    };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    for (let t = 0; t < 4; t++) {
+      turnMain(hako, { random: safeRandom });
+    }
+
+    expect(isl.lands[2][2].value).toBe(3); // SS防衛
+    expect(isl.lands[2][3].value).toBe(10); // S消防署
+    const parsed = parsePrize(isl.prize);
+    expect((parsed.flags & (1 << 9)) !== 0).toBe(true); // 宇宙賞
+    expect((parsed.flags & (1 << 10)) !== 0).toBe(true); // 150万人博覧会フラグ
+    expect(isl.presents[9]).toBeGreaterThanOrEqual(1);
+  });
+
+  it("blocks ally friendly-fire attacks and blocks nuclear launch when antiNuke is high", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "AllyA");
+    const idB = await mustCreateIsland(hako, "AllyB");
+    const idC = await mustCreateIsland(hako, "EnemyC");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const islC = getIsland(hako, idC);
+    expect(islA && islB && islC).toBeTruthy();
+    if (!islA || !islB || !islC) return;
+
+    hako.islandTurn = 100;
+    islA.ally = 1;
+    islB.ally = 1;
+    islC.ally = 2;
+    islA.money = 50000;
+    islA.antiNuke = 3;
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    islB.lands[5][5] = { kind: LandKind.Town, value: 100 };
+    islC.lands[5][5] = { kind: LandKind.Town, value: 100 };
+
+    // 同陣営B島へのPPミサイルは中止され、反核運動中の敵C島への核ミサイルも阻止される
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.missileNCM.id,
+      target: idC,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(islB.lands[5][5].kind).toBe(LandKind.Town);
+    expect(islC.lands[5][5].kind).toBe(LandKind.Town);
+  });
+});
