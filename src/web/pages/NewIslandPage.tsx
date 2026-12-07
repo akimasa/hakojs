@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import { renderLogParts } from "../components/LogList";
@@ -22,7 +22,8 @@ interface NewIslandLocationState {
 export function NewIslandPage() {
   const location = useLocation();
   const state = (location.state as NewIslandLocationState | null) ?? null;
-  const { locale, resolveApiError } = useI18n();
+  const { locale, localeCode, resolveApiError } = useI18n();
+  const isJa = localeCode === "ja";
 
   const [islandData, setIslandData] = useState<
     OwnerLoginResponse["island"] | null
@@ -76,6 +77,18 @@ export function NewIslandPage() {
               locale.ui.newIslandPage.named(
                 locale.format.islandName(state.name),
               ),
+            )}
+          </p>
+          <p className="text-sm mt-2 space-x-3">
+            <Link to="/profiles" className="underline font-bold">
+              {isJa
+                ? "オーナープロフィールを登録する"
+                : "Register Owner Profile"}
+            </Link>
+            {state.id && (
+              <Link to={`/island/${state.id}`} className="underline">
+                {isJa ? "作成した島を見る" : "View Your Island"}
+              </Link>
             )}
           </p>
         </div>

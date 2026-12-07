@@ -10,8 +10,31 @@ import {
   type SummarySettings,
 } from "../lib/api";
 
+interface MonsterKillRow {
+  id: number;
+  name: string;
+  count: number;
+  points?: number;
+  breakdown?: Record<string, number>;
+}
+
+interface PrizeMoneyDetail {
+  id: number;
+  name?: string;
+  total: number;
+  breakdown?: Record<string, number>;
+}
+
+interface ShipSinkDetail {
+  id: number;
+  name?: string;
+  count: number;
+  points?: number;
+  breakdown?: Record<string, number>;
+}
+
 interface RankingData {
-  monsterKills: Array<{ id: number; name: string; count: number }>;
+  monsterKills: MonsterKillRow[];
   vprizes: Array<{
     id: number;
     name: string;
@@ -21,7 +44,9 @@ interface RankingData {
   }>;
   maxPop: Array<{ id: number; name: string; pop: number; turn: number }>;
   prizeMoney?: Record<number, number>;
+  prizeMoneyDetails?: PrizeMoneyDetail[];
   shipSinks?: Record<number, number>;
+  shipSinkDetails?: ShipSinkDetail[];
 }
 
 interface TournamentMatchRecord {
@@ -47,6 +72,48 @@ interface FightMapSnap {
   turn: number;
   phase: string;
   lands: Land[][];
+}
+
+const VPRIZE_NAMES_JA = [
+  "農業王",
+  "工業王",
+  "商業王",
+  "水産王",
+  "森林王",
+  "ミサイル王",
+  "ハリボテ王",
+  "怪獣王",
+  "石油王",
+  "災害王",
+  "船舶王",
+  "記念碑王",
+  "宇宙王",
+  "園芸王",
+] as const;
+
+const VPRIZE_NAMES_EN = [
+  "Farm",
+  "Industry",
+  "Commerce",
+  "Fishery",
+  "Forest",
+  "Missile",
+  "Decoy",
+  "Monster",
+  "Oil",
+  "Disaster",
+  "Ship",
+  "Monument",
+  "Space",
+  "Garden",
+] as const;
+
+function formatBreakdown(breakdown?: Record<string, number>): string {
+  if (!breakdown) return "-";
+  const parts = Object.entries(breakdown)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => `${k}:${v}`);
+  return parts.length > 0 ? parts.join(", ") : "-";
 }
 
 export function RankingPage() {
@@ -82,24 +149,50 @@ export function RankingPage() {
 
   if (!data) return <div>{locale.ui.loading}</div>;
 
-  const islandNameOf = (id: number) => {
+  const islandNameOf = (id: number, fallbackName?: string) => {
+    if (fallbackName) return locale.format.islandName(fallbackName);
     const found = islands.find((i) => i.id === id);
     return found ? locale.format.islandName(found.name) : `#${id}`;
   };
 
+  const hasMonsterPoints = data.monsterKills.some(
+    (r) => r.points !== undefined,
+  );
+  const hasMonsterBreakdown = data.monsterKills.some(
+    (r) => r.breakdown && Object.keys(r.breakdown).length > 0,
+  );
   const monsterKillsSorted = [...data.monsterKills].sort(
-    (a, b) => b.count - a.count,
+    (a, b) => (b.points ?? 0) - (a.points ?? 0) || b.count - a.count,
   );
+
   const vprizesSorted = [...data.vprizes].sort(
-    (a, b) => b.rankPoint - a.rankPoint || b.total - a.total,
+    (a, b) => b.total - a.total || b.rankPoint - a.rankPoint,
   );
+
   const maxPopSorted = [...data.maxPop].sort((a, b) => b.pop - a.pop);
-  const prizeMoneyRows = Object.entries(data.prizeMoney ?? {})
-    .map(([id, amount]) => ({ id: Number(id), amount }))
-    .sort((a, b) => b.amount - a.amount);
-  const shipSinkRows = Object.entries(data.shipSinks ?? {})
-    .map(([id, count]) => ({ id: Number(id), count }))
-    .sort((a, b) => b.count - a.count);
+
+  const prizeMoneyRows: PrizeMoneyDetail[] = data.prizeMoneyDetails
+    ? [...data.prizeMoneyDetails].sort((a, b) => b.total - a.total)
+    : Object.entries(data.prizeMoney ?? {})
+        .map(([id, amount]) => ({ id: Number(id), total: amount }))
+        .sort((a, b) => b.total - a.total);
+  const hasPrizeBreakdown = prizeMoneyRows.some(
+    (r) => r.breakdown && Object.keys(r.breakdown).length > 0,
+  );
+
+  const shipSinkRows: ShipSinkDetail[] = data.shipSinkDetails
+    ? [...data.shipSinkDetails].sort(
+        (a, b) => (b.points ?? 0) - (a.points ?? 0) || b.count - a.count,
+      )
+    : Object.entries(data.shipSinks ?? {})
+        .map(([id, count]) => ({ id: Number(id), count }))
+        .sort((a, b) => b.count - a.count);
+  const hasShipPoints = shipSinkRows.some((r) => r.points !== undefined);
+  const hasShipBreakdown = shipSinkRows.some(
+    (r) => r.breakdown && Object.keys(r.breakdown).length > 0,
+  );
+
+  const vprizeLabels = isJa ? VPRIZE_NAMES_JA : VPRIZE_NAMES_EN;
 
   return (
     <div className="p-2 space-y-4">
@@ -112,7 +205,9 @@ export function RankingPage() {
             <tr>
               <th>#</th>
               <th>{locale.ui.home.colIsland}</th>
+              {hasMonsterPoints && <th>{isJa ? "ポイント" : "Points"}</th>}
               <th>{isJa ? "撃退種数" : "Species Defeated"}</th>
+              {hasMonsterBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
             </tr>
           </thead>
           <tbody>
@@ -124,7 +219,13 @@ export function RankingPage() {
                     {locale.format.islandName(r.name)}
                   </Link>
                 </td>
+                {hasMonsterPoints && (
+                  <td className="font-mono">{r.points ?? 0}</td>
+                )}
                 <td>{r.count}</td>
+                {hasMonsterBreakdown && (
+                  <td className="text-xs">{formatBreakdown(r.breakdown)}</td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -137,34 +238,61 @@ export function RankingPage() {
             ? "2. 部門賞・順位点ランキング"
             : "2. Department Prizes & Rank Points"}
         </h2>
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>{locale.ui.home.colIsland}</th>
-              <th>{isJa ? "合計" : "Total"}</th>
-              <th>{locale.ui.header.rankPoint}</th>
-              <th>{isJa ? "内訳(14部門)" : "Breakdown (14)"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {vprizesSorted.map((r, idx) => (
-              <tr key={`vp-${r.id}`}>
-                <td>{idx + 1}</td>
-                <td>
-                  <Link to={`/island/${r.id}`}>
-                    {locale.format.islandName(r.name)}
-                  </Link>
-                </td>
-                <td>{r.total}</td>
-                <td>{r.rankPoint}</td>
-                <td className="text-xs font-mono">
-                  {(r.vprizes ?? []).join(" / ") || "-"}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="text-xs">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>{locale.ui.home.colIsland}</th>
+                <th>{isJa ? "部門賞計" : "Total"}</th>
+                <th>{locale.ui.header.rankPoint}</th>
+                {vprizeLabels.map((label, idx) => (
+                  <th key={`vph-${idx}`} className="whitespace-nowrap">
+                    <span className="inline-flex items-center gap-0.5">
+                      <img
+                        src={`/img/Vprize${idx + 1}.gif`}
+                        alt={label}
+                        width={16}
+                        height={16}
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                      <span>{label}</span>
+                    </span>
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {vprizesSorted.map((r, idx) => (
+                <tr key={`vp-${r.id}`}>
+                  <td>{idx + 1}</td>
+                  <td className="whitespace-nowrap">
+                    <Link to={`/island/${r.id}`}>
+                      {locale.format.islandName(r.name)}
+                    </Link>
+                  </td>
+                  <td className="font-bold">{r.total}</td>
+                  <td>{r.rankPoint}</td>
+                  {vprizeLabels.map((_, pIdx) => {
+                    const cnt = r.vprizes?.[pIdx] ?? 0;
+                    return (
+                      <td
+                        key={`vp-${r.id}-${pIdx}`}
+                        className={
+                          cnt > 0 ? "center font-bold" : "center text-[#999999]"
+                        }
+                      >
+                        {cnt}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section>
@@ -178,14 +306,22 @@ export function RankingPage() {
                 <th>#</th>
                 <th>{locale.ui.home.colIsland}</th>
                 <th>{isJa ? "累計賞金" : "Total Prize Money"}</th>
+                {hasPrizeBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
               </tr>
             </thead>
             <tbody>
               {prizeMoneyRows.map((r, idx) => (
                 <tr key={`pm-${r.id}`}>
                   <td>{idx + 1}</td>
-                  <td>{islandNameOf(r.id)}</td>
-                  <td>{locale.format.money(r.amount)}</td>
+                  <td>
+                    <Link to={`/island/${r.id}`}>
+                      {islandNameOf(r.id, r.name)}
+                    </Link>
+                  </td>
+                  <td>{locale.format.money(r.total)}</td>
+                  {hasPrizeBreakdown && (
+                    <td className="text-xs">{formatBreakdown(r.breakdown)}</td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -203,15 +339,27 @@ export function RankingPage() {
               <tr>
                 <th>#</th>
                 <th>{locale.ui.home.colIsland}</th>
+                {hasShipPoints && <th>{isJa ? "ポイント" : "Points"}</th>}
                 <th>{isJa ? "撃沈数" : "Sunk"}</th>
+                {hasShipBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
               </tr>
             </thead>
             <tbody>
               {shipSinkRows.map((r, idx) => (
                 <tr key={`ss-${r.id}`}>
                   <td>{idx + 1}</td>
-                  <td>{islandNameOf(r.id)}</td>
+                  <td>
+                    <Link to={`/island/${r.id}`}>
+                      {islandNameOf(r.id, r.name)}
+                    </Link>
+                  </td>
+                  {hasShipPoints && (
+                    <td className="font-mono">{r.points ?? 0}</td>
+                  )}
                   <td>{r.count}</td>
+                  {hasShipBreakdown && (
+                    <td className="text-xs">{formatBreakdown(r.breakdown)}</td>
+                  )}
                 </tr>
               ))}
             </tbody>

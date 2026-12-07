@@ -1,4 +1,10 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type IslandNameItem } from "../lib/api";
@@ -21,6 +27,62 @@ interface ProfileDto {
   photo?: string;
   bestWebsites?: string[];
   useBgImage?: boolean;
+  hideProfile?: boolean;
+  lastModify?: number | string;
+}
+
+interface StoredProfileDraft {
+  bio: string;
+  address: string;
+  age: string;
+  sex: "male" | "female" | "other" | "";
+  job: string;
+  email: string;
+  webTitle: string;
+  webAddress: string;
+  photo: string;
+  bestWeb1: string;
+  bestWeb2: string;
+  bestWeb3: string;
+  myhomeImage: string;
+  customBg: string;
+  useBgImage: boolean;
+  customCss: string;
+  hideProfile: boolean;
+}
+
+const DRAFT_KEY_PREFIX = "hakojs_profile_draft_";
+
+function loadDraft(islandId: string): StoredProfileDraft | null {
+  try {
+    const raw = localStorage.getItem(`${DRAFT_KEY_PREFIX}${islandId}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as StoredProfileDraft;
+  } catch {
+    return null;
+  }
+}
+
+function saveDraft(islandId: string, draft: StoredProfileDraft): void {
+  try {
+    localStorage.setItem(
+      `${DRAFT_KEY_PREFIX}${islandId}`,
+      JSON.stringify(draft),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function toModifyTimestamp(val?: number | string): number {
+  if (typeof val === "number") return val;
+  if (typeof val === "string" && val.trim() !== "") {
+    const parsed = Date.parse(val);
+    if (!Number.isNaN(parsed)) return parsed;
+    const asNum = Number(val);
+    if (!Number.isNaN(asNum)) return asNum;
+  }
+  return 0;
 }
 
 export function ProfilesPage() {
@@ -48,24 +110,105 @@ export function ProfilesPage() {
   const [bestWeb3, setBestWeb3] = useState("");
   const [myhomeImage, setMyhomeImage] = useState("");
   const [customBg, setCustomBg] = useState("");
-  const [useBgImage, setUseBgImage] = useState(false);
+  const [useBgImage, setUseBgImage] = useState(true);
   const [customCss, setCustomCss] = useState("");
   const [hideProfile, setHideProfile] = useState(false);
+  const [restoredHiddenNote, setRestoredHiddenNote] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const applyProfileToForm = useCallback(
+    (targetId: string, list: ProfileDto[]) => {
+      const idNum = Number.parseInt(targetId, 10);
+      const found = list.find((p) => p.islandId === idNum);
+      if (found) {
+        setRestoredHiddenNote(false);
+        setBio(found.bio ?? "");
+        setAddress(found.address ?? "");
+        setAge(found.age ?? "");
+        setSex(found.sex ?? "");
+        setJob(found.job ?? "");
+        setEmail(found.email ?? "");
+        setWebTitle(found.webTitle ?? "");
+        setWebAddress(found.webAddress ?? "");
+        setPhoto(found.photo ?? "");
+        setBestWeb1(found.bestWebsites?.[0] ?? "");
+        setBestWeb2(found.bestWebsites?.[1] ?? "");
+        setBestWeb3(found.bestWebsites?.[2] ?? "");
+        setMyhomeImage(found.myhomeImage ?? "");
+        setCustomBg(found.customBg ?? "");
+        setUseBgImage(found.useBgImage ?? true);
+        setCustomCss(found.customCss ?? "");
+        setHideProfile(Boolean(found.hideProfile));
+        return;
+      }
+      // 非公開設定(hideProfile)等で公開一覧に含まれない場合、ローカル保存済み編集内容を復元する
+      const draft = loadDraft(targetId);
+      if (draft) {
+        setRestoredHiddenNote(draft.hideProfile);
+        setBio(draft.bio);
+        setAddress(draft.address);
+        setAge(draft.age);
+        setSex(draft.sex);
+        setJob(draft.job);
+        setEmail(draft.email);
+        setWebTitle(draft.webTitle);
+        setWebAddress(draft.webAddress);
+        setPhoto(draft.photo);
+        setBestWeb1(draft.bestWeb1);
+        setBestWeb2(draft.bestWeb2);
+        setBestWeb3(draft.bestWeb3);
+        setMyhomeImage(draft.myhomeImage);
+        setCustomBg(draft.customBg);
+        setUseBgImage(draft.useBgImage);
+        setCustomCss(draft.customCss);
+        setHideProfile(draft.hideProfile);
+      } else {
+        setRestoredHiddenNote(false);
+        setBio("");
+        setAddress("");
+        setAge("");
+        setSex("");
+        setJob("");
+        setEmail("");
+        setWebTitle("");
+        setWebAddress("");
+        setPhoto("");
+        setBestWeb1("");
+        setBestWeb2("");
+        setBestWeb3("");
+        setMyhomeImage("");
+        setCustomBg("");
+        setUseBgImage(true);
+        setCustomCss("");
+        setHideProfile(false);
+      }
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     const [pRes, nRes] = await Promise.all([
       apiClient.api.profiles.$get(),
       apiClient.api.islands.names.$get(),
     ]);
+    let loadedProfiles: ProfileDto[] = [];
     if (pRes.ok) {
       const j = (await pRes.json()) as { profiles: ProfileDto[] };
-      setProfiles(j.profiles);
+      loadedProfiles = j.profiles;
+      setProfiles(loadedProfiles);
     }
     if (nRes.ok) {
-      setIslands((await nRes.json()) as IslandNameItem[]);
+      const list = (await nRes.json()) as IslandNameItem[];
+      setIslands(list);
+      if (list.length > 0 && !list.some((i) => String(i.id) === islandId)) {
+        const nextId = String(list[0].id);
+        setIslandId(nextId);
+        applyProfileToForm(nextId, loadedProfiles);
+        return;
+      }
     }
-  }, []);
+    applyProfileToForm(islandId, loadedProfiles);
+  }, [applyProfileToForm, islandId]);
 
   useEffect(() => {
     void load();
@@ -73,25 +216,7 @@ export function ProfilesPage() {
 
   function fillFromProfile(targetId: string) {
     setIslandId(targetId);
-    const idNum = Number.parseInt(targetId, 10);
-    const found = profiles.find((p) => p.islandId === idNum);
-    if (!found) return;
-    setBio(found.bio ?? "");
-    setAddress(found.address ?? "");
-    setAge(found.age ?? "");
-    setSex(found.sex ?? "");
-    setJob(found.job ?? "");
-    setEmail(found.email ?? "");
-    setWebTitle(found.webTitle ?? "");
-    setWebAddress(found.webAddress ?? "");
-    setPhoto(found.photo ?? "");
-    setBestWeb1(found.bestWebsites?.[0] ?? "");
-    setBestWeb2(found.bestWebsites?.[1] ?? "");
-    setBestWeb3(found.bestWebsites?.[2] ?? "");
-    setMyhomeImage(found.myhomeImage ?? "");
-    setCustomBg(found.customBg ?? "");
-    setUseBgImage(Boolean(found.useBgImage));
-    setCustomCss(found.customCss ?? "");
+    applyProfileToForm(targetId, profiles);
   }
 
   async function handleSave(e: FormEvent) {
@@ -122,6 +247,25 @@ export function ProfilesPage() {
       },
     });
     if (res.ok) {
+      saveDraft(islandId, {
+        bio,
+        address,
+        age,
+        sex,
+        job,
+        email,
+        webTitle,
+        webAddress,
+        photo,
+        bestWeb1,
+        bestWeb2,
+        bestWeb3,
+        myhomeImage,
+        customBg,
+        useBgImage,
+        customCss,
+        hideProfile,
+      });
       setStatusMsg(isJa ? "プロフィールを保存しました。" : "Profile saved.");
       await load();
     } else {
@@ -140,10 +284,24 @@ export function ProfilesPage() {
     return "-";
   }
 
+  const sortedProfiles = useMemo(() => {
+    return [...profiles].sort(
+      (a, b) =>
+        toModifyTimestamp(b.lastModify) - toModifyTimestamp(a.lastModify),
+    );
+  }, [profiles]);
+
   return (
     <div className="p-2">
       <h1>{locale.ui.layout.profiles}</h1>
       {statusMsg && <p className="text-sm font-semibold my-1">{statusMsg}</p>}
+      {restoredHiddenNote && (
+        <p className="text-xs text-[#666666] my-1">
+          {isJa
+            ? "※ この島は非公開設定のため、前回保存した編集内容をローカルから復元しました。"
+            : "Note: This profile is currently hidden; restored your last saved draft locally."}
+        </p>
+      )}
       <form onSubmit={handleSave} className="my-2">
         <table className="text-xs">
           <tbody>
@@ -362,88 +520,137 @@ export function ProfilesPage() {
 
       <hr className="my-3" />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {profiles.map((p) => (
-          <div
-            key={p.islandId}
-            className="border border-[#88aaaa] bg-[#f8fff8] p-2 text-xs space-y-1"
-          >
-            <div className="flex items-center justify-between border-b border-[#cce0cc] pb-1">
-              <div>
-                <Link
-                  to={`/island/${p.islandId}`}
-                  className="font-bold text-sm underline"
-                >
-                  {p.islandName}
-                </Link>
-                {p.ownerName && (
-                  <span className="ml-2 text-[#555555]">({p.ownerName})</span>
+        {sortedProfiles.map((p) => {
+          const modTs = toModifyTimestamp(p.lastModify);
+          return (
+            <div
+              key={p.islandId}
+              className="border border-[#88aaaa] bg-[#f8fff8] p-2 text-xs space-y-1"
+            >
+              <div className="flex items-center justify-between border-b border-[#cce0cc] pb-1">
+                <div>
+                  <Link
+                    to={`/island/${p.islandId}`}
+                    className="font-bold text-sm underline"
+                  >
+                    {p.islandName}
+                  </Link>
+                  {p.ownerName && (
+                    <span className="ml-2 text-[#555555]">({p.ownerName})</span>
+                  )}
+                  {modTs > 0 && (
+                    <span className="ml-2 text-[10px] text-[#666666]">
+                      {isJa ? "更新:" : "Updated:"}{" "}
+                      {new Date(modTs).toLocaleString(locale.dateLocale)}
+                    </span>
+                  )}
+                </div>
+                {p.myhomeImage && (
+                  <img
+                    src={p.myhomeImage}
+                    alt="myhome"
+                    className="w-8 h-8 border border-[#88aaaa]"
+                  />
                 )}
               </div>
-              {p.myhomeImage && (
-                <img
-                  src={p.myhomeImage}
-                  alt="myhome"
-                  className="w-8 h-8 border border-[#88aaaa]"
-                />
-              )}
-            </div>
-            <p className="whitespace-pre-wrap">{p.bio || "-"}</p>
-            <div className="grid grid-cols-2 gap-x-2 text-[#444444]">
-              {p.address && (
-                <div>
-                  {isJa ? "地域" : "Loc"}: {p.address}
-                </div>
-              )}
-              {p.age && (
-                <div>
-                  {isJa ? "年齢" : "Age"}: {p.age}
-                </div>
-              )}
-              {p.sex && (
-                <div>
-                  {isJa ? "性別" : "Sex"}: {formatSex(p.sex)}
-                </div>
-              )}
-              {p.job && (
-                <div>
-                  {isJa ? "職業" : "Job"}: {p.job}
-                </div>
-              )}
-              {p.email && <div>Email: {p.email}</div>}
-              {p.webAddress && (
-                <div>
-                  HP:{" "}
+              <div className="flex gap-2 items-start">
+                {p.photo && (
                   <a
-                    href={p.webAddress}
+                    href={p.photo}
                     target="_blank"
                     rel="noreferrer"
-                    className="underline"
+                    className="shrink-0"
+                    title={isJa ? "写真を拡大表示" : "Open photo"}
                   >
-                    {p.webTitle || p.webAddress}
+                    <img
+                      src={p.photo}
+                      alt={p.islandName}
+                      className="w-16 h-16 object-cover border border-[#88aaaa]"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
                   </a>
-                </div>
-              )}
-            </div>
-            {p.bestWebsites && p.bestWebsites.length > 0 && (
-              <div>
-                <span className="font-semibold">
-                  {isJa ? "おすすめ:" : "Links:"}
-                </span>{" "}
-                {p.bestWebsites.map((url, i) => (
-                  <a
-                    key={`${p.islandId}-web-${i}`}
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline mr-2"
-                  >
-                    [{i + 1}]
-                  </a>
-                ))}
+                )}
+                <p className="whitespace-pre-wrap flex-1">{p.bio || "-"}</p>
               </div>
-            )}
-          </div>
-        ))}
+              <div className="grid grid-cols-2 gap-x-2 text-[#444444]">
+                {p.address && (
+                  <div>
+                    {isJa ? "地域" : "Loc"}: {p.address}
+                  </div>
+                )}
+                {p.age && (
+                  <div>
+                    {isJa ? "年齢" : "Age"}: {p.age}
+                  </div>
+                )}
+                {p.sex && (
+                  <div>
+                    {isJa ? "性別" : "Sex"}: {formatSex(p.sex)}
+                  </div>
+                )}
+                {p.job && (
+                  <div>
+                    {isJa ? "職業" : "Job"}: {p.job}
+                  </div>
+                )}
+                {p.email && (
+                  <div>
+                    Email:{" "}
+                    <a href={`mailto:${p.email}`} className="underline">
+                      {p.email}
+                    </a>
+                  </div>
+                )}
+                {p.webAddress && (
+                  <div>
+                    HP:{" "}
+                    <a
+                      href={p.webAddress}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      {p.webTitle || p.webAddress}
+                    </a>
+                  </div>
+                )}
+                {p.photo && (
+                  <div>
+                    {isJa ? "写真" : "Photo"}:{" "}
+                    <a
+                      href={p.photo}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      {isJa ? "画像を開く" : "View"}
+                    </a>
+                  </div>
+                )}
+              </div>
+              {p.bestWebsites && p.bestWebsites.length > 0 && (
+                <div>
+                  <span className="font-semibold">
+                    {isJa ? "おすすめ:" : "Links:"}
+                  </span>{" "}
+                  {p.bestWebsites.map((url, i) => (
+                    <a
+                      key={`${p.islandId}-web-${i}`}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline mr-2"
+                    >
+                      [{i + 1}]
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

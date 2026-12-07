@@ -1,26 +1,62 @@
 import { type FormEvent, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
+  ensureSettings,
   type IslandNameItem,
   type MaintenanceStatusResponse,
 } from "../lib/api";
+
+interface ExtendedMaintenanceStatus extends MaintenanceStatusResponse {
+  maintenanceLock?: boolean;
+  adminOnlyCreate?: boolean;
+  islandSize?: number;
+  frozenIslands?: Array<{ id: number; name: string }>;
+}
+
+const BF_PRESETS_JA = [
+  { value: "1", label: "1: 中心に島（標準）" },
+  { value: "2", label: "2: 全面海" },
+  { value: "3", label: "3: 平地だらけ" },
+  { value: "4", label: "4: 都市Lv200だらけ" },
+] as const;
+
+const BF_PRESETS_EN = [
+  { value: "1", label: "1: Center Island (Standard)" },
+  { value: "2", label: "2: All Sea" },
+  { value: "3", label: "3: All Plains" },
+  { value: "4", label: "4: All Cities (Lv200)" },
+] as const;
 
 export function MaintenancePage() {
   const { locale, localeCode, resolveApiError } = useI18n();
   const isJa = localeCode === "ja";
   const [password, setPassword] = useState("");
-  const [status, setStatus] = useState<MaintenanceStatusResponse | null>(null);
+  const [status, setStatus] = useState<ExtendedMaintenanceStatus | null>(null);
   const [epochSecInput, setEpochSecInput] = useState("");
+  const [dtYear, setDtYear] = useState("");
+  const [dtMonth, setDtMonth] = useState("");
+  const [dtDay, setDtDay] = useState("");
+  const [dtHour, setDtHour] = useState("");
+  const [dtMinute, setDtMinute] = useState("");
+  const [dtSecond, setDtSecond] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
+  const [frozenIslands, setFrozenIslands] = useState<
+    Array<{ id: number; name: string }>
+  >([]);
+  const [islandSize, setIslandSize] = useState(16);
   const [targetId, setTargetId] = useState("1");
   const [presentSlot, setPresentSlot] = useState("0");
   const [presentCount, setPresentCount] = useState("1");
   const [punishKind, setPunishKind] = useState("0");
   const [bfName, setBfName] = useState("BF1");
+  const [bfPreset, setBfPreset] = useState("1");
+  const [bfPassword, setBfPassword] = useState("");
+  const [bfOwnerName, setBfOwnerName] = useState("");
   const [lockOn, setLockOn] = useState(false);
   const [adminOnlyCreate, setAdminOnlyCreate] = useState(false);
   const [editX, setEditX] = useState("0");
@@ -33,6 +69,8 @@ export function MaintenancePage() {
   const [editOil, setEditOil] = useState("");
   const [editWeapon, setEditWeapon] = useState("");
   const [editAlly, setEditAlly] = useState("");
+  const [editEvil, setEditEvil] = useState("");
+  const [editComment, setEditComment] = useState("");
   const [cfgUnitTime, setCfgUnitTime] = useState("21600");
   const [cfgLastTurn, setCfgLastTurn] = useState("0");
   const [cfgRepeatTurn, setCfgRepeatTurn] = useState("1");
@@ -44,6 +82,17 @@ export function MaintenancePage() {
   const [cfgTopLogTurn, setCfgTopLogTurn] = useState("12");
   const [cfgLogMax, setCfgLogMax] = useState("12");
 
+  function syncDateInputsFromMs(ms: number) {
+    const d = new Date(ms);
+    setEpochSecInput(String(Math.floor(ms / 1000)));
+    setDtYear(String(d.getFullYear()));
+    setDtMonth(String(d.getMonth() + 1));
+    setDtDay(String(d.getDate()));
+    setDtHour(String(d.getHours()));
+    setDtMinute(String(d.getMinutes()));
+    setDtSecond(String(d.getSeconds()));
+  }
+
   async function refreshStatus(pw: string) {
     const res = await apiClient.api.maintenance.status.$post({
       json: { password: pw },
@@ -54,9 +103,25 @@ export function MaintenancePage() {
       setStatus(null);
       return;
     }
-    const body = await res.json();
+    const body = (await res.json()) as ExtendedMaintenanceStatus;
     setStatus(body);
-    setEpochSecInput(String(Math.floor(body.islandLastTime / 1000)));
+    syncDateInputsFromMs(body.islandLastTime);
+    if (body.maintenanceLock !== undefined) {
+      setLockOn(Boolean(body.maintenanceLock));
+    }
+    if (body.adminOnlyCreate !== undefined) {
+      setAdminOnlyCreate(Boolean(body.adminOnlyCreate));
+    }
+    if (body.islandSize !== undefined && body.islandSize > 0) {
+      setIslandSize(body.islandSize);
+    } else {
+      try {
+        const s = await ensureSettings();
+        if (s.islandSize > 0) setIslandSize(s.islandSize);
+      } catch {
+        // ignore
+      }
+    }
     if (body.gameSettings) {
       setCfgUnitTime(String(body.gameSettings.unitTime));
       setCfgLastTurn(String(body.gameSettings.lastTurn));
@@ -68,13 +133,26 @@ export function MaintenancePage() {
       setCfgLogMax(String(body.gameSettings.logMax));
     }
     setErrorMsg(null);
-    const namesRes = await apiClient.api.islands.names.$get();
+    const [namesRes, summaryRes] = await Promise.all([
+      apiClient.api.islands.names.$get(),
+      apiClient.api.islands.$get(),
+    ]);
     if (namesRes.ok) {
       const list = (await namesRes.json()) as IslandNameItem[];
       setIslands(list);
       if (list.length > 0 && !list.some((i) => String(i.id) === targetId)) {
         setTargetId(String(list[0].id));
       }
+    }
+    if (body.frozenIslands) {
+      setFrozenIslands(body.frozenIslands);
+    } else if (summaryRes.ok) {
+      const sum = await summaryRes.json();
+      setFrozenIslands(
+        sum.islands
+          .filter((i) => Boolean(i.predelete))
+          .map((i) => ({ id: i.id, name: i.name })),
+      );
     }
   }
 
@@ -111,19 +189,13 @@ export function MaintenancePage() {
     }
   }
 
-  async function handleUpdateTime(e: FormEvent) {
-    e.preventDefault();
-    const sec = Number.parseInt(epochSecInput, 10);
-    if (Number.isNaN(sec) || sec < 0) {
-      setErrorMsg(locale.ui.maintenancePage.invalidUnixSeconds);
-      return;
-    }
+  async function submitLastTimeMs(ms: number) {
     setBusy(true);
     setMessage(null);
     setErrorMsg(null);
     try {
       const res = await apiClient.api.maintenance.time.$post({
-        json: { password, islandLastTime: sec * 1000 },
+        json: { password, islandLastTime: ms },
       });
       if (!res.ok) {
         const err = (await res.json()) as { errCode?: string; err?: string };
@@ -137,6 +209,48 @@ export function MaintenancePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleUpdateTime(e: FormEvent) {
+    e.preventDefault();
+    const sec = Number.parseInt(epochSecInput, 10);
+    if (Number.isNaN(sec) || sec < 0) {
+      setErrorMsg(locale.ui.maintenancePage.invalidUnixSeconds);
+      return;
+    }
+    await submitLastTimeMs(sec * 1000);
+  }
+
+  async function handleUpdateDateTime(e: FormEvent) {
+    e.preventDefault();
+    const y = Number.parseInt(dtYear, 10);
+    const mo = Number.parseInt(dtMonth, 10);
+    const d = Number.parseInt(dtDay, 10);
+    const h = Number.parseInt(dtHour, 10);
+    const mi = Number.parseInt(dtMinute, 10);
+    const s = Number.parseInt(dtSecond, 10);
+    if (
+      [y, mo, d, h, mi, s].some((v) => Number.isNaN(v)) ||
+      mo < 1 ||
+      mo > 12 ||
+      d < 1 ||
+      d > 31 ||
+      h < 0 ||
+      h > 23 ||
+      mi < 0 ||
+      mi > 59 ||
+      s < 0 ||
+      s > 59
+    ) {
+      setErrorMsg(isJa ? "日時指定が不正です。" : "Invalid date/time values.");
+      return;
+    }
+    const ms = new Date(y, mo - 1, d, h, mi, s).getTime();
+    if (Number.isNaN(ms) || ms < 0) {
+      setErrorMsg(isJa ? "日時指定が不正です。" : "Invalid date/time values.");
+      return;
+    }
+    await submitLastTimeMs(ms);
   }
 
   async function handleCreateBackup() {
@@ -205,6 +319,9 @@ export function MaintenancePage() {
     }
   }
 
+  const maxCoord = Math.max(0, islandSize - 1);
+  const bfPresets = isJa ? BF_PRESETS_JA : BF_PRESETS_EN;
+
   return (
     <div>
       <h1>{locale.ui.maintenancePage.title}</h1>
@@ -260,6 +377,74 @@ export function MaintenancePage() {
               value={locale.ui.maintenancePage.updateTimeButton}
               disabled={busy}
             />
+          </form>
+
+          <form
+            onSubmit={handleUpdateDateTime}
+            className="flex flex-wrap items-center gap-1 my-2 text-xs"
+          >
+            <span>{isJa ? "日時指定:" : "Date/Time:"}</span>
+            <input
+              type="number"
+              value={dtYear}
+              onChange={(e) => setDtYear(e.target.value)}
+              className="w-16"
+              aria-label={isJa ? "年" : "Year"}
+            />
+            <span>{isJa ? "年" : "/"}</span>
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={dtMonth}
+              onChange={(e) => setDtMonth(e.target.value)}
+              className="w-12"
+              aria-label={isJa ? "月" : "Month"}
+            />
+            <span>{isJa ? "月" : "/"}</span>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              value={dtDay}
+              onChange={(e) => setDtDay(e.target.value)}
+              className="w-12"
+              aria-label={isJa ? "日" : "Day"}
+            />
+            <span>{isJa ? "日" : " "}</span>
+            <input
+              type="number"
+              min={0}
+              max={23}
+              value={dtHour}
+              onChange={(e) => setDtHour(e.target.value)}
+              className="w-12"
+              aria-label={isJa ? "時" : "Hour"}
+            />
+            <span>{isJa ? "時" : ":"}</span>
+            <input
+              type="number"
+              min={0}
+              max={59}
+              value={dtMinute}
+              onChange={(e) => setDtMinute(e.target.value)}
+              className="w-12"
+              aria-label={isJa ? "分" : "Minute"}
+            />
+            <span>{isJa ? "分" : ":"}</span>
+            <input
+              type="number"
+              min={0}
+              max={59}
+              value={dtSecond}
+              onChange={(e) => setDtSecond(e.target.value)}
+              className="w-12"
+              aria-label={isJa ? "秒" : "Second"}
+            />
+            <span>{isJa ? "秒" : ""}</span>
+            <button type="submit" className="classic-btn" disabled={busy}>
+              {isJa ? "日時で変更" : "Set Date/Time"}
+            </button>
           </form>
 
           <div className="space-x-2 my-3">
@@ -376,6 +561,7 @@ export function MaintenancePage() {
                         : "Freeze toggled."
                       : "Freeze failed",
                   );
+                  await refreshStatus(password);
                 }}
               >
                 {isJa ? "管理人あずかり(凍結切替)" : "Freeze / Unfreeze"}
@@ -403,6 +589,27 @@ export function MaintenancePage() {
                 {isJa ? "強制削除" : "Force Delete"}
               </button>
             </div>
+
+            {frozenIslands.length > 0 && (
+              <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs">
+                <div className="font-bold mb-1">
+                  {isJa
+                    ? `管理人預かり中の島 (${frozenIslands.length})`
+                    : `Frozen Islands (${frozenIslands.length})`}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {frozenIslands.map((fi) => (
+                    <Link
+                      key={`frozen-${fi.id}`}
+                      to={`/island/${fi.id}`}
+                      className="underline"
+                    >
+                      {locale.format.islandName(fi.name)} (#{fi.id})
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -483,81 +690,130 @@ export function MaintenancePage() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={bfName}
-                onChange={(e) => setBfName(e.target.value)}
-                className="w-28"
-              />
-              <button
-                type="button"
-                className="classic-btn"
-                disabled={busy}
-                onClick={async () => {
-                  const res = await apiClient.api.maintenance.bf.$post({
-                    json: { password, name: bfName },
-                  });
-                  setMessage(
-                    res.ok
-                      ? isJa
-                        ? "Battle Fieldを作成しました。"
-                        : "BF created."
-                      : "BF failed",
-                  );
-                  await refreshStatus(password);
-                }}
-              >
-                {isJa ? "Battle Field作成" : "Create BF"}
-              </button>
-              <label className="inline-flex items-center gap-1">
+            <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">
+              <div className="font-bold">
+                {isJa
+                  ? "Battle Field作成 & ロック管理"
+                  : "Battle Field & Lock Controls"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <input
-                  type="checkbox"
-                  checked={adminOnlyCreate}
-                  onChange={(e) => setAdminOnlyCreate(e.target.checked)}
+                  type="text"
+                  value={bfName}
+                  onChange={(e) => setBfName(e.target.value)}
+                  placeholder={isJa ? "BF名" : "BF Name"}
+                  className="w-28"
                 />
-                {isJa ? "管理者限定島作成" : "Admin-only create"}
-              </label>
-              <button
-                type="button"
-                className="classic-btn"
-                disabled={busy}
-                onClick={async () => {
-                  const nextLock = !lockOn;
-                  const res = await apiClient.api.maintenance.lock.$post({
-                    json: {
-                      password,
-                      maintenanceLock: nextLock,
-                      adminOnlyCreate,
-                    },
-                  });
-                  if (res.ok) {
-                    setLockOn(nextLock);
-                    setMessage(
-                      nextLock
-                        ? isJa
-                          ? "メンテロックを有効にしました。"
-                          : "Maintenance Locked"
-                        : isJa
-                          ? "メンテロックを解除しました。"
-                          : "Maintenance Unlocked",
-                    );
+                <select
+                  value={bfPreset}
+                  onChange={(e) => setBfPreset(e.target.value)}
+                  aria-label={isJa ? "BF地形プリセット" : "BF Terrain Preset"}
+                >
+                  {bfPresets.map((p) => (
+                    <option key={`bfp-${p.value}`} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={bfOwnerName}
+                  onChange={(e) => setBfOwnerName(e.target.value)}
+                  placeholder={isJa ? "オーナー名(任意)" : "Owner Name (opt)"}
+                  className="w-32"
+                />
+                <input
+                  type="password"
+                  value={bfPassword}
+                  onChange={(e) => setBfPassword(e.target.value)}
+                  placeholder={
+                    isJa ? "BFパスワード(任意)" : "BF Password (opt)"
                   }
-                }}
-              >
-                {lockOn
-                  ? isJa
-                    ? "メンテロック解除"
-                    : "Unlock Maintenance"
-                  : isJa
-                    ? "メンテロック有効"
-                    : "Lock Maintenance"}
-              </button>
+                  className="w-32"
+                />
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const res = await fetch("/api/maintenance/bf", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        password,
+                        name: bfName,
+                        preset: Number(bfPreset),
+                        ...(bfOwnerName.trim()
+                          ? { ownerName: bfOwnerName.trim() }
+                          : {}),
+                        ...(bfPassword ? { bfPassword } : {}),
+                      }),
+                    });
+                    setMessage(
+                      res.ok
+                        ? isJa
+                          ? "Battle Fieldを作成しました。"
+                          : "BF created."
+                        : "BF failed",
+                    );
+                    await refreshStatus(password);
+                  }}
+                >
+                  {isJa ? "Battle Field作成" : "Create BF"}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={adminOnlyCreate}
+                    onChange={(e) => setAdminOnlyCreate(e.target.checked)}
+                  />
+                  {isJa ? "管理者限定島作成" : "Admin-only create"}
+                </label>
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const nextLock = !lockOn;
+                    const res = await apiClient.api.maintenance.lock.$post({
+                      json: {
+                        password,
+                        maintenanceLock: nextLock,
+                        adminOnlyCreate,
+                      },
+                    });
+                    if (res.ok) {
+                      setLockOn(nextLock);
+                      setMessage(
+                        nextLock
+                          ? isJa
+                            ? "メンテロックを有効にしました。"
+                            : "Maintenance Locked"
+                          : isJa
+                            ? "メンテロックを解除しました。"
+                            : "Maintenance Unlocked",
+                      );
+                    }
+                  }}
+                >
+                  {lockOn
+                    ? isJa
+                      ? "メンテロック解除"
+                      : "Unlock Maintenance"
+                    : isJa
+                      ? "メンテロック有効"
+                      : "Lock Maintenance"}
+                </button>
+              </div>
             </div>
 
             <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">
               <div className="font-bold">
-                {isJa ? "地形直接編集" : "Direct Terrain Edit"}
+                {isJa
+                  ? `地形直接編集 (座標 0〜${maxCoord})`
+                  : `Direct Terrain Edit (Coords 0-${maxCoord})`}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label>
@@ -565,7 +821,7 @@ export function MaintenancePage() {
                   <input
                     type="number"
                     min={0}
-                    max={15}
+                    max={maxCoord}
                     value={editX}
                     onChange={(e) => setEditX(e.target.value)}
                     className="w-16"
@@ -576,7 +832,7 @@ export function MaintenancePage() {
                   <input
                     type="number"
                     min={0}
-                    max={15}
+                    max={maxCoord}
                     value={editY}
                     onChange={(e) => setEditY(e.target.value)}
                     className="w-16"
@@ -607,14 +863,30 @@ export function MaintenancePage() {
                   className="classic-btn"
                   disabled={busy}
                   onClick={async () => {
+                    const xVal = Number(editX);
+                    const yVal = Number(editY);
+                    if (
+                      xVal < 0 ||
+                      xVal > maxCoord ||
+                      yVal < 0 ||
+                      yVal > maxCoord
+                    ) {
+                      setErrorMsg(
+                        isJa
+                          ? `座標は 0〜${maxCoord} の範囲で指定してください。`
+                          : `Coordinates must be between 0 and ${maxCoord}.`,
+                      );
+                      return;
+                    }
+                    setErrorMsg(null);
                     const res = await apiClient.api.maintenance[
                       "edit-land"
                     ].$post({
                       json: {
                         password,
                         islandId: Number(targetId),
-                        x: Number(editX),
-                        y: Number(editY),
+                        x: xVal,
+                        y: yVal,
                         kind: Number(editKind),
                         value: Number(editValue),
                       },
@@ -682,6 +954,20 @@ export function MaintenancePage() {
                   onChange={(e) => setEditAlly(e.target.value)}
                   className="w-16"
                 />
+                <input
+                  type="number"
+                  placeholder={isJa ? "悪評度 (evil)" : "Evil"}
+                  value={editEvil}
+                  onChange={(e) => setEditEvil(e.target.value)}
+                  className="w-24"
+                />
+                <input
+                  type="text"
+                  placeholder={isJa ? "コメント" : "Comment"}
+                  value={editComment}
+                  onChange={(e) => setEditComment(e.target.value)}
+                  className="w-40"
+                />
                 <button
                   type="button"
                   className="classic-btn"
@@ -703,6 +989,8 @@ export function MaintenancePage() {
                           ? { weapon: Number(editWeapon) }
                           : {}),
                         ...(editAlly !== "" ? { ally: Number(editAlly) } : {}),
+                        ...(editEvil !== "" ? { evil: Number(editEvil) } : {}),
+                        ...(editComment !== "" ? { comment: editComment } : {}),
                       },
                     });
                     setMessage(

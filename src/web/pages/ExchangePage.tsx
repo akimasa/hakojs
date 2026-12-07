@@ -21,6 +21,11 @@ export function ExchangePage() {
   const [sellAmount, setSellAmount] = useState(50);
   const [wantResource, setWantResource] = useState<ResourceKey>("money");
   const [wantAmount, setWantAmount] = useState(100);
+  const [bidInputs, setBidInputs] = useState<Record<number, string>>({});
+  const [pendingBid, setPendingBid] = useState<{
+    offer: ExchangeOffer;
+    amount: number;
+  } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const resLabel = (key: ResourceKey): string => {
@@ -69,6 +74,14 @@ export function ExchangePage() {
     return found ? locale.format.islandName(found.name) : `#${id}`;
   };
 
+  function defaultBidAmount(offer: ExchangeOffer): number {
+    return offer.bidStage === 0 ? offer.wantAmount : offer.bidAmount + 10;
+  }
+
+  function getBidInputValue(offer: ExchangeOffer): string {
+    return bidInputs[offer.id] ?? String(defaultBidAmount(offer));
+  }
+
   async function handleOffer(e: FormEvent) {
     e.preventDefault();
     const res = await apiClient.api.exchange.offer.$post({
@@ -93,25 +106,40 @@ export function ExchangePage() {
     await load();
   }
 
-  async function handleBid(offer: ExchangeOffer) {
-    const nextBid =
-      offer.bidStage === 0 ? offer.wantAmount : offer.bidAmount + 10;
+  function requestBidConfirm(offer: ExchangeOffer) {
+    const parsed = Number.parseInt(getBidInputValue(offer), 10);
+    if (Number.isNaN(parsed) || parsed < 1) {
+      setMessage(
+        isJa
+          ? "入札数量は1以上の整数を指定してください。"
+          : "Bid amount must be a positive integer.",
+      );
+      return;
+    }
+    setMessage(null);
+    setPendingBid({ offer, amount: parsed });
+  }
+
+  async function confirmBid() {
+    if (!pendingBid) return;
+    const { offer, amount } = pendingBid;
     const res = await apiClient.api.exchange.bid.$post({
       json: {
         offerId: offer.id,
         islandId: Number(islandId),
         password,
-        bidAmount: nextBid,
+        bidAmount: amount,
       },
     });
+    setPendingBid(null);
     setMessage(
       res.ok
         ? isJa
-          ? `入札しました (${nextBid})。`
-          : `Bid placed (${nextBid}).`
+          ? `出品 #${offer.id} に ${resLabel(offer.wantResource)} ${amount} で入札しました。`
+          : `Bid placed on #${offer.id} (${resLabel(offer.wantResource)} ${amount}).`
         : isJa
-          ? "入札に失敗しました。"
-          : "Bid failed.",
+          ? "入札に失敗しました（入札額やパスワードを確認してください）。"
+          : "Bid failed (check amount and password).",
     );
     await load();
   }
@@ -154,6 +182,36 @@ export function ExchangePage() {
         {locale.ui.layout.exchange} (Turn {turn})
       </h1>
       {message && <p className="font-bold my-1">{message}</p>}
+
+      {pendingBid && (
+        <div className="my-2 p-2 border-2 border-[#b45309] bg-[#fffbeb] text-sm space-y-2">
+          <div className="font-bold">
+            {isJa ? "入札内容の確認" : "Confirm Bid"}
+          </div>
+          <div>
+            {isJa
+              ? `出品 #${pendingBid.offer.id}（${pendingBid.offer.npc ?? islandNameOf(pendingBid.offer.sellerId)}）: ${resLabel(pendingBid.offer.sellResource)} ${pendingBid.offer.sellAmount} に対し、${islandNameOf(Number(islandId))} から ${resLabel(pendingBid.offer.wantResource)} ${pendingBid.amount} で入札しますか？`
+              : `Place a bid from ${islandNameOf(Number(islandId))} of ${resLabel(pendingBid.offer.wantResource)} ${pendingBid.amount} for Offer #${pendingBid.offer.id} (${resLabel(pendingBid.offer.sellResource)} ${pendingBid.offer.sellAmount})?`}
+          </div>
+          <div className="space-x-2">
+            <button
+              type="button"
+              className="classic-btn font-bold"
+              onClick={confirmBid}
+            >
+              {isJa ? "この内容で入札確定" : "Confirm Bid"}
+            </button>
+            <button
+              type="button"
+              className="classic-btn"
+              onClick={() => setPendingBid(null)}
+            >
+              {isJa ? "キャンセル" : "Cancel"}
+            </button>
+          </div>
+        </div>
+      )}
+
       <form
         onSubmit={handleOffer}
         className="flex flex-wrap items-center gap-2 my-2 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)]"
@@ -233,8 +291,10 @@ export function ExchangePage() {
               <th>ID</th>
               <th>{isJa ? "出品者" : "Seller"}</th>
               <th>{isJa ? "出品資源" : "Sell"}</th>
-              <th>{isJa ? "希望 / 現在入札" : "Want / Bid"}</th>
-              <th>{isJa ? "段階" : "Stage"}</th>
+              <th>{isJa ? "希望数量" : "Want"}</th>
+              <th>{isJa ? "現在応募数量" : "Current Bid"}</th>
+              <th>{isJa ? "応募島" : "Bidder"}</th>
+              <th>{isJa ? "応募数" : "Bids"}</th>
               <th>{isJa ? "期限" : "Expire"}</th>
               <th>{isJa ? "操作" : "Actions"}</th>
             </tr>
@@ -248,15 +308,38 @@ export function ExchangePage() {
                   {resLabel(o.sellResource)} {o.sellAmount}
                 </td>
                 <td>
-                  {resLabel(o.wantResource)} {o.bidAmount}
+                  {resLabel(o.wantResource)} {o.wantAmount}
                 </td>
-                <td>{o.bidStage}/2</td>
+                <td>
+                  {o.bidStage > 0
+                    ? `${resLabel(o.wantResource)} ${o.bidAmount}`
+                    : "-"}
+                </td>
+                <td>
+                  {o.bidderId !== undefined && o.bidderId > 0
+                    ? islandNameOf(o.bidderId)
+                    : "-"}
+                </td>
+                <td>{o.bidStage}</td>
                 <td>T{o.expireTurn}</td>
-                <td className="space-x-1">
+                <td className="whitespace-nowrap space-x-1">
+                  <input
+                    type="number"
+                    min={1}
+                    value={getBidInputValue(o)}
+                    onChange={(e) =>
+                      setBidInputs((prev) => ({
+                        ...prev,
+                        [o.id]: e.target.value,
+                      }))
+                    }
+                    className="w-20 text-xs"
+                    aria-label={isJa ? "入札額" : "Bid amount"}
+                  />
                   <button
                     type="button"
                     className="classic-btn"
-                    onClick={() => handleBid(o)}
+                    onClick={() => requestBidConfirm(o)}
                   >
                     {isJa ? "入札" : "Bid"}
                   </button>
