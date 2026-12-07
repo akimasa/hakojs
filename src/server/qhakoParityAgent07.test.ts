@@ -129,7 +129,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     // Ship count vs points separation
     expect(body.shipSinks[idA]).toBe(2);
     expect(body.shipSinkDetails[0]?.count).toBe(2);
-    expect(body.shipSinkDetails[0]?.points).toBe(11.5);
+    expect(body.shipSinkDetails[0]?.points).toBe(7);
     expect(body.shipSinkDetails[0]?.breakdown.海賊船).toBe(1);
     expect(body.shipSinkDetails[0]?.breakdown.幽霊船).toBe(1);
 

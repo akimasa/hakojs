@@ -200,6 +200,12 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     if (!isl) return;
 
     isl.money = 10000;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[1][1] = { kind: LandKind.Town, value: 50 };
     // (5,5) 周囲をすべて陸地にし、山を2つ配置
     for (let x = 3; x <= 7; x++) {
       for (let y = 3; y <= 7; y++) {
@@ -209,9 +215,11 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     isl.lands[5][4] = { kind: LandKind.Mountain, value: 0 };
     isl.lands[4][5] = { kind: LandKind.Mountain, value: 0 };
 
-    // 防波堤と海底記念碑（周囲に陸あり）
-    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
-    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    // 防波堤と海底記念碑（周囲1hexに確実に陸がある状態にする）
+    const adj23 = stepHex(2, 3, 1);
+    const adj24 = stepHex(2, 4, 1);
+    isl.lands[adj23.sx][adj23.sy] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[adj24.sx][adj24.sy] = { kind: LandKind.Plains, value: 0 };
     isl.lands[2][3] = { kind: LandKind.Breakwater, value: 1 };
     isl.lands[2][4] = { kind: LandKind.SMonument, value: 0 };
 
@@ -238,6 +246,7 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     };
 
     for (let t = 0; t < 3; t++) {
+      isl.weather = 1111;
       turnMain(hako, { random: safeRandom });
     }
 
@@ -363,6 +372,7 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     }; // 森自動伐採＋農場
 
     for (let t = 0; t < 5; t++) {
+      isl.weather = 1111;
       turnMain(hako, { random: safeRandom });
     }
 
@@ -1202,8 +1212,9 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "ImpA");
     const idB = await mustCreateIsland(hako, "ImpB");
-    const islA = getIsland(hako, idA)!;
-    const islB = getIsland(hako, idB)!;
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing island");
 
     hako.islandTurn = 50;
     islA.money = 90000;
@@ -1272,8 +1283,9 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "KinoA");
     const idB = await mustCreateIsland(hako, "KinoB");
-    const islA = getIsland(hako, idA)!;
-    const islB = getIsland(hako, idB)!;
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing island");
 
     hako.islandTurn = 50;
     islA.money = 90000;
@@ -1343,7 +1355,8 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "ManA");
-    const islA = getIsland(hako, idA)!;
+    const islA = getIsland(hako, idA);
+    if (!islA) throw new Error("missing island");
     hako.islandTurn = 50;
     islA.money = 10000;
     islA.turnsu = 100;

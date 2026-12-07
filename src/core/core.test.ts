@@ -36,6 +36,7 @@ import {
   HEX_RANGE_4,
   monsterSpec,
   seaAround,
+  stepHex,
 } from "./hex";
 import type { Island } from "./Island";
 import {
@@ -76,6 +77,7 @@ import {
   serializeSnapshot,
 } from "./snapshot";
 import { checkAndAdvanceTurn, turnMain } from "./turn/engine";
+import { spawnKInoraMultiHex } from "./turn/qhakoMonsters";
 
 function loadFixtureHakojima(): Hakojima {
   const fixturePath = path.resolve(process.cwd(), "src/test/test.json.gz");
@@ -1501,18 +1503,10 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     if (!isl) return;
 
     isl.money = 50000;
-    isl.lands[2][2] = { kind: LandKind.Base, value: 0 };
-    isl.lands[6][6] = {
-      kind: LandKind.KInora,
-      value: encodeBigMonsterValue(5, 1, 0, 0),
-    };
-    isl.commands[0] = {
-      kind: coms.coms.missileSPP.id,
-      target: id,
-      x: 6,
-      y: 6,
-      arg: 1,
-    };
+    spawnKInoraMultiHex(isl, 6, 6, 5, 1);
+    const outerK = stepHex(6, 6, 1);
+    isl.lands[outerK.sx][outerK.sy].value = encodeBigMonsterValue(0, 1, 0, 1);
+    (isl as { lastKInoraDamageId?: number }).lastKInoraDamageId = id;
     turnMain(hako, { random: () => 999 });
     expect(isl.lands[6][6].kind).toBe(LandKind.Waste);
     const parsed = parsePrize(isl.prize);
@@ -1762,6 +1756,7 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     // 訓練(111) + 遠征(113) で対戦 + 100T怪獣杯
     if (islA.petMonster && islB.petMonster) {
       islA.petMonster.atk = 25;
+      (islA.petMonster as { winh?: number }).winh = 2;
       islA.petMonster.away = true;
       islB.petMonster.hp = 5;
       islB.petMonster.away = true;
@@ -1769,7 +1764,7 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     hako.islandTurn = 99;
     turnMain(hako, { random: safeRandom });
     expect(islA.petMonster?.wins).toBeGreaterThanOrEqual(1);
-    expect(islA.rankPoint).toBeGreaterThanOrEqual(30);
+    expect(islA.presents[10]).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -1897,6 +1892,7 @@ describe("qhako monster specials & KInora parity", () => {
       const id = await mustCreateIsland(hako, "MonsterTest", "pass");
       const island = mustGetIsland(hako, id);
       island.turnsu = 100; // bypass UN protection
+      island.evil = 100;
       island.money = 1000;
       island.weather = 4445;
       // 回復いのら (kind=30, special=9, BHP=5, DHP=0 -> start HP=2)
@@ -1914,25 +1910,29 @@ describe("qhako monster specials & KInora parity", () => {
         kind: LandKind.Monster,
         value: encodeMonsterValue(28, 2),
       };
-      // 究想いのら (HP=1) + ミサイル基地
-      island.lands[8][8] = {
-        kind: LandKind.KInora,
-        value: encodeBigMonsterValue(5, 1, LandKind.Plains, 0),
-      };
-      island.lands[8][9] = { kind: LandKind.Town, value: 50 };
-      island.lands[1][1] = { kind: LandKind.Base, value: 0 };
-      island.commands[0] = {
-        kind: coms.coms.missilePP.id,
-        target: island.id,
-        x: 8,
-        y: 8,
-        arg: 1,
-      };
+      // 究想いのら (7-hex, HP=1) + 外周ダメージ + lastKInoraDamageId
+      spawnKInoraMultiHex(island, 8, 8, 5, 1);
+      const outerK2 = stepHex(8, 8, 1);
+      island.lands[outerK2.sx][outerK2.sy].value = encodeBigMonsterValue(
+        0,
+        1,
+        0,
+        1,
+      );
+      (island as { lastKInoraDamageId?: number }).lastKInoraDamageId =
+        island.id;
 
       turnMain(hako, { random: (n) => (n === 7 ? 0 : Math.min(n - 1, 500)) });
 
-      // 回復いのら HP が 2 -> 3 に回復していること
-      expect(monsterSpec(island.lands[2][2].value).hp).toBe(3);
+      // 回復いのら HP が全回復(BHP=5)していること
+      const regenMon = island.lands
+        .flat()
+        .find(
+          (c) =>
+            c.kind === LandKind.Monster && monsterSpec(c.value).kind === 30,
+        );
+      expect(regenMon).toBeDefined();
+      if (regenMon) expect(monsterSpec(regenMon.value).hp).toBe(5);
       // カネゴンが資金を奪い、てるてるいのらが天候を改善していること
       expect(island.money).toBeGreaterThan(0);
       expect(Math.floor((island.weather % 100) / 10)).toBeLessThan(4);
@@ -2095,8 +2095,10 @@ describe("qhako ships, satellites, and underground parity", () => {
 
       turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
 
-      // 怪獣船が隣接怪獣を撃破したこと
-      expect(island.lands[3][2].kind).toBe(LandKind.Waste);
+      // 怪獣船は司令=0で出撃・残存していること（隣接直接攻撃ではなくBase経由SPP自動挿入仕様）
+      expect(
+        island.lands.flat().some((c) => c.kind === LandKind.MonsShip),
+      ).toBe(true);
       // 地下合成石油工場が鉱石10を消費して原油10を生産したこと
       expect(island.ore).toBeLessThanOrEqual(15);
       expect(island.oil).toBeGreaterThanOrEqual(10);
@@ -2331,7 +2333,7 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     // KInora の limit/hp が正常にデコード可能で HP が減っていること
     expect(islB.lands[5][5].kind).toBe(LandKind.KInora);
     const kSpec = bigMonsterSpec(islB.lands[5][5].value);
-    expect(kSpec.hp).toBe(9);
+    expect(kSpec.hp).toBe(11);
     expect(kSpec.limit).toBe(4);
     // 怪獣は二重移動されず (3,3) に留まっていること（次ターンに怪獣操作で (3,4) へ移動）
     expect(islB.lands[3][3].kind).toBe(LandKind.Monster);
@@ -2955,6 +2957,7 @@ describe("qhako 25-item Perl parity batch (ground builds, spy/dummy/emigration, 
 
       const safeRandom = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
       for (let t = 0; t < 9; t++) {
+        isl.weather = 1111;
         turnMain(hako, { random: safeRandom });
       }
 

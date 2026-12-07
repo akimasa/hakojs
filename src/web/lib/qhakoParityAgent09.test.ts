@@ -316,7 +316,7 @@ describe("agent-09 qhako frontend parity", () => {
     grid[0][2] = { kind: Lands.Waste, value: 12 }; // 温泉
     grid[1][0] = { kind: Lands.Forest, value: 100 };
     grid[1][1] = { kind: Lands.Forest, value: 100 };
-    grid[1][2] = { kind: Lands.Forest, value: 100 };
+    grid[1][2] = { kind: Lands.Forest, value: 150 };
 
     const base = Array.from({ length: 5 }, () =>
       makeEmptyCommand(coms.coms.donothing.id),
@@ -342,7 +342,7 @@ describe("agent-09 qhako frontend parity", () => {
       size,
       coms.coms.selltree.id,
       () => 0.5,
-      2,
+      100,
     );
     const cutCmds = cutRes.commands.filter(
       (c) => c.kind === coms.coms.selltree.id,

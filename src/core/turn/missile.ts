@@ -23,7 +23,6 @@ import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import { setIslandRefugeeAchive } from "./qhakoEvents";
-import { clearKInoraMultiHex } from "./qhakoMonsters";
 
 type MissileEventPayload = Extract<
   LogEvent,

@@ -9,6 +9,7 @@ import {
   computeWorldStatsSnapshot,
   createExchangeOffer,
   deleteExchangeOffer,
+  enqueueAdminPunish,
   MONSTER_RANKING_POINTS,
   type OwnerProfile,
   PRIZE_MONEY_CATEGORIES,
@@ -533,16 +534,7 @@ const MONSTER_SPECIAL_LABELS: readonly string[] = [
   "回復する（毎ターンMAX）",
 ];
 
-export interface PunishReservation {
-  turn: number;
-  islandId: number;
-  kind: number;
-  x: number;
-  y: number;
-}
-
-type CommunityWithPunishQueue = Hakojima["community"] & {
-  punishQueue?: Record<number, PunishReservation>;
+export type CommunityWithSecurityChecks = Hakojima["community"] & {
   securityChecks?: {
     checkID?: boolean;
     checkImg?: boolean;
@@ -1048,7 +1040,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         }
         repo.saveCommunity(hako);
 
-        const secChecks = (hako.community as CommunityWithPunishQueue)
+        const secChecks = (hako.community as CommunityWithSecurityChecks)
           .securityChecks;
         if (
           secChecks?.linkCheck &&
@@ -1397,7 +1389,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           const { password } = c.req.valid("json");
           try {
             await authIsland(hako, id, password);
-            const secChecks = (hako.community as CommunityWithPunishQueue)
+            const secChecks = (hako.community as CommunityWithSecurityChecks)
               .securityChecks;
             const isMaster = await verifyMasterPassword(password);
             if (secChecks?.checkID) {
@@ -2937,25 +2929,19 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             if (x >= settings.islandSize || y >= settings.islandSize) {
               return c.json(apiErr("INVALID_COMMAND"), 400);
             }
-            const extCommunity = hako.community as CommunityWithPunishQueue;
-            if (!extCommunity.punishQueue) extCommunity.punishQueue = {};
-            if (body.kind === 0) {
-              delete extCommunity.punishQueue[body.islandId];
-            } else {
-              extCommunity.punishQueue[body.islandId] = {
-                turn: hako.islandTurn,
-                islandId: body.islandId,
-                kind: body.kind,
-                x,
-                y,
-              };
-            }
+            const queue = enqueueAdminPunish(
+              hako,
+              body.islandId,
+              body.kind,
+              x,
+              y,
+            );
             repo.saveCommunity(hako);
             return c.json(
               {
                 ok: true,
                 queued: true,
-                queue: Object.values(extCommunity.punishQueue),
+                queue,
               },
               200,
             );

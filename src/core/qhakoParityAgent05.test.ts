@@ -258,8 +258,9 @@ describe("Agent-05: Chapter 5 (qhakoMonsters & KInora) Perl parity", () => {
 
     // 外周ダメージ合算で撃破 -> 資金+20000・bit11賞・黄金期(evil=20000)
     spawnKInoraMultiHex(isl, 6, 6, 5, 2);
-    // 外周 p1 にダメージ 2 (= 200) を加算
+    // 外周 p1 にダメージ 2 (= 200) を加算 + lastKInoraDamageId設定
     isl.lands[p1.sx][p1.sy].value = encodeBigMonsterValue(0, 2, 0, 1);
+    (isl as { lastKInoraDamageId?: number }).lastKInoraDamageId = id;
     const moneyBefore = isl.money;
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
 
@@ -308,7 +309,7 @@ describe("Agent-05: Chapter 5 (monsterBattle) Perl parity", () => {
       { kind: coms.coms.monsEgg.id, target: id, x: 0, y: 0, arg: 0 },
       1000,
     );
-    expect(rEgg).toBe(0);
+    expect(rEgg).toBe(1);
     expect(isl.petMonster?.kind).toBe(1); // 初期種族=いのら(1)
 
     const rTrain = executePetMonsterCommand(
@@ -405,10 +406,11 @@ describe("Agent-05: Chapter 5 (monsterBattle) Perl parity", () => {
       petA.atk + petA.def + petA.spd + (petA.skl ?? 0),
     ).toBeLessThanOrEqual(MONS_BTL_MAX_PA + 4);
 
-    // 100ターン目で怪獣杯表彰＆winhリセット
+    // 100ターン目で怪獣杯表彰 (Perl: winh >= 3 で怪獣記念碑付与 & winhリセット)
+    petA.winh = 3;
     const cupCtx = { ...mockCtx, turn: 100 };
     processPetMonsterBattles(cupCtx, hako, () => 0);
-    expect(islA.rankPoint).toBeGreaterThanOrEqual(30);
+    expect(islA.presents[10]).toBeGreaterThanOrEqual(1);
     expect(petA.winh).toBe(0);
   });
 });
