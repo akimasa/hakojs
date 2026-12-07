@@ -12,7 +12,7 @@ import {
   sanitizeSafeUrl,
   settleExchangeOffer,
 } from "../core/community";
-import coms from "../core/coms";
+import coms, { type CommandDef } from "../core/coms";
 import { getEffectiveUnitTime } from "../core/gameMode";
 import type Hakojima from "../core/Hakojima";
 import { computeIslandMetrics } from "../core/hex";
@@ -318,7 +318,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         return c.json(getIslandNames(hako), 200);
       })
       .get("/commands", (c) => {
-        return c.json(coms.coms, 200);
+        const effective: Record<string, CommandDef> = {};
+        for (const [k, def] of Object.entries(coms.coms)) {
+          effective[k] = { ...def, cost: coms.getEffectiveCommandCost(def) };
+        }
+        return c.json(effective, 200);
       })
       .get("/logs", (c) => {
         const minTurn = hako.islandTurn - settings.topLogTurn + 1;

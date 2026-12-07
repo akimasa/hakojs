@@ -17,6 +17,14 @@ const PRESENT_LAND_MAP: readonly Island.lands[] = [
   Island.lands.Expo, // 9
 ];
 
+function deductCommandCost(island: Island.Island, cost: number): void {
+  if (cost > 0) {
+    island.money -= cost;
+  } else if (cost < 0) {
+    island.food -= -cost;
+  }
+}
+
 function isBuildableGround(kind: Island.lands): boolean {
   return kind === Island.lands.Plains || kind === Island.lands.Town;
 }
@@ -77,7 +85,7 @@ export function executeQhakoCommand(
     }
     island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
     island.area++;
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
@@ -103,13 +111,13 @@ export function executeQhakoCommand(
       island.area = Math.max(0, island.area - 1);
     }
     island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
 
   if (kind === Commands.search.id) {
-    island.money -= cost;
+    deductCommandCost(island, cost);
     if (landKind === Island.lands.Sea && lv === 0 && ctx.random(100) < 25) {
       island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
       ctx.logEvent(
@@ -166,7 +174,7 @@ export function executeQhakoCommand(
       return 0;
     }
     island.lands[x][y] = { kind: Island.lands.Town, value: 20 };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
@@ -185,7 +193,7 @@ export function executeQhakoCommand(
       );
       return 0;
     }
-    island.money -= cost;
+    deductCommandCost(island, cost);
     const moved = Math.min(50, island.pop - 100);
     if (moved > 0) {
       for (let px = 0; px < settings.islandSize; px++) {
@@ -229,7 +237,7 @@ export function executeQhakoCommand(
     }
     island.presents[slot]--;
     island.lands[x][y] = { kind: PRESENT_LAND_MAP[slot], value: 100 };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
@@ -269,7 +277,7 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.money -= cost;
+    deductCommandCost(island, cost);
     if (landKind === Island.lands.Monument && lv >= 12 && lv < 18) {
       const nextLv = lv + 1;
       island.lands[x][y].value = nextLv;
@@ -335,7 +343,7 @@ export function executeQhakoCommand(
     if (isBuildableGround(island.lands[tx][ty].kind)) {
       island.lands[tx][ty] = { kind: Island.lands.WarpR, value: 0 };
     }
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
@@ -354,7 +362,7 @@ export function executeQhakoCommand(
       return 0;
     }
     island.lands[x][y] = { kind: Island.lands.Breakwater, value: 0 };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
@@ -378,7 +386,7 @@ export function executeQhakoCommand(
       kind2: kind === Commands.scity.id ? Island.lands.Town : Island.lands.Farm,
       value2: 10,
     };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
     return 1;
   }
@@ -388,7 +396,7 @@ export function executeQhakoCommand(
       return 0;
     }
     island.lands[x][y] = { kind: Island.lands.SMonument, value: arg % 2 };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
@@ -398,7 +406,7 @@ export function executeQhakoCommand(
       return 0;
     }
     island.lands[x][y] = { kind: Island.lands.Deathtrap, value: 0 };
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
     return 1;
   }
@@ -456,7 +464,7 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.money -= cost;
+    deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }

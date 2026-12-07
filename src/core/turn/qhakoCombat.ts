@@ -575,7 +575,8 @@ export function runAutoMonsterMissile(
   const monsterPos = findMonsterOnIsland(island.lands);
   if (!monsterPos) return;
   const def = coms.coms.missileMGM;
-  if (island.money < def.cost) return;
+  const mgmCost = coms.getEffectiveCommandCost(def);
+  if (island.money < mgmCost) return;
 
   executeQhakoCombatCommand(
     ctx,
@@ -587,7 +588,7 @@ export function runAutoMonsterMissile(
       y: monsterPos.my,
       arg: 1,
     },
-    def.cost,
+    mgmCost,
     rpx,
     rpy,
   );

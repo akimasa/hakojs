@@ -73,7 +73,7 @@ export function executeSingleCommand(
   if (!comDef) {
     return 1;
   }
-  const cost = comDef.cost;
+  const cost = coms.getEffectiveCommandCost(comDef);
   const point: [number, number] = [x, y];
   const turn = ctx.turn;
   const memo = ctx.islandMemo[island.id];

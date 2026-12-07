@@ -1,8 +1,12 @@
+import settings, { isQhakoRuleset } from "./settings";
+
 export interface CommandDef {
   name: string;
   cost: number;
   id: number;
   qhakoOnly?: boolean;
+  qhakoCost?: number;
+  warCost?: number;
 }
 
 // 計画番号と名前・値段の設定
@@ -35,31 +39,31 @@ const commandDefs = {
   },
   reclaim2: {
     name: "高速埋め立て",
-    cost: 400,
+    cost: 800,
     id: 6,
     qhakoOnly: true,
   },
   destroy2: {
     name: "高速掘削",
-    cost: 400,
+    cost: 800,
     id: 7,
     qhakoOnly: true,
   },
   search: {
     name: "地質調査",
-    cost: 500,
+    cost: 1000,
     id: 8,
     qhakoOnly: true,
   },
   pioneer: {
     name: "入植",
-    cost: 500,
+    cost: -500,
     id: 9,
     qhakoOnly: true,
   },
   emigration: {
     name: "移民",
-    cost: 1000,
+    cost: -100,
     id: 10,
     qhakoOnly: true,
   },
@@ -93,6 +97,7 @@ const commandDefs = {
     name: "防衛施設建設",
     cost: 800,
     id: 16,
+    qhakoCost: 500,
   },
   sbase: {
     name: "海底基地建設",
@@ -108,40 +113,41 @@ const commandDefs = {
     name: "ハリボテ設置",
     cost: 1,
     id: 19,
+    qhakoCost: 100,
   },
   buildPresent: {
     name: "プレゼント建設",
-    cost: 500,
+    cost: 0,
     id: 20,
     qhakoOnly: true,
   },
   bank: {
     name: "銀行建設",
-    cost: 2000,
+    cost: 1000,
     id: 21,
     qhakoOnly: true,
   },
   tower: {
     name: "商業ビル整備",
-    cost: 500,
+    cost: 400,
     id: 22,
     qhakoOnly: true,
   },
   fireStation: {
     name: "消防署建設",
-    cost: 1000,
+    cost: 600,
     id: 23,
     qhakoOnly: true,
   },
   windmill: {
     name: "風車建設",
-    cost: 500,
+    cost: 3000,
     id: 24,
     qhakoOnly: true,
   },
   port: {
     name: "港建設",
-    cost: 1500,
+    cost: 800,
     id: 25,
     qhakoOnly: true,
   },
@@ -153,49 +159,49 @@ const commandDefs = {
   },
   hospital: {
     name: "病院建設",
-    cost: 1200,
+    cost: 1000,
     id: 27,
     qhakoOnly: true,
   },
   breakwater: {
     name: "防波堤建設",
-    cost: 800,
+    cost: 300,
     id: 28,
     qhakoOnly: true,
   },
   scity: {
     name: "海底都市建設",
-    cost: 3000,
+    cost: 1000,
     id: 29,
     qhakoOnly: true,
   },
   sfarm: {
     name: "海底農場整備",
-    cost: 1000,
+    cost: 600,
     id: 30,
     qhakoOnly: true,
   },
   warp: {
     name: "転移装置作成",
-    cost: 5000,
+    cost: 1800,
     id: 36,
     qhakoOnly: true,
   },
   deathtrap: {
     name: "デストラップ作成",
-    cost: 2000,
+    cost: 350,
     id: 37,
     qhakoOnly: true,
   },
   smonument: {
     name: "海底記念碑建造",
-    cost: 9999,
+    cost: 19999,
     id: 38,
     qhakoOnly: true,
   },
   myhome: {
     name: "マイホーム作成",
-    cost: 1000,
+    cost: 500,
     id: 39,
     qhakoOnly: true,
   },
@@ -215,16 +221,19 @@ const commandDefs = {
     name: "PPミサイル発射",
     cost: 50,
     id: 32,
+    qhakoCost: 40,
   },
   missileST: {
     name: "STミサイル発射",
     cost: 50,
     id: 33,
+    qhakoCost: 150,
   },
   missileLD: {
     name: "陸地破壊弾発射",
     cost: 100,
     id: 34,
+    qhakoCost: 180,
   },
   sendmonster: {
     name: "怪獣派遣",
@@ -233,13 +242,13 @@ const commandDefs = {
   },
   missileSPP: {
     name: "SPPミサイル発射",
-    cost: 100,
+    cost: 50,
     id: 50,
     qhakoOnly: true,
   },
   missileDM: {
     name: "拡散弾発射",
-    cost: 200,
+    cost: 30,
     id: 51,
     qhakoOnly: true,
   },
@@ -251,55 +260,58 @@ const commandDefs = {
   },
   missileRM: {
     name: "埋め立て弾発射",
-    cost: 300,
+    cost: 100,
     id: 53,
     qhakoOnly: true,
   },
   missileSRM: {
     name: "S埋め立て弾発射",
-    cost: 500,
+    cost: 3000,
     id: 54,
     qhakoOnly: true,
+    warCost: 800,
   },
   bioMissile: {
     name: "バイオミサイル",
-    cost: 400,
+    cost: 170,
     id: 55,
     qhakoOnly: true,
   },
   missileNCM: {
     name: "核ミサイル発射",
-    cost: 1500,
+    cost: 9800,
     id: 56,
     qhakoOnly: true,
+    warCost: 6000,
   },
   missileMGM: {
     name: "怪獣誘導弾発射",
-    cost: 300,
+    cost: 1000,
     id: 57,
     qhakoOnly: true,
   },
   missileGM: {
     name: "誘導弾発射",
-    cost: 150,
+    cost: 1000,
     id: 58,
     qhakoOnly: true,
   },
   missileRNG: {
     name: "リングミサイル発射",
-    cost: 300,
+    cost: 60,
     id: 59,
     qhakoOnly: true,
   },
   colonyDrop: {
     name: "コロニー落し",
-    cost: 5000,
+    cost: 34000,
     id: 65,
     qhakoOnly: true,
+    warCost: 26000,
   },
   spyAgent: {
     name: "工作員派遣",
-    cost: 1000,
+    cost: 3800,
     id: 66,
     qhakoOnly: true,
   },
@@ -311,43 +323,43 @@ const commandDefs = {
   },
   dummyOrder: {
     name: "ダミー命令",
-    cost: 0,
+    cost: 10,
     id: 68,
     qhakoOnly: true,
   },
   sendSMonster: {
     name: "S怪獣派遣",
-    cost: 5000,
+    cost: 6000,
     id: 69,
     qhakoOnly: true,
   },
   manipulateMonster: {
     name: "怪獣操作",
-    cost: 1000,
+    cost: 700,
     id: 70,
     qhakoOnly: true,
   },
   manipulateMonsterST: {
     name: "ST怪獣操作",
-    cost: 2000,
+    cost: 1500,
     id: 71,
     qhakoOnly: true,
   },
   shipBuild: {
     name: "造船",
-    cost: 1000,
+    cost: 500,
     id: 80,
     qhakoOnly: true,
   },
   shipOrder: {
     name: "艦船指令変更",
-    cost: 0,
+    cost: 100,
     id: 81,
     qhakoOnly: true,
   },
   shipOrderAll: {
     name: "艦船全体操作",
-    cost: 0,
+    cost: 300,
     id: 82,
     qhakoOnly: true,
   },
@@ -365,13 +377,13 @@ const commandDefs = {
   },
   ugBuild: {
     name: "地下建設",
-    cost: 1000,
+    cost: 800,
     id: 86,
     qhakoOnly: true,
   },
   monsEgg: {
     name: "怪獣の卵購入",
-    cost: 2000,
+    cost: 3000,
     id: 110,
     qhakoOnly: true,
   },
@@ -383,13 +395,13 @@ const commandDefs = {
   },
   monsFeed: {
     name: "怪獣餌やり",
-    cost: 200,
+    cost: 500,
     id: 112,
     qhakoOnly: true,
   },
   monsEnsei: {
     name: "怪獣遠征",
-    cost: 300,
+    cost: 500,
     id: 113,
     qhakoOnly: true,
   },
@@ -419,73 +431,73 @@ const commandDefs = {
   },
   spaceLaunch: {
     name: "宇宙進出",
-    cost: 3000,
+    cost: 400,
     id: 120,
     qhakoOnly: true,
   },
   spaceCity: {
     name: "宇宙都市建設",
-    cost: 2000,
+    cost: 1000,
     id: 121,
     qhakoOnly: true,
   },
   spaceFarm: {
     name: "宇宙農場整備",
-    cost: 1500,
+    cost: 500,
     id: 122,
     qhakoOnly: true,
   },
   spaceFactory: {
     name: "宇宙工場建設",
-    cost: 2000,
+    cost: 1000,
     id: 124,
     qhakoOnly: true,
   },
   spaceBase: {
     name: "宇宙基地建設",
-    cost: 3000,
+    cost: 1000,
     id: 125,
     qhakoOnly: true,
   },
   spaceDefence: {
     name: "宇宙防衛施設",
-    cost: 2500,
+    cost: 1000,
     id: 126,
     qhakoOnly: true,
   },
   spaceMissile: {
     name: "宇宙ミサイル",
-    cost: 500,
+    cost: 300,
     id: 127,
     qhakoOnly: true,
   },
   satWeather: {
     name: "気象衛星打上",
-    cost: 3000,
+    cost: 2000,
     id: 128,
     qhakoOnly: true,
   },
   satRecon: {
     name: "観測衛星打上",
-    cost: 3000,
+    cost: 2000,
     id: 129,
     qhakoOnly: true,
   },
   satIntercept: {
     name: "迎撃衛星打上",
-    cost: 4000,
+    cost: 2000,
     id: 130,
     qhakoOnly: true,
   },
   satMilitary: {
     name: "軍事衛星打上",
-    cost: 5000,
+    cost: 2000,
     id: 131,
     qhakoOnly: true,
   },
   satDefence: {
     name: "防衛衛星打上",
-    cost: 4000,
+    cost: 2000,
     id: 132,
     qhakoOnly: true,
   },
@@ -503,55 +515,55 @@ const commandDefs = {
   },
   spaceFood: {
     name: "宇宙食料打上げ",
-    cost: 300,
+    cost: 1000,
     id: 123,
     qhakoOnly: true,
   },
   spaceOccupy: {
     name: "宇宙占領",
-    cost: 1500,
+    cost: 1000,
     id: 135,
     qhakoOnly: true,
   },
   spaceDestroy: {
     name: "宇宙ユニット破壊",
-    cost: 500,
+    cost: 200,
     id: 136,
     qhakoOnly: true,
   },
   spaceMissileGM: {
     name: "宇宙誘導ミサイル",
-    cost: 800,
+    cost: 200,
     id: 137,
     qhakoOnly: true,
   },
   spaceMissilePP: {
     name: "宇宙PPミサイル",
-    cost: 600,
+    cost: 200,
     id: 138,
     qhakoOnly: true,
   },
   spaceMissileMGM: {
     name: "宇宙怪獣誘導",
-    cost: 1000,
+    cost: 1400,
     id: 139,
     qhakoOnly: true,
   },
   oceanMissileNM: {
     name: "海域ミサイル",
-    cost: 200,
+    cost: 40,
     id: 140,
     qhakoOnly: true,
   },
   oceanMissilePP: {
     name: "海域PPミサイル",
-    cost: 400,
+    cost: 50,
     id: 141,
     qhakoOnly: true,
   },
   oceanMissileST: {
-    name: "海域STミサイル",
-    cost: 500,
+    name: "海域SPPミサイル",
+    cost: 60,
     id: 142,
     qhakoOnly: true,
   },
@@ -588,7 +600,7 @@ const commandDefs = {
   },
   trump: {
     name: "トランプ設置",
-    cost: 500,
+    cost: 1500,
     id: 47,
     qhakoOnly: true,
   },
@@ -699,6 +711,16 @@ export function isAutoCommand(id: number): boolean {
   );
 }
 
+export function getEffectiveCommandCost(com: CommandDef): number {
+  if (settings.gameMode === "war" && com.warCost !== undefined) {
+    return com.warCost;
+  }
+  if (isQhakoRuleset() && com.qhakoCost !== undefined) {
+    return com.qhakoCost;
+  }
+  return com.cost;
+}
+
 const coms = {
   coms: commandDefs,
   comFromId(id: number): CommandDef | undefined {
@@ -710,6 +732,7 @@ const coms = {
     return undefined;
   },
   isAutoCommand,
+  getEffectiveCommandCost,
   isExecutableCommand(id: number): boolean {
     return coms.comFromId(id) !== undefined && !isAutoCommand(id);
   },
