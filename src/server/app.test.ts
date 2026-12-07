@@ -935,6 +935,38 @@ describe("Hono API routes", () => {
     const missingRes = await app.request("/api/tournament/fight-map/999");
     expect(missingRes.status).toBe(404);
   });
+
+  it("updates dynamic game settings via POST /api/maintenance/settings", async () => {
+    const { app } = setupServer();
+    const prevUnitTime = settings.unitTime;
+    const prevLastTurn = settings.lastTurn;
+    const prevGameMode = settings.gameMode;
+    try {
+      const res = await app.request("/api/maintenance/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: settings.masterPassword,
+          unitTime: 1800,
+          lastTurn: 500,
+          gameMode: "war",
+        }),
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        ok: boolean;
+        gameSettings: { unitTime: number; lastTurn: number; gameMode: string };
+      };
+      expect(body.ok).toBe(true);
+      expect(body.gameSettings.unitTime).toBe(1800);
+      expect(body.gameSettings.lastTurn).toBe(500);
+      expect(body.gameSettings.gameMode).toBe("war");
+    } finally {
+      settings.unitTime = prevUnitTime;
+      settings.lastTurn = prevLastTurn;
+      settings.gameMode = prevGameMode;
+    }
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {

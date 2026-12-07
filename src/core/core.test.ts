@@ -2537,3 +2537,132 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     expect(islB.lands[5][6].kind).toBe(LandKind.Defence);
   });
 });
+
+describe("qhako Battle Field protection, Afmissile IDs, and Perl orderFlags parity", () => {
+  it("protects Battle Field from pop=0 death and allows post-missile domestic build (ID >= 31)", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, "MainIsl");
+      const isl = getIsland(hako, id);
+      expect(isl).toBeDefined();
+      if (!isl) return;
+
+      const bfRes = createBattleField(hako, "BF-Sea");
+      expect(bfRes.ok).toBe(true);
+      if (!bfRes.ok) return;
+      const bfId = bfRes.id;
+      const bfIsl = getIsland(hako, bfId);
+      if (bfIsl) {
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            bfIsl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          }
+        }
+      }
+
+      isl.money = 5000;
+      isl.food = 5000;
+      isl.lands[1][1] = { kind: LandKind.Base, value: 0 };
+      isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+      // ミサイル発射後に ID 40 (flower) の内政建設を同一ターンで継続
+      isl.commands[0] = {
+        kind: coms.coms.missileNM.id,
+        target: bfId,
+        x: 0,
+        y: 0,
+        arg: 1,
+      };
+      isl.commands[1] = {
+        kind: coms.coms.flower.id,
+        target: id,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+
+      const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+      turnMain(hako, { random: safeRandom });
+
+      // 人口0の全面海 Battle Field が消滅せず残存すること
+      expect(getIsland(hako, bfId)).toBeDefined();
+      // ミサイル後の同ターンで flower (ID 40) が実行されていること
+      expect(isl.lands[2][2].kind).toBe(LandKind.Flower);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+
+  it("handles Perl orderFlags: oil money switch(2048), weather abort keep(512), and fire auto-recover(1024)", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, "OrderFlagsIsl");
+      const isl = getIsland(hako, id);
+      expect(isl).toBeDefined();
+      if (!isl) return;
+
+      isl.money = 10000;
+      isl.food = 10000;
+      isl.oil = 0;
+      isl.lands[2][2] = { kind: LandKind.Oil, value: 0 };
+      isl.lands[3][3] = { kind: LandKind.Monument, value: 18 }; // Rocket Lv7
+      isl.lands[5][5] = { kind: LandKind.Fire, value: 5 };
+      // 周囲に森・記念碑がないように平地化
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) continue;
+          isl.lands[5 + dx][5 + dy] = { kind: LandKind.Plains, value: 0 };
+        }
+      }
+
+      // bit 9 (512: 天候不順保持) + bit 10 (1024: 消防署自動復旧) + bit 11 (2048: 油田資金化)
+      isl.orderFlags = 512 | 1024 | 2048;
+      // 天候を豪雨 (today=5) に設定しロケット打上げを予約
+      isl.weather = 5555;
+      isl.commands[0] = {
+        kind: coms.coms.rocket.id,
+        target: id,
+        x: 3,
+        y: 3,
+        arg: 0,
+      };
+
+      // 火災発生(disFire)を確実に起こしつつ、隕石ループ等の無限化を回避する乱数
+      const prevMeteo = settings.disMeteo;
+      const prevHugeMeteo = settings.disHugeMeteo;
+      settings.disMeteo = 0;
+      settings.disHugeMeteo = 0;
+      try {
+        let fireRolls = 0;
+        turnMain(hako, {
+          random: (n) => {
+            if (n === 1000 && fireRolls < 20) {
+              fireRolls++;
+              return 0;
+            }
+            return n > 0 ? n - 1 : 0;
+          },
+        });
+      } finally {
+        settings.disMeteo = prevMeteo;
+        settings.disHugeMeteo = prevHugeMeteo;
+      }
+
+      // 油田が原油ではなく資金を産出していること
+      expect(isl.oil).toBe(0);
+      // ロケットは天候不順で中止され、bit 9 によりコマンド配列に保持されていること
+      expect(isl.lands[3][3].value).toBe(18);
+      expect(isl.commands.some((c) => c.kind === coms.coms.rocket.id)).toBe(
+        true,
+      );
+      // 火災で消防署が焼失し、bit 10 により先頭へ消防署再建コマンドが自動挿入されていること
+      expect(isl.lands[5][5].kind).toBe(LandKind.Waste);
+      expect(isl.commands[0]?.kind).toBe(coms.coms.fireStation.id);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});
