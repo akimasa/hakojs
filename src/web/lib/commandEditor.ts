@@ -29,14 +29,25 @@ export const POPUP_DEVELOP_IDS = [1, 2, 3, 4, 5] as const;
 export const POPUP_BUILD_IDS = [11, 12, 13, 14, 15, 16, 17, 18, 19] as const;
 export const POPUP_ATTACK_IDS = [31, 32, 33, 34, 35] as const;
 
+// Perl hako-js.cgi:74-108 / init-game.cgi:782-840 準拠の開発・建設ポップアップ分類
 export const POPUP_QHAKO_DEVELOP_IDS = [
-  1, 2, 3, 6, 4, 7, 5, 8, 9, 10, 40, 80, 81,
+  1, 2, 3, 6, 4, 7, 8, 5, 11, 9, 12, 13, 14, 40, 80, 81, 10,
 ] as const;
 
 export const POPUP_QHAKO_BUILD_IDS = [
-  11, 12, 13, 14, 49, 15, 16, 17, 18, 38, 48, 21, 22, 23, 24, 25, 27, 28, 29,
-  30, 36, 37, 47, 85,
+  49, 15, 16, 17, 18, 38, 48, 21, 29, 30, 22, 25, 28, 23, 24, 27, 36, 37, 47,
+  85,
 ] as const;
+
+// Perl hako-js.cgi:88: 海底農場 ($HcomSFarm = 30) の直後に区切り線 (<hr>)
+export const POPUP_BUILD_DIVIDER_AFTER_ID = 30;
+
+// Perl hako-map.cgi:38-42 ($Hbuycommand): 資源購入コマンド (鉱石/石油/兵器購入)
+export const BUY_COMMAND_IDS = new Set<number>([107, 108, 109]);
+
+export function isBuyCommand(cmdId: number): boolean {
+  return BUY_COMMAND_IDS.has(cmdId);
+}
 
 export const POPUP_QHAKO_MISSILE_IDS = [
   31, 32, 33, 34, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
@@ -118,9 +129,13 @@ export function getCommandCategory(
 export function filterCommandsByCategory(
   commands: CommandDef[],
   category: CommandCategory,
+  options?: { disableBuyCommand?: boolean },
 ): CommandDef[] {
-  if (category === "all") return commands;
-  return commands.filter((cmd) => getCommandCategory(cmd.id) === category);
+  const base = options?.disableBuyCommand
+    ? commands.filter((cmd) => !BUY_COMMAND_IDS.has(cmd.id))
+    : commands;
+  if (category === "all") return base;
+  return base.filter((cmd) => getCommandCategory(cmd.id) === category);
 }
 
 export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
@@ -364,8 +379,14 @@ export function applyAutoWasteCommand(
   for (let px = 0; px < islandSize; px++) {
     for (let py = 0; py < islandSize; py++) {
       const cell = lands[px]?.[py];
+      if (!cell) continue;
+      // Perl hako-map.cgi:395-401: 迷彩いのら (monsterSpec[0] == 26) は荒地 (lv=0) に擬態するため自動整地対象に含める
+      const isMeisaiInora =
+        cell.kind === Lands.Monster && Math.floor(cell.value / 100) === 26;
+      const effectiveKind = isMeisaiInora ? Lands.Waste : cell.kind;
+      const effectiveValue = isMeisaiInora ? 0 : cell.value;
       // 温泉 (Waste, value >= 10) を保護し、荒地/着弾点 (value <= 1) のみ対象とする
-      if (cell && cell.kind === Lands.Waste && cell.value <= 1) {
+      if (effectiveKind === Lands.Waste && effectiveValue <= 1) {
         wastePoints.push({ x: px, y: py });
       }
     }
@@ -403,15 +424,26 @@ export function applyAutoCutCommand(
   islandSize: number,
   selltreeKind: number,
   random: () => number = Math.random,
-  maxCount?: number,
+  maxTreeUnits?: number,
 ): CommandEditResult {
   if (commands.length === 0) return { commands: [], nextIndex: 0 };
   const idx = clampSlotIndex(index, commands.length);
 
+  // Perl hako-map.cgi:377-378, 403-405:
+  // $Arg = $HcommandArg; $Arg = 1 if ($Arg == 0);
+  // ($landKind == $HlandForest) && ($lv <= $Arg) — 数量はマス数ではなく木の本数(百本単位)の上限
+  const treeLimit =
+    maxTreeUnits === undefined
+      ? Number.POSITIVE_INFINITY
+      : maxTreeUnits <= 0
+        ? 1
+        : maxTreeUnits;
+
   const forestPoints: Array<{ x: number; y: number }> = [];
   for (let px = 0; px < islandSize; px++) {
     for (let py = 0; py < islandSize; py++) {
-      if (lands[px]?.[py]?.kind === Lands.Forest) {
+      const cell = lands[px]?.[py];
+      if (cell && cell.kind === Lands.Forest && cell.value <= treeLimit) {
         forestPoints.push({ x: px, y: py });
       }
     }
@@ -424,12 +456,7 @@ export function applyAutoCutCommand(
     forestPoints[j] = tmp;
   }
 
-  const limited =
-    maxCount !== undefined && maxCount > 0
-      ? forestPoints.slice(0, maxCount)
-      : forestPoints;
-
-  const generated: CommandItem[] = limited.map((pt) => ({
+  const generated: CommandItem[] = forestPoints.map((pt) => ({
     kind: selltreeKind,
     target: 0,
     x: pt.x,

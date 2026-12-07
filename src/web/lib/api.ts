@@ -1,4 +1,5 @@
 import { hc, type InferResponseType } from "hono/client";
+import type { PetMonster } from "../../core/Island";
 import type { LocaleBundle } from "../../i18n";
 import type { AppType } from "../../server/api";
 
@@ -43,6 +44,155 @@ export type CommandItem = OwnerLoginResponse["island"]["commands"][number];
 export type LandCell =
   CamouflagedIslandResponse["island"]["lands"][number][number];
 
+// ランキング・履歴・アクセス解析・怪獣一覧の拡張APIレスポンス型（オプショナルフィールド対応）
+export interface RankingMonsterKillRow {
+  id: number;
+  name: string;
+  count: number;
+  points?: number;
+  own?: Record<string, number>;
+  ext?: Record<string, number>;
+  breakdown?: Record<string, number>;
+}
+
+export interface RankingPrizeMoneyRow {
+  id: number;
+  name?: string;
+  total: number;
+  breakdown?: Record<string, number>;
+}
+
+export interface RankingShipSinkRow {
+  id: number;
+  name?: string;
+  count: number;
+  points?: number;
+  sinks?: number;
+  breakdown?: Record<string, number>;
+}
+
+export interface RankingResponseDto {
+  monsterKills: RankingMonsterKillRow[];
+  vprizes: Array<{
+    id: number;
+    name: string;
+    vprizes?: number[];
+    total: number;
+    rankPoint: number;
+  }>;
+  maxPop: Array<{ id: number; name: string; pop: number; turn: number }>;
+  prizeMoney?: Record<number, number>;
+  prizeMoneyRanking?: RankingPrizeMoneyRow[];
+  prizeMoneyDetails?: RankingPrizeMoneyRow[];
+  shipSinks?: Record<number, number>;
+  shipSinkRanking?: RankingShipSinkRow[];
+  shipSinkDetails?: RankingShipSinkRow[];
+  startTurn?: number;
+}
+
+export interface WorldStatSnapshotDto {
+  turn: number;
+  islandCount?: number;
+  pop: number;
+  area?: number;
+  money?: number;
+  food?: number;
+  ore?: number;
+  oil?: number;
+  weapon?: number;
+  farm?: number;
+  factory?: number;
+  port?: number;
+  mountain?: number;
+  tower?: number;
+  totalMissileA?: number;
+}
+
+export interface HistoryStatsResponseDto {
+  turn: number;
+  islands: Array<{
+    id: number;
+    name: string;
+    weather: number;
+    weatherHistory?: number[];
+    pop: number;
+    area: number;
+    money: number;
+    food: number;
+    ore: number;
+    oil: number;
+    weapon: number;
+    farm?: number;
+    factory?: number;
+    port?: number;
+    mountain?: number;
+    tower?: number;
+  }>;
+  delayedCommands?: Array<{
+    executeTurn: number;
+    registeredTurn?: number;
+    turn2?: number;
+    islandId: number;
+    kind: number;
+    target: number;
+    x: number;
+    y: number;
+    arg?: number;
+    tx?: number;
+    ty?: number;
+  }>;
+  worldStatsHistory?: WorldStatSnapshotDto[];
+  worldHistory?: WorldStatSnapshotDto[];
+  statHistory?: WorldStatSnapshotDto[];
+}
+
+export interface AnalyzerRecentEntryDto {
+  path: string;
+  category: string;
+  at: number;
+  referer?: string;
+  host?: string;
+  ip?: string;
+  ua?: string;
+  userAgent?: string;
+  islandId?: number;
+}
+
+export interface AnalyzerStatsResponseDto {
+  total: number;
+  byCategory: Record<string, number>;
+  recent: AnalyzerRecentEntryDto[];
+  byDate?: Record<string, number>;
+  byDay?: Record<string, number>;
+  byReferer?: Record<string, number>;
+  byHost?: Record<string, number>;
+  byIp?: Record<string, number>;
+  byUa?: Record<string, number>;
+  byIsland?: Record<string, number>;
+  byHour?: Record<string, number>;
+}
+
+export interface ExtendedPetMonsterDto extends PetMonster {
+  loses?: number;
+  losses?: number;
+  lose?: number;
+  esa?: number | string;
+  feed?: number | string;
+  feedName?: string;
+  growthStage?: string;
+  opponentId?: number;
+  opponentName?: string;
+  statusLabel?: string;
+  hardened?: boolean;
+  skl?: number;
+}
+
+export interface MonsterListItemDto {
+  islandId: number;
+  islandName: string;
+  monster: ExtendedPetMonsterDto;
+}
+
 const SETTINGS_STORAGE_KEY = "hakojs_settings_v2";
 
 export function saveCachedSettings(settings: SummarySettings): void {
@@ -69,12 +219,16 @@ export async function ensureSettings(): Promise<SummarySettings> {
 }
 
 export function formatIslandScale(
-  island: { farm: number; factory: number; mountain: number },
+  island: { farm: number; factory: number; mountain: number; port?: number },
   locale: LocaleBundle,
 ) {
+  // Perl hako-top.cgi:366: 工業規模 = factory + port
+  const industryTotal = island.factory + (island.port ?? 0);
   return {
     farm: locale.format.scale(island.farm),
-    factory: locale.format.scale(island.factory),
+    factory: locale.format.scale(industryTotal),
+    industry: locale.format.scale(industryTotal),
     mountain: locale.format.scale(island.mountain),
+    port: locale.format.scale(island.port ?? 0),
   };
 }

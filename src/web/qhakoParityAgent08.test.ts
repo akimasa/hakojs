@@ -1,0 +1,429 @@
+import { describe, expect, it } from "vitest";
+import coms from "../core/coms";
+import { lands as Lands } from "../core/lands";
+import { getLocale, type LogPart } from "../i18n";
+
+function renderLogPartsText(parts: LogPart[]): string {
+  return parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
+}
+
+import {
+  formatIslandScale,
+  type LandCell,
+  type SummarySettings,
+} from "./lib/api";
+import {
+  applyAutoCutCommand,
+  applyAutoWasteCommand,
+  BUY_COMMAND_IDS,
+  filterCommandsByCategory,
+  isBuyCommand,
+  makeEmptyCommand,
+  POPUP_BUILD_DIVIDER_AFTER_ID,
+  POPUP_QHAKO_BUILD_IDS,
+  POPUP_QHAKO_DEVELOP_IDS,
+} from "./lib/commandEditor";
+import { getLandMeta } from "./lib/landMeta";
+
+const ja = getLocale("ja");
+const en = getLocale("en");
+
+describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)", () => {
+  it("resolves SpaceSatellite names for both 0..4 and >=1000 values in ja and en", () => {
+    const expectedJa = [
+      "気象衛星",
+      "観測衛星",
+      "迎撃衛星",
+      "軍事衛星",
+      "防衛衛星",
+    ];
+    const expectedEn = [
+      "Weather Satellite",
+      "Observation Satellite",
+      "Interceptor Satellite",
+      "Military Satellite",
+      "Defense Satellite",
+    ];
+    for (let i = 0; i < 5; i++) {
+      expect(ja.lands.name(Lands.SpaceSatellite, i)).toBe(expectedJa[i]);
+      expect(en.lands.name(Lands.SpaceSatellite, i)).toBe(expectedEn[i]);
+      expect(ja.lands.name(Lands.SpaceSatellite, i * 1000 + 50)).toBe(
+        expectedJa[i],
+      );
+      expect(en.lands.name(Lands.SpaceSatellite, i * 1000 + 50)).toBe(
+        expectedEn[i],
+      );
+    }
+    expect(ja.lands.name(Lands.SpaceSatellite, 9000)).toBe("人工衛星");
+    expect(en.lands.name(Lands.SpaceSatellite, 9000)).toBe("Satellite");
+  });
+
+  it("does not hardcode 150万人 / 1.5M for expoAward and supports milestone amounts", () => {
+    const genericJa = renderLogPartsText(
+      ja.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        island: "テスト",
+        eventKey: "expoAward",
+      }),
+    );
+    expect(genericJa).not.toContain("150万人");
+    expect(genericJa).toContain("博覧会");
+
+    const genericEn = renderLogPartsText(
+      en.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        island: "Test",
+        eventKey: "expoAward",
+      }),
+    );
+    expect(genericEn).not.toContain("1.5M");
+    expect(genericEn).toContain("Expo");
+
+    const stage30Ja = renderLogPartsText(
+      ja.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        island: "テスト",
+        eventKey: "expoAward",
+        amount: 3000,
+      }),
+    );
+    expect(stage30Ja).toContain("30万人");
+
+    const stage50En = renderLogPartsText(
+      en.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        island: "Test",
+        eventKey: "expoAward",
+        amount: 5000,
+      }),
+    );
+    expect(stage50En).toContain("500K");
+  });
+
+  it("translates previously missing qhako.event, shipEvent, oceanEvent, spaceEvent, and resourceTrade keys", () => {
+    const eventKeys = [
+      "exchangeSellerAbandoned",
+      "exchangeBidderAbandoned",
+      "exchangeDefault",
+      "exchangeSettled",
+      "exchangeExpired",
+      "tournament_advance",
+      "tournament_lose_out",
+      "meteoIntercepted",
+      "sss1",
+      "sss2",
+      "sss2Blocked",
+      "unProtected",
+      "stCaughtReveal",
+      "monsterCounterHugeMeteo",
+      "monsterCounterMeteo",
+      "balloonMeteo",
+      "spyFail",
+      "spyArson",
+      "spyFoil",
+      "reconBase",
+      "reconSpot",
+      "noSpacePrize",
+      "invalidSMonster",
+      "sendSMonsterArrive",
+      "manipulateMonster",
+      "manipulateMonsterST",
+      "possessDisarm",
+      "unShipKill",
+      "shipWreck",
+    ];
+    for (const eventKey of eventKeys) {
+      const jaText = renderLogPartsText(
+        ja.logs["qhako.event"]({
+          v: 1,
+          kind: "qhako.event",
+          island: "テスト",
+          eventKey,
+        }),
+      );
+      const enText = renderLogPartsText(
+        en.logs["qhako.event"]({
+          v: 1,
+          kind: "qhako.event",
+          island: "Test",
+          eventKey,
+        }),
+      );
+      expect(jaText).not.toContain(eventKey);
+      expect(enText).not.toContain(eventKey);
+    }
+
+    for (const shipKey of [
+      "appear",
+      "appeared",
+      "returned",
+      "warped",
+      "orderChanged",
+      "deathtrapSunk",
+    ]) {
+      const jaText = renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "テスト",
+          point: [1, 2],
+          shipKind: Lands.Pirate,
+          eventKey: shipKey,
+        }),
+      );
+      expect(jaText).not.toContain(shipKey);
+    }
+
+    for (const oceanKey of ["shieldHit", "playerHit"]) {
+      const jaText = renderLogPartsText(
+        ja.logs["qhako.oceanEvent"]({
+          v: 1,
+          kind: "qhako.oceanEvent",
+          island: "テスト",
+          eventKey: oceanKey,
+        }),
+      );
+      expect(jaText).not.toContain(oceanKey);
+    }
+
+    for (const spaceKey of [
+      "wideDamageSpace",
+      "noSpacePrize",
+      "solarWindAbort",
+      "solarWindEnd",
+      "satelliteFall",
+    ]) {
+      const jaText = renderLogPartsText(
+        ja.logs["qhako.spaceEvent"]({
+          v: 1,
+          kind: "qhako.spaceEvent",
+          island: "テスト",
+          eventKey: spaceKey,
+        }),
+      );
+      expect(jaText).not.toContain(spaceKey);
+    }
+
+    const oilTradeJa = renderLogPartsText(
+      ja.logs["qhako.resourceTrade"]({
+        v: 1,
+        kind: "qhako.resourceTrade",
+        island: "テスト",
+        resource: "oil",
+        action: "sell",
+        amount: 20,
+      }),
+    );
+    expect(oilTradeJa).toContain("原油");
+    expect(oilTradeJa).toContain("20万バレル");
+
+    const weaponTradeJa = renderLogPartsText(
+      ja.logs["qhako.resourceTrade"]({
+        v: 1,
+        kind: "qhako.resourceTrade",
+        island: "テスト",
+        resource: "weapon",
+        action: "buy",
+        amount: 5,
+      }),
+    );
+    expect(weaponTradeJa).toContain("兵器");
+    expect(weaponTradeJa).toContain("5万トン");
+  });
+
+  it("aligns shortcut legend with actual bindings in ja and en", () => {
+    const jaJoined = ja.ui.loginPage.shortcutLines.join("\n");
+    expect(jaJoined).toContain("-=行挿入");
+    expect(jaJoined).toContain(".=行削除");
+    expect(jaJoined).toContain("P=プレゼント建設");
+    expect(jaJoined).toContain("Y=怪獣誘導弾発射");
+
+    const enJoined = en.ui.loginPage.shortcutLines.join("\n");
+    expect(enJoined).toContain("-=Insert Row");
+    expect(enJoined).toContain(".=Delete Row");
+    expect(enJoined).toContain("P=Build Present");
+    expect(enJoined).toContain("Y=Monster Lure");
+  });
+
+  it("renders GhostShip with land0.gif matching Perl init-game.cgi:629", () => {
+    const metaJa = getLandMeta(
+      { kind: Lands.GhostShip, value: 1001 },
+      { ruleset: "qhako" } as SummarySettings,
+      ja,
+    );
+    expect(metaJa.image).toBe("/img/land0.gif");
+    expect(metaJa.alt).toBe("海");
+  });
+
+  it("provides Japanese traditional month names, resource unit formatters, space particles, and ranking labels", () => {
+    expect(ja.format.seasonMonth(1)).toBe("睦月");
+    expect(ja.format.seasonMonth(6)).toBe("水無月");
+    expect(ja.format.seasonMonth(12)).toBe("師走");
+    expect(en.format.seasonMonth(1)).toBe("January");
+    expect(en.format.seasonMonth(12)).toBe("December");
+
+    expect(ja.format.ore(15)).toBe("15トン");
+    expect(ja.format.oil(12)).toBe("12万バレル");
+    expect(ja.format.arms(8)).toBe("8万トン");
+
+    expect(
+      renderLogPartsText(
+        ja.ui.loginPage.formatSlotSpace("宇宙", 3, 4, "宇宙農場", "で"),
+      ),
+    ).toBe("宇宙(3, 4)で宇宙農場");
+    expect(
+      renderLogPartsText(
+        ja.ui.loginPage.formatSlotSpace("宇宙", 3, 4, "人工衛星打上げ", "に"),
+      ),
+    ).toBe("宇宙(3, 4)に人工衛星打上げ");
+
+    expect(ja.ui.loginPage.presentBuildLabel("公園")).toBe("公園建設");
+    expect(ja.ui.loginPage.presentAidLabel("公園", 2)).toBe("公園譲渡(2)");
+    expect(ja.ui.loginPage.noPresents).toBe("プレゼントはありません。");
+    expect(ja.ui.rankingPage.monsterKillCountLabel).toBe("撃退数");
+  });
+});
+
+describe("Agent 08 qhako 5.54 parity (Group 2: commandEditor & api.ts)", () => {
+  it("filters applyAutoCutCommand by forest tree count (lv <= arg, 0 -> 1) instead of tile count", () => {
+    const size = 3;
+    const grid: LandCell[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => ({ kind: Lands.Plains, value: 0 })),
+    );
+    grid[0][0] = { kind: Lands.Forest, value: 1 };
+    grid[0][1] = { kind: Lands.Forest, value: 5 };
+    grid[0][2] = { kind: Lands.Forest, value: 10 };
+    grid[1][0] = { kind: Lands.Forest, value: 50 };
+
+    const base = Array.from({ length: 10 }, () =>
+      makeEmptyCommand(coms.coms.donothing.id),
+    );
+
+    // arg = 0 -> Perl treats as 1 (only lv <= 1)
+    const cut0 = applyAutoCutCommand(
+      base,
+      0,
+      grid,
+      size,
+      coms.coms.selltree.id,
+      () => 0.5,
+      0,
+    );
+    const cmds0 = cut0.commands.filter((c) => c.kind === coms.coms.selltree.id);
+    expect(cmds0).toHaveLength(1);
+    expect(cmds0[0]).toMatchObject({ x: 0, y: 0 });
+
+    // arg = 10 -> matches all 3 forests with lv <= 10 (not sliced to 10 tiles, excludes lv=50)
+    const cut10 = applyAutoCutCommand(
+      base,
+      0,
+      grid,
+      size,
+      coms.coms.selltree.id,
+      () => 0.5,
+      10,
+    );
+    const cmds10 = cut10.commands.filter(
+      (c) => c.kind === coms.coms.selltree.id,
+    );
+    expect(cmds10).toHaveLength(3);
+    expect(cmds10.some((c) => c.x === 1 && c.y === 0)).toBe(false);
+
+    // undefined -> matches all 4 forests
+    const cutAll = applyAutoCutCommand(
+      base,
+      0,
+      grid,
+      size,
+      coms.coms.selltree.id,
+      () => 0.5,
+    );
+    expect(
+      cutAll.commands.filter((c) => c.kind === coms.coms.selltree.id),
+    ).toHaveLength(4);
+  });
+
+  it("includes Meisai Inora (monster kind=26) as disguised Waste in applyAutoWasteCommand while protecting hot springs and other monsters", () => {
+    const size = 3;
+    const grid: LandCell[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => ({ kind: Lands.Plains, value: 0 })),
+    );
+    grid[0][0] = { kind: Lands.Waste, value: 0 };
+    grid[0][1] = { kind: Lands.Waste, value: 12 }; // 温泉 (保護)
+    grid[1][0] = { kind: Lands.Monster, value: 2605 }; // 迷彩いのら (kind=26 -> 荒地擬態)
+    grid[1][1] = { kind: Lands.Monster, value: 105 }; // 通常怪獣 (対象外)
+
+    const base = Array.from({ length: 5 }, () =>
+      makeEmptyCommand(coms.coms.donothing.id),
+    );
+    const res = applyAutoWasteCommand(
+      base,
+      0,
+      grid,
+      size,
+      coms.coms.prepare.id,
+      () => 0.5,
+    );
+    const prepCmds = res.commands.filter(
+      (c) => c.kind === coms.coms.prepare.id,
+    );
+    expect(prepCmds).toHaveLength(2);
+    expect(prepCmds.some((c) => c.x === 0 && c.y === 0)).toBe(true);
+    expect(prepCmds.some((c) => c.x === 1 && c.y === 0)).toBe(true);
+    expect(prepCmds.some((c) => c.x === 0 && c.y === 1)).toBe(false);
+    expect(prepCmds.some((c) => c.x === 1 && c.y === 1)).toBe(false);
+  });
+
+  it("excludes resource buy commands when disableBuyCommand ($Hbuycommand) is enabled and aligns popup develop/build groups", () => {
+    expect(BUY_COMMAND_IDS.has(107)).toBe(true);
+    expect(BUY_COMMAND_IDS.has(108)).toBe(true);
+    expect(BUY_COMMAND_IDS.has(109)).toBe(true);
+    expect(isBuyCommand(107)).toBe(true);
+    expect(isBuyCommand(101)).toBe(false);
+
+    const allCmds = Object.values(coms.coms);
+    const withoutBuy = filterCommandsByCategory(allCmds, "all", {
+      disableBuyCommand: true,
+    });
+    expect(withoutBuy.some((c) => isBuyCommand(c.id))).toBe(false);
+
+    const withBuy = filterCommandsByCategory(allCmds, "all", {
+      disableBuyCommand: false,
+    });
+    expect(withBuy.some((c) => isBuyCommand(c.id))).toBe(true);
+
+    expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.plant.id);
+    expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.farm.id);
+    expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.factory.id);
+    expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.mountain.id);
+    expect(POPUP_QHAKO_BUILD_IDS).not.toContain(coms.coms.haribote.id);
+    expect(POPUP_QHAKO_BUILD_IDS).not.toContain(coms.coms.police.id);
+    expect(POPUP_QHAKO_BUILD_IDS).not.toContain(coms.coms.myhome.id);
+    expect(POPUP_QHAKO_BUILD_IDS).not.toContain(coms.coms.ugBuild.id);
+    expect(POPUP_BUILD_DIVIDER_AFTER_ID).toBe(coms.coms.sfarm.id);
+  });
+
+  it("adds port scale into industry/factory scale in formatIslandScale (Perl hako-top.cgi:366)", () => {
+    const withPort = formatIslandScale(
+      { farm: 10, factory: 20, mountain: 5, port: 15 },
+      ja,
+    );
+    expect(withPort.farm).toBe("10000人");
+    expect(withPort.factory).toBe("35000人");
+    expect(withPort.industry).toBe("35000人");
+    expect(withPort.port).toBe("15000人");
+    expect(withPort.mountain).toBe("5000人");
+
+    const withoutPort = formatIslandScale(
+      { farm: 0, factory: 12, mountain: 0 },
+      ja,
+    );
+    expect(withoutPort.factory).toBe("12000人");
+    expect(withoutPort.industry).toBe("12000人");
+    expect(withoutPort.port).toBe("保有せず");
+  });
+});
