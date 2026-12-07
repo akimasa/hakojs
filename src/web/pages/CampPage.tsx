@@ -1,7 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type CommandItem, type IslandNameItem } from "../lib/api";
+import {
+  apiClient,
+  type CommandItem,
+  ensureSettings,
+  type IslandNameItem,
+  type SummarySettings,
+} from "../lib/api";
 
 interface CampSummary {
   ally: number;
@@ -18,10 +24,15 @@ interface ShareRecord {
   shares: Record<number, number>;
 }
 
-interface HqAllyItem {
+export interface HqCommandItem extends CommandItem {
+  targetName?: string;
+}
+
+export interface HqAllyItem {
   id: number;
   name: string;
   ownerName?: string;
+  absent?: number;
   money: number;
   food: number;
   ore: number;
@@ -30,7 +41,7 @@ interface HqAllyItem {
   missileK?: number;
   missileA?: number;
   missileCount?: number;
-  commands?: CommandItem[];
+  commands?: HqCommandItem[];
 }
 
 const DEFAULT_CAMP_NAMES_JA = ["無所属", "同盟軍", "連合軍", "帝国軍"];
@@ -51,9 +62,31 @@ function formatCampLabel(
 }
 
 /**
+ * Perl hako-camp.cgi:163: ミサイル発射数は MissileK (発射可能数) を表示する。
+ * missileA が未提供のときに "0 / <missileK>" と誤表示しないよう制御する。
+ */
+export function formatCampMissileText(ally: {
+  missileK?: number;
+  missileA?: number;
+  missileCount?: number;
+}): string {
+  if (ally.missileA !== undefined && ally.missileK !== undefined) {
+    return `${ally.missileA} / ${ally.missileK}`;
+  }
+  if (ally.missileK !== undefined) {
+    return String(ally.missileK);
+  }
+  if (ally.missileA !== undefined) {
+    return String(ally.missileA);
+  }
+  if (ally.missileCount !== undefined) {
+    return String(ally.missileCount);
+  }
+  return "-";
+}
+
+/**
  * Normalize a ShareRecord's values to population share percentages (0..100).
- * If values appear to be raw counts/areas (sum > 100.5 or any value > 100),
- * normalize them by total so the display is always a valid percentage.
  */
 function normalizeSharePercentages(
   shares: Record<number, number>,
@@ -73,6 +106,7 @@ function normalizeSharePercentages(
 export function CampPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
+  const [settings, setSettings] = useState<SummarySettings | null>(null);
   const [camps, setCamps] = useState<CampSummary[]>([]);
   const [shareHistory, setShareHistory] = useState<ShareRecord[]>([]);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
@@ -94,10 +128,12 @@ export function CampPage() {
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [res, namesRes] = await Promise.all([
+    const [res, namesRes, loadedSettings] = await Promise.all([
       apiClient.api.camp.$get(),
       apiClient.api.islands.names.$get(),
+      ensureSettings(),
     ]);
+    setSettings(loadedSettings);
     if (res.ok) {
       const json = (await res.json()) as {
         camps: CampSummary[];
@@ -115,8 +151,9 @@ export function CampPage() {
     void load();
   }, [load]);
 
-  const islandNameOf = (id: number): string => {
-    if (!id) return "-";
+  const islandNameOf = (id: number, fallback?: string): string => {
+    if (!id) return "-------";
+    if (fallback) return locale.format.islandName(fallback);
     const found = islands.find((i) => i.id === id);
     return found ? locale.format.islandName(found.name) : `#${id}`;
   };
@@ -162,6 +199,21 @@ export function CampPage() {
       setBbsMessage("");
       setHqData((prev) => (prev ? { ...prev, bbs: json.bbs } : prev));
     }
+  }
+
+  if (
+    (settings as (SummarySettings & { allyFlg?: number }) | null)?.allyFlg === 0
+  ) {
+    return (
+      <div className="p-2 space-y-2">
+        <h1>{locale.ui.layout.camp}</h1>
+        <p className="text-sm text-[#666666]">
+          {isJa
+            ? "現在、陣営機能は無効に設定されています。"
+            : "The camp/alliance feature is currently disabled."}
+        </p>
+      </div>
+    );
   }
 
   const grandTotalPop = camps.reduce((acc, c) => acc + c.totalPop, 0);
@@ -330,6 +382,11 @@ export function CampPage() {
                 ? `作戦本部 (${formatCampLabel(hqData.ally, isJa)})`
                 : `HQ (${formatCampLabel(hqData.ally, isJa)})`}
             </h3>
+            <p className="text-xs text-[#666666]">
+              {isJa
+                ? "※ ほとんどの内政は、目標が他の島であっても自島に対して実行されます。"
+                : "Note: Most domestic commands execute on your own island even if another island is selected as target."}
+            </p>
             <table>
               <thead>
                 <tr>
@@ -345,18 +402,26 @@ export function CampPage() {
               </thead>
               <tbody>
                 {hqData.allies.map((a) => {
-                  const missileText =
-                    a.missileK !== undefined || a.missileA !== undefined
-                      ? `${a.missileA ?? 0} / ${a.missileK ?? 0}`
-                      : a.missileCount !== undefined
-                        ? String(a.missileCount)
-                        : "-";
+                  const missileText = formatCampMissileText(a);
+                  const absentTurns = a.absent ?? 0;
                   return (
                     <tr key={a.id}>
                       <td>
                         <Link to={`/island/${a.id}`} className="underline">
                           {locale.format.islandName(a.name)}
                         </Link>
+                        {absentTurns > 0 && (
+                          <span
+                            className="ml-1 text-xs font-mono text-[#cc3333]"
+                            title={
+                              isJa
+                                ? `連続放置 ${absentTurns} ターン`
+                                : `Absent ${absentTurns} turns`
+                            }
+                          >
+                            ({absentTurns})
+                          </span>
+                        )}
                       </td>
                       <td className="text-xs">{a.ownerName || "-"}</td>
                       <td>{a.money}</td>
@@ -379,13 +444,21 @@ export function CampPage() {
               </h4>
               {hqData.allies.map((a) => {
                 const cmds = (a.commands ?? []).slice(0, 15);
+                const absentTurns = a.absent ?? 0;
                 return (
                   <div
                     key={`hq-cmd-${a.id}`}
                     className="border border-[var(--border-color)] p-2"
                   >
                     <div className="font-semibold text-xs mb-1">
-                      {locale.format.islandName(a.name)}
+                      <Link to={`/island/${a.id}`} className="underline">
+                        {locale.format.islandName(a.name)}
+                      </Link>
+                      {absentTurns > 0 && (
+                        <span className="ml-1 font-mono text-[#cc3333]">
+                          ({absentTurns})
+                        </span>
+                      )}
                       {a.ownerName ? ` (${a.ownerName})` : ""}
                     </div>
                     {cmds.length === 0 ? (
@@ -396,33 +469,44 @@ export function CampPage() {
                       <table className="text-xs w-full">
                         <thead>
                           <tr>
-                            <th>#</th>
-                            <th>{isJa ? "コマンド" : "Command"}</th>
-                            <th>{isJa ? "目標島" : "Target"}</th>
-                            <th>{isJa ? "座標" : "Coord"}</th>
-                            <th>{isJa ? "第2座標" : "Coord 2"}</th>
+                            <th>NO</th>
+                            <th>{isJa ? "命令" : "Command"}</th>
+                            <th>{isJa ? "目標" : "Target"}</th>
+                            <th>{isJa ? "座標１" : "Coord 1"}</th>
                             <th>{isJa ? "数量" : "Qty"}</th>
+                            <th>{isJa ? "座標２" : "Coord 2"}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {cmds.map((cmd, idx) => (
                             <tr key={`hq-cmd-${a.id}-${idx}`}>
-                              <td>{idx + 1}</td>
+                              <td className="font-mono">
+                                {String(idx + 1).padStart(2, "0")}
+                              </td>
                               <td>
                                 {locale.commands[cmd.kind] ?? `#${cmd.kind}`}
                               </td>
                               <td>
-                                {cmd.target ? islandNameOf(cmd.target) : "-"}
+                                {cmd.target > 0 ? (
+                                  <Link
+                                    to={`/island/${cmd.target}`}
+                                    className="underline"
+                                  >
+                                    {islandNameOf(cmd.target, cmd.targetName)}
+                                  </Link>
+                                ) : (
+                                  "-------"
+                                )}
                               </td>
                               <td className="font-mono">
-                                ({cmd.x}, {cmd.y})
-                              </td>
-                              <td className="font-mono">
-                                {cmd.tx !== undefined && cmd.ty !== undefined
-                                  ? `(${cmd.tx}, ${cmd.ty})`
-                                  : "-"}
+                                ({cmd.x},{cmd.y})
                               </td>
                               <td className="font-mono">{cmd.arg}</td>
+                              <td className="font-mono">
+                                {cmd.tx !== undefined && cmd.ty !== undefined
+                                  ? `(${cmd.tx},${cmd.ty})`
+                                  : "-"}
+                              </td>
                             </tr>
                           ))}
                         </tbody>

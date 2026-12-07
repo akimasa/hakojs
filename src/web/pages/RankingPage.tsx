@@ -10,30 +10,34 @@ import {
   type SummarySettings,
 } from "../lib/api";
 
-interface MonsterKillRow {
+export interface MonsterKillRow {
   id: number;
   name: string;
   count: number;
   points?: number;
+  own?: number[];
+  ext?: number[];
   breakdown?: Record<string, number>;
 }
 
-interface PrizeMoneyDetail {
+export interface PrizeMoneyDetail {
   id: number;
   name?: string;
   total: number;
   breakdown?: Record<string, number>;
 }
 
-interface ShipSinkDetail {
+export interface ShipSinkDetail {
   id: number;
   name?: string;
-  count: number;
+  count?: number;
   points?: number;
+  byShip?: number[];
+  byMissile?: number[];
   breakdown?: Record<string, number>;
 }
 
-interface RankingData {
+export interface RankingData {
   monsterKills: MonsterKillRow[];
   vprizes: Array<{
     id: number;
@@ -44,21 +48,25 @@ interface RankingData {
   }>;
   maxPop: Array<{ id: number; name: string; pop: number; turn: number }>;
   prizeMoney?: Record<number, number>;
+  prizeMoneyRanking?: PrizeMoneyDetail[];
   prizeMoneyDetails?: PrizeMoneyDetail[];
   shipSinks?: Record<number, number>;
+  shipSinkRanking?: ShipSinkDetail[];
   shipSinkDetails?: ShipSinkDetail[];
 }
 
-interface TournamentMatchRecord {
+export interface TournamentMatchRecord {
   turn: number;
   phase: string;
   winnerId: number;
   winnerName: string;
   loserId: number;
   loserName: string;
+  kind?: "match" | "bye" | "qualifying_out" | "consolation" | "sink";
+  note?: string;
 }
 
-interface TournamentFightData {
+export interface TournamentFightData {
   phase: string;
   round: number;
   logs: string[];
@@ -108,12 +116,207 @@ const VPRIZE_NAMES_EN = [
   "Garden",
 ] as const;
 
-function formatBreakdown(breakdown?: Record<string, number>): string {
+const PRIZE_CATEGORY_LABELS_JA: Record<string, string> = {
+  monster: "怪獣撃退",
+  treasure: "埋蔵金等",
+  onsen: "温泉等",
+  treasureShip: "宝船",
+  balloon: "海風船",
+  trump: "トランプ",
+};
+
+const PRIZE_CATEGORY_LABELS_EN: Record<string, string> = {
+  monster: "Monster",
+  treasure: "Treasure",
+  onsen: "Onsen",
+  treasureShip: "Treasure Ship",
+  balloon: "Sea Balloon",
+  trump: "Trump",
+};
+
+const SHIP_NAMES_JA = [
+  "海賊船",
+  "海獣掃討艇",
+  "イージス艦",
+  "海底探査船",
+  "予備船1",
+  "予備船2",
+  "幽霊船",
+  "宝船",
+  "小型漁船",
+  "中型漁船",
+  "大型漁船",
+  "海竜",
+  "流氷",
+  "工作船",
+  "豪華客船",
+  "海風船",
+] as const;
+
+const SHIP_NAMES_EN = [
+  "Pirate",
+  "Sweeper",
+  "Aegis",
+  "Explorer",
+  "Ship4",
+  "Ship5",
+  "Ghost",
+  "Treasure",
+  "Sm Fish",
+  "Md Fish",
+  "Lg Fish",
+  "Sea Dragon",
+  "Drift Ice",
+  "Craft",
+  "Cruise",
+  "Balloon",
+] as const;
+
+export function formatBreakdown(
+  breakdown?: Record<string, number>,
+  labelMap?: Record<string, string>,
+): string {
   if (!breakdown) return "-";
   const parts = Object.entries(breakdown)
     .filter(([, v]) => v > 0)
-    .map(([k, v]) => `${k}:${v}`);
+    .map(([k, v]) => `${labelMap?.[k] ?? k}:${v}`);
   return parts.length > 0 ? parts.join(", ") : "-";
+}
+
+export function formatMonsterKillBreakdown(
+  row: MonsterKillRow,
+  monsterNames: readonly string[],
+): string {
+  if (row.own || row.ext) {
+    const len = Math.max(row.own?.length ?? 0, row.ext?.length ?? 0);
+    const parts: string[] = [];
+    for (let i = 0; i < len; i++) {
+      const o = row.own?.[i] ?? 0;
+      const e = row.ext?.[i] ?? 0;
+      if (o > 0 || e > 0) {
+        const label = monsterNames[i] ?? (i === 32 ? "究想いのら" : `#${i}`);
+        parts.push(e > 0 ? `${label}:${o}(${e})` : `${label}:${o}`);
+      }
+    }
+    if (parts.length > 0) return parts.join(", ");
+  }
+  return formatBreakdown(row.breakdown);
+}
+
+export function formatShipSinkBreakdown(
+  row: ShipSinkDetail,
+  isJa: boolean,
+): string {
+  const names = isJa ? SHIP_NAMES_JA : SHIP_NAMES_EN;
+  if (row.byShip || row.byMissile) {
+    const len = Math.max(row.byShip?.length ?? 0, row.byMissile?.length ?? 0);
+    const parts: string[] = [];
+    for (let i = 0; i < len; i++) {
+      const sv = row.byShip?.[i] ?? 0;
+      const mv = row.byMissile?.[i] ?? 0;
+      if (sv > 0 || mv > 0) {
+        const label = names[i] ?? `#${i}`;
+        parts.push(mv > 0 ? `${label}:${sv}(${mv})` : `${label}:${sv}`);
+      }
+    }
+    if (parts.length > 0) return parts.join(", ");
+  }
+  return formatBreakdown(row.breakdown);
+}
+
+export function normalizePrizeMoneyRows(data: RankingData): PrizeMoneyDetail[] {
+  const list = data.prizeMoneyRanking ?? data.prizeMoneyDetails;
+  if (list) {
+    return [...list]
+      .filter((r) => r.total > 0)
+      .sort((a, b) => b.total - a.total);
+  }
+  return Object.entries(data.prizeMoney ?? {})
+    .map(([id, amount]) => ({ id: Number(id), total: amount }))
+    .filter((r) => r.total > 0)
+    .sort((a, b) => b.total - a.total);
+}
+
+export function normalizeShipSinkRows(
+  data: RankingData,
+): Array<ShipSinkDetail & { resolvedCount: number | null }> {
+  const list = data.shipSinkRanking ?? data.shipSinkDetails;
+  if (list) {
+    return list
+      .map((r) => {
+        const shipSum = (r.byShip ?? []).reduce((a, b) => a + b, 0);
+        const missileSum = (r.byMissile ?? []).reduce((a, b) => a + b, 0);
+        const hasArrays = r.byShip !== undefined || r.byMissile !== undefined;
+        const resolvedCount =
+          r.count !== undefined
+            ? r.count
+            : hasArrays
+              ? shipSum + missileSum
+              : null;
+        return { ...r, resolvedCount };
+      })
+      .filter((r) => (r.points ?? 0) > 0 || (r.resolvedCount ?? 0) > 0)
+      .sort(
+        (a, b) =>
+          (b.points ?? 0) - (a.points ?? 0) ||
+          (b.resolvedCount ?? 0) - (a.resolvedCount ?? 0),
+      );
+  }
+  // Fallback: data.shipSinks stores points (not count), so never misdisplay points as sunk count
+  return Object.entries(data.shipSinks ?? {})
+    .map(([id, points]) => ({
+      id: Number(id),
+      points,
+      resolvedCount: null as number | null,
+    }))
+    .filter((r) => (r.points ?? 0) > 0)
+    .sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+}
+
+export function classifyFightLog(log: string): {
+  tag: "qualifying_out" | "bye" | "consolation" | "sink" | "match";
+  badgeJa: string;
+  badgeEn: string;
+  colorClass: string;
+} {
+  if (log.includes("予選落ち")) {
+    return {
+      tag: "qualifying_out",
+      badgeJa: "予選落ち",
+      badgeEn: "Qualifying Out",
+      colorClass: "bg-[#fee2e2] text-[#991b1b]",
+    };
+  }
+  if (log.includes("不戦勝")) {
+    return {
+      tag: "bye",
+      badgeJa: "不戦勝",
+      badgeEn: "Bye",
+      colorClass: "bg-[#dbeafe] text-[#1e40af]",
+    };
+  }
+  if (log.includes("敗者復活")) {
+    return {
+      tag: "consolation",
+      badgeJa: "敗者復活",
+      badgeEn: "Consolation",
+      colorClass: "bg-[#fef3c7] text-[#92400e]",
+    };
+  }
+  if (log.includes("相手沈没")) {
+    return {
+      tag: "sink",
+      badgeJa: "相手沈没",
+      badgeEn: "Opponent Sunk",
+      colorClass: "bg-[#ede9fe] text-[#5b21b6]",
+    };
+  }
+  return {
+    tag: "match",
+    badgeJa: "対戦",
+    badgeEn: "Match",
+    colorClass: "bg-[#dcfce7] text-[#166534]",
+  };
 }
 
 export function RankingPage() {
@@ -155,11 +358,16 @@ export function RankingPage() {
     return found ? locale.format.islandName(found.name) : `#${id}`;
   };
 
+  const monsterNames = mapSettings?.monsterName ?? [];
+
   const hasMonsterPoints = data.monsterKills.some(
     (r) => r.points !== undefined,
   );
   const hasMonsterBreakdown = data.monsterKills.some(
-    (r) => r.breakdown && Object.keys(r.breakdown).length > 0,
+    (r) =>
+      r.own?.some((v) => v > 0) ||
+      r.ext?.some((v) => v > 0) ||
+      (r.breakdown && Object.keys(r.breakdown).length > 0),
   );
   const monsterKillsSorted = [...data.monsterKills].sort(
     (a, b) => (b.points ?? 0) - (a.points ?? 0) || b.count - a.count,
@@ -171,28 +379,28 @@ export function RankingPage() {
 
   const maxPopSorted = [...data.maxPop].sort((a, b) => b.pop - a.pop);
 
-  const prizeMoneyRows: PrizeMoneyDetail[] = data.prizeMoneyDetails
-    ? [...data.prizeMoneyDetails].sort((a, b) => b.total - a.total)
-    : Object.entries(data.prizeMoney ?? {})
-        .map(([id, amount]) => ({ id: Number(id), total: amount }))
-        .sort((a, b) => b.total - a.total);
+  const prizeMoneyRows = normalizePrizeMoneyRows(data);
   const hasPrizeBreakdown = prizeMoneyRows.some(
-    (r) => r.breakdown && Object.keys(r.breakdown).length > 0,
+    (r) => r.breakdown && Object.values(r.breakdown).some((v) => v > 0),
   );
+  const prizeCatLabels = isJa
+    ? PRIZE_CATEGORY_LABELS_JA
+    : PRIZE_CATEGORY_LABELS_EN;
 
-  const shipSinkRows: ShipSinkDetail[] = data.shipSinkDetails
-    ? [...data.shipSinkDetails].sort(
-        (a, b) => (b.points ?? 0) - (a.points ?? 0) || b.count - a.count,
-      )
-    : Object.entries(data.shipSinks ?? {})
-        .map(([id, count]) => ({ id: Number(id), count }))
-        .sort((a, b) => b.count - a.count);
+  const shipSinkRows = normalizeShipSinkRows(data);
   const hasShipPoints = shipSinkRows.some((r) => r.points !== undefined);
+  const hasShipCount = shipSinkRows.some((r) => r.resolvedCount !== null);
   const hasShipBreakdown = shipSinkRows.some(
-    (r) => r.breakdown && Object.keys(r.breakdown).length > 0,
+    (r) =>
+      r.byShip?.some((v) => v > 0) ||
+      r.byMissile?.some((v) => v > 0) ||
+      (r.breakdown && Object.keys(r.breakdown).length > 0),
   );
 
   const vprizeLabels = isJa ? VPRIZE_NAMES_JA : VPRIZE_NAMES_EN;
+  const hasFightContent =
+    Boolean(fights) &&
+    ((fights?.matchRecords.length ?? 0) > 0 || (fights?.logs.length ?? 0) > 0);
 
   return (
     <div className="p-2 space-y-4">
@@ -206,7 +414,7 @@ export function RankingPage() {
               <th>#</th>
               <th>{locale.ui.home.colIsland}</th>
               {hasMonsterPoints && <th>{isJa ? "ポイント" : "Points"}</th>}
-              <th>{isJa ? "撃退種数" : "Species Defeated"}</th>
+              <th>{isJa ? "撃退数" : "Kills"}</th>
               {hasMonsterBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
             </tr>
           </thead>
@@ -224,12 +432,19 @@ export function RankingPage() {
                 )}
                 <td>{r.count}</td>
                 {hasMonsterBreakdown && (
-                  <td className="text-xs">{formatBreakdown(r.breakdown)}</td>
+                  <td className="text-xs">
+                    {formatMonsterKillBreakdown(r, monsterNames)}
+                  </td>
                 )}
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="text-xs text-[#666666] mt-1">
+          {isJa
+            ? "※ ( )内は他の島の怪獣を倒した数を表しています。ポイントは自分の島の怪獣を倒したものの半分が加算されます。STミサイルで倒した怪獣は加算されません。"
+            : "Note: Numbers in parentheses indicate monsters defeated on other islands (half points). Stealth missile kills are excluded."}
+        </p>
       </section>
 
       <section>
@@ -244,7 +459,7 @@ export function RankingPage() {
               <tr>
                 <th>#</th>
                 <th>{locale.ui.home.colIsland}</th>
-                <th>{isJa ? "部門賞計" : "Total"}</th>
+                <th>{isJa ? "総部門賞数" : "Total Prizes"}</th>
                 <th>{locale.ui.header.rankPoint}</th>
                 {vprizeLabels.map((label, idx) => (
                   <th key={`vph-${idx}`} className="whitespace-nowrap">
@@ -273,8 +488,12 @@ export function RankingPage() {
                       {locale.format.islandName(r.name)}
                     </Link>
                   </td>
-                  <td className="font-bold">{r.total}</td>
-                  <td>{r.rankPoint}</td>
+                  <td className={r.total > 0 ? "font-bold" : "text-[#999999]"}>
+                    {r.total}
+                  </td>
+                  <td className={r.rankPoint === 0 ? "text-[#999999]" : ""}>
+                    {r.rankPoint}
+                  </td>
                   {vprizeLabels.map((_, pIdx) => {
                     const cnt = r.vprizes?.[pIdx] ?? 0;
                     return (
@@ -300,32 +519,41 @@ export function RankingPage() {
         {prizeMoneyRows.length === 0 ? (
           <p>{locale.ui.noRecords}</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>{locale.ui.home.colIsland}</th>
-                <th>{isJa ? "累計賞金" : "Total Prize Money"}</th>
-                {hasPrizeBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {prizeMoneyRows.map((r, idx) => (
-                <tr key={`pm-${r.id}`}>
-                  <td>{idx + 1}</td>
-                  <td>
-                    <Link to={`/island/${r.id}`}>
-                      {islandNameOf(r.id, r.name)}
-                    </Link>
-                  </td>
-                  <td>{locale.format.money(r.total)}</td>
-                  {hasPrizeBreakdown && (
-                    <td className="text-xs">{formatBreakdown(r.breakdown)}</td>
-                  )}
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{locale.ui.home.colIsland}</th>
+                  <th>{isJa ? "総獲得賞金額" : "Total Prize Money"}</th>
+                  {hasPrizeBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {prizeMoneyRows.map((r, idx) => (
+                  <tr key={`pm-${r.id}`}>
+                    <td>{idx + 1}</td>
+                    <td>
+                      <Link to={`/island/${r.id}`}>
+                        {islandNameOf(r.id, r.name)}
+                      </Link>
+                    </td>
+                    <td>{locale.format.money(r.total)}</td>
+                    {hasPrizeBreakdown && (
+                      <td className="text-xs">
+                        {formatBreakdown(r.breakdown, prizeCatLabels)}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-xs text-[#666666] mt-1">
+              {isJa
+                ? "※ 埋蔵金等には金鉱脈の収入も含まれます。温泉等には、油田(資金生産時のみ)、精製場の収入も含まれます。"
+                : "Note: Treasure includes gold veins; Onsen includes oil fields (money mode) and refineries."}
+            </p>
+          </>
         )}
       </section>
 
@@ -334,36 +562,49 @@ export function RankingPage() {
         {shipSinkRows.length === 0 ? (
           <p>{locale.ui.noRecords}</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>{locale.ui.home.colIsland}</th>
-                {hasShipPoints && <th>{isJa ? "ポイント" : "Points"}</th>}
-                <th>{isJa ? "撃沈数" : "Sunk"}</th>
-                {hasShipBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {shipSinkRows.map((r, idx) => (
-                <tr key={`ss-${r.id}`}>
-                  <td>{idx + 1}</td>
-                  <td>
-                    <Link to={`/island/${r.id}`}>
-                      {islandNameOf(r.id, r.name)}
-                    </Link>
-                  </td>
-                  {hasShipPoints && (
-                    <td className="font-mono">{r.points ?? 0}</td>
-                  )}
-                  <td>{r.count}</td>
-                  {hasShipBreakdown && (
-                    <td className="text-xs">{formatBreakdown(r.breakdown)}</td>
-                  )}
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{locale.ui.home.colIsland}</th>
+                  {hasShipPoints && <th>{isJa ? "ポイント" : "Points"}</th>}
+                  {hasShipCount && <th>{isJa ? "撃沈数" : "Sunk"}</th>}
+                  {hasShipBreakdown && <th>{isJa ? "内訳" : "Breakdown"}</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {shipSinkRows.map((r, idx) => (
+                  <tr key={`ss-${r.id}`}>
+                    <td>{idx + 1}</td>
+                    <td>
+                      <Link to={`/island/${r.id}`}>
+                        {islandNameOf(r.id, r.name)}
+                      </Link>
+                    </td>
+                    {hasShipPoints && (
+                      <td className="font-mono">{r.points ?? 0}</td>
+                    )}
+                    {hasShipCount && (
+                      <td className="font-mono">
+                        {r.resolvedCount !== null ? r.resolvedCount : "-"}
+                      </td>
+                    )}
+                    {hasShipBreakdown && (
+                      <td className="text-xs">
+                        {formatShipSinkBreakdown(r, isJa)}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-xs text-[#666666] mt-1">
+              {isJa
+                ? "※ ( )内はミサイルで撃沈させた数を表しています。ポイントは船系で船系を撃沈させたものの半分が加算されます。STミサイルで撃沈させた船系は加算されません。"
+                : "Note: Numbers in parentheses indicate ships sunk by missiles (half points). Stealth missile kills are excluded."}
+            </p>
+          </>
         )}
       </section>
 
@@ -401,48 +642,111 @@ export function RankingPage() {
             ? "6. トーナメント対戦記録（FightView）"
             : "6. Tournament Fight Log"}
         </h2>
-        {!fights || fights.matchRecords.length === 0 ? (
+        {!hasFightContent || !fights ? (
           <p>{locale.ui.noRecords}</p>
         ) : (
-          <>
-            <table>
-              <thead>
-                <tr>
-                  <th>Turn</th>
-                  <th>{isJa ? "フェーズ" : "Phase"}</th>
-                  <th>{isJa ? "勝者" : "Winner"}</th>
-                  <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fights.matchRecords.map((m, idx) => (
-                  <tr key={`tf-${m.turn}-${m.loserId}-${idx}`}>
-                    <td>T{m.turn}</td>
-                    <td>{m.phase}</td>
-                    <td>{locale.format.islandName(m.winnerName)}</td>
-                    <td>
-                      {fights.loserMapIds.includes(m.loserId) ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            fetch(`/api/tournament/fight-map/${m.loserId}`)
-                              .then((r) => (r.ok ? r.json() : null))
-                              .then((snap) => {
-                                if (snap) setSelectedMap(snap as FightMapSnap);
-                              })
-                              .catch(() => {});
-                          }}
-                        >
-                          {locale.format.islandName(m.loserName)}
-                        </button>
-                      ) : (
-                        locale.format.islandName(m.loserName)
-                      )}
-                    </td>
+          <div className="space-y-3">
+            {fights.matchRecords.length > 0 && (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Turn</th>
+                    <th>{isJa ? "フェーズ" : "Phase"}</th>
+                    <th>{isJa ? "種別" : "Type"}</th>
+                    <th>{isJa ? "勝者 / 対象" : "Winner / Island"}</th>
+                    <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {fights.matchRecords.map((m, idx) => {
+                    const kindLabel =
+                      m.kind === "bye"
+                        ? isJa
+                          ? "不戦勝"
+                          : "Bye"
+                        : m.kind === "qualifying_out"
+                          ? isJa
+                            ? "予選落ち"
+                            : "Qualifying Out"
+                          : m.kind === "consolation"
+                            ? isJa
+                              ? "敗者復活"
+                              : "Consolation"
+                            : m.kind === "sink"
+                              ? isJa
+                                ? "相手沈没"
+                                : "Opponent Sunk"
+                              : isJa
+                                ? "対戦"
+                                : "Match";
+                    return (
+                      <tr key={`tf-${m.turn}-${m.loserId}-${idx}`}>
+                        <td>T{m.turn}</td>
+                        <td>{m.phase}</td>
+                        <td className="text-xs">{kindLabel}</td>
+                        <td>
+                          {m.winnerName
+                            ? locale.format.islandName(m.winnerName)
+                            : "-"}
+                        </td>
+                        <td>
+                          {m.loserId > 0 &&
+                          fights.loserMapIds.includes(m.loserId) ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                fetch(`/api/tournament/fight-map/${m.loserId}`)
+                                  .then((r) => (r.ok ? r.json() : null))
+                                  .then((snap) => {
+                                    if (snap)
+                                      setSelectedMap(snap as FightMapSnap);
+                                  })
+                                  .catch(() => {});
+                              }}
+                            >
+                              {locale.format.islandName(m.loserName)}
+                            </button>
+                          ) : m.loserName ? (
+                            locale.format.islandName(m.loserName)
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+
+            {fights.logs.length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold mb-1">
+                  {isJa
+                    ? "進行ログ（予選落ち・不戦勝・敗者復活含む）"
+                    : "Tournament Progression Log (Qualifying / Bye / Consolation)"}
+                </h3>
+                <ul className="space-y-1 text-xs">
+                  {fights.logs.map((log, idx) => {
+                    const cls = classifyFightLog(log);
+                    return (
+                      <li
+                        key={`tlog-${idx}`}
+                        className="flex items-center gap-2"
+                      >
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded font-semibold ${cls.colorClass}`}
+                        >
+                          {isJa ? cls.badgeJa : cls.badgeEn}
+                        </span>
+                        <span>{log}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
             {selectedMap && mapSettings && (
               <div style={{ marginTop: "1rem" }}>
                 <h3>
@@ -453,7 +757,7 @@ export function RankingPage() {
                 <IslandMap lands={selectedMap.lands} settings={mapSettings} />
               </div>
             )}
-          </>
+          </div>
         )}
       </section>
     </div>

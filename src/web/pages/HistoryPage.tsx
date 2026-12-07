@@ -2,14 +2,21 @@ import { type FormEvent, useEffect, useState } from "react";
 import { parseWeather } from "../../core/weather";
 import { LogList } from "../components/LogList";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type LogEntryDto } from "../lib/api";
+import {
+  apiClient,
+  ensureSettings,
+  type LogEntryDto,
+  type SummarySettings,
+} from "../lib/api";
 
 interface DelayedCommandDto {
   executeTurn: number;
   registeredTurn?: number;
   islandId: number;
+  islandName?: string;
   kind: number;
   target: number;
+  targetName?: string;
   x: number;
   y: number;
   arg?: number;
@@ -22,10 +29,21 @@ interface CampShareEntry {
   shares: Record<string, number>;
 }
 
-interface WorldStatRecord {
+export interface WorldStatRecord {
   turn: number;
   islandCount?: number;
-  pop: number;
+  totalPop?: number;
+  totalMoney?: number;
+  totalArea?: number;
+  totalBank?: number;
+  totalMissileA?: number;
+  totalFarm?: number;
+  totalTower?: number;
+  totalIndustry?: number;
+  totalYousyoku?: number;
+  totalForest?: number;
+  // Legacy fallback fields
+  pop?: number;
   area?: number;
   money?: number;
   food?: number;
@@ -38,7 +56,22 @@ interface WorldStatRecord {
   tower?: number;
 }
 
-interface StatsResponse {
+export interface NormalizedWorldStatRecord {
+  turn: number;
+  islandCount: number;
+  totalPop: number;
+  totalMoney: number;
+  totalArea: number;
+  totalBank: number;
+  totalMissileA: number;
+  totalFarm: number;
+  totalTower: number;
+  totalIndustry: number;
+  totalYousyoku: number;
+  totalForest: number;
+}
+
+export interface StatsResponse {
   turn: number;
   islands: Array<{
     id: number;
@@ -58,11 +91,83 @@ interface StatsResponse {
     tower?: number;
   }>;
   delayedCommands?: DelayedCommandDto[];
+  worldStatsHistory?: WorldStatRecord[];
   worldHistory?: WorldStatRecord[];
   statHistory?: WorldStatRecord[];
 }
 
-type StatMetric = "pop" | "money" | "food" | "ore" | "oil" | "weapon" | "area";
+export type WorldChartMetric =
+  | "totalPop"
+  | "totalMoney"
+  | "totalArea"
+  | "totalBank"
+  | "totalMissileA"
+  | "totalFarm"
+  | "totalTower"
+  | "totalIndustry"
+  | "totalYousyoku"
+  | "totalForest";
+
+export function normalizeWorldStatsHistory(
+  stats: StatsResponse | null,
+): NormalizedWorldStatRecord[] {
+  if (!stats) return [];
+  const raw =
+    stats.worldStatsHistory ?? stats.worldHistory ?? stats.statHistory;
+  if (raw && raw.length > 0) {
+    return raw.map((rec) => ({
+      turn: rec.turn,
+      islandCount: rec.islandCount ?? stats.islands.length,
+      totalPop: rec.totalPop ?? rec.pop ?? 0,
+      totalMoney: rec.totalMoney ?? rec.money ?? 0,
+      totalArea: rec.totalArea ?? rec.area ?? 0,
+      totalBank: rec.totalBank ?? 0,
+      totalMissileA: rec.totalMissileA ?? 0,
+      totalFarm: rec.totalFarm ?? rec.farm ?? 0,
+      totalTower: rec.totalTower ?? rec.tower ?? 0,
+      totalIndustry: rec.totalIndustry ?? rec.factory ?? 0,
+      totalYousyoku: rec.totalYousyoku ?? 0,
+      totalForest: rec.totalForest ?? 0,
+    }));
+  }
+  if (stats.islands.length === 0) return [];
+  const sum = (fn: (i: StatsResponse["islands"][number]) => number) =>
+    stats.islands.reduce((acc, i) => acc + fn(i), 0);
+  return [
+    {
+      turn: stats.turn,
+      islandCount: stats.islands.length,
+      totalPop: sum((i) => i.pop),
+      totalMoney: sum((i) => i.money),
+      totalArea: sum((i) => i.area),
+      totalBank: 0,
+      totalMissileA: 0,
+      totalFarm: sum((i) => i.farm ?? 0),
+      totalTower: sum((i) => i.tower ?? 0),
+      totalIndustry: sum((i) => i.factory ?? 0),
+      totalYousyoku: 0,
+      totalForest: 0,
+    },
+  ];
+}
+
+/**
+ * Perl history.cgi:344-354: weatherHistory stores up to 10 entries ending at currentTurn.
+ * Header columns run from currentTurn down to max(1, currentTurn - len + 1).
+ */
+export function buildWeatherHistoryTurns(
+  currentTurn: number,
+  maxLen: number,
+): number[] {
+  const count = Math.min(10, Math.max(0, maxLen));
+  const turns: number[] = [];
+  for (let idx = 0; idx < count; idx++) {
+    const t = currentTurn - idx;
+    if (t < 1) break;
+    turns.push(t);
+  }
+  return turns;
+}
 
 const WEATHER_BADGE_COLORS = [
   "bg-[#ffd966] text-[#332200]", // 0: 快晴
@@ -89,6 +194,74 @@ const CAMP_BAR_COLORS = [
 const DEFAULT_CAMP_NAMES_JA = ["無所属", "同盟軍", "連合軍", "帝国軍"];
 const DEFAULT_CAMP_NAMES_EN = ["Unaligned", "Alliance", "Coalition", "Empire"];
 
+export const WORLD_CHART_METRICS: ReadonlyArray<{
+  key: WorldChartMetric;
+  labelJa: string;
+  labelEn: string;
+  color: string;
+}> = [
+  {
+    key: "totalPop",
+    labelJa: "総人口",
+    labelEn: "Total Pop",
+    color: "#3388cc",
+  },
+  {
+    key: "totalMoney",
+    labelJa: "総資金",
+    labelEn: "Total Money",
+    color: "#eab308",
+  },
+  {
+    key: "totalArea",
+    labelJa: "総面積",
+    labelEn: "Total Area",
+    color: "#14b8a6",
+  },
+  {
+    key: "totalBank",
+    labelJa: "総預金",
+    labelEn: "Total Bank",
+    color: "#f59e0b",
+  },
+  {
+    key: "totalMissileA",
+    labelJa: "総ミサイル発射数",
+    labelEn: "Total Missiles",
+    color: "#dc2626",
+  },
+  {
+    key: "totalFarm",
+    labelJa: "総農場",
+    labelEn: "Total Farm",
+    color: "#22c55e",
+  },
+  {
+    key: "totalTower",
+    labelJa: "総商業",
+    labelEn: "Total Commerce",
+    color: "#8b5cf6",
+  },
+  {
+    key: "totalIndustry",
+    labelJa: "総工業",
+    labelEn: "Total Industry",
+    color: "#64748b",
+  },
+  {
+    key: "totalYousyoku",
+    labelJa: "総養殖",
+    labelEn: "Total Fishery",
+    color: "#0ea5e9",
+  },
+  {
+    key: "totalForest",
+    labelJa: "総森林",
+    labelEn: "Total Forest",
+    color: "#15803d",
+  },
+];
+
 export function HistoryPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
@@ -96,18 +269,21 @@ export function HistoryPage() {
   const [turnFilter, setTurnFilter] = useState("");
   const [islandFilter, setIslandFilter] = useState("");
   const [secretPassword, setSecretPassword] = useState("");
-  const [metric, setMetric] = useState<StatMetric>("pop");
+  const [chartMetric, setChartMetric] = useState<WorldChartMetric>("totalPop");
   const [perIslandAvg, setPerIslandAvg] = useState(false);
   const [campShares, setCampShares] = useState<CampShareEntry[]>([]);
   const [stats, setStats] = useState<StatsResponse | null>(null);
+  const [settings, setSettings] = useState<SummarySettings | null>(null);
 
   useEffect(() => {
     async function load() {
-      const [statsRes, logsRes, campRes] = await Promise.all([
+      const [statsRes, logsRes, campRes, loadedSettings] = await Promise.all([
         apiClient.api.stats.$get(),
         apiClient.api.history.logs.$post({ json: {} }),
         apiClient.api.camp.$get(),
+        ensureSettings(),
       ]);
+      setSettings(loadedSettings);
       if (statsRes.ok) {
         setStats((await statsRes.json()) as StatsResponse);
       }
@@ -155,58 +331,27 @@ export function HistoryPage() {
   const islandNameMap = new Map(
     (stats?.islands ?? []).map((i) => [i.id, i.name]),
   );
-  const resolveIslandName = (id: number): string => {
-    if (!id) return "-";
-    const name = islandNameMap.get(id);
-    return name ? locale.format.islandName(name) : `#${id}`;
+  const resolveIslandName = (id: number, fallback?: string): string => {
+    if (!id) return "";
+    const name = fallback || islandNameMap.get(id);
+    return name ? locale.format.islandName(name) : "";
   };
 
   const maxPop = Math.max(1, ...(stats?.islands.map((i) => i.pop) ?? [1]));
-  const maxMetric = Math.max(
-    1,
-    ...(stats?.islands.map((i) => i[metric]) ?? [1]),
-  );
   const wNames = locale.ui.header.weatherNames;
-  const metricOptions: Array<{
-    key: StatMetric;
-    label: string;
-    color: string;
-  }> = [
-    { key: "pop", label: locale.ui.home.colPop, color: "#3388cc" },
-    { key: "money", label: locale.ui.header.money, color: "#eab308" },
-    { key: "food", label: locale.ui.header.food, color: "#22c55e" },
-    { key: "ore", label: locale.ui.header.ore, color: "#64748b" },
-    { key: "oil", label: locale.ui.header.oil, color: "#334155" },
-    { key: "weapon", label: locale.ui.header.weapon, color: "#dc2626" },
-    { key: "area", label: locale.ui.home.colArea, color: "#14b8a6" },
-  ];
-  const activeMetric =
-    metricOptions.find((m) => m.key === metric) ?? metricOptions[0];
 
-  const worldHistory: WorldStatRecord[] = (() => {
-    const raw = stats?.worldHistory ?? stats?.statHistory;
-    if (raw && raw.length > 0) return raw;
-    if (!stats || stats.islands.length === 0) return [];
-    const sum = (fn: (i: StatsResponse["islands"][number]) => number) =>
-      stats.islands.reduce((acc, i) => acc + fn(i), 0);
-    return [
-      {
-        turn: stats.turn,
-        islandCount: stats.islands.length,
-        pop: sum((i) => i.pop),
-        area: sum((i) => i.area),
-        money: sum((i) => i.money),
-        food: sum((i) => i.food),
-        ore: sum((i) => i.ore),
-        oil: sum((i) => i.oil),
-        weapon: sum((i) => i.weapon),
-        farm: sum((i) => i.farm ?? 0),
-        factory: sum((i) => i.factory ?? 0),
-        mountain: sum((i) => i.mountain ?? 0),
-        tower: sum((i) => i.tower ?? 0),
-      },
-    ];
-  })();
+  const worldHistory = normalizeWorldStatsHistory(stats);
+  const activeChartMetric =
+    WORLD_CHART_METRICS.find((m) => m.key === chartMetric) ??
+    WORLD_CHART_METRICS[0];
+  const chartSeries = worldHistory.slice(-30).map((rec) => {
+    const div = perIslandAvg && rec.islandCount > 0 ? rec.islandCount : 1;
+    return {
+      turn: rec.turn,
+      value: Math.round(rec[chartMetric] / div),
+    };
+  });
+  const maxChartVal = Math.max(1, ...chartSeries.map((pt) => pt.value));
 
   const maxWeatherHistoryLen = Math.min(
     10,
@@ -215,10 +360,23 @@ export function HistoryPage() {
       ...(stats?.islands.map((i) => (i.weatherHistory ?? []).length) ?? [0]),
     ),
   );
+  const weatherHistoryTurns = stats
+    ? buildWeatherHistoryTurns(stats.turn, maxWeatherHistoryLen)
+    : [];
+
+  const sortedDelayedCommands = [...(stats?.delayedCommands ?? [])].sort(
+    (a, b) =>
+      a.executeTurn - b.executeTurn ||
+      (a.registeredTurn ?? 0) - (b.registeredTurn ?? 0),
+  );
 
   const recentLogTurns = stats
     ? Array.from({ length: Math.min(10, stats.turn) }, (_, i) => stats.turn - i)
     : [];
+
+  const showCampSection =
+    ((settings as (SummarySettings & { allyFlg?: number }) | null)?.allyFlg ??
+      1) > 0 && campShares.length > 0;
 
   return (
     <div className="p-2 space-y-4">
@@ -277,7 +435,9 @@ export function HistoryPage() {
             <section>
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <h2 className="m-0">
-                  {isJa ? "ワールド統計時系列" : "World Statistics Time Series"}
+                  {isJa
+                    ? `ワールド統計時系列${perIslandAvg ? " (1島あたり)" : ""}`
+                    : `World Statistics Time Series${perIslandAvg ? " (Per Island)" : ""}`}
                 </h2>
                 <label className="text-xs inline-flex items-center gap-1">
                   <input
@@ -290,112 +450,130 @@ export function HistoryPage() {
                   </span>
                 </label>
               </div>
-              <table className="text-xs">
-                <thead>
-                  <tr>
-                    <th>Turn</th>
-                    <th>{isJa ? "島数" : "Islands"}</th>
-                    <th>{locale.ui.home.colPop}</th>
-                    <th>{locale.ui.home.colArea}</th>
-                    <th>{locale.ui.header.money}</th>
-                    <th>{locale.ui.header.food}</th>
-                    <th>{locale.ui.header.ore}</th>
-                    <th>{locale.ui.header.oil}</th>
-                    <th>{locale.ui.header.weapon}</th>
-                    <th>{isJa ? "農場" : "Farm"}</th>
-                    <th>{isJa ? "工場" : "Factory"}</th>
-                    <th>{isJa ? "採掘" : "Mine"}</th>
-                    <th>{isJa ? "商業" : "Comm"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {worldHistory.slice(-20).map((rec) => {
-                    const div =
-                      perIslandAvg &&
-                      (rec.islandCount ?? stats.islands.length) > 0
-                        ? (rec.islandCount ?? stats.islands.length)
-                        : 1;
-                    const fmt = (v?: number) =>
-                      v !== undefined ? Math.round(v / div) : "-";
-                    return (
-                      <tr key={`wh-stat-${rec.turn}`}>
-                        <td className="font-mono">T{rec.turn}</td>
-                        <td>{rec.islandCount ?? stats.islands.length}</td>
-                        <td>
-                          {locale.format.popWithUnit(Math.round(rec.pop / div))}
-                        </td>
-                        <td>
-                          {rec.area !== undefined
-                            ? locale.format.area(Math.round(rec.area / div))
-                            : "-"}
-                        </td>
-                        <td>{fmt(rec.money)}</td>
-                        <td>{fmt(rec.food)}</td>
-                        <td>{fmt(rec.ore)}</td>
-                        <td>{fmt(rec.oil)}</td>
-                        <td>{fmt(rec.weapon)}</td>
-                        <td>{fmt(rec.farm)}</td>
-                        <td>{fmt(rec.factory)}</td>
-                        <td>{fmt(rec.mountain)}</td>
-                        <td>{fmt(rec.tower)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="text-xs">
+                  <thead>
+                    <tr>
+                      <th>{isJa ? "ターン" : "Turn"}</th>
+                      <th>{isJa ? "総人口" : "Total Pop"}</th>
+                      <th>{isJa ? "総資金" : "Total Money"}</th>
+                      <th>{isJa ? "総面積" : "Total Area"}</th>
+                      <th>{isJa ? "総預金" : "Total Bank"}</th>
+                      <th>{isJa ? "総ミサイル発射数" : "Total Missiles"}</th>
+                      <th>{isJa ? "総農場" : "Total Farm"}</th>
+                      <th>{isJa ? "総商業" : "Total Comm"}</th>
+                      <th>{isJa ? "総工業" : "Total Ind"}</th>
+                      <th>{isJa ? "総養殖" : "Total Fish"}</th>
+                      <th>{isJa ? "総森林" : "Total Forest"}</th>
+                      <th>{isJa ? "島の数" : "Islands"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {worldHistory.slice(-20).map((rec) => {
+                      const div =
+                        perIslandAvg && rec.islandCount > 0
+                          ? rec.islandCount
+                          : 1;
+                      const val = (v: number) => Math.round(v / div);
+                      return (
+                        <tr key={`wh-stat-${rec.turn}`}>
+                          <td className="font-mono">T{rec.turn}</td>
+                          <td className="text-right">
+                            {locale.format.popWithUnit(val(rec.totalPop))}
+                          </td>
+                          <td className="text-right">
+                            {locale.format.money(val(rec.totalMoney))}
+                          </td>
+                          <td className="text-right">
+                            {locale.format.area(val(rec.totalArea))}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalBank)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalMissileA)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalFarm)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalTower)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalIndustry)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalYousyoku)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {val(rec.totalForest)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {rec.islandCount}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-3">
+                <h3 className="text-sm font-semibold mb-1">
+                  {isJa
+                    ? `${activeChartMetric.labelJa}の推移グラフ${perIslandAvg ? " (1島あたり)" : ""}`
+                    : `${activeChartMetric.labelEn} Time Series${perIslandAvg ? " (Per Island)" : ""}`}
+                </h3>
+                <div className="flex flex-wrap gap-1 mb-2">
+                  {WORLD_CHART_METRICS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className="classic-btn text-xs"
+                      style={
+                        chartMetric === opt.key
+                          ? { fontWeight: "bold", textDecoration: "underline" }
+                          : undefined
+                      }
+                      onClick={() => setChartMetric(opt.key)}
+                    >
+                      {isJa ? opt.labelJa : opt.labelEn}
+                    </button>
+                  ))}
+                </div>
+                <div className="overflow-x-auto border border-[var(--border-color)] bg-[#f8fbfb] p-2">
+                  <div className="flex items-end gap-1 h-40 min-w-fit">
+                    {chartSeries.map((pt) => {
+                      const heightPx = Math.max(
+                        2,
+                        Math.round((pt.value / maxChartVal) * 128),
+                      );
+                      return (
+                        <div
+                          key={`vbar-${pt.turn}`}
+                          className="flex flex-col items-center justify-end w-6"
+                          title={`T${pt.turn}: ${pt.value}`}
+                        >
+                          <div
+                            className="w-3.5 transition-all"
+                            style={{
+                              height: `${heightPx}px`,
+                              backgroundColor: activeChartMetric.color,
+                            }}
+                          />
+                          <span className="text-[10px] font-mono text-[#555555] mt-0.5">
+                            {pt.turn}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
             </section>
           )}
 
-          <section>
-            <h2>{isJa ? "指標別比較グラフ" : "Metric Comparison Graph"}</h2>
-            <div className="flex flex-wrap gap-1 mb-2">
-              {metricOptions.map((opt) => (
-                <button
-                  key={opt.key}
-                  type="button"
-                  className="classic-btn"
-                  style={
-                    metric === opt.key
-                      ? { fontWeight: "bold", textDecoration: "underline" }
-                      : undefined
-                  }
-                  onClick={() => setMetric(opt.key)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-1 max-w-2xl">
-              {[...stats.islands]
-                .sort((a, b) => b[metric] - a[metric])
-                .map((i) => {
-                  const val = i[metric];
-                  const pct = Math.round((val / maxMetric) * 100);
-                  return (
-                    <div
-                      key={`g-${i.id}`}
-                      className="flex items-center gap-2 text-xs"
-                    >
-                      <div className="w-28 truncate">
-                        {locale.format.islandName(i.name)}
-                      </div>
-                      <div className="flex-1 h-4 bg-[#eef6f6] border border-[var(--border-color)]">
-                        <div
-                          className="h-full"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: activeMetric.color,
-                          }}
-                        />
-                      </div>
-                      <div className="w-16 text-right font-mono">{val}</div>
-                    </div>
-                  );
-                })}
-            </div>
-          </section>
-
-          {campShares.length > 0 && (
+          {showCampSection && (
             <section>
               <h2>
                 {isJa
@@ -454,52 +632,63 @@ export function HistoryPage() {
                 ? "全島天気予報・過去履歴"
                 : "Weather Forecast & Past History"}
             </h2>
-            <table className="text-xs">
-              <thead>
-                <tr>
-                  <th>{locale.ui.home.colIsland}</th>
-                  <th>{isJa ? "本日(湿度)" : "Today (Hum)"}</th>
-                  <th>{locale.ui.header.forecast}</th>
-                  {maxWeatherHistoryLen > 0 ? (
-                    Array.from({ length: maxWeatherHistoryLen }, (_, idx) => {
-                      const histTurn = Math.max(1, stats.turn - 1 - idx);
-                      return <th key={`wh-th-${idx}`}>T{histTurn}</th>;
-                    })
-                  ) : (
-                    <th>{isJa ? "過去天気推移" : "Past Weather Trend"}</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {stats.islands.map((i) => {
-                  const w = parseWeather(i.weather);
-                  const recentHist = (i.weatherHistory ?? [])
-                    .slice(-maxWeatherHistoryLen)
-                    .reverse();
-                  return (
-                    <tr key={`w-${i.id}`}>
-                      <td>{locale.format.islandName(i.name)}</td>
-                      <td>
-                        <span
-                          className={`inline-block px-1 rounded ${WEATHER_BADGE_COLORS[w.today] ?? ""}`}
-                        >
-                          {WEATHER_SYMBOLS[w.today] ?? ""}{" "}
-                          {wNames[w.today] ?? "?"} ({w.whp})
-                        </span>
-                      </td>
-                      <td>
-                        {WEATHER_SYMBOLS[w.tomorrow] ?? ""}
-                        {wNames[w.tomorrow] ?? "?"} →{" "}
-                        {WEATHER_SYMBOLS[w.dayAfter] ?? ""}
-                        {wNames[w.dayAfter] ?? "?"}
-                      </td>
-                      {maxWeatherHistoryLen > 0 ? (
-                        Array.from(
-                          { length: maxWeatherHistoryLen },
-                          (_, idx) => {
+            <div className="overflow-x-auto">
+              <table className="text-xs">
+                <thead>
+                  <tr>
+                    <th>{locale.ui.home.colIsland}</th>
+                    <th>{isJa ? "本日(湿度)" : "Today (Hum)"}</th>
+                    <th>
+                      {isJa
+                        ? "予報 (明日→明後日)"
+                        : "Forecast (Tomorrow → Day After)"}
+                    </th>
+                    {weatherHistoryTurns.length > 0 ? (
+                      weatherHistoryTurns.map((histTurn, idx) => (
+                        <th key={`wh-th-${histTurn}`}>
+                          {idx === 0
+                            ? isJa
+                              ? `T${histTurn}(現在)`
+                              : `T${histTurn}(Now)`
+                            : `T${histTurn}`}
+                        </th>
+                      ))
+                    ) : (
+                      <th>{isJa ? "過去天気推移" : "Past Weather Trend"}</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {stats.islands.map((i) => {
+                    const w = parseWeather(i.weather);
+                    const recentHist = (i.weatherHistory ?? [])
+                      .slice(-10)
+                      .reverse();
+                    return (
+                      <tr key={`w-${i.id}`}>
+                        <td>{locale.format.islandName(i.name)}</td>
+                        <td>
+                          <span
+                            className={`inline-block px-1 rounded ${WEATHER_BADGE_COLORS[w.today] ?? ""}`}
+                          >
+                            {WEATHER_SYMBOLS[w.today] ?? ""}{" "}
+                            {wNames[w.today] ?? "?"} ({w.whp})
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {WEATHER_SYMBOLS[w.tomorrow] ?? ""}
+                          {wNames[w.tomorrow] ?? "?"} →{" "}
+                          {WEATHER_SYMBOLS[w.dayAfter] ?? ""}
+                          {wNames[w.dayAfter] ?? "?"}
+                        </td>
+                        {weatherHistoryTurns.length > 0 ? (
+                          weatherHistoryTurns.map((histTurn, idx) => {
                             const code = recentHist[idx];
                             return (
-                              <td key={`wh-${i.id}-${idx}`} className="center">
+                              <td
+                                key={`wh-${i.id}-${histTurn}`}
+                                className="center"
+                              >
                                 {code !== undefined ? (
                                   <span
                                     className={`inline-block px-1 rounded ${WEATHER_BADGE_COLORS[code] ?? ""}`}
@@ -513,21 +702,25 @@ export function HistoryPage() {
                                 )}
                               </td>
                             );
-                          },
-                        )
-                      ) : (
-                        <td>-</td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          })
+                        ) : (
+                          <td>-</td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
 
-          {stats.delayedCommands && stats.delayedCommands.length > 0 && (
+          {sortedDelayedCommands.length > 0 && (
             <section>
-              <h2>{isJa ? "発動待ち遅延命令" : "Pending Delayed Commands"}</h2>
+              <h2>
+                {isJa
+                  ? `ターン差命令一覧 (Turn ${stats.turn})`
+                  : `Pending Delayed Commands (Turn ${stats.turn})`}
+              </h2>
               <table className="text-xs">
                 <thead>
                   <tr>
@@ -541,17 +734,21 @@ export function HistoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {stats.delayedCommands.map((dc, idx) => (
-                    <tr key={`dc-${idx}`}>
+                  {sortedDelayedCommands.map((dc, idx) => (
+                    <tr key={`dc-${dc.executeTurn}-${dc.islandId}-${idx}`}>
                       <td className="font-mono">
                         T{dc.executeTurn}
                         {dc.registeredTurn !== undefined
                           ? ` (${isJa ? "登録" : "Reg"} T${dc.registeredTurn})`
                           : ""}
                       </td>
-                      <td>{resolveIslandName(dc.islandId)}</td>
+                      <td>
+                        {resolveIslandName(dc.islandId, dc.islandName) || "　"}
+                      </td>
                       <td>{locale.commands[dc.kind] ?? `#${dc.kind}`}</td>
-                      <td>{resolveIslandName(dc.target)}</td>
+                      <td>
+                        {resolveIslandName(dc.target, dc.targetName) || "　"}
+                      </td>
                       <td className="font-mono">
                         ({dc.x}, {dc.y})
                       </td>
@@ -567,6 +764,11 @@ export function HistoryPage() {
                   ))}
                 </tbody>
               </table>
+              <p className="text-xs text-[#666666] mt-1">
+                {isJa
+                  ? "※ 島名が表示されていない命令は、放棄等のために実行されません。"
+                  : "Note: Commands without an island name will not execute (e.g. abandoned island)."}
+              </p>
             </section>
           )}
         </>
