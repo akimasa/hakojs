@@ -45,6 +45,29 @@ export function syncOceanMap(hako: Hakojima): void {
       }
     }
   }
+
+  // 無人島(OceanIsland=71)が不足していれば固定配置パターンで補完
+  let uninhabitedCount = 0;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      if (ocean.grid[x][y].kind === Island.lands.OceanIsland) {
+        uninhabitedCount++;
+      }
+    }
+  }
+  const uninhabitedSpots: ReadonlyArray<[number, number]> = [
+    [size - 1, 0],
+    [0, size - 1],
+    [size - 1, size - 1],
+    [Math.floor(size / 2), 0],
+  ];
+  for (const [ux, uy] of uninhabitedSpots) {
+    if (uninhabitedCount >= 4) break;
+    if (ocean.grid[ux]?.[uy]?.kind === Island.lands.Sea) {
+      ocean.grid[ux][uy] = { kind: Island.lands.OceanIsland, value: 0 };
+      uninhabitedCount++;
+    }
+  }
 }
 
 export function executeOceanCommand(
@@ -134,6 +157,24 @@ export function processOceanTurn(
           const targetIsl = hako.islands.find((i) => i.id === dest.value);
           if (targetIsl) {
             targetIsl.money = Math.max(0, targetIsl.money - 100);
+            // 海域怪獣がプレイヤー島へ到達したら、シーいのら(9)またはシーゴースト(21)として上陸
+            const seaMonKind = random(2) === 0 ? 9 : 21;
+            const seaMonHp = Math.max(3, Math.min(12, cell.value));
+            let landed = false;
+            for (let lx = 0; lx < settings.islandSize && !landed; lx++) {
+              for (let ly = 0; ly < settings.islandSize && !landed; ly++) {
+                if (targetIsl.lands[lx][ly].kind === Island.lands.Sea) {
+                  targetIsl.lands[lx][ly] = {
+                    kind: Island.lands.Monster,
+                    value: encodeMonsterValue(seaMonKind, seaMonHp),
+                  };
+                  landed = true;
+                }
+              }
+            }
+            if (landed) {
+              ocean.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+            }
             ctx.logEvent(
               {
                 v: 1,
@@ -162,7 +203,7 @@ export function executeSpaceCommand(
 ): number | null {
   const Commands = coms.coms;
   const { kind, x, y, arg } = command;
-  if (kind < 120 || kind > 139) {
+  if ((kind < 120 || kind > 139) && kind !== Commands.spacePioneer.id) {
     return null;
   }
   const space = ctx.spaceMap;
@@ -206,9 +247,33 @@ export function executeSpaceCommand(
       value: 0,
       nation: island.id,
     };
+  } else if (kind === Commands.spacePioneer.id) {
+    // 宇宙入植 ($HcomSPioneer): 宇宙ユニットまたは空きマスへ宇宙都市を入植し不満度を軽減
+    const foodUse = Math.min(island.food, 200);
+    island.food = Math.max(0, island.food - foodUse);
+    space.grid[x][y] = {
+      kind: Island.lands.SpaceCity,
+      value: 30 + Math.floor(foodUse / 10),
+      value2: 0,
+      nation: island.id,
+    };
+    island.spaceDissatisfaction = Math.max(0, island.spaceDissatisfaction - 10);
   } else if (kind === Commands.spaceMissile.id) {
+    // 宇宙ミサイル: 周囲1hexの宇宙防衛施設で迎撃判定
+    let intercepted = false;
+    for (let d = 1; d < 7; d++) {
+      const pt = stepHex(x, y, d);
+      if (
+        inBounds(pt.sx, pt.sy) &&
+        space.grid[pt.sx][pt.sy].kind === Island.lands.SpaceDefence
+      ) {
+        intercepted = true;
+        break;
+      }
+    }
     const dest = space.grid[x][y];
     if (
+      !intercepted &&
       dest.kind !== Island.lands.Sea &&
       dest.kind !== Island.lands.SpaceEarth
     ) {
@@ -376,6 +441,22 @@ export function processSpaceTurn(
       if (cell.kind === Island.lands.SpaceCity) {
         owner.money = Math.min(settings.maxMoney, owner.money + 40);
         owner.spaceDissatisfaction++;
+        // セル単位の不満度 (value2) 蓄積と個別独立蜂起
+        cell.value2 = (cell.value2 ?? 0) + 1;
+        if (cell.value2 >= 30 && random(10) === 0) {
+          cell.nation = 0;
+          cell.value2 = 0;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.spaceEvent",
+              island: owner.name,
+              eventKey: "rebellion",
+              point: [x, y],
+            },
+            owner.id,
+          );
+        }
       } else if (cell.kind === Island.lands.SpaceFarm) {
         owner.food = Math.min(settings.maxFood, owner.food + 30);
       } else if (cell.kind === Island.lands.SpaceFactory) {
@@ -480,26 +561,62 @@ export function processSpaceTurn(
     }
   }
 
-  // 宇宙怪獣4種の地球特攻 / 太陽風 / 宇宙巨大隕石
-  if (random(1000) < 5 && hako.islands.length > 0) {
-    const targetIsl = hako.islands[random(hako.islands.length)];
-    const px = random(settings.islandSize);
-    const py = random(settings.islandSize);
-    if (targetIsl.lands[px]?.[py]?.kind === Island.lands.Town) {
-      targetIsl.lands[px][py] = {
+  // 宇宙怪獣4種の宇宙マップ上出現・地球(8,8)方向への移動・到達時の地球特攻
+  if (random(1000) < 12) {
+    const sx = random(size);
+    const sy = random(size);
+    if (space.grid[sx][sy].kind === Island.lands.Sea) {
+      space.grid[sx][sy] = {
         kind: Island.lands.Monster,
         value: encodeMonsterValue(32 + random(4), 10),
       };
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.spaceEvent",
-          island: targetIsl.name,
-          eventKey: "spaceMonsterAttack",
-          point: [px, py],
-        },
-        targetIsl.id,
-      );
+    }
+  }
+  const earthX = Math.floor(size / 2);
+  const earthY = Math.floor(size / 2);
+  const movedSpaceMons = new Set<string>();
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      if (movedSpaceMons.has(`${x},${y}`)) continue;
+      const cell = space.grid[x][y];
+      if (cell.kind !== Island.lands.Monster) continue;
+      const dx = Math.sign(earthX - x);
+      const dy = Math.sign(earthY - y);
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx === earthX && ny === earthY) {
+        // 地球到達 -> ランダムなプレイヤー島へ宇宙怪獣降下特攻
+        space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+        if (hako.islands.length > 0) {
+          const targetIsl = hako.islands[random(hako.islands.length)];
+          const px = random(settings.islandSize);
+          const py = random(settings.islandSize);
+          if (targetIsl.lands[px]?.[py]?.kind === Island.lands.Town) {
+            targetIsl.lands[px][py] = {
+              kind: Island.lands.Monster,
+              value: cell.value,
+            };
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.spaceEvent",
+                island: targetIsl.name,
+                eventKey: "spaceMonsterAttack",
+                point: [px, py],
+              },
+              targetIsl.id,
+            );
+          }
+        }
+      } else if (
+        inBounds(nx, ny) &&
+        space.grid[nx][ny].kind !== Island.lands.SpaceEarth &&
+        space.grid[nx][ny].kind !== Island.lands.Monster
+      ) {
+        space.grid[nx][ny] = cell;
+        space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+        movedSpaceMons.add(`${nx},${ny}`);
+      }
     }
   }
 }

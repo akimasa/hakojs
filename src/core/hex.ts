@@ -410,6 +410,23 @@ export function estimateIsland(island: Island.Island): void {
       }
     }
   }
+  // qhako: 地下施設（地下都市・地下農場・地下工場）を島集計へ合算
+  if (qhakoMode && island.underground.length > 0) {
+    for (const slot of island.underground) {
+      for (const row of slot.grid) {
+        for (const ugCell of row) {
+          if (ugCell.kind === 4) {
+            pop += Math.min(100, ugCell.value); // 地下都市(最大1万)
+          } else if (ugCell.kind === 5) {
+            farm += 10; // 地下農場(1万固定)
+          } else if (ugCell.kind === 6) {
+            factory += 30; // 地下工場(3万固定)
+          }
+        }
+      }
+    }
+  }
+
   // 代入
   island.pop = pop;
   island.area = area;

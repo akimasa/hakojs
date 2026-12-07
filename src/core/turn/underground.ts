@@ -104,8 +104,10 @@ export function processUndergroundEconomy(
       for (let uy = 0; uy < UG_GRID_SIZE; uy++) {
         const cell = slot.grid[ux][uy];
         if (cell.kind === 4) {
-          // 地下都市
-          island.pop += cell.value;
+          // 地下都市（人口は estimateIsland 側で合算、最大100=1万人まで成長）
+          if (island.food >= 0 && cell.value < 100) {
+            cell.value = Math.min(100, cell.value + 5);
+          }
           island.money = Math.min(settings.maxMoney, island.money + 20);
         } else if (cell.kind === 5) {
           // 地下農場

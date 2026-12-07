@@ -567,6 +567,12 @@ const commandDefs = {
     id: 142,
     qhakoOnly: true,
   },
+  spacePioneer: {
+    name: "宇宙入植",
+    cost: 1000,
+    id: 143,
+    qhakoOnly: true,
+  },
   // 運営系
   donothing: {
     name: "資金繰り",

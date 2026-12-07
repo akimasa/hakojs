@@ -125,6 +125,7 @@ const commands: Record<number, string> = {
   140: "Ocean Missile",
   141: "Ocean PP Missile",
   142: "Ocean Stealth Missile",
+  143: "Space Pioneer",
   98: "Transfer Present",
   101: "Sell Ore",
   102: "Send Ore",

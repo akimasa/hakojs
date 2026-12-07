@@ -11,6 +11,7 @@ import {
 import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
+import { isWinterMonth } from "../weather";
 import type { TurnContext } from "./context";
 
 interface ShipMeta {
@@ -18,6 +19,9 @@ interface ShipMeta {
   hp: number;
   sellPrice: number;
   playerBuildable: boolean;
+  oreCost?: number;
+  oilCost?: number;
+  weaponCost?: number;
 }
 
 const SHIP_SPECS: readonly ShipMeta[] = [
@@ -44,12 +48,18 @@ const SHIP_SPECS: readonly ShipMeta[] = [
     hp: 5,
     sellPrice: 1200,
     playerBuildable: true,
+    oreCost: 20,
+    oilCost: 10,
+    weaponCost: 20,
   }, // 3
   {
     kind: Island.lands.AegisShip,
     hp: 5,
     sellPrice: 1500,
     playerBuildable: true,
+    oreCost: 20,
+    oilCost: 10,
+    weaponCost: 20,
   }, // 4
   {
     kind: Island.lands.ProbeShip,
@@ -125,6 +135,29 @@ export function executeShipCommand(
     const meta = rawMeta.playerBuildable
       ? rawMeta
       : BUILDABLE_SHIPS[arg % BUILDABLE_SHIPS.length];
+    // 軍艦系は鉱石・石油・兵器を消費（不足時は造船中止）
+    const needOre = meta.oreCost ?? 0;
+    const needOil = meta.oilCost ?? 0;
+    const needWeapon = meta.weaponCost ?? 0;
+    if (
+      island.ore < needOre ||
+      island.oil < needOil ||
+      island.weapon < needWeapon
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noMoney",
+          island: island.name,
+          comId: kind,
+        },
+        island.id,
+      );
+      return 0;
+    }
+    island.ore -= needOre;
+    island.oil -= needOil;
+    island.weapon -= needWeapon;
     island.lands[x][y] = {
       kind: meta.kind,
       value: encodeShipValue(1, meta.hp, island.id),
@@ -150,7 +183,49 @@ export function executeShipCommand(
     if (!isShipKind(cell.kind)) return 0;
     const spec = shipSpec(cell.value);
     if (spec.ownerId !== island.id) return 0;
-    cell.value = encodeShipValue(arg % 10, spec.hp, spec.ownerId);
+    const nextOrder = arg % 10;
+    // 指令7 + 他島指定: 他島の海マスへ艦船派遣
+    if (nextOrder === 7 && command.target > 0 && command.target !== island.id) {
+      const tIsland = ctx.getIsland(command.target);
+      if (tIsland) {
+        const size = settings.islandSize;
+        for (let tx = 0; tx < size; tx++) {
+          for (let ty = 0; ty < size; ty++) {
+            const dst = tIsland.lands[tx][ty];
+            if (
+              dst.kind === Island.lands.Sea ||
+              dst.kind === Island.lands.Oil
+            ) {
+              const shipKind = cell.kind;
+              tIsland.lands[tx][ty] = {
+                kind: shipKind,
+                value: encodeShipValue(1, spec.hp, spec.ownerId),
+                kind2: dst.kind,
+                value2: dst.value,
+              };
+              island.lands[x][y] = {
+                kind: cell.kind2 ?? Island.lands.Sea,
+                value: cell.value2 ?? 0,
+              };
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.shipEvent",
+                  island: island.name,
+                  eventKey: "dispatched",
+                  shipKind,
+                  point: [tx, ty],
+                },
+                island.id,
+                tIsland.id,
+              );
+              return 0;
+            }
+          }
+        }
+      }
+    }
+    cell.value = encodeShipValue(nextOrder, spec.hp, spec.ownerId);
     return 0;
   }
 
@@ -205,6 +280,58 @@ export function processQhakoShips(
   const lands = island.lands;
   const totalPoints = settings.islandSize * settings.islandSize;
   const moved = new Set<string>();
+
+  // 艦船自然出現 (Perl shipAppear 準拠: 海賊船・幽霊船・ウイングドラゴン・流氷・夫婦岩)
+  if (ctx.random(1000) < 12) {
+    const winter = isWinterMonth(ctx.turn);
+    const wildPool: readonly Island.lands[] = winter
+      ? [
+          Island.lands.Pirate,
+          Island.lands.GhostShip,
+          Island.lands.IceFloe,
+          Island.lands.IceFloe,
+          Island.lands.WingDragon,
+          Island.lands.CoupleRock,
+        ]
+      : [
+          Island.lands.Pirate,
+          Island.lands.GhostShip,
+          Island.lands.WingDragon,
+          Island.lands.CoupleRock,
+        ];
+    const spawnKind = wildPool[ctx.random(wildPool.length)];
+    const meta = getShipMeta(spawnKind);
+    for (let i = 0; i < totalPoints; i++) {
+      const sx = rpx[i];
+      const sy = rpy[i];
+      const c = lands[sx][sy];
+      if (c.kind === Island.lands.Sea && c.value === 0) {
+        lands[sx][sy] = {
+          kind: spawnKind,
+          value: encodeShipValue(
+            spawnKind === Island.lands.CoupleRock ? 0 : 1,
+            meta?.hp ?? 4,
+            0,
+          ),
+          kind2: c.kind,
+          value2: c.value,
+        };
+        moved.add(`${sx},${sy}`);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "appeared",
+            shipKind: spawnKind,
+            point: [sx, sy],
+          },
+          island.id,
+        );
+        break;
+      }
+    }
+  }
 
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
@@ -326,6 +453,37 @@ export function processQhakoShips(
         ) {
           lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
         }
+      }
+    }
+
+    // 他島滞在中の自島艦船の帰還 (指令 8 = 帰還 / Perl shipComeBack 準拠)
+    if (spec.order === 8 && spec.ownerId > 0 && spec.ownerId !== island.id) {
+      const homeIsland = ctx.getIsland(spec.ownerId);
+      if (homeIsland) {
+        const size = settings.islandSize;
+        let returned = false;
+        for (let hx = 0; hx < size && !returned; hx++) {
+          for (let hy = 0; hy < size && !returned; hy++) {
+            const dst = homeIsland.lands[hx][hy];
+            if (
+              dst.kind === Island.lands.Sea ||
+              dst.kind === Island.lands.Oil
+            ) {
+              homeIsland.lands[hx][hy] = {
+                kind: shipKind,
+                value: encodeShipValue(0, spec.hp, spec.ownerId),
+                kind2: dst.kind,
+                value2: dst.value,
+              };
+              lands[x][y] = {
+                kind: cell.kind2 ?? Island.lands.Sea,
+                value: cell.value2 ?? 0,
+              };
+              returned = true;
+            }
+          }
+        }
+        if (returned) continue;
       }
     }
 
