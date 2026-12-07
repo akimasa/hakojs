@@ -7,6 +7,7 @@ import {
   recordShipSink,
 } from "../core/community";
 import Hakojima from "../core/Hakojima";
+import { lands as LandKind } from "../core/Island";
 import { createBattleField, createNewIsland } from "../core/islandActions";
 import { getIsland } from "../core/queries";
 import settings, {
@@ -546,5 +547,452 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const reloaded = new Hakojima();
     repo.loadInto(reloaded);
     expect(reloaded.community.accessStats.total).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, rules, security checks)", () => {
+  const repos: GameRepository[] = [];
+
+  function setupServer() {
+    const repo = openNodeRepository(":memory:");
+    repos.push(repo);
+    const hako = new Hakojima();
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+    return { app, hako, repo };
+  }
+
+  beforeEach(() => {
+    applyRuleset("qhako");
+  });
+
+  afterEach(() => {
+    resetSettingsToDefaults();
+    while (repos.length > 0) {
+      repos.pop()?.close();
+    }
+  });
+
+  it("1. toOwnerIsland applies camouflageLands when localFog === 1 (fog monster)", async () => {
+    const { app, hako } = setupServer();
+    const id = await mustCreateIsland(hako, "FogOwner", "pw");
+    const isl = getIsland(hako, id);
+    if (!isl) return;
+    // Place fog monster (kind=18 反撃いのら, special=8) at (5,5) and a Base at (12,12)
+    isl.lands[5][5] = { kind: LandKind.Monster, value: 18 * 100 + 5 };
+    isl.lands[12][12] = { kind: LandKind.Base, value: 50 };
+
+    const res = await app.request(`/api/island/${id}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      island: {
+        fogActive: boolean;
+        lands: Array<Array<{ kind: number; value: number; fog?: boolean }>>;
+      };
+    };
+    expect(body.island.fogActive).toBe(true);
+    expect(body.island.lands[6][5]?.fog).toBe(true);
+    expect(body.island.lands[6][5]?.kind).toBe(LandKind.Plains);
+    // Distant owner base remains visible (not camouflaged to Forest)
+    expect(body.island.lands[12][12]?.kind).toBe(LandKind.Base);
+    expect(body.island.lands[12][12]?.value).toBe(50);
+  });
+
+  it("2. ocean & space BBS support auth, postType (public/secret/anon), speaker info, self/admin delete, and recent logs", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "SailorA", "pwA");
+    const idB = await mustCreateIsland(hako, "SailorB", "pwB");
+    repo.saveAll(hako);
+
+    // Push submap logs
+    hako.logData.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.oceanEvent",
+        eventKey: "oceanMove",
+        island: "SailorA",
+      },
+      hako.islandTurn,
+      idA,
+    );
+    hako.logData.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.spaceEvent",
+        eventKey: "spaceBuild",
+        island: "SailorA",
+      },
+      hako.islandTurn,
+      idA,
+    );
+
+    // Unauthenticated secret post rejected
+    const unauthSecret = await app.request("/api/ocean/bbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Anon",
+        message: "Secret attempt",
+        postType: "secret",
+      }),
+    });
+    expect(unauthSecret.status).toBe(403);
+
+    // Authenticated foreigner secret post succeeds with speaker info
+    const authSecret = await app.request("/api/ocean/bbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "CapA",
+        message: "Ocean secret msg",
+        mode: "foreigner",
+        postType: "secret",
+        foreignerId: idA,
+        password: "pwA",
+      }),
+    });
+    expect(authSecret.status).toBe(200);
+    const authJson = (await authSecret.json()) as { bbs: string[] };
+    expect(authJson.bbs[0]).toContain("SailorA,");
+    expect(authJson.bbs[0]).toContain("Ocean secret msg");
+
+    // Public GET /api/ocean masks secret post and includes recent ocean logs
+    const getOcean = await app.request("/api/ocean");
+    expect(getOcean.status).toBe(200);
+    const oceanJson = (await getOcean.json()) as {
+      oceanMap: { bbs: string[] };
+      logs: Array<{ log: string }>;
+    };
+    expect(oceanJson.oceanMap.bbs[0]).toContain("- 極秘 -");
+    expect(oceanJson.oceanMap.bbs[0]).not.toContain("Ocean secret msg");
+    expect(oceanJson.logs.length).toBeGreaterThanOrEqual(1);
+
+    // Another foreigner cannot delete SailorA's post
+    const badDel = await app.request("/api/ocean/bbs/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 0, foreignerId: idB, password: "pwB" }),
+    });
+    expect(badDel.status).toBe(403);
+
+    // SailorA can delete own post
+    const okDel = await app.request("/api/ocean/bbs/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 0, foreignerId: idA, password: "pwA" }),
+    });
+    expect(okDel.status).toBe(200);
+    expect(hako.oceanMap.bbs[0]).not.toContain("Ocean secret msg");
+
+    // Space BBS anon disabled when lbbsAnon === 0, allowed when lbbsAnon === 1
+    settings.lbbsAnon = 0;
+    const anonBlocked = await app.request("/api/space/bbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Anon", message: "Hi", postType: "anon" }),
+    });
+    expect(anonBlocked.status).toBe(400);
+
+    settings.lbbsAnon = 1;
+    const anonOk = await app.request("/api/space/bbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Anon",
+        message: "Space hi",
+        postType: "anon",
+      }),
+    });
+    expect(anonOk.status).toBe(200);
+    const getSpace = await app.request("/api/space");
+    const spaceJson = (await getSpace.json()) as {
+      logs: Array<{ log: string }>;
+    };
+    expect(spaceJson.logs.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("3. maintenance APIs support Perl present/punish queue, specialPassword+無人 force-delete, landCheck, ICSPACE & caps, and BF validation without duplicate discover log", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "AdminTarget", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) return;
+    repo.saveAll(hako);
+
+    // Present with money/food/log using specialPassword
+    const presRes = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        money: 500,
+        food: 300,
+        log: "に記念の贈り物がありました。",
+      }),
+    });
+    expect(presRes.status).toBe(200);
+    expect(
+      hako.history.some((h) => h.log.includes("AdminTarget島に記念の贈り物")),
+    ).toBe(true);
+
+    // Punish queue with coordinates & cancellation (kind=0)
+    const qRes = await app.request("/api/maintenance/punish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        kind: 10, // 究想いのら降臨
+        x: 4,
+        y: 6,
+        queued: true,
+      }),
+    });
+    expect(qRes.status).toBe(200);
+    const qJson = (await qRes.json()) as {
+      queued: boolean;
+      queue: Array<{ islandId: number; kind: number; x: number; y: number }>;
+    };
+    expect(qJson.queued).toBe(true);
+    expect(qJson.queue).toEqual([
+      expect.objectContaining({ islandId: idA, kind: 10, x: 4, y: 6 }),
+    ]);
+
+    const cancelRes = await app.request("/api/maintenance/punish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        kind: 0,
+        queued: true,
+      }),
+    });
+    expect(cancelRes.status).toBe(200);
+    const cancelJson = (await cancelRes.json()) as { queue: unknown[] };
+    expect(cancelJson.queue).toHaveLength(0);
+
+    // landCheck rejects invalid land values (Plains with value=1, Osen with value=10)
+    const badPlains = await app.request("/api/maintenance/edit-land", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        x: 2,
+        y: 2,
+        kind: LandKind.Plains,
+        value: 1,
+      }),
+    });
+    expect(badPlains.status).toBe(400);
+
+    const badOsen = await app.request("/api/maintenance/edit-land", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        x: 2,
+        y: 2,
+        kind: LandKind.Osen,
+        value: 10,
+      }),
+    });
+    expect(badOsen.status).toBe(400);
+
+    // edit-island caps resources & sets ICSPACE (bit 512) with specialPassword
+    const editIsl = await app.request("/api/maintenance/edit-island", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        money: 99999999,
+        food: -50,
+        icSpace: true,
+      }),
+    });
+    expect(editIsl.status).toBe(200);
+    expect(islA.money).toBe(settings.maxMoney);
+    expect(islA.food).toBe(0);
+    const prizeFlags = Number.parseInt(islA.prize.split(",")[0] ?? "0", 10);
+    expect((prizeFlags & 512) !== 0).toBe(true);
+
+    // BF validation: duplicate name, forbidden name, password mismatch, and single discover log
+    const bfDup = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        name: "AdminTarget",
+      }),
+    });
+    expect(bfDup.status).toBe(400);
+
+    const bfForbidden = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        name: "無人",
+      }),
+    });
+    expect(bfForbidden.status).toBe(400);
+
+    const bfPassMismatch = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        name: "ValidBF",
+        bfPassword: "p1",
+        bfPassword2: "p2",
+      }),
+    });
+    expect(bfPassMismatch.status).toBe(400);
+
+    const histBeforeBf = hako.history.length;
+    const bfOk = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        name: "ValidBF",
+        bfPassword: "p1",
+        bfPassword2: "p1",
+      }),
+    });
+    expect(bfOk.status).toBe(200);
+    // Exactly 1 discover log (no duplicate)
+    expect(hako.history.length).toBe(histBeforeBf + 1);
+
+    // Special password + "無人" force-deletes via /api/island/:id/change with dedicated force-delete log
+    const delChange = await app.request(`/api/island/${idA}/change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "無人",
+        oldPassword: settings.specialPassword,
+        password: "",
+        password2: "",
+      }),
+    });
+    expect(delChange.status).toBe(200);
+    expect(getIsland(hako, idA)).toBeUndefined();
+    expect(hako.history.some((h) => h.log.includes("突然天罰が降り"))).toBe(
+      true,
+    );
+  });
+
+  it("4. /api/rules returns tournament ALIST schedule, monster borders/levels, 36-species wild monster catalog, and qhako disaster rates", async () => {
+    const { app, hako } = setupServer();
+    await mustCreateIsland(hako, "T1", "pw");
+    await mustCreateIsland(hako, "T2", "pw");
+    settings.gameMode = "tournament";
+
+    const res = await app.request("/api/rules");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      disasters: Record<string, number>;
+      monsterBorders: number[];
+      monsterLevels: Array<{
+        level: number;
+        border: number;
+        monsterIds: number[];
+        monsterNames: string[];
+      }>;
+      monsterCatalog: Array<{
+        id: number;
+        name: string;
+        minHp: number;
+        maxHp: number;
+        specialLabel: string;
+      }>;
+      tournamentSchedule: Array<{ turn: number; phase: string }>;
+      tournamentAlist: string;
+    };
+
+    expect(body.disasters.akasio).toBe(30);
+    expect(body.disasters.tinka).toBe(9);
+    expect(body.disasters.crime).toBe(10);
+    expect(body.disasters.spaceHugeMeteo).toBe(25);
+    expect(body.monsterBorders).toHaveLength(5);
+    expect(body.monsterLevels).toHaveLength(5);
+    expect(body.monsterCatalog).toHaveLength(36);
+    expect(body.monsterCatalog[0]?.name).toBe("メカいのら");
+    expect(body.monsterCatalog[35]?.name).toBe("宇宙怪獣(青)");
+    expect(body.tournamentSchedule.length).toBeGreaterThan(0);
+    expect(body.tournamentAlist).toContain("ターン\t島数\t進行状態\t更新時間");
+  });
+
+  it("5. enforces Hlinkcheck, checkID, and checkImg security guards when enabled", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "SecA", "pwA");
+    const idB = await mustCreateIsland(hako, "SecB", "pwB");
+
+    const extCommunity = hako.community as Hakojima["community"] & {
+      securityChecks?: {
+        checkID?: boolean;
+        checkImg?: boolean;
+        linkCheck?: boolean;
+        allowedReferers?: string[];
+      };
+    };
+
+    // Hlinkcheck
+    extCommunity.securityChecks = {
+      linkCheck: true,
+      allowedReferers: ["https://allowed.example.com/"],
+    };
+    const badRef = await app.request("/api/islands", {
+      headers: { referer: "https://evil.example.com/" },
+    });
+    expect(badRef.status).toBe(403);
+    const goodRef = await app.request("/api/islands", {
+      headers: { referer: "https://allowed.example.com/top" },
+    });
+    expect(goodRef.status).toBe(200);
+
+    // checkID & checkImg on owner login
+    extCommunity.securityChecks = {
+      checkID: true,
+      checkImg: true,
+    };
+    const wrongIdCookie = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `OWNISLANDID=(${idB})`,
+        "x-local-image-dir": "file:///C:/hako/img",
+      },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(wrongIdCookie.status).toBe(403);
+
+    const missingImgDir = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `OWNISLANDID=(${idA})`,
+      },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(missingImgDir.status).toBe(403);
+
+    const validLogin = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `OWNISLANDID=(${idA})`,
+        "x-local-image-dir": "file:///C:/hako/img",
+      },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(validLogin.status).toBe(200);
   });
 });
