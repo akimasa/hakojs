@@ -1,18 +1,30 @@
 import type Hakojima from "../Hakojima";
-import { countAround, HEX_RANGE_4, inBounds, stepHex } from "../hex";
+import {
+  chkAround,
+  computeIslandMetrics,
+  countAround,
+  countAroundEX,
+  encodeMonsterValue,
+  encodeShipValue,
+  getSeaCheckType,
+  HEX_RANGE_1,
+  HEX_RANGE_2,
+  inBounds,
+  shipSpec,
+  stepHex,
+} from "../hex";
 import * as Island from "../Island";
-import { parsePrize } from "../prize";
 import settings from "../settings";
 import {
+  consumeWeatherTurnFlags,
   evaluateIslandOpinions,
   isWinterMonth,
   parseWeather,
-  WEATHER_CLEAR,
-  WEATHER_HEAVY_RAIN,
-  WEATHER_RAIN,
 } from "../weather";
 import type { TurnContext } from "./context";
 import { capAndConvertResources } from "./economy";
+
+const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
 
 function logQhakoEvent(
   ctx: TurnContext,
@@ -35,7 +47,7 @@ function logQhakoEvent(
 }
 
 /**
- * qhako 拡張災害・農業/環境イベント・防災軽減・良性ランダムイベント・島民意見。
+ * qhako 拡張災害・農業/環境イベント・防災軽減・良性ランダムイベント・機密収支/意見ログ。
  */
 export function processQhakoDisastersAndEvents(
   ctx: TurnContext,
@@ -45,8 +57,28 @@ export function processQhakoDisastersAndEvents(
 ): void {
   const lands = island.lands;
   const totalPoints = settings.islandSize * settings.islandSize;
+  const memo = ctx.islandMemo[island.id];
   const weather = parseWeather(island.weather);
   const winter = isWinterMonth(ctx.turn);
+  const wFlags = consumeWeatherTurnFlags(island);
+
+  // 0. 雨による森成長 & 平地森増殖 (Perl hako-turn.cgi:4624, 5603-5610)
+  if (wFlags?.rainForestGrowth) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      const cell = lands[px][py];
+      if (cell.kind === Island.lands.Forest) {
+        cell.value = Math.min(200, cell.value + 5);
+      } else if (
+        cell.kind === Island.lands.Plains &&
+        ctx.random(2) === 0 &&
+        chkAround(lands, px, py, Island.lands.Forest, HEX_RANGE_1)
+      ) {
+        lands[px][py] = { kind: Island.lands.Forest, value: 1 };
+      }
+    }
+  }
 
   // 1. 農業イベント（大豊作 / 豊作 / 凶作）
   const agRoll = ctx.random(1000);
@@ -64,95 +96,136 @@ export function processQhakoDisastersAndEvents(
     logQhakoEvent(ctx, island, "badHarvest", loss);
   }
 
-  // 2. 気象災害（洪水・日照り）
-  if (
-    (weather.today === WEATHER_HEAVY_RAIN || weather.today === WEATHER_RAIN) &&
-    weather.whp >= 7 &&
-    ctx.random(100) < 25
-  ) {
-    const loss = Math.min(island.food, 100);
-    island.food -= loss;
+  // 2. 気象災害（Perl hako-turn.cgi:4756-4767: whp>9 洪水確定 / whp<0 日照り確定）
+  if (wFlags?.floodTriggered) {
+    const loss = Math.trunc(island.food * 0.1);
+    island.food = Math.max(0, island.food - loss);
     island.disasterCount++;
     logQhakoEvent(ctx, island, "flood", loss);
-  } else if (
-    weather.today === WEATHER_CLEAR &&
-    weather.whp <= 2 &&
-    ctx.random(100) < 25
-  ) {
-    const loss = Math.min(island.food, 80);
-    island.food -= loss;
+  } else if (wFlags?.droughtTriggered) {
     island.disasterCount++;
-    logQhakoEvent(ctx, island, "drought", loss);
+    logQhakoEvent(ctx, island, "drought", 0);
   }
 
-  // 3. 環境・社会災害（公害・犯罪・赤潮・銀行倒産/港閉鎖）
-  const halfLife = Math.floor(ctx.turn / 100) % 2 === 0;
+  // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: pop>=3000, 病院0で町汚染＋31%連鎖）
+  const polRate = Math.min(24, Math.floor(island.pop * 0.001));
   if (
-    island.factory > island.forest * 20 + 40 &&
-    ctx.random(100) < (halfLife ? 10 : 20)
+    island.pop >= 3000 &&
+    memo.propaganda !== 1 &&
+    ctx.random(1000) < polRate
   ) {
-    for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      if (
-        lands[px][py].kind === Island.lands.Plains &&
-        countAround(lands, px, py, Island.lands.Hospital, 19) === 0
-      ) {
-        lands[px][py] = { kind: Island.lands.Osen, value: 0 };
-        island.disasterCount++;
-        logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
-        break;
-      }
-    }
-  }
-
-  if (island.pop >= 1000 && island.police === 0 && ctx.random(100) < 15) {
-    for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      if (lands[px][py].kind === Island.lands.Town) {
-        lands[px][py] = {
-          kind: Island.lands.Slum,
-          value: Math.max(1, Math.floor(lands[px][py].value / 2)),
-        };
-        island.disasterCount++;
-        logQhakoEvent(ctx, island, "crime", undefined, [px, py]);
-        break;
-      }
-    }
-  }
-
-  // 公害の周囲連鎖（既存の汚染土壌から周囲1hexへ拡散、周囲2hexに病院があれば抑止）
-  if (ctx.random(100) < 25) {
-    let chained = false;
-    for (let i = 0; i < totalPoints && !chained; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      if (lands[px][py].kind !== Island.lands.Osen) continue;
-      for (let d = 1; d <= 6; d++) {
-        const adj = stepHex(px, py, d);
-        if (!inBounds(adj.sx, adj.sy)) continue;
-        const aCell = lands[adj.sx][adj.sy];
-        if (
-          (aCell.kind === Island.lands.Plains ||
-            aCell.kind === Island.lands.Town ||
-            aCell.kind === Island.lands.Farm) &&
-          countAround(lands, adj.sx, adj.sy, Island.lands.Hospital, 19) === 0
-        ) {
-          lands[adj.sx][adj.sy] = { kind: Island.lands.Osen, value: 0 };
+    if (island.hospital === 0) {
+      let active = true;
+      for (let i = 0; i < totalPoints && active; i++) {
+        const px = rpx[i];
+        const py = rpy[i];
+        if (lands[px][py].kind === Island.lands.Town) {
+          const hasForest = chkAround(
+            lands,
+            px,
+            py,
+            Island.lands.Forest,
+            HEX_RANGE_1,
+          );
+          lands[px][py] = {
+            kind: Island.lands.Osen,
+            value: hasForest ? 1 : ctx.random(3) + 1,
+          };
           island.disasterCount++;
-          logQhakoEvent(ctx, island, "pollutionChain", undefined, [
-            adj.sx,
-            adj.sy,
-          ]);
-          chained = true;
-          break;
+          logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+          // 31% (random(100) <= 30) で次の町へ連鎖
+          if (ctx.random(100) > 30) {
+            active = false;
+          }
         }
       }
     }
   }
 
-  // 銀行倒産（銀行が平地化し、資金の一部を喪失）
+  // 汚染土壌の自然浄化 (1/3で lv-- -> 荒地) & 周囲拡散 & 精製場1%汚染
+  for (let i = 0; i < totalPoints; i++) {
+    const px = rpx[i];
+    const py = rpy[i];
+    const cell = lands[px][py];
+    if (cell.kind === Island.lands.Osen) {
+      if (cell.value > 10) cell.value = 10;
+      if (ctx.random(3) === 0) {
+        cell.value--;
+        if (cell.value <= 0) {
+          lands[px][py] = { kind: Island.lands.Waste, value: 0 };
+        }
+      }
+    } else if (
+      getSeaCheckType(cell.kind) === 0 &&
+      cell.kind !== Island.lands.Mountain &&
+      cell.kind !== Island.lands.Monument &&
+      cell.kind !== Island.lands.Myhome &&
+      cell.kind !== Island.lands.Fuji &&
+      cell.kind !== Island.lands.KInora &&
+      cell.kind !== Island.lands.Monster &&
+      ctx.random(100) === 0 &&
+      chkAround(lands, px, py, Island.lands.Seisei, HEX_RANGE_1)
+    ) {
+      lands[px][py] = { kind: Island.lands.Osen, value: ctx.random(3) + 1 };
+      island.disasterCount++;
+      logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+    }
+  }
+
+  // 4. 犯罪・スラム化（Perl hako-turn.cgi:4710, 4779-4783, 4897-4905: 失業者連動）
+  let slumPop = 0;
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      if (lands[x][y].kind === Island.lands.Slum) {
+        slumPop += lands[x][y].value;
+      }
+    }
+  }
+  // Perl hako-turn.cgi:4708-4709: (farm + factory + port + mountain + tower) * 13
+  const jobs =
+    (island.farm +
+      island.factory +
+      island.mountain +
+      island.tower +
+      island.port) *
+    13;
+  const unemployment = Math.max(0, island.pop - jobs);
+  const crimeDenom = island.food < 0 ? 20000 : 100000;
+
+  if (
+    island.police === 0 &&
+    ctx.random(crimeDenom) <
+      Math.floor((island.pop + slumPop * 4 + unemployment) * 0.1)
+  ) {
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "crime");
+  }
+
+  for (let i = 0; i < totalPoints; i++) {
+    const px = rpx[i];
+    const py = rpy[i];
+    const cell = lands[px][py];
+    const slumRatePerMille =
+      unemployment > 0 ? Math.floor((unemployment * 1000) / crimeDenom) : 0;
+    if (
+      cell.kind === Island.lands.Town &&
+      cell.value < 130 &&
+      slumRatePerMille > 0 &&
+      ctx.random(1000) < slumRatePerMille
+    ) {
+      lands[px][py] = { kind: Island.lands.Slum, value: cell.value };
+      island.disasterCount++;
+      logQhakoEvent(ctx, island, "crime", undefined, [px, py]);
+    } else if (
+      cell.kind === Island.lands.Slum &&
+      unemployment === 0 &&
+      ctx.random(3) === 0
+    ) {
+      lands[px][py] = { kind: Island.lands.Town, value: cell.value };
+    }
+  }
+
+  // 5. 銀行倒産（銀行が平地化し、資金の一部を喪失）
   if (ctx.random(1000) < 5) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
@@ -168,7 +241,7 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 港閉鎖（港が閉鎖・荒地化）
+  // 6. 港閉鎖（港が閉鎖・荒地化）
   if (ctx.random(1000) < 5) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
@@ -182,28 +255,111 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 温泉沈下・再噴火（Sea value===2 の温泉が沈下または再噴火）
-  if (ctx.random(1000) < 8) {
+  // 7. 温泉 (Waste lv>=10: 毎ターン収入・湧出変動・周囲2hex地盤沈下・隣接山再噴火)
+  // Perl hako-turn.cgi:5298-5318, 5612-5634
+  let hasOnsen = false;
+  for (let i = 0; i < totalPoints; i++) {
+    const px = rpx[i];
+    const py = rpy[i];
+    const cell = lands[px][py];
+    if (cell.kind === Island.lands.Waste && cell.value >= 10) {
+      hasOnsen = true;
+      const income = cell.value * (ctx.random(23) + 1);
+      island.money += income;
+      if (ctx.random(10) < 6) {
+        cell.value -= ctx.random(21);
+        if (cell.value < 10) {
+          lands[px][py] = { kind: Island.lands.Waste, value: 1 };
+          logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+        }
+      } else {
+        cell.value = Math.min(200, cell.value + ctx.random(21));
+      }
+    }
+  }
+  if (hasOnsen) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
+      const cell = lands[px][py];
       if (
-        lands[px][py].kind === Island.lands.Sea &&
-        lands[px][py].value === 2
+        getSeaCheckType(cell.kind) === 0 &&
+        cell.kind !== Island.lands.Mountain &&
+        cell.kind !== Island.lands.Monument &&
+        cell.kind !== Island.lands.Myhome &&
+        cell.kind !== Island.lands.Fuji &&
+        cell.kind !== Island.lands.KInora &&
+        cell.kind !== Island.lands.Monster
       ) {
-        const erupt = ctx.random(2) === 0;
-        lands[px][py] = erupt
-          ? { kind: Island.lands.Mountain, value: 0 }
-          : { kind: Island.lands.Sea, value: 1 };
-        island.disasterCount++;
-        logQhakoEvent(ctx, island, "onsenEvent", erupt ? 1 : 0, [px, py]);
-        break;
+        const nearbyOnsen = countAroundEX(
+          lands,
+          px,
+          py,
+          Island.lands.Waste,
+          10,
+          HEX_RANGE_2,
+        );
+        if (nearbyOnsen > 0 && ctx.random(10000) < nearbyOnsen * 3) {
+          lands[px][py] = { kind: Island.lands.Sea, value: 1 };
+          island.disasterCount++;
+          logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+        }
+      } else if (cell.kind === Island.lands.Mountain && cell.value >= 1) {
+        const adjOnsen = countAroundEX(
+          lands,
+          px,
+          py,
+          Island.lands.Waste,
+          10,
+          HEX_RANGE_1,
+        );
+        if (adjOnsen > 0 && ctx.random(1000) < adjOnsen * 5) {
+          // 隣接山の再噴火
+          lands[px][py] = { kind: Island.lands.Mountain, value: 0 };
+          for (let d = 1; d < 7; d++) {
+            const pt = stepHex(px, py, d);
+            if (!inBounds(pt.sx, pt.sy)) continue;
+            const nc = lands[pt.sx][pt.sy];
+            if (
+              nc.kind === Island.lands.Sea ||
+              nc.kind === Island.lands.Oil ||
+              nc.kind === Island.lands.Sbase
+            ) {
+              lands[pt.sx][pt.sy] =
+                nc.value === 1
+                  ? { kind: Island.lands.Waste, value: 0 }
+                  : { kind: Island.lands.Sea, value: 1 };
+            } else if (
+              nc.kind !== Island.lands.Mountain &&
+              nc.kind !== Island.lands.Monster &&
+              nc.kind !== Island.lands.Waste
+            ) {
+              lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+            }
+          }
+          island.disasterCount++;
+          logQhakoEvent(ctx, island, "onsenEvent", 1, [px, py]);
+        }
       }
     }
   }
 
-  // 赤潮（12〜3月は発生しない）
-  if (!winter && island.sfarm > 0 && ctx.random(1000) < (halfLife ? 7 : 15)) {
+  // 8. 赤潮（Perl hako-turn.cgi:5813, 6235-6256: 冬季停止・衛星半減・複数マス判定）
+  let yousyoku = 0;
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const c = lands[x][y];
+      if (c.kind === Island.lands.Sea && c.value >= 10) {
+        yousyoku += c.value;
+      }
+    }
+  }
+  const disAkasio = winter ? 0 : (island.satellites[0] ?? 0) > 0 ? 15 : 30;
+  if (
+    disAkasio > 0 &&
+    yousyoku > 0 &&
+    ctx.random(1000) < disAkasio + Math.trunc(yousyoku / 200)
+  ) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
@@ -211,63 +367,177 @@ export function processQhakoDisastersAndEvents(
         lands[px][py].kind === Island.lands.Sea &&
         lands[px][py].value >= 10
       ) {
-        lands[px][py].value = 1;
-        island.disasterCount++;
-        logQhakoEvent(ctx, island, "redTide", undefined, [px, py]);
-        break;
+        const p =
+          (countAround(lands, px, py, Island.lands.Factory, HEX_RANGE_2) +
+            countAround(lands, px, py, Island.lands.Town, HEX_RANGE_2)) *
+            10 +
+          Math.trunc(yousyoku / 300);
+        if (ctx.random(100) < p) {
+          lands[px][py] = { kind: Island.lands.Sea, value: 1 };
+          island.disasterCount++;
+          logQhakoEvent(ctx, island, "redTide", undefined, [px, py]);
+        }
       }
     }
   }
 
-  // 4. 4ヘクス減衰地震（消防署・学校・風車・防波堤の防御効果付き）
-  if (ctx.random(1000) < 8) {
-    const cx = rpx[0];
-    const cy = rpy[0];
-    let hitCount = 0;
-    for (let idx = 0; idx < HEX_RANGE_4; idx++) {
-      const { sx, sy } = stepHex(cx, cy, idx);
-      if (!inBounds(sx, sy)) continue;
-      const distFactor = idx < 7 ? 1 : idx < 19 ? 2 : idx < 37 ? 3 : 4;
-      const defenseBonus = island.school * 5 + island.fireStation * 5;
-      const hitChance = Math.max(5, Math.floor(40 / distFactor) - defenseBonus);
-      const cell = lands[sx][sy];
-      if (
-        (cell.kind === Island.lands.Town ||
-          cell.kind === Island.lands.Factory ||
-          cell.kind === Island.lands.Tower) &&
-        ctx.random(100) < hitChance
-      ) {
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
-        hitCount++;
+  // 9. 海底過剰シーいのら・埋立いのら・海風船自然出現 (Perl hako-turn.cgi:5636-5663)
+  const metrics = computeIslandMetrics(island);
+  const kaiteiRate = metrics.seaRate;
+  for (let i = 0; i < totalPoints; i++) {
+    const px = rpx[i];
+    const py = rpy[i];
+    const cell = lands[px][py];
+    if (
+      kaiteiRate > 50 &&
+      (cell.kind === Island.lands.Oil ||
+        cell.kind === Island.lands.Sbase ||
+        cell.kind === Island.lands.SMonument)
+    ) {
+      const ks = Math.min(30, kaiteiRate - 50);
+      if (ctx.random(1000) < ks) {
+        lands[px][py] = {
+          kind: Island.lands.Monster,
+          value: encodeMonsterValue(9, 5),
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: island.name,
+            point: [px, py],
+            landKind: cell.kind,
+            landValue: cell.value,
+            monsterKind: 9,
+          },
+          island.id,
+        );
       }
-    }
-    if (hitCount > 0) {
-      island.disasterCount++;
-      logQhakoEvent(ctx, island, "quake4hex", hitCount, [cx, cy]);
+    } else if (
+      cell.kind === Island.lands.Sea &&
+      cell.value <= 1 &&
+      island.pop >= settings.disMonsBorder1
+    ) {
+      const r = ctx.random(10000);
+      if (r === 0 && settings.disMonster > 0) {
+        const bhp = settings.monsterBHP[16] ?? 3;
+        const dhp = settings.monsterDHP[16] ?? 2;
+        lands[px][py] = {
+          kind: Island.lands.Monster,
+          value: encodeMonsterValue(16, bhp + (dhp > 0 ? ctx.random(dhp) : 0)),
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: island.name,
+            point: [px, py],
+            landKind: cell.kind,
+            landValue: cell.value,
+            monsterKind: 16,
+          },
+          island.id,
+        );
+      } else if (r > 0 && r < 5) {
+        lands[px][py] = {
+          kind: Island.lands.BalloonS,
+          value: encodeShipValue(1, ctx.random(6) + 1, 0),
+          kind2: cell.kind,
+          value2: cell.value,
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "appear",
+            shipKind: Island.lands.BalloonS,
+            point: [px, py],
+          },
+          island.id,
+        );
+      }
     }
   }
 
-  // 5. 良性ランダムイベント（プレゼント獲得・博覧会副賞・純金の碑）
-  if (ctx.random(1000) < 12) {
-    const slot = ctx.random(9);
-    island.presents[slot] = (island.presents[slot] ?? 0) + 1;
-    logQhakoEvent(ctx, island, "giftFound", slot);
-  }
+  // 10. 良性ランダムイベント（Perl hako-turn.cgi:4784-4829: 5%確率+富士山補正・人口ボーナス）
+  let fujiCount = 0;
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
       const cell = lands[x][y];
-      if (cell.kind === Island.lands.Expo) {
+      if (cell.kind === Island.lands.Fuji) {
+        fujiCount++;
+      } else if (cell.kind === Island.lands.Expo) {
         island.money += 100;
       } else if (cell.kind === Island.lands.Monument && cell.value === 9) {
-        // 純金の碑ボーナス
         island.money += 50;
       }
     }
   }
 
-  // 6. 島民意見ログ（代表1件）
+  if (ctx.random(100) < 5 + fujiCount * 2) {
+    const eve = ctx.random(100);
+    const placeScenicOnSea = (shipKind: Island.lands) => {
+      for (let i = 0; i < totalPoints; i++) {
+        const px = rpx[i];
+        const py = rpy[i];
+        if (
+          lands[px][py].kind === Island.lands.Sea &&
+          lands[px][py].value === 0
+        ) {
+          lands[px][py] = {
+            kind: shipKind,
+            value: encodeShipValue(0, 3, 0),
+            kind2: Island.lands.Sea,
+            value2: 0,
+          };
+          break;
+        }
+      }
+    };
+
+    if (eve < 10) {
+      placeScenicOnSea(Island.lands.WingDragon);
+      logQhakoEvent(ctx, island, "giftFound", 10);
+    } else if (eve < 30) {
+      placeScenicOnSea(Island.lands.IceFloe);
+      logQhakoEvent(ctx, island, "giftFound", 11);
+    } else if (eve < 50) {
+      placeScenicOnSea(Island.lands.CoupleRock);
+      logQhakoEvent(ctx, island, "giftFound", 12);
+    } else if (eve < 52) {
+      logQhakoEvent(ctx, island, "giftFound", 13);
+    } else {
+      let slot = 0;
+      if (eve < 63) slot = 0;
+      else if (eve < 69) slot = 1;
+      else if (eve < 72) slot = 2;
+      else if (eve < 76) slot = 3;
+      else if (eve < 80) slot = 4;
+      else if (eve < 89) slot = 5;
+      else if (eve < 94) slot = 6;
+      else if (eve < 96) slot = 7;
+      else slot = 8;
+      island.presents[slot] = (island.presents[slot] ?? 0) + 1;
+      logQhakoEvent(ctx, island, "giftFound", slot);
+    }
+
+    // event=1 人口ボーナス（観光・移民効果）
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (lands[px][py].kind === Island.lands.Town) {
+        lands[px][py].value = Math.min(200, lands[px][py].value + 10);
+        break;
+      }
+    }
+  }
+
+  // 11. 毎ターン収支・天気・割合・島民意見を機密ログ (secret) で出力 (Perl hako-turn.cgi:6910-6988)
+  const popDelta = island.pop - memo.oldPop;
+  const wName = WEATHER_NAMES[wFlags?.prevToday ?? weather.today] ?? "晴れ";
   const opinions = evaluateIslandOpinions(island);
-  if (opinions.length > 0 && ctx.random(10) === 0) {
+  if (opinions.length > 0) {
     ctx.logEvent(
       {
         v: 1,
@@ -276,14 +546,23 @@ export function processQhakoDisastersAndEvents(
         opinionKey: opinions[0],
       },
       island.id,
+      0,
+      "secret",
     );
   }
+  const popStr =
+    popDelta === 0
+      ? "増減無し"
+      : `${popDelta > 0 ? "+" : ""}${popDelta}${settings.unitPop}`;
+  const summaryMsg = `人口${popStr}、資金${island.money}${settings.unitMoney}、食糧${island.food}${settings.unitFood}、処理した天気は${wName}。(海底系${kaiteiRate}%森${metrics.forestRate}%)`;
+  ctx.logData.pushSecret(summaryMsg, ctx.turn, island.id, 0);
 
   capAndConvertResources(island);
 }
 
 /**
  * 20ターン毎の部門賞14種（Vprize1..14）および最多災害島への災害の碑授与。
+ * Perl hako-turn.cgi:186-295, 6990-6994, 9024-9130, 9944-9949 準拠。
  */
 export function evaluateDepartmentPrizes(
   ctx: TurnContext,
@@ -307,24 +586,82 @@ export function evaluateDepartmentPrizes(
     return total;
   };
 
+  // 自島所有稼働船数を全島横断で集計 (Perl estimateS/ship)
+  const ownedShipCounts = new Map<number, number>();
+  for (const isl of hako.islands) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = isl.lands[x]?.[y];
+        if (cell && cell.kind >= 101 && cell.kind <= 116) {
+          const ownerId = shipSpec(cell.value).ownerId;
+          if (ownerId > 0) {
+            ownedShipCounts.set(
+              ownerId,
+              (ownedShipCounts.get(ownerId) ?? 0) + 1,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // 宇宙王重み付きスコア spa (Perl spaceEstimate:9024-9068)
+  const computeSpaceScore = (islId: number): number => {
+    let spa = 0;
+    for (let sx = 0; sx < hako.spaceMap.size; sx++) {
+      for (let sy = 0; sy < hako.spaceMap.size; sy++) {
+        const sc = hako.spaceMap.grid[sx]?.[sy];
+        if (!sc || sc.nation !== islId) continue;
+        if (sc.kind === Island.lands.SpaceCity) {
+          spa += sc.value + 20;
+        } else if (sc.kind === Island.lands.SpaceUnit) {
+          spa += 20;
+        } else if (sc.kind === Island.lands.SpaceFarm) {
+          spa += sc.value * 5;
+        } else if (sc.kind === Island.lands.SpaceFactory) {
+          spa += sc.value * 5;
+        } else if (sc.kind === Island.lands.SpaceSatellite) {
+          spa += (sc.value2 ?? 100) * 2;
+        } else if (sc.kind === Island.lands.SpaceBase) {
+          spa += 150;
+        } else if (sc.kind === Island.lands.SpaceDefence) {
+          spa += 120;
+        }
+      }
+    }
+    return spa;
+  };
+
   // Perl 原本 @HprizeV (1..14) 準拠:
   // 農業王・工業王・商業王・水産王・森林王・ミサイル王・ハリボテ王・怪獣王・石油王・災害王・船舶王・記念碑王・宇宙王・園芸王
   const metrics: Array<(isl: Island.Island) => number> = [
     (i) => i.farm + i.sfarm, // 0: 農業王 (Vprize1)
-    (i) => i.factory, // 1: 工業王 (Vprize2)
+    (i) => i.factory + i.port + i.mountain, // 1: 工業王 (Vprize2: factory+port+mountain)
     (i) => i.tower, // 2: 商業王 (Vprize3)
     (i) =>
       i.sfarm +
       countIslandCells(
         i,
         (c) =>
-          (c.kind === Island.lands.Sea && c.value >= 2) ||
+          (c.kind === Island.lands.Sea && c.value >= 10) ||
           c.kind === Island.lands.FishSShip ||
           c.kind === Island.lands.FishMShip ||
           c.kind === Island.lands.FishLShip,
       ) *
         10, // 3: 水産王 (Vprize4)
-    (i) => i.forest, // 4: 森林王 (Vprize5)
+    (i) => {
+      // 4: 森林王 (Vprize5: 木数合計 forestV)
+      let trees = 0;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          const c = i.lands[x]?.[y];
+          if (c && c.kind === Island.lands.Forest) {
+            trees += c.value;
+          }
+        }
+      }
+      return trees;
+    },
     (i) =>
       countIslandCells(
         i,
@@ -336,36 +673,20 @@ export function evaluateDepartmentPrizes(
         0,
       ), // 5: ミサイル王 (Vprize6)
     (i) => countIslandCells(i, (c) => c.kind === Island.lands.Haribote), // 6: ハリボテ王 (Vprize7)
-    (i) => {
-      let mask = parsePrize(i.prize).monstersMask;
-      let count = 0;
-      while (mask > 0n) {
-        count += Number(mask & 1n);
-        mask >>= 1n;
-      }
-      return count;
-    }, // 7: 怪獣王 (Vprize8)
+    (i) => countIslandCells(i, (c) => c.kind === Island.lands.Monster), // 7: 怪獣王 (Vprize8: 現存怪獣数)
     (i) =>
       i.oil +
       i.seisei +
       countIslandCells(i, (c) => c.kind === Island.lands.Oil) * 10, // 8: 石油王 (Vprize9)
     (i) => i.disasterCount, // 9: 災害王 (Vprize10)
-    (i) => countIslandCells(i, (c) => c.kind >= 101 && c.kind <= 116), // 10: 船舶王 (Vprize11)
+    (i) => ownedShipCounts.get(i.id) ?? 0, // 10: 船舶王 (Vprize11: 自島所有稼働船数)
     (i) =>
       countIslandCells(
         i,
         (c) =>
           c.kind === Island.lands.Monument || c.kind === Island.lands.SMonument,
       ), // 11: 記念碑王 (Vprize12)
-    (i) => {
-      let count = 0;
-      for (let sx = 0; sx < hako.spaceMap.size; sx++) {
-        for (let sy = 0; sy < hako.spaceMap.size; sy++) {
-          if (hako.spaceMap.grid[sx][sy].nation === i.id) count++;
-        }
-      }
-      return count;
-    }, // 12: 宇宙王 (Vprize13)
+    (i) => computeSpaceScore(i.id), // 12: 宇宙王 (Vprize13: 重み付きスコア spa)
     (i) =>
       countIslandCells(
         i,
@@ -386,7 +707,8 @@ export function evaluateDepartmentPrizes(
     }
     if (bestValue > 0) {
       bestIsland.vprizes[prizeIdx] = (bestIsland.vprizes[prizeIdx] ?? 0) + 1;
-      bestIsland.rankPoint += 10;
+      // Perl $HturnPrizePoint = 50
+      bestIsland.rankPoint += 50;
       ctx.logEvent(
         {
           v: 1,
@@ -417,4 +739,9 @@ export function evaluateDepartmentPrizes(
       }
     }
   });
+
+  // Perl hako-turn.cgi:6990-6994: 20T毎に災害王スコアを初期化
+  for (const isl of hako.islands) {
+    isl.disasterCount = 0;
+  }
 }

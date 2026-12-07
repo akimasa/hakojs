@@ -1,4 +1,6 @@
 import type { Island } from "./Island";
+import { lands } from "./lands";
+import settings, { isQhakoRuleset } from "./settings";
 
 // 天候種別: 0=快晴, 1=晴れ, 2=曇り, 3=濃霧, 4=雨, 5=大雨
 export const WEATHER_CLEAR = 0;
@@ -13,6 +15,38 @@ export interface ParsedWeather {
   tomorrow: number;
   dayAfter: number;
   whp: number;
+}
+
+export interface WeatherTurnFlags {
+  prevToday: number;
+  prevWhp: number;
+  floodTriggered: boolean;
+  droughtTriggered: boolean;
+  rainForestGrowth: boolean;
+  teruteruReserve: 0 | 1 | 2;
+}
+
+const weatherTurnFlagsMap = new WeakMap<Island, WeatherTurnFlags>();
+
+export function getWeatherTurnFlags(
+  island: Island,
+): WeatherTurnFlags | undefined {
+  return weatherTurnFlagsMap.get(island);
+}
+
+export function setWeatherTurnFlags(
+  island: Island,
+  flags: WeatherTurnFlags,
+): void {
+  weatherTurnFlagsMap.set(island, flags);
+}
+
+export function consumeWeatherTurnFlags(
+  island: Island,
+): WeatherTurnFlags | undefined {
+  const flags = weatherTurnFlagsMap.get(island);
+  weatherTurnFlagsMap.delete(island);
+  return flags;
 }
 
 export function parseWeather(code: number): ParsedWeather {
@@ -42,14 +76,55 @@ export function encodeWeather(
   return d2 * 1000 + d1 * 100 + d0 * 10 + w;
 }
 
+// Perl hako-turn.cgi:35: $Hmonth = ($HislandTurn % 12) + 1;
 export function getSeasonMonth(turn: number): number {
-  if (turn <= 0) return 1;
-  return ((turn - 1) % 12) + 1;
+  if (turn < 0) return 1;
+  return (turn % 12) + 1;
 }
 
+// Perl hako-turn.cgi:45: 冬季 (month < 4 || month > 11)
 export function isWinterMonth(turn: number): boolean {
   const month = getSeasonMonth(turn);
-  return month === 12 || month <= 3;
+  return month < 4 || month > 11;
+}
+
+function computeForestPercentAndTenki(island: Island): {
+  forestPct: number;
+  tenki: number;
+} {
+  const size = settings.islandSize;
+  const stride = isQhakoRuleset() ? 100 : 10;
+  let forestTiles = 0;
+  let tenki = 0;
+
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      if (
+        cell.kind === lands.Forest ||
+        cell.kind === lands.Monument ||
+        cell.kind === lands.SMonument ||
+        cell.kind === lands.Flower ||
+        cell.kind === lands.Park
+      ) {
+        forestTiles++;
+      } else if (cell.kind === lands.Monster) {
+        const mKind = Math.floor(cell.value / stride);
+        if (mKind === 28) {
+          // てるてるいのら: 晴れ方向
+          tenki--;
+        } else if (mKind === 29) {
+          // 逆さてるてる: 雨方向
+          tenki++;
+        }
+      }
+    }
+  }
+
+  const area = island.area;
+  const forestPct = area <= 0 ? 7 : Math.trunc((forestTiles * 100) / area);
+  return { forestPct, tenki };
 }
 
 export function advanceWeather(
@@ -57,20 +132,101 @@ export function advanceWeather(
   random: (n: number) => number,
 ): void {
   const parsed = parseWeather(island.weather);
-  const nextToday = parsed.tomorrow;
-  const nextTomorrow = parsed.dayAfter;
-  const nextDayAfter = Math.min(5, Math.max(0, random(6)));
+  const prevToday = parsed.today;
+  const prevWhp = parsed.whp;
 
-  let whp = parsed.whp;
-  if (nextToday === WEATHER_CLEAR) {
-    whp = Math.max(0, whp - 2);
-  } else if (nextToday === WEATHER_SUNNY) {
-    whp = Math.max(0, whp - 1);
-  } else if (nextToday === WEATHER_RAIN) {
-    whp = Math.min(9, whp + 1);
-  } else if (nextToday === WEATHER_HEAVY_RAIN) {
-    whp = Math.min(9, whp + 2);
+  // Perl hako-turn.cgi:4624: 雨・濃霧で保水力 < 8 なら 1/4 で森が潤う
+  const rainForestGrowth =
+    island.id <= 90 &&
+    (prevToday === WEATHER_FOG || prevToday === WEATHER_RAIN) &&
+    prevWhp < 8 &&
+    random(4) === 0;
+
+  // Perl hako-turn.cgi:4639-4641: 天候予報の確率遷移 (90% / 70%)
+  const nextToday =
+    random(10) > 0 ? parsed.tomorrow : Math.min(5, Math.max(0, random(6)));
+  const nextTomorrow =
+    random(10) >= 3 ? parsed.dayAfter : Math.min(5, Math.max(0, random(6)));
+  const nextDayAfter =
+    random(12) === 0 ? WEATHER_SUNNY : Math.min(5, Math.max(0, random(6)));
+
+  // Perl hako-turn.cgi:4714-4755: 森割合 + 気象衛星(eis0) + てるてる補正で保水力 whp 算出
+  const { forestPct, tenki } = computeForestPercentAndTenki(island);
+  let fp = forestPct;
+  if ((island.satellites[0] ?? 0) > 0) {
+    fp += 5;
   }
+
+  let wp = 2;
+  if (fp >= 10) {
+    if (random(2) === 0) {
+      wp = 1;
+    }
+  } else if (fp === 4) {
+    wp = 3;
+  } else if (fp < 2) {
+    wp = 5;
+  } else if (fp < 4) {
+    wp = 4;
+  }
+
+  let whp = prevWhp + tenki;
+  if (nextToday === WEATHER_HEAVY_RAIN) {
+    if (whp < 4) whp++;
+    whp += wp;
+  } else if (nextToday === WEATHER_RAIN) {
+    if (whp < 4) whp++;
+    whp += Math.trunc(wp / 2);
+  } else if (nextToday === WEATHER_CLEAR) {
+    if (whp > 5) whp--;
+    whp -= wp;
+  } else if (nextToday === WEATHER_SUNNY) {
+    if (whp > 6) whp--;
+    whp -= Math.trunc(wp / 2);
+  } else {
+    if (whp > 6) {
+      whp--;
+    } else if (whp < 3) {
+      whp++;
+    }
+  }
+
+  // 森が20%以上だと特別に湿度を安定化
+  if (fp >= 20) {
+    if (whp > 6) {
+      whp--;
+    } else if (whp < 3) {
+      whp++;
+    }
+  }
+
+  // Perl hako-turn.cgi:4756-4767: 洪水(whp > 9) / 日照り(whp < 0) 確定判定
+  let floodTriggered = false;
+  let droughtTriggered = false;
+  let teruteruReserve: 0 | 1 | 2 = 0;
+
+  if (whp > 9) {
+    floodTriggered = true;
+    whp = 8;
+    if (island.pop >= settings.disMonsBorder1 && random(12) === 0) {
+      teruteruReserve = 1; // てるてるいのら予約
+    }
+  } else if (whp < 0) {
+    droughtTriggered = true;
+    whp = 1;
+    if (island.pop >= settings.disMonsBorder1 && random(12) === 0) {
+      teruteruReserve = 2; // 逆さてるてる予約
+    }
+  }
+
+  setWeatherTurnFlags(island, {
+    prevToday,
+    prevWhp,
+    floodTriggered,
+    droughtTriggered,
+    rainForestGrowth,
+    teruteruReserve,
+  });
 
   island.weather = encodeWeather(nextDayAfter, nextTomorrow, nextToday, whp);
   island.weatherHistory.push(nextToday);

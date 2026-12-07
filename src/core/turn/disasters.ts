@@ -1,18 +1,34 @@
 import {
+  chkAround,
+  chkAroundEX,
   countAround,
   encodeMonsterValue,
+  encodeShipValue,
   estimateIsland,
+  HEX_RANGE_2,
+  HEX_RANGE_3,
+  HEX_RANGE_4,
   inBounds,
   isSeaKind,
   monsterSpec,
   seaAround,
+  shipSpec,
   stepHex,
   wideDamage,
 } from "../hex";
 import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
+import { getWeatherTurnFlags, isWinterMonth } from "../weather";
 import type { TurnContext } from "./context";
+
+// Perl init-game.cgi:305-337: 5段階怪獣出現ホワイトリスト
+const QHAKO_MONSTER_BORDERS = [1000, 2500, 4000, 6000, 8000] as const;
+const QHAKO_MONSTER_L1 = [1, 2] as const;
+const QHAKO_MONSTER_L2 = [1, 2, 3, 4, 5] as const;
+const QHAKO_MONSTER_L3 = [1, 2, 3, 4, 5, 6, 7] as const;
+const QHAKO_MONSTER_L4 = [1, 3, 4, 5, 6, 7, 8, 9, 10, 24, 26] as const;
+const QHAKO_MONSTER_L5 = [3, 4, 5, 6, 7, 8, 9, 10, 19, 24, 26, 27] as const;
 
 export function processIslandDisastersAndPrizes(
   ctx: TurnContext,
@@ -25,95 +41,168 @@ export function processIslandDisastersAndPrizes(
   const lands = island.lands;
   const memo = ctx.islandMemo[id];
   const totalPoints = settings.islandSize * settings.islandSize;
+  const qhakoMode = isQhakoRuleset();
+  const winter = qhakoMode && isWinterMonth(ctx.turn);
 
-  // 1. 地震判定（qhako: 遊園地で軽減）
-  let amusementCount = 0;
-  let zooCount = 0;
-  if (isQhakoRuleset()) {
-    for (let cx = 0; cx < settings.islandSize; cx++) {
-      for (let cy = 0; cy < settings.islandSize; cy++) {
-        const ck = lands[cx][cy].kind;
-        if (ck === Island.lands.Amusement) amusementCount++;
-        if (ck === Island.lands.Zoo) zooCount++;
-      }
-    }
-  }
-  const halfLifeDiv =
-    isQhakoRuleset() && Math.floor(ctx.turn / 100) % 2 === 0 ? 2 : 1;
-  const effRate = (r: number) => Math.floor(r / halfLifeDiv);
+  // Perl hako-turn.cgi:5812-5818: 人工衛星 (eis0/1/2) による災害確率半減 & 冬季台風停止
+  const hasEis0 = qhakoMode && (island.satellites[0] ?? 0) > 0;
+  const hasEis1 = qhakoMode && (island.satellites[1] ?? 0) > 0;
+  const hasEis2 = qhakoMode && (island.satellites[2] ?? 0) > 0;
 
-  const eqThreshold = isQhakoRuleset()
-    ? Math.max(
-        1,
-        (memo.prepare2 + 1) * effRate(settings.disEarthquake) -
-          amusementCount * 2,
-      )
-    : (memo.prepare2 + 1) * settings.disEarthquake;
-  if (ctx.random(1000) < eqThreshold) {
-    // 地震発生
-    ctx.logEvent({ v: 1, kind: "disaster.earthquakeStart", island: name }, id);
-    for (let i = 0; i < totalPoints; i++) {
-      const x = rpx[i];
-      const y = rpy[i];
-      const landKind = lands[x][y].kind;
-      const lv = lands[x][y].value;
-      if (
-        (landKind === Island.lands.Town && lv >= 100) ||
-        landKind === Island.lands.Haribote ||
-        landKind === Island.lands.Factory
-      ) {
-        // 1/4で壊滅
-        if (ctx.random(4) === 0) {
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.earthquakeHit",
-              island: name,
-              point: [x, y],
-              landKind,
-              landValue: lv,
-            },
-            id,
-          );
-          lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-        }
-      }
-    }
-    // qhako: 地震発生時に一定確率で海底大津波が連動発生（防波堤除く海隣接陸地へ被害）
-    if (isQhakoRuleset() && ctx.random(4) === 0) {
-      let tsunamiHits = 0;
-      for (let i = 0; i < totalPoints && tsunamiHits < 4; i++) {
-        const tx = rpx[i];
-        const ty = rpy[i];
-        const c = lands[tx][ty];
-        if (
-          !isSeaKind(c.kind, true) &&
-          c.kind !== Island.lands.Mountain &&
-          c.kind !== Island.lands.Hugecity &&
-          seaAround(lands, tx, ty, 7, true) > 0
-        ) {
-          lands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
-          tsunamiHits++;
-        }
-      }
-      if (tsunamiHits > 0) {
+  const disTyphoon = winter
+    ? 0
+    : hasEis0
+      ? Math.trunc(settings.disTyphoon / 2)
+      : settings.disTyphoon;
+  const disEarthquake = hasEis1
+    ? Math.trunc(settings.disEarthquake / 2)
+    : settings.disEarthquake;
+  const disTsunami = hasEis1
+    ? Math.trunc(settings.disTsunami / 2)
+    : settings.disTsunami;
+  const disEruption = hasEis1
+    ? Math.trunc(settings.disEruption / 2)
+    : settings.disEruption;
+  const disMeteo = hasEis2
+    ? Math.trunc(settings.disMeteo / 2)
+    : settings.disMeteo;
+  const disHugeMeteo = hasEis2
+    ? Math.trunc(settings.disHugeMeteo / 2)
+    : settings.disHugeMeteo;
+
+  // 1. 地震判定（qhako時は4hex距離減衰・遊園地抑止・海震源大津波連動に統一）
+  let quakeTsunami = 0;
+  if (ctx.random(1000) < (memo.prepare2 + 1) * disEarthquake) {
+    if (qhakoMode) {
+      const ex = ctx.random(settings.islandSize);
+      const ey = ctx.random(settings.islandSize);
+      // Perl hako-turn.cgi:5832: 震源周囲の遊園地で不発
+      if (!chkAround(lands, ex, ey, Island.lands.Amusement, HEX_RANGE_2)) {
         ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "quakeTsunami",
-            island: name,
-            amount: tsunamiHits,
-          },
+          { v: 1, kind: "disaster.earthquakeStart", island: name },
           id,
         );
+        island.disasterCount++;
+        // Perl hako-turn.cgi:5837: 震源が海なら大津波連動
+        if (isSeaKind(lands[ex][ey].kind)) {
+          quakeTsunami = 1;
+        }
+        // 周囲4ヘックスへ距離減衰段階ダメージ
+        for (let i = 0; i < HEX_RANGE_4; i++) {
+          const { sx, sy } = stepHex(ex, ey, i);
+          if (!inBounds(sx, sy)) continue;
+          const landKind = lands[sx][sy].kind;
+          const lv = lands[sx][sy].value;
+          if (
+            (landKind === Island.lands.Town && lv >= 50) ||
+            (landKind === Island.lands.Slum && lv >= 30) ||
+            landKind === Island.lands.Haribote ||
+            landKind === Island.lands.Factory
+          ) {
+            let d = 0;
+            if (i === 0) {
+              d = 200;
+            } else if (i < 7) {
+              d = (ctx.random(5) + 3) * 10;
+            } else if (i < 19) {
+              d = (ctx.random(4) + 1) * 10;
+            } else if (i < 37) {
+              d = ctx.random(3) * 10;
+            } else {
+              d = ctx.random(2) * 10;
+            }
+            if (
+              landKind === Island.lands.Town ||
+              landKind === Island.lands.Slum
+            ) {
+              d *= 3;
+            }
+            if (d >= 150) {
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "disaster.earthquakeHit",
+                  island: name,
+                  point: [sx, sy],
+                  landKind,
+                  landValue: lv,
+                },
+                id,
+              );
+              lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+            } else if (d > 0) {
+              if (
+                lv <= d ||
+                landKind === Island.lands.Haribote ||
+                (landKind === Island.lands.Factory && lv < d + 30)
+              ) {
+                ctx.logEvent(
+                  {
+                    v: 1,
+                    kind: "disaster.earthquakeHit",
+                    island: name,
+                    point: [sx, sy],
+                    landKind,
+                    landValue: lv,
+                  },
+                  id,
+                );
+                lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+              } else {
+                lands[sx][sy].value = lv - d;
+                ctx.logEvent(
+                  {
+                    v: 1,
+                    kind: "disaster.earthquakeHit",
+                    island: name,
+                    point: [sx, sy],
+                    landKind,
+                    landValue: lv,
+                  },
+                  id,
+                );
+              }
+            }
+          }
+        }
+      }
+    } else {
+      // classic モード: 全島1/4壊滅地震
+      ctx.logEvent(
+        { v: 1, kind: "disaster.earthquakeStart", island: name },
+        id,
+      );
+      for (let i = 0; i < totalPoints; i++) {
+        const x = rpx[i];
+        const y = rpy[i];
+        const landKind = lands[x][y].kind;
+        const lv = lands[x][y].value;
+        if (
+          (landKind === Island.lands.Town && lv >= 100) ||
+          landKind === Island.lands.Haribote ||
+          landKind === Island.lands.Factory
+        ) {
+          if (ctx.random(4) === 0) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.earthquakeHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          }
+        }
       }
     }
   }
 
   // 2. 食料不足（飢餓）
   if (island.food <= 0) {
-    // 不足メッセージ
     ctx.logEvent({ v: 1, kind: "disaster.starvationStart", island: name }, id);
     island.food = 0;
     for (let i = 0; i < totalPoints; i++) {
@@ -125,30 +214,63 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Farm ||
         landKind === Island.lands.Factory ||
         landKind === Island.lands.Base ||
-        landKind === Island.lands.Defence
+        landKind === Island.lands.Defence ||
+        (qhakoMode &&
+          (landKind === Island.lands.Bigcity ||
+            landKind === Island.lands.Hugecity))
       ) {
         // 1/4で壊滅
         if (ctx.random(4) === 0) {
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.starvationHit",
-              island: name,
-              point: [x, y],
-              landKind,
-              landValue: lv,
-            },
-            id,
-          );
-          lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          if (qhakoMode && landKind === Island.lands.Hugecity) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.starvationHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y] = { kind: Island.lands.Monument, value: lv };
+          } else {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.starvationHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          }
         }
       }
     }
   }
 
-  // 3. 津波判定
-  if (ctx.random(1000) < effRate(settings.disTsunami)) {
-    // 津波発生
+  // 3. 津波判定（qhako: 海震源大津波・Slum/Port/養殖場・段階ダメージ軽減）
+  if (ctx.random(1000) < disTsunami || quakeTsunami >= 1) {
+    const p = quakeTsunami === 1 ? 10 : 12;
+    const q = quakeTsunami === 1 ? 25 : 30;
+    if (qhakoMode) {
+      island.disasterCount++;
+    }
+    if (quakeTsunami === 1) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "quakeTsunami",
+          island: name,
+        },
+        id,
+      );
+    }
     ctx.logEvent({ v: 1, kind: "disaster.tsunamiStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
       const x = rpx[i];
@@ -161,14 +283,16 @@ export function processIslandDisastersAndPrizes(
         landKind === Island.lands.Factory ||
         landKind === Island.lands.Base ||
         landKind === Island.lands.Defence ||
-        landKind === Island.lands.Haribote
+        landKind === Island.lands.Haribote ||
+        (qhakoMode &&
+          (landKind === Island.lands.Slum || landKind === Island.lands.Port))
       ) {
-        // 1d12 <= (周囲の海 - 1) で崩壊
-        const seaAround =
-          countAround(lands, x, y, Island.lands.Oil, 7) +
-          countAround(lands, x, y, Island.lands.Sbase, 7) +
-          countAround(lands, x, y, Island.lands.Sea, 7);
-        if (ctx.random(12) < seaAround - 1) {
+        const seaCount = qhakoMode
+          ? seaAround(lands, x, y, 7, true)
+          : countAround(lands, x, y, Island.lands.Oil, 7) +
+            countAround(lands, x, y, Island.lands.Sbase, 7) +
+            countAround(lands, x, y, Island.lands.Sea, 7);
+        if (ctx.random(p) < seaCount - 1) {
           ctx.logEvent(
             {
               v: 1,
@@ -180,55 +304,139 @@ export function processIslandDisastersAndPrizes(
             },
             id,
           );
-          lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          if (qhakoMode) {
+            // Perl hako-turn.cgi:5950-5969: 段階ダメージ軽減
+            if (
+              landKind === Island.lands.Town &&
+              lv >= 60 &&
+              ctx.random(2) === 0
+            ) {
+              lands[x][y].value = Math.max(1, lv - (ctx.random(40) + 20));
+            } else if (
+              landKind === Island.lands.Base &&
+              lv > 0 &&
+              ctx.random(3) < 2
+            ) {
+              lands[x][y].value = ctx.random(lv) + 1;
+            } else if (
+              landKind === Island.lands.Farm &&
+              lv > 10 &&
+              ctx.random(3) < 2
+            ) {
+              lands[x][y].value = 10;
+            } else if (
+              landKind === Island.lands.Factory &&
+              lv > 30 &&
+              ctx.random(3) < 2
+            ) {
+              lands[x][y].value = 30;
+            } else if (
+              landKind === Island.lands.Port &&
+              lv > 40 &&
+              ctx.random(3) < 2
+            ) {
+              lands[x][y].value = 40;
+            } else {
+              lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+            }
+          } else {
+            lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          }
+        }
+      } else if (qhakoMode && landKind === Island.lands.Sea && lv >= 10) {
+        // Perl hako-turn.cgi:5971-5977: 養殖場への津波被害
+        if (ctx.random(q) < seaAround(lands, x, y, 7, true) - 1) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.tsunamiHit",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+          lands[x][y] = { kind: Island.lands.Sea, value: 1 };
         }
       }
     }
   }
 
-  // 4. 怪獣出現判定
+  // 4. 怪獣出現判定（qhako時は5段階ホワイトリスト @HmonsterL1..L5 + てるてる予約 + 動物園回避）
   const rMon = ctx.random(10000);
   let pop = island.pop;
+  const wFlags = qhakoMode ? getWeatherTurnFlags(island) : undefined;
+  let teruteruReserve = wFlags?.teruteruReserve ?? 0;
+  if (wFlags && teruteruReserve > 0) {
+    wFlags.teruteruReserve = 0;
+  }
+
   do {
     if (
-      (rMon <
-        Math.max(
-          1,
-          effRate(settings.disMonster) * island.area -
-            (isQhakoRuleset() ? zooCount * 5 : 0),
-        ) &&
+      (rMon < settings.disMonster * island.area &&
         pop >= settings.disMonsBorder1) ||
-      memo.monstersend > 0
+      memo.monstersend > 0 ||
+      teruteruReserve > 0
     ) {
-      // 怪獣出現：種類を決める
       let kind: number;
+      let isHuman = false;
       if (memo.monstersend > 0) {
         // 人造
         kind = 0;
+        isHuman = true;
         memo.monstersend--;
+      } else if (teruteruReserve > 0) {
+        // てるてるいのら(28) / 逆さてるてる(29)
+        kind = teruteruReserve === 1 ? 28 : 29;
+        teruteruReserve = 0;
+      } else if (qhakoMode) {
+        if (pop >= QHAKO_MONSTER_BORDERS[4]) {
+          kind = QHAKO_MONSTER_L5[ctx.random(QHAKO_MONSTER_L5.length)];
+        } else if (pop >= QHAKO_MONSTER_BORDERS[3]) {
+          kind = QHAKO_MONSTER_L4[ctx.random(QHAKO_MONSTER_L4.length)];
+        } else if (pop >= QHAKO_MONSTER_BORDERS[2]) {
+          kind = QHAKO_MONSTER_L3[ctx.random(QHAKO_MONSTER_L3.length)];
+        } else if (pop >= QHAKO_MONSTER_BORDERS[1]) {
+          kind = QHAKO_MONSTER_L2[ctx.random(QHAKO_MONSTER_L2.length)];
+        } else {
+          kind = QHAKO_MONSTER_L1[ctx.random(QHAKO_MONSTER_L1.length)];
+        }
       } else if (pop >= settings.disMonsBorder3) {
-        // level3まで
         kind = ctx.random(settings.monsterLevel[2]) + 1;
       } else if (pop >= settings.disMonsBorder2) {
-        // level2まで
         kind = ctx.random(settings.monsterLevel[1]) + 1;
       } else {
-        // level1のみ
         kind = ctx.random(settings.monsterLevel[0]) + 1;
       }
 
-      // lvの値を決める
+      const bhp = settings.monsterBHP[kind] ?? 2;
+      const dhp = settings.monsterDHP[kind] ?? 1;
       const monLv = encodeMonsterValue(
         kind,
-        settings.monsterBHP[kind] + ctx.random(settings.monsterDHP[kind]),
+        bhp + (dhp > 0 ? ctx.random(dhp) : 0),
       );
 
-      // どこに現れるか決める
       for (let i = 0; i < totalPoints; i++) {
         const bx = rpx[i];
         const by = rpy[i];
-        if (lands[bx][by].kind === Island.lands.Town) {
-          // そのヘックスを怪獣に
+        const cellKind = lands[bx][by].kind;
+        const canSpawnHere = qhakoMode
+          ? cellKind === Island.lands.Town ||
+            cellKind === Island.lands.Slum ||
+            cellKind === Island.lands.Windmill
+          : cellKind === Island.lands.Town;
+        if (canSpawnHere) {
+          if (
+            qhakoMode &&
+            !isHuman &&
+            chkAround(lands, bx, by, Island.lands.Zoo, HEX_RANGE_2)
+          ) {
+            // Perl hako-turn.cgi:6060: 動物園周囲2hexは自然出現をスキップ
+            i += settings.islandSize * 3;
+            isHuman = true;
+            continue;
+          }
           const townVal = lands[bx][by].value;
           lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
           const mSpec = monsterSpec(monLv);
@@ -238,7 +446,7 @@ export function processIslandDisastersAndPrizes(
               kind: "disaster.monsterAppear",
               island: name,
               point: [bx, by],
-              landKind: Island.lands.Town,
+              landKind: cellKind,
               landValue: townVal,
               monsterKind: mSpec.kind,
             },
@@ -248,14 +456,16 @@ export function processIslandDisastersAndPrizes(
         }
       }
     }
-  } while (memo.monstersend > 0);
+  } while (memo.monstersend > 0 || teruteruReserve > 0);
 
   // 5. 地盤沈下判定
   if (
     island.area > settings.disFallBorder &&
     ctx.random(1000) < settings.disFalldown
   ) {
-    // 地盤沈下発生
+    if (qhakoMode) {
+      island.disasterCount++;
+    }
     ctx.logEvent({ v: 1, kind: "disaster.falldownStart", island: name }, id);
     const sinking: boolean[][] = Array.from(
       { length: settings.islandSize },
@@ -270,14 +480,15 @@ export function processIslandDisastersAndPrizes(
         landKind !== Island.lands.Sea &&
         landKind !== Island.lands.Sbase &&
         landKind !== Island.lands.Oil &&
-        landKind !== Island.lands.Mountain
+        landKind !== Island.lands.Mountain &&
+        (!qhakoMode || !isSeaKind(landKind))
       ) {
-        // 周囲に海があれば沈下対象にマーク
-        if (
-          countAround(lands, x, y, Island.lands.Sea, 7) +
-            countAround(lands, x, y, Island.lands.Sbase, 7) >
-          0
-        ) {
+        const adjacentSea = qhakoMode
+          ? seaAround(lands, x, y, 7, false) > 0
+          : countAround(lands, x, y, Island.lands.Sea, 7) +
+              countAround(lands, x, y, Island.lands.Sbase, 7) >
+            0;
+        if (adjacentSea) {
           ctx.logEvent(
             {
               v: 1,
@@ -297,18 +508,19 @@ export function processIslandDisastersAndPrizes(
       const x = rpx[i];
       const y = rpy[i];
       if (sinking[x][y]) {
-        // 沈下対象の所を浅瀬に
         lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       } else if (lands[x][y].kind === Island.lands.Sea) {
-        // 浅瀬は海に
         lands[x][y].value = 0;
       }
     }
   }
 
-  // 6. 台風判定
-  if (ctx.random(1000) < effRate(settings.disTyphoon)) {
-    // 台風発生
+  // 6. 台風判定（qhako: 冬季停止・weather=59・風車/防波堤/漁船難破→幽霊船・S消防署50%軽減・農場段階ダメージ）
+  if (disTyphoon > 0 && ctx.random(1000) < disTyphoon) {
+    if (qhakoMode) {
+      island.disasterCount++;
+      island.weather = 59;
+    }
     ctx.logEvent({ v: 1, kind: "disaster.typhoonStart", island: name }, id);
     for (let i = 0; i < totalPoints; i++) {
       const x = rpx[i];
@@ -317,13 +529,92 @@ export function processIslandDisastersAndPrizes(
       const lv = lands[x][y].value;
       if (
         landKind === Island.lands.Farm ||
-        landKind === Island.lands.Haribote
+        landKind === Island.lands.Haribote ||
+        (qhakoMode &&
+          (landKind === Island.lands.Windmill ||
+            landKind === Island.lands.Breakwater))
       ) {
-        // 1d12 <= (6 - 周囲の森・記念碑) で崩壊
-        const shield =
+        let shield =
           countAround(lands, x, y, Island.lands.Forest, 7) +
           countAround(lands, x, y, Island.lands.Monument, 7);
+        if (qhakoMode) {
+          shield +=
+            countAround(lands, x, y, Island.lands.SMonument, 7) +
+            countAround(lands, x, y, Island.lands.Flower, 7) +
+            countAround(lands, x, y, Island.lands.Windmill, 7) +
+            countAround(lands, x, y, Island.lands.Park, 7);
+        }
         if (ctx.random(12) < 6 - shield) {
+          // Perl hako-turn.cgi:6196: S消防署(3hex)で50%軽減
+          if (
+            qhakoMode &&
+            chkAroundEX(lands, x, y, Island.lands.Fire, 10, HEX_RANGE_3) &&
+            ctx.random(2) === 0
+          ) {
+            continue;
+          }
+          if (qhakoMode && landKind === Island.lands.Breakwater) {
+            if (ctx.random(10) !== 0) continue;
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.typhoonHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+          } else if (qhakoMode && landKind === Island.lands.Farm && lv > 21) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.typhoonHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y].value = lv - 10;
+          } else if (qhakoMode && landKind === Island.lands.Farm && lv > 13) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.typhoonHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y].value = 10;
+          } else {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.typhoonHit",
+                island: name,
+                point: [x, y],
+                landKind,
+                landValue: lv,
+              },
+              id,
+            );
+            lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+          }
+        }
+      } else if (
+        qhakoMode &&
+        (landKind === Island.lands.FishSShip ||
+          landKind === Island.lands.FishMShip)
+      ) {
+        // Perl hako-turn.cgi:6215-6230: 小型・中型漁船の難破→1/20で幽霊船化
+        if (ctx.random(10) === 0) {
           ctx.logEvent(
             {
               v: 1,
@@ -335,41 +626,71 @@ export function processIslandDisastersAndPrizes(
             },
             id,
           );
-          lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+          if (ctx.random(20) === 0) {
+            lands[x][y] = {
+              kind: Island.lands.GhostShip,
+              value: encodeShipValue(0, 5, 0),
+              kind2: lands[x][y].kind2 ?? Island.lands.Sea,
+              value2: lands[x][y].value2 ?? 0,
+            };
+          } else {
+            lands[x][y] = {
+              kind: lands[x][y].kind2 ?? Island.lands.Sea,
+              value: lands[x][y].value2 ?? 0,
+            };
+          }
         }
       }
     }
   }
 
-  // 7. 巨大隕石判定
-  if (ctx.random(1000) < effRate(settings.disHugeMeteo)) {
-    // 落下
+  // 7. 巨大隕石判定（qhako: 周囲2hex S/SS防衛施設で頭上以外迎撃）
+  if (ctx.random(1000) < disHugeMeteo) {
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "disaster.hugeMeteo",
-        island: name,
-        point: [x, y],
-      },
-      id,
-    );
-    // 広域被害ルーチン
-    wideDamage({
-      id,
-      name,
-      lands,
-      x,
-      y,
-      logEvent: (event, targetId) => ctx.logEvent(event, targetId),
-    });
+    if (
+      qhakoMode &&
+      lands[x][y].kind !== Island.lands.Defence &&
+      (chkAroundEX(lands, x, y, Island.lands.Defence, 2, HEX_RANGE_2) ||
+        chkAroundEX(lands, x, y, Island.lands.Defence, 3, HEX_RANGE_2))
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "meteoIntercepted",
+          island: name,
+          point: [x, y],
+        },
+        id,
+      );
+    } else {
+      if (qhakoMode) {
+        island.disasterCount++;
+      }
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.hugeMeteo",
+          island: name,
+          point: [x, y],
+        },
+        id,
+      );
+      wideDamage({
+        id,
+        name,
+        lands,
+        x,
+        y,
+        logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+      });
+    }
   }
 
   // 8. 巨大ミサイル（記念碑落下）判定
   while (memo.bigmissile > 0) {
     memo.bigmissile--;
-    // 落下
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
     ctx.logEvent(
@@ -381,7 +702,6 @@ export function processIslandDisastersAndPrizes(
       },
       id,
     );
-    // 広域被害ルーチン
     wideDamage({
       id,
       name,
@@ -392,9 +712,10 @@ export function processIslandDisastersAndPrizes(
     });
   }
 
-  // 9. 隕石判定
-  let spaceInoraBonus = 0;
-  if (isQhakoRuleset()) {
+  // 9. 隕石判定（qhako: スペースいのら乗算補正・2hex S/SS防衛迎撃・イージス艦迎撃）
+  let spaceInoraCount = 0;
+  let aegisPool = 0;
+  if (qhakoMode) {
     for (let sx = 0; sx < settings.islandSize; sx++) {
       for (let sy = 0; sy < settings.islandSize; sy++) {
         const c = lands[sx][sy];
@@ -402,24 +723,72 @@ export function processIslandDisastersAndPrizes(
           c.kind === Island.lands.Monster &&
           Math.floor(c.value / 100) === 20
         ) {
-          spaceInoraBonus += 20;
+          spaceInoraCount++;
+        } else if (c.kind === Island.lands.AegisShip) {
+          const spec = shipSpec(c.value);
+          if (spec.order === 0 && spec.ownerId === id) {
+            aegisPool += 5;
+          }
         }
       }
     }
   }
-  if (ctx.random(1000) < effRate(settings.disMeteo) + spaceInoraBonus) {
+  const meteoThreshold = qhakoMode
+    ? (spaceInoraCount + 1) * disMeteo
+    : disMeteo;
+  if (ctx.random(1000) < meteoThreshold) {
+    if (qhakoMode) {
+      island.disasterCount++;
+    }
     let first = true;
     while (first || ctx.random(2) === 0) {
       first = false;
-      // 落下
       const x = ctx.random(settings.islandSize);
       const y = ctx.random(settings.islandSize);
       const landKind = lands[x][y].kind;
       const lv = lands[x][y].value;
       const point: [number, number] = [x, y];
 
+      // Perl hako-turn.cgi:6382: 周囲2hex S/SS防衛施設迎撃（頭上以外）
+      if (
+        qhakoMode &&
+        landKind !== Island.lands.Defence &&
+        (chkAroundEX(lands, x, y, Island.lands.Defence, 2, HEX_RANGE_2) ||
+          chkAroundEX(lands, x, y, Island.lands.Defence, 3, HEX_RANGE_2))
+      ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "meteoIntercepted",
+            island: name,
+            point,
+          },
+          id,
+        );
+        continue;
+      }
+
+      // Perl hako-turn.cgi:6389: イージス艦迎撃 (aegis > 4, 1/3確率, 500億消費)
+      if (qhakoMode && aegisPool > 4) {
+        aegisPool -= 5;
+        if (ctx.random(3) === 0 && island.money > 500) {
+          island.money -= 500;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "meteoIntercepted",
+              island: name,
+              point,
+            },
+            id,
+          );
+          continue;
+        }
+      }
+
       if (landKind === Island.lands.Sea && lv === 0) {
-        // 海ポチャ
         ctx.logEvent(
           {
             v: 1,
@@ -432,7 +801,6 @@ export function processIslandDisastersAndPrizes(
           id,
         );
       } else if (landKind === Island.lands.Mountain) {
-        // 山破壊
         ctx.logEvent(
           {
             v: 1,
@@ -458,8 +826,7 @@ export function processIslandDisastersAndPrizes(
           },
           id,
         );
-      } else if (isQhakoRuleset() && landKind === Island.lands.Warp) {
-        // qhako: 転移装置への隕石落下は相手島の転移先装置へ転送（Perl logWarpMeteo 準拠）
+      } else if (qhakoMode && landKind === Island.lands.Warp) {
         const tIsland = ctx.getIsland(lv);
         if (tIsland) {
           const size = settings.islandSize;
@@ -501,8 +868,10 @@ export function processIslandDisastersAndPrizes(
           },
           id,
         );
-      } else if (landKind === Island.lands.Sea) {
-        // 浅瀬
+      } else if (
+        landKind === Island.lands.Sea ||
+        (qhakoMode && landKind === Island.lands.Breakwater)
+      ) {
         ctx.logEvent(
           {
             v: 1,
@@ -530,15 +899,15 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 10. 噴火判定（qhako: 周囲2hexに学校があれば抑止）
-  if (ctx.random(1000) < effRate(settings.disEruption)) {
+  if (ctx.random(1000) < disEruption) {
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
-    if (
-      isQhakoRuleset() &&
-      countAround(lands, x, y, Island.lands.School, 19) > 0
-    ) {
+    if (qhakoMode && countAround(lands, x, y, Island.lands.School, 19) > 0) {
       // 学校により噴火抑止
     } else {
+      if (qhakoMode) {
+        island.disasterCount++;
+      }
       ctx.logEvent(
         {
           v: 1,
@@ -564,9 +933,7 @@ export function processIslandDisastersAndPrizes(
           nKind === Island.lands.Oil ||
           nKind === Island.lands.Sbase
         ) {
-          // 海の場合
           if (nLv === 1) {
-            // 浅瀬
             ctx.logEvent(
               {
                 v: 1,
@@ -600,7 +967,6 @@ export function processIslandDisastersAndPrizes(
         ) {
           continue;
         } else {
-          // それ以外の場合
           ctx.logEvent(
             {
               v: 1,
@@ -619,34 +985,53 @@ export function processIslandDisastersAndPrizes(
   }
 
   // 11. 食料・資金の上限処理
-  // 食料があふれてたら換金
   if (island.food > settings.maxFood) {
     island.money += Math.trunc((island.food - settings.maxFood) / 10);
     island.food = settings.maxFood;
   }
-  // 金があふれてたら切り捨て
   if (island.money > settings.maxMoney) {
     island.money = settings.maxMoney;
+  } else if (island.money < 0) {
+    island.money = 0;
   }
 
   // 12. ターン終了時の再集計
   estimateIsland(island);
 
-  // 13. 繁栄賞・災難賞判定
+  // 13. 繁栄賞・災難賞判定（Perl hako-turn.cgi:7003-7023: 30万/50万/100万/150万の各段階で博覧会プレゼント付与）
   pop = island.pop;
   const damage = memo.oldPop - pop;
   const parsed = parsePrize(island.prize);
 
-  // 繁栄賞
+  const grantExpoPresent = () => {
+    if (!qhakoMode) return;
+    island.presents[9] = (island.presents[9] ?? 0) + 1;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "expoAward",
+        island: name,
+      },
+      id,
+    );
+  };
+
   if (!(parsed.flags & 1) && pop >= 3000) {
     parsed.flags |= 1;
     ctx.logPrize(id, name, 1);
+    grantExpoPresent();
   } else if (!(parsed.flags & 2) && pop >= 5000) {
     parsed.flags |= 2;
     ctx.logPrize(id, name, 2);
+    grantExpoPresent();
   } else if (!(parsed.flags & 4) && pop >= 10000) {
     parsed.flags |= 4;
     ctx.logPrize(id, name, 3);
+    grantExpoPresent();
+  } else if (qhakoMode && !(parsed.flags & (1 << 10)) && pop >= 15000) {
+    parsed.flags |= 1 << 10;
+    grantExpoPresent();
   }
 
   // 災難賞
@@ -661,23 +1046,8 @@ export function processIslandDisastersAndPrizes(
     ctx.logPrize(id, name, 9);
   }
 
-  // qhako: 人口150万人達成時の博覧会プレゼント授与＆重複防止フラグ (bit 10)
-  if (isQhakoRuleset() && !(parsed.flags & (1 << 10)) && pop >= 15000) {
-    parsed.flags |= 1 << 10;
-    island.presents[9] = (island.presents[9] ?? 0) + 1;
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.event",
-        eventKey: "expoAward",
-        island: name,
-      },
-      id,
-    );
-  }
-
   // qhako: 反核運動カウントの自然鎮静化
-  if (isQhakoRuleset() && island.antiNuke > 0 && ctx.random(10) === 0) {
+  if (qhakoMode && island.antiNuke > 0 && ctx.random(10) === 0) {
     island.antiNuke--;
   }
 

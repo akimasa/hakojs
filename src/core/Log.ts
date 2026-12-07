@@ -1,4 +1,6 @@
 import { encodeLogEvent, type LogEvent, type Point } from "../i18n";
+import { lands } from "./lands";
+import { isQhakoRuleset } from "./settings";
 
 export interface LogData {
   log: string;
@@ -177,7 +179,7 @@ export default class Log {
     });
   }
 
-  // 対象地形の種類による失敗
+  // 対象地形の種類による失敗 (Perl hako-turn.cgi:7696-7708: 幽霊船→海、迷彩いのら→荒地へ擬装)
   public logLandFail(obj: {
     id: number;
     name: string;
@@ -187,6 +189,20 @@ export default class Log {
     point: Point;
     turn: number;
   }): void {
+    let landKind = obj.landKind;
+    let landValue = obj.landValue;
+    if (isQhakoRuleset()) {
+      if (landKind === lands.GhostShip) {
+        landKind = lands.Sea;
+        landValue = 0;
+      } else if (
+        landKind === lands.Monster &&
+        Math.floor(landValue / 100) === 26
+      ) {
+        landKind = lands.Waste;
+        landValue = 0;
+      }
+    }
     this.pushEvent(
       {
         v: 1,
@@ -194,8 +210,8 @@ export default class Log {
         island: obj.name,
         comId: obj.comId,
         point: obj.point,
-        landKind: obj.landKind,
-        landValue: obj.landValue,
+        landKind,
+        landValue,
       },
       obj.turn,
       obj.id,

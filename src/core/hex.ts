@@ -216,6 +216,53 @@ export function inBounds(x: number, y: number): boolean {
   return x >= 0 && x < settings.islandSize && y >= 0 && y < settings.islandSize;
 }
 
+// 範囲内の地形をチェックする (Perl chkAround)
+export function chkAround(
+  land: Island.Land[][],
+  x: number,
+  y: number,
+  kind: number,
+  range: number,
+): boolean {
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) {
+      if (kind === Island.lands.Sea) {
+        return true;
+      }
+    } else if (land[sx][sy].kind === kind) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// 範囲内の地形をチェックする拡張版 (Perl hako-turn.cgi:7173 chkAroundEX)
+export function chkAroundEX(
+  land: Island.Land[][],
+  x: number,
+  y: number,
+  kind: number,
+  lv: number,
+  range: number,
+): boolean {
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) {
+      if (kind === Island.lands.Sea) {
+        return true;
+      }
+    } else if (lv < 10) {
+      if (land[sx][sy].kind === kind && land[sx][sy].value === lv) {
+        return true;
+      }
+    } else if (land[sx][sy].kind === kind && land[sx][sy].value >= lv) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // 範囲内の地形を数える
 export function countAround(
   land: Island.Land[][],
@@ -241,15 +288,46 @@ export function countAround(
   return count;
 }
 
-// 周囲の町、農場があるか判定
+// 範囲内の地形を数える拡張版 (Perl hako-turn.cgi:7213 countAroundEX)
+export function countAroundEX(
+  land: Island.Land[][],
+  x: number,
+  y: number,
+  kind: number,
+  lv: number,
+  range: number,
+): number {
+  let count = 0;
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) {
+      if (kind === Island.lands.Sea) {
+        count++;
+      }
+    } else if (lv < 10) {
+      if (land[sx][sy].kind === kind && land[sx][sy].value === lv) {
+        count++;
+      }
+    } else if (land[sx][sy].kind === kind && land[sx][sy].value >= lv) {
+      count++;
+    }
+  }
+  return count;
+}
+
+// 周囲の町・農場系があるか判定 (Perl hako-turn.cgi:7046 countGrow: 6種対応)
 export function countGrow(land: Island.Land[][], x: number, y: number): number {
   for (let i = 1; i < 7; i++) {
     const { sx, sy } = stepHex(x, y, i);
     if (inBounds(sx, sy)) {
-      // 範囲内の場合
+      const k = land[sx][sy].kind;
       if (
-        (land[sx][sy].kind === Island.lands.Town ||
-          land[sx][sy].kind === Island.lands.Farm) &&
+        (k === Island.lands.Town ||
+          k === Island.lands.Farm ||
+          k === Island.lands.SpaceFarm ||
+          k === Island.lands.MegaFarm ||
+          k === Island.lands.Megacity ||
+          k === Island.lands.Hugecity) &&
         land[sx][sy].value !== 1
       ) {
         return 1;
@@ -390,7 +468,8 @@ export function estimateIsland(island: Island.Island): void {
         } else if (kind === Island.lands.Bank) {
           bank++;
         } else if (kind === Island.lands.Port) {
-          port++;
+          // Perl estimateS/E: 港は規模(value)合計を集計
+          port += value > 0 ? value : 1;
         } else if (kind === Island.lands.Forest) {
           forest++;
         } else if (kind === Island.lands.Fire) {
@@ -495,6 +574,7 @@ export function bigMonsterSpec(lv: number): {
 export interface CamouflageOptions {
   viewerIslandId?: number;
   fog?: boolean;
+  isOwner?: boolean;
 }
 
 // 観光者向け地形偽装
@@ -512,10 +592,13 @@ export function computeIslandMetrics(
 ): IslandMetrics {
   const size = settings.islandSize;
   const totalCells = Math.max(1, size * size);
+  const qhakoMode = isQhakoRuleset();
   let militaryPower = 0;
   let shipCount = 0;
   let forestCells = 0;
+  let kaiteiCells = 0;
   let seaCells = 0;
+  let area = 0;
 
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
@@ -531,11 +614,35 @@ export function computeIslandMetrics(
         shipCount++;
         militaryPower += 25;
       }
-      if (cell.kind === Island.lands.Forest) {
-        forestCells++;
-      }
-      if (isSeaKind(cell.kind, true)) {
-        seaCells++;
+      if (qhakoMode) {
+        // Perl estimateS: 森+記念碑+海底記念碑+花+公園
+        if (
+          cell.kind === Island.lands.Forest ||
+          cell.kind === Island.lands.Monument ||
+          cell.kind === Island.lands.SMonument ||
+          cell.kind === Island.lands.Flower ||
+          cell.kind === Island.lands.Park
+        ) {
+          forestCells++;
+        }
+        // Perl estimateS: 海底系 = Sbase + Oil + SMonument
+        if (
+          cell.kind === Island.lands.Sbase ||
+          cell.kind === Island.lands.Oil ||
+          cell.kind === Island.lands.SMonument
+        ) {
+          kaiteiCells++;
+        }
+        if (getSeaCheckType(cell.kind) === 0) {
+          area++;
+        }
+      } else {
+        if (cell.kind === Island.lands.Forest) {
+          forestCells++;
+        }
+        if (isSeaKind(cell.kind, true)) {
+          seaCells++;
+        }
       }
     }
   }
@@ -557,6 +664,23 @@ export function computeIslandMetrics(
     }
   }
 
+  if (qhakoMode) {
+    // Perl estimateS:9580-9581:
+    // kaitei = int($kaitei * 100 / ($HpointNumber + 1 - $area))
+    // forest = ($area == 0) ? 7 : int($forest * 100 / $area)
+    const forestRate = area === 0 ? 7 : Math.trunc((forestCells * 100) / area);
+    const seaRate = Math.trunc(
+      (kaiteiCells * 100) / Math.max(1, totalCells + 1 - area),
+    );
+    return {
+      militaryPower,
+      shipCount,
+      spacePop,
+      forestRate,
+      seaRate,
+    };
+  }
+
   const landCells = Math.max(1, totalCells - seaCells);
   return {
     militaryPower,
@@ -573,9 +697,11 @@ export function camouflageLands(
 ): Island.Land[][] {
   const viewerIslandId = options?.viewerIslandId ?? 0;
   const fog = Boolean(options?.fog);
-  const localFog: boolean[][] = Array.from(
+  const isOwner = Boolean(options?.isOwner);
+  // localFog: 0=なし, 1=霧怪獣/ハリボテ(オーナー含む), 2=霧防衛(観光者のみ)
+  const localFog: (0 | 1 | 2)[][] = Array.from(
     { length: settings.islandSize },
-    () => Array.from({ length: settings.islandSize }, () => false),
+    () => Array.from({ length: settings.islandSize }, () => 0),
   );
   if (isQhakoRuleset()) {
     for (let x = 0; x < settings.islandSize; x++) {
@@ -584,6 +710,7 @@ export function camouflageLands(
         if (!raw) continue;
         let range = 0;
         let start = 0;
+        let fogType: 0 | 1 | 2 = 0;
         if (
           raw.kind === Island.lands.Monster ||
           raw.kind === Island.lands.Haribote
@@ -592,20 +719,26 @@ export function camouflageLands(
           if (settings.monsterSpecial[mKind] === 8) {
             range = HEX_RANGE_1;
             start = 1;
+            fogType = 1;
           }
         } else if (raw.kind === Island.lands.Defence) {
-          if (raw.value === 5) {
+          // Perl hako-map.cgi:1920-1928: lv=20 (1hex), lv=21 (2hex)
+          if (raw.value === 20 || raw.value === 5) {
             range = HEX_RANGE_1;
             start = 0;
-          } else if (raw.value === 6) {
+            fogType = 2;
+          } else if (raw.value === 21 || raw.value === 6) {
             range = HEX_RANGE_2;
             start = 0;
+            fogType = 2;
           }
         }
-        for (let i = start; i < range; i++) {
-          const { sx, sy } = stepHex(x, y, i);
-          if (inBounds(sx, sy)) {
-            localFog[sx][sy] = true;
+        if (fogType > 0) {
+          for (let i = start; i < range; i++) {
+            const { sx, sy } = stepHex(x, y, i);
+            if (inBounds(sx, sy) && localFog[sx][sy] !== 1) {
+              localFog[sx][sy] = fogType;
+            }
           }
         }
       }
@@ -622,59 +755,80 @@ export function camouflageLands(
         ...(raw.nation ? { nation: raw.nation } : {}),
       };
 
-      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-        cell.value = 0;
-      }
-      if (
-        cell.kind === Island.lands.Base ||
-        (isQhakoRuleset() &&
-          (cell.kind === Island.lands.Bank ||
-            cell.kind === Island.lands.Dokan ||
-            (cell.kind === Island.lands.Monster &&
-              monsterSpec(cell.value).kind === 26)))
-      ) {
-        // 観光者の場合は森のふり（qhako: 銀行・土管・迷彩いのらも森擬態）
-        cell.kind = Island.lands.Forest;
-        cell.value = 0;
-      }
-      if (cell.kind === Island.lands.Forest) {
-        // 観光者の場合は木の本数隠す
-        cell.value = 0;
-      }
-      if (
-        cell.kind === Island.lands.Sbase ||
-        cell.kind === Island.lands.Deathtrap
-      ) {
-        // 観光者の場合は海のふり
-        cell.kind = Island.lands.Sea;
-        cell.value = 0;
-      }
-      if (cell.kind === Island.lands.Haribote) {
-        // 観光者の場合は防衛施設のふり
-        cell.kind = Island.lands.Defence;
-        cell.value = 0;
-      }
-      if (cell.kind >= 101 && cell.kind <= 116) {
-        const spec = shipSpec(cell.value);
-        // 自島船なら透過識別（kind2/value2 をヒントに保持）、他島船は一部隠匿
-        if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
-          cell.kind2 = raw.kind2;
-          cell.value2 = raw.value2;
-        } else if (cell.kind === Island.lands.ProbeShip) {
+      if (!isOwner) {
+        if (
+          cell.kind === Island.lands.Base ||
+          cell.kind === Island.lands.Sbase
+        ) {
+          cell.value = 0;
+        }
+        if (
+          cell.kind === Island.lands.Base ||
+          (isQhakoRuleset() &&
+            (cell.kind === Island.lands.Bank ||
+              cell.kind === Island.lands.Dokan ||
+              (cell.kind === Island.lands.Defence &&
+                (cell.value === 10 || cell.value === 11))))
+        ) {
+          // 観光者の場合は森のふり（qhako: 銀行・土管・ST/SST防衛(10/11)も森擬態）
+          cell.kind = Island.lands.Forest;
+          cell.value = 0;
+        }
+        if (
+          isQhakoRuleset() &&
+          cell.kind === Island.lands.Monster &&
+          monsterSpec(cell.value).kind === 26
+        ) {
+          // Perl hako-map.cgi:1629: 迷彩いのら(26)は荒地擬態
+          cell.kind = Island.lands.Waste;
+          cell.value = 0;
+        }
+        if (cell.kind === Island.lands.Forest) {
+          // 観光者の場合は木の本数隠す
+          cell.value = 0;
+        }
+        if (cell.kind === Island.lands.Sbase) {
+          // 観光者の場合は海のふり（Perl: Deathtrap は海擬態しない）
           cell.kind = Island.lands.Sea;
           cell.value = 0;
         }
+        if (cell.kind === Island.lands.Haribote && cell.value === 0) {
+          // 観光者の場合は防衛施設のふり
+          cell.kind = Island.lands.Defence;
+          cell.value = 0;
+        }
+        if (cell.kind >= 101 && cell.kind <= 116) {
+          const spec = shipSpec(cell.value);
+          // Perl hako-map.cgi:1602: 幽霊船は海擬態、探査船(ProbeShip)は非擬態
+          if (cell.kind === Island.lands.GhostShip) {
+            cell.kind = Island.lands.Sea;
+            cell.value = 0;
+          } else if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
+            cell.kind2 = raw.kind2;
+            cell.value2 = raw.value2;
+          }
+        }
       }
-      if (
-        (fog || localFog[x][y]) &&
-        !isSeaKind(cell.kind) &&
-        cell.kind !== Island.lands.Monster &&
-        cell.kind !== Island.lands.KInora
-      ) {
-        // 濃霧時は地上施設を平地に偽装し fog フラグを付与（怪獣・究想いのら・海のみ視認可）
-        cell.kind = Island.lands.Plains;
-        cell.value = 0;
-        cell.fog = true;
+
+      // 霧判定: localFog===1 はオーナー画面でも濃霧、localFog===2 または天候霧は観光者のみ
+      const cellFog = localFog[x][y];
+      const applyFog = cellFog === 1 || (!isOwner && (fog || cellFog === 2));
+      if (applyFog) {
+        if (cellFog > 0) {
+          // Perl landString2: 霧範囲内は海・怪獣も含め全面隠蔽
+          cell.kind = Island.lands.Plains;
+          cell.value = 0;
+          cell.fog = true;
+        } else if (
+          !isSeaKind(cell.kind) &&
+          cell.kind !== Island.lands.Monster &&
+          cell.kind !== Island.lands.KInora
+        ) {
+          // 天候濃霧時は地上施設を平地に偽装し fog フラグを付与
+          cell.kind = Island.lands.Plains;
+          cell.value = 0;
+          cell.fog = true;
+        }
       }
 
       camouflagedLands[x][y] = cell;
@@ -791,6 +945,26 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
         count++;
       }
     }
+
+    // Perl hako-make.cgi:494-510: 初期農場 (Farm, value=10) を1マス生成
+    count = 0;
+    let farmAttempts = 0;
+    while (count < 1 && farmAttempts < 200) {
+      farmAttempts++;
+      const x = random(4) + center - 1;
+      const y = random(4) + center - 1;
+      if (
+        land[x][y].kind !== Island.lands.Sea &&
+        land[x][y].kind !== Island.lands.Town &&
+        land[x][y].kind !== Island.lands.Forest &&
+        land[x][y].kind !== Island.lands.Mountain &&
+        land[x][y].kind !== Island.lands.Base &&
+        land[x][y].kind !== Island.lands.Farm
+      ) {
+        land[x][y] = { kind: Island.lands.Farm, value: 10 };
+        count++;
+      }
+    }
     return land;
   }
 
@@ -887,16 +1061,18 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
   return land;
 }
 
-// 広域被害ルーチン
+// 広域被害ルーチン (Perl hako-turn.cgi:7405 wideDamage: @HseaChk + 核放射能汚染モード z=1 対応)
 export function wideDamage(obj: {
   id: number;
   name: string;
   lands: Island.Land[][];
   x: number;
   y: number;
+  z?: number;
   logEvent: (event: LogEvent, id: number) => void;
 }): void {
-  const { id, name, lands, x, y, logEvent } = obj;
+  const { id, name, lands, x, y, z = 0, logEvent } = obj;
+  const qhakoMode = isQhakoRuleset();
 
   for (let i = 0; i < 19; i++) {
     const { sx, sy } = stepHex(x, y, i);
@@ -912,11 +1088,12 @@ export function wideDamage(obj: {
     // 範囲による分岐
     if (i < 7) {
       // 中心、および1ヘックス
-      if (landKind === Island.lands.Sea) {
+      if (landKind === Island.lands.Sea && (lv === 0 || !qhakoMode)) {
         lands[sx][sy].value = 0;
       } else if (
-        landKind === Island.lands.Sbase ||
-        landKind === Island.lands.Oil
+        qhakoMode
+          ? isSeaKind(landKind)
+          : landKind === Island.lands.Sbase || landKind === Island.lands.Oil
       ) {
         logEvent(
           {
@@ -962,11 +1139,138 @@ export function wideDamage(obj: {
     } else {
       // 2ヘックス
       if (
-        landKind === Island.lands.Sea ||
-        landKind === Island.lands.Oil ||
+        (qhakoMode
+          ? isSeaKind(landKind)
+          : landKind === Island.lands.Sea ||
+            landKind === Island.lands.Oil ||
+            landKind === Island.lands.Sbase) ||
         landKind === Island.lands.Waste ||
-        landKind === Island.lands.Mountain ||
-        landKind === Island.lands.Sbase
+        landKind === Island.lands.Mountain
+      ) {
+        continue;
+      }
+      if (landKind === Island.lands.Monster) {
+        logEvent(
+          {
+            v: 1,
+            kind: "wideDamage.monsterBlown",
+            island: name,
+            point,
+            monsterKind: monsterSpec(lv).kind,
+          },
+          id,
+        );
+      } else {
+        logEvent(
+          {
+            v: 1,
+            kind: "wideDamage.waste",
+            island: name,
+            point,
+            landKind,
+            landValue: lv,
+          },
+          id,
+        );
+      }
+      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+      // Perl wideDamage: z==1 (核ミサイル等) は2hex圏の荒地を汚染土壌(lv=1)へ
+      if (z === 1 && lands[sx][sy].kind === Island.lands.Waste) {
+        lands[sx][sy] = { kind: Island.lands.Osen, value: 1 };
+        logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "pollution",
+            island: name,
+            point,
+          },
+          id,
+        );
+      }
+    }
+  }
+}
+
+// 超広域被害ルーチン (Perl hako-turn.cgi:7463 SuperDamage: コロニー落し37マス破壊)
+export function SuperDamage(obj: {
+  id: number;
+  name: string;
+  lands: Island.Land[][];
+  x: number;
+  y: number;
+  logEvent: (event: LogEvent, id: number) => void;
+}): void {
+  const { id, name, lands, x, y, logEvent } = obj;
+
+  for (let i = 0; i < HEX_RANGE_3; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) {
+      continue;
+    }
+
+    const landKind = lands[sx][sy].kind;
+    const lv = lands[sx][sy].value;
+    const point: [number, number] = [sx, sy];
+
+    if (i === 0) {
+      // 中心: 山隆起
+      logEvent(
+        {
+          v: 1,
+          kind: "wideDamage.vanish",
+          island: name,
+          point,
+          landKind,
+          landValue: lv,
+        },
+        id,
+      );
+      lands[sx][sy] = { kind: Island.lands.Mountain, value: 0 };
+    } else if (i < HEX_RANGE_1) {
+      // 1ヘックス: 山は荒地(lv=1)、それ以外は深海(lv=0)
+      logEvent(
+        {
+          v: 1,
+          kind: "wideDamage.vanish",
+          island: name,
+          point,
+          landKind,
+          landValue: lv,
+        },
+        id,
+      );
+      if (landKind === Island.lands.Mountain) {
+        lands[sx][sy] = { kind: Island.lands.Waste, value: 1 };
+      } else {
+        lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+      }
+    } else if (i < HEX_RANGE_2) {
+      // 2ヘックス: 深海・山はスキップ、それ以外は浅瀬(lv=1)
+      if (
+        (landKind === Island.lands.Sea && lv === 0) ||
+        landKind === Island.lands.Mountain
+      ) {
+        continue;
+      }
+      logEvent(
+        {
+          v: 1,
+          kind: "wideDamage.vanish",
+          island: name,
+          point,
+          landKind,
+          landValue: lv,
+        },
+        id,
+      );
+      lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+    } else {
+      // 3ヘックス: 海系・荒地・山はスキップ、それ以外は荒地(lv=0)
+      if (
+        isSeaKind(landKind) ||
+        landKind === Island.lands.Waste ||
+        landKind === Island.lands.Mountain
       ) {
         continue;
       }

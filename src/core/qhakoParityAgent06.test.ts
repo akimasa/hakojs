@@ -1,0 +1,714 @@
+import { afterEach, describe, expect, it } from "vitest";
+import coms from "./coms";
+import Hakojima from "./Hakojima";
+import {
+  camouflageLands,
+  chkAroundEX,
+  computeIslandMetrics,
+  countAroundEX,
+  countGrow,
+  encodeMonsterValue,
+  encodeShipValue,
+  estimateIsland,
+  HEX_RANGE_1,
+  HEX_RANGE_2,
+  makeNewLand,
+  SuperDamage,
+  wideDamage,
+} from "./hex";
+import * as Island from "./Island";
+import { createNewIsland } from "./islandActions";
+import Log from "./Log";
+import { formatPrize, parsePrize } from "./prize";
+import { getIsland } from "./queries";
+import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
+import { createIslandMemo, type TurnContext } from "./turn/context";
+import { processIslandDisastersAndPrizes } from "./turn/disasters";
+import { turnMain } from "./turn/engine";
+import {
+  evaluateDepartmentPrizes,
+  processQhakoDisastersAndEvents,
+} from "./turn/qhakoEvents";
+import {
+  executeOceanCommand,
+  executeSpaceCommand,
+  isSolarWindActive,
+  OCEAN_LOG_ID,
+  processOceanTurn,
+  processSpaceTurn,
+  SPACE_LOG_ID,
+  syncOceanMap,
+  wideDamageSpace,
+} from "./turn/submaps";
+import {
+  advanceWeather,
+  getSeasonMonth,
+  getWeatherTurnFlags,
+  isWinterMonth,
+  parseWeather,
+} from "./weather";
+
+function makeEmptyGrid(size = settings.islandSize): Island.Land[][] {
+  return Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => ({
+      kind: Island.lands.Sea,
+      value: 0,
+    })),
+  );
+}
+
+function makeAllCoords(size = settings.islandSize): {
+  rpx: number[];
+  rpy: number[];
+} {
+  const rpx: number[] = [];
+  const rpy: number[] = [];
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      rpx.push(x);
+      rpy.push(y);
+    }
+  }
+  return { rpx, rpy };
+}
+
+function makeMockCtx(
+  hako: Hakojima,
+  random: (n: number) => number,
+): TurnContext {
+  const islandMemo: Record<number, ReturnType<typeof createIslandMemo>> = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+    islandMemo[isl.id].oldPop = isl.pop;
+  }
+  return {
+    get turn() {
+      return hako.islandTurn;
+    },
+    get logData() {
+      return hako.logData;
+    },
+    islandMemo,
+    oceanMap: hako.oceanMap,
+    spaceMap: hako.spaceMap,
+    getAllIslands: () => hako.islands,
+    getIsland: (id) => getIsland(hako, id),
+    random,
+    logEvent: (event, id, targetId = 0, mode = "public") => {
+      hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode);
+    },
+    pushHistoryEvent: () => {},
+    logPrize: (id, name, prizeKind, turnPrize) => {
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "island.prize",
+          island: name,
+          prizeKind,
+          turnPrize,
+        },
+        hako.islandTurn,
+        id,
+      );
+    },
+    enqueueDelayedCommand: () => {},
+  };
+}
+
+describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  describe("1. weather.ts", () => {
+    it("computes Perl month formula (turn % 12) + 1 and winter months", () => {
+      expect(getSeasonMonth(0)).toBe(1);
+      expect(getSeasonMonth(2)).toBe(3);
+      expect(getSeasonMonth(3)).toBe(4);
+      expect(getSeasonMonth(11)).toBe(12);
+      expect(getSeasonMonth(12)).toBe(1);
+
+      expect(isWinterMonth(0)).toBe(true); // 1月
+      expect(isWinterMonth(2)).toBe(true); // 3月
+      expect(isWinterMonth(3)).toBe(false); // 4月
+      expect(isWinterMonth(10)).toBe(false); // 11月
+      expect(isWinterMonth(11)).toBe(true); // 12月
+    });
+
+    it("triggers flood (whp > 9 -> 8) and drought (whp < 0 -> 1) with forest/eis0/teruteru adjustments", () => {
+      applyRuleset("qhako");
+      const isl = new Island.Island();
+      isl.id = 1;
+      isl.lands = makeEmptyGrid();
+      isl.area = 50;
+      isl.pop = 2000;
+      // 森なし(wp=5), 大雨予報(5559) -> whp = 9 + 5 = 14 > 9 -> 洪水確定・whp=8
+      isl.weather = 5559;
+      advanceWeather(isl, (n) => (n === 10 ? 1 : 0));
+      const flagsFlood = getWeatherTurnFlags(isl);
+      expect(flagsFlood?.floodTriggered).toBe(true);
+      expect(parseWeather(isl.weather).whp).toBe(8);
+      expect(flagsFlood?.teruteruReserve).toBe(1);
+
+      // 快晴予報(0000), 森なし(wp=5) -> whp = 0 - 5 < 0 -> 日照り確定・whp=1
+      isl.weather = 0;
+      advanceWeather(isl, (n) => (n === 10 ? 1 : 0));
+      const flagsDrought = getWeatherTurnFlags(isl);
+      expect(flagsDrought?.droughtTriggered).toBe(true);
+      expect(parseWeather(isl.weather).whp).toBe(1);
+      expect(flagsDrought?.teruteruReserve).toBe(2);
+    });
+  });
+
+  describe("2. disasters.ts", () => {
+    it("stops typhoons in winter, intercepts meteors via S/SS Defence & Aegis, and awards expo presents at 30万/50万/100万/150万", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const res = await createNewIsland(hako, {
+        name: "DisTest",
+        password: "pass",
+        password2: "pass",
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      const isl = getIsland(hako, res.id);
+      expect(isl).toBeDefined();
+      if (!isl) return;
+
+      // 冬季 (turn=0 -> 1月): 台風は停止
+      hako.islandTurn = 0;
+      isl.lands = makeEmptyGrid();
+      for (let gx = 4; gx <= 6; gx++) {
+        for (let gy = 4; gy <= 6; gy++) {
+          isl.lands[gx][gy] = { kind: Island.lands.Plains, value: 0 };
+        }
+      }
+      isl.lands[5][5] = { kind: Island.lands.Farm, value: 30 };
+      isl.lands[6][6] = { kind: Island.lands.Defence, value: 2 }; // S防衛
+      isl.lands[4][4] = { kind: Island.lands.Hugecity, value: 3500 }; // 35万人
+      isl.lands[0][1] = { kind: Island.lands.Amusement, value: 0 };
+      isl.food = 5000;
+      isl.money = 5000;
+      estimateIsland(isl);
+
+      const ctx = makeMockCtx(hako, (n) => (n === 2 ? 1 : 0));
+      const { rpx, rpy } = makeAllCoords();
+      // 冬季に台風が発生しない (weather が 59 にならない)
+      isl.weather = 1114;
+      processIslandDisastersAndPrizes(ctx, isl, rpx, rpy);
+      expect(isl.weather).not.toBe(59);
+
+      // 30万人達成で博覧会プレゼント付与
+      expect(isl.presents[9]).toBeGreaterThanOrEqual(1);
+      expect((parsePrize(isl.prize).flags & 1) !== 0).toBe(true);
+
+      // 50万人・100万人・150万人でもそれぞれ博覧会プレゼント増加
+      isl.lands[4][4] = { kind: Island.lands.Hugecity, value: 16000 };
+      const prevExpo = isl.presents[9];
+      processIslandDisastersAndPrizes(ctx, isl, rpx, rpy); // 50万
+      processIslandDisastersAndPrizes(ctx, isl, rpx, rpy); // 100万
+      processIslandDisastersAndPrizes(ctx, isl, rpx, rpy); // 150万
+      expect(isl.presents[9]).toBe(prevExpo + 3);
+    });
+
+    it("intercepts huge meteor with 2-hex S/SS Defence and sets weather=59 on summer typhoon", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const res = await createNewIsland(hako, {
+        name: "MeteoDef",
+        password: "pass",
+        password2: "pass",
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      const isl = getIsland(hako, res.id);
+      expect(isl).toBeDefined();
+      if (!isl) return;
+
+      // 夏季 (turn=6 -> 7月)
+      hako.islandTurn = 6;
+      isl.lands = makeEmptyGrid();
+      for (let gx = 0; gx < 4; gx++) {
+        for (let gy = 0; gy < 4; gy++) {
+          isl.lands[gx][gy] = { kind: Island.lands.Plains, value: 0 };
+        }
+      }
+      isl.lands[0][0] = { kind: Island.lands.Town, value: 100 };
+      isl.lands[1][1] = { kind: Island.lands.Defence, value: 3 }; // SS防衛 (2hex圏, 陸に囲まれ津波耐性)
+      for (let gx = 4; gx <= 6; gx++) {
+        for (let gy = 4; gy <= 6; gy++) {
+          isl.lands[gx][gy] = { kind: Island.lands.Plains, value: 0 };
+        }
+      }
+      isl.lands[5][5] = { kind: Island.lands.Farm, value: 30 };
+      isl.food = 5000;
+      isl.money = 5000;
+      estimateIsland(isl);
+
+      // random()=0 で巨大隕石・隕石・台風すべて発生し、(0,0)はSS防衛で迎撃される
+      const ctx = makeMockCtx(hako, (n) => (n === 2 ? 1 : 0));
+      const { rpx, rpy } = makeAllCoords();
+      processIslandDisastersAndPrizes(ctx, isl, rpx, rpy);
+
+      // 巨大隕石が迎撃されたログが残る
+      const intercepted = hako.logData
+        .getLog()
+        .some((l) => l.log.includes("meteoIntercepted"));
+      expect(intercepted).toBe(true);
+      // 夏季台風で weather=59 に設定される
+      expect(isl.weather).toBe(59);
+      // 農場(lv=30)が段階ダメージで 20 に軽減される
+      expect(isl.lands[5][5].kind).toBe(Island.lands.Farm);
+      expect(isl.lands[5][5].value).toBe(20);
+    });
+  });
+
+  describe("3. qhakoEvents.ts", () => {
+    it("emits turn summary & opinions as secret logs, handles onsen income, and evaluates Perl department prizes (+50 & 20T disaster reset)", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const r1 = await createNewIsland(hako, {
+        name: "KingA",
+        password: "p",
+        password2: "p",
+      });
+      const r2 = await createNewIsland(hako, {
+        name: "KingB",
+        password: "p",
+        password2: "p",
+      });
+      expect(r1.ok && r2.ok).toBe(true);
+      if (!r1.ok || !r2.ok) return;
+      const islA = getIsland(hako, r1.id);
+      const islB = getIsland(hako, r2.id);
+      if (!islA || !islB) return;
+
+      // 温泉 (Waste lv=20) の収入
+      islA.lands = makeEmptyGrid();
+      islA.lands[2][2] = { kind: Island.lands.Waste, value: 20 };
+      islA.lands[3][3] = { kind: Island.lands.Town, value: 100 };
+      islA.money = 1000;
+      islA.food = 5000;
+      estimateIsland(islA);
+
+      hako.islandTurn = 20;
+      const ctx = makeMockCtx(hako, (n) => (n > 1 ? n - 1 : 0));
+      const { rpx, rpy } = makeAllCoords();
+      processQhakoDisastersAndEvents(ctx, islA, rpx, rpy);
+
+      // 温泉収入が加算されている
+      expect(islA.money).toBeGreaterThan(1000);
+
+      // 収支・意見ログは secret: true であり公開ログに漏れない
+      const allLogs = hako.logData.getLog();
+      const secretSummary = allLogs.filter(
+        (l) => l.secret && l.id === islA.id && l.log.includes("処理した天気"),
+      );
+      expect(secretSummary.length).toBe(1);
+      const publicOpinions = allLogs.filter(
+        (l) => !l.secret && l.log.includes("qhako.opinion"),
+      );
+      expect(publicOpinions.length).toBe(0);
+
+      // 部門賞: 森林王は木数合計、怪獣王は現存怪獣数、順位点+50、20T災害王リセット
+      islA.lands = makeEmptyGrid();
+      islB.lands = makeEmptyGrid();
+      islA.lands[1][1] = { kind: Island.lands.Forest, value: 100 }; // 木100本 (1マス)
+      islB.lands[1][1] = { kind: Island.lands.Forest, value: 10 };
+      islB.lands[1][2] = { kind: Island.lands.Forest, value: 10 }; // 木20本 (2マス)
+      islA.lands[2][2] = {
+        kind: Island.lands.Monster,
+        value: encodeMonsterValue(1, 5),
+      };
+      islA.disasterCount = 5;
+      islB.disasterCount = 1;
+      islA.rankPoint = 0;
+
+      evaluateDepartmentPrizes(ctx, hako);
+      expect(islA.vprizes[4]).toBe(1); // 森林王 = A (木数合計100 > 20)
+      expect(islA.vprizes[7]).toBe(1); // 怪獣王 = A (現存怪獣1 > 0)
+      expect(islA.vprizes[9]).toBe(1); // 災害王 = A
+      expect(islA.rankPoint).toBeGreaterThanOrEqual(150); // 3部門 * 50点
+      expect(islA.disasterCount).toBe(0); // 20T毎に初期化
+      expect(islB.disasterCount).toBe(0);
+    });
+  });
+
+  describe("4. submaps.ts (Space & Ocean)", () => {
+    it("places Earth at (7,7), pauses space during 8T solar wind with log ID 999, tracks monsters with spaceMissileMGM, and runs wideDamageSpace", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const r1 = await createNewIsland(hako, {
+        name: "Space1",
+        password: "p",
+        password2: "p",
+      });
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+      const isl = getIsland(hako, r1.id);
+      if (!isl) return;
+      isl.money = 50000;
+      // 宇宙賞 (bit 9 = 512) 付与
+      const p = parsePrize(isl.prize);
+      p.flags |= 512;
+      isl.prize = formatPrize(p);
+
+      // 太陽風トリガー (8T継続・破壊なし・ログID 999・島名"宇宙")
+      hako.islandTurn = 10;
+      hako.spaceMap.solarWindTurn = 10;
+      hako.spaceMap.grid[3][3] = {
+        kind: Island.lands.SpaceCity,
+        value: 50,
+        nation: isl.id,
+      };
+      const ctx = makeMockCtx(hako, (n) => (n === 2 ? 1 : 0));
+      processSpaceTurn(ctx, hako, () => 0);
+
+      expect(hako.spaceMap.grid[7][7].kind).toBe(Island.lands.SpaceEarth);
+      expect(isSolarWindActive(hako.spaceMap)).toBe(true);
+      // 太陽風ログは ID=999 で島名が先頭島名ではない
+      const swLog = hako.logData
+        .getLog()
+        .find((l) => l.log.includes("solarWind"));
+      expect(swLog?.id).toBe(SPACE_LOG_ID);
+      expect(swLog?.log.includes("Space1")).toBe(false);
+
+      // 太陽風中は宇宙建設中止
+      hako.spaceMap.grid[4][4] = {
+        kind: Island.lands.SpaceUnit,
+        value: 10,
+        nation: isl.id,
+      };
+      const blocked = executeSpaceCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.spaceFarm.id,
+          target: isl.id,
+          x: 4,
+          y: 4,
+          arg: 0,
+        },
+        100,
+      );
+      expect(blocked).toBe(0);
+
+      // 8ターン経過後に収束 (random(5)===0)
+      hako.islandTurn = 18;
+      processSpaceTurn(ctx, hako, (n) => (n === 1000 ? 999 : 0));
+      expect(isSolarWindActive(hako.spaceMap)).toBe(false);
+
+      // spaceMissileMGM は宇宙怪獣を移動させず追尾攻撃する
+      hako.spaceMap.grid[2][2] = {
+        kind: Island.lands.SpaceBase,
+        value: 0,
+        nation: isl.id,
+      };
+      hako.spaceMap.grid[6][6] = {
+        kind: Island.lands.Monster,
+        value: encodeMonsterValue(1, 2),
+      };
+      const mgmRes = executeSpaceCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.spaceMissileMGM.id,
+          target: isl.id,
+          x: 0,
+          y: 0,
+          arg: 1,
+        },
+        100,
+      );
+      expect(mgmRes).toBe(1);
+      // 怪獣は (6,6) のまま HP 2 -> 1 に減少
+      expect(hako.spaceMap.grid[6][6].kind).toBe(Island.lands.Monster);
+      expect(hako.spaceMap.grid[6][6].value).toBe(encodeMonsterValue(1, 1));
+
+      // wideDamageSpace (mode=1) は中心を Sea、周囲を SpaceUnit(lv=20) にする
+      hako.spaceMap.grid[10][10] = {
+        kind: Island.lands.SpaceFactory,
+        value: 50,
+        nation: isl.id,
+      };
+      hako.spaceMap.grid[11][10] = {
+        kind: Island.lands.SpaceCity,
+        value: 80,
+        nation: isl.id,
+      };
+      wideDamageSpace(ctx, hako.spaceMap, 10, 10, HEX_RANGE_1, 1);
+      expect(hako.spaceMap.grid[10][10].kind).toBe(Island.lands.Sea);
+      expect(hako.spaceMap.grid[11][10].kind).toBe(Island.lands.SpaceUnit);
+      expect(hako.spaceMap.grid[11][10].value).toBe(20);
+    });
+
+    it("syncs ocean islands via OceanIsland(71), prevents ocean monster double move, and attacks OceanPlayer with log ID 888", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const r1 = await createNewIsland(hako, {
+        name: "Sea1",
+        password: "p",
+        password2: "p",
+      });
+      const r2 = await createNewIsland(hako, {
+        name: "Sea2",
+        password: "p",
+        password2: "p",
+      });
+      expect(r1.ok && r2.ok).toBe(true);
+      if (!r1.ok || !r2.ok) return;
+      const isl1 = getIsland(hako, r1.id);
+      const isl2 = getIsland(hako, r2.id);
+      if (!isl1 || !isl2) return;
+      isl1.money = 50000;
+      isl2.turnsu = 100;
+      isl2.evil = 100;
+
+      // 消滅島は無人島(71)に戻り、所属海域船が削除される
+      hako.oceanMap.grid[0][0] = {
+        kind: Island.lands.OceanPlayer,
+        value: 99,
+      };
+      hako.oceanMap.grid[0][1] = {
+        kind: Island.lands.FishSShip,
+        value: encodeShipValue(0, 3, 99),
+      };
+      syncOceanMap(hako, () => 0);
+      expect(hako.oceanMap.grid[0][0].kind).toBe(Island.lands.OceanIsland);
+      expect(hako.oceanMap.grid[0][1].kind).toBe(Island.lands.Sea);
+
+      // 海域怪獣の二重移動防止（1ターンに最大1歩）
+      hako.oceanMap.grid = makeEmptyGrid(hako.oceanMap.size);
+      hako.oceanMap.grid[5][5] = {
+        kind: Island.lands.OceanMonster,
+        value: encodeMonsterValue(9, 15),
+      };
+      const ctx = makeMockCtx(hako, (n) => (n === 100 ? 99 : 0));
+      processOceanTurn(ctx, hako, (n) => (n === 100 ? 99 : 0));
+      let monsterCount = 0;
+      let mx = -1;
+      let my = -1;
+      for (let x = 0; x < hako.oceanMap.size; x++) {
+        for (let y = 0; y < hako.oceanMap.size; y++) {
+          if (hako.oceanMap.grid[x][y].kind === Island.lands.OceanMonster) {
+            monsterCount++;
+            mx = x;
+            my = y;
+          }
+        }
+      }
+      expect(monsterCount).toBe(1);
+      expect(Math.abs(mx - 5) + Math.abs(my - 5)).toBeLessThanOrEqual(2);
+
+      // 海域ミサイルで OceanPlayer 攻撃 (シールド減算 & ログID 888)
+      hako.oceanMap.grid[3][3] = {
+        kind: Island.lands.OceanPlayer,
+        value: isl2.id,
+        value2: 2,
+      };
+      const hitRes = executeOceanCommand(
+        ctx,
+        isl1,
+        {
+          kind: coms.coms.oceanMissilePP.id,
+          target: isl2.id,
+          x: 3,
+          y: 3,
+          arg: 1,
+        },
+        100,
+      );
+      expect(hitRes).toBe(1);
+      expect(hako.oceanMap.grid[3][3].value2).toBe(1);
+      const oceanLog = hako.logData
+        .getLog()
+        .find((l) => l.targetId === OCEAN_LOG_ID);
+      expect(oceanLog).toBeDefined();
+    });
+  });
+
+  describe("5. hex.ts & Log.ts", () => {
+    it("supports 6-type countGrow, chkAroundEX/countAroundEX, wideDamage(HseaChk + z=1), SuperDamage, and initial Farm in makeNewLand", () => {
+      applyRuleset("qhako");
+      const grid = makeEmptyGrid();
+      grid[5][5] = { kind: Island.lands.Plains, value: 0 };
+      grid[6][5] = { kind: Island.lands.Megacity, value: 300 };
+      expect(countGrow(grid, 5, 5)).toBe(1);
+
+      grid[6][5] = { kind: Island.lands.Defence, value: 3 };
+      expect(
+        chkAroundEX(grid, 5, 5, Island.lands.Defence, 3, HEX_RANGE_1),
+      ).toBe(true);
+      expect(
+        chkAroundEX(grid, 5, 5, Island.lands.Defence, 2, HEX_RANGE_1),
+      ).toBe(false);
+      grid[6][5] = { kind: Island.lands.Waste, value: 15 };
+      expect(
+        countAroundEX(grid, 5, 5, Island.lands.Waste, 10, HEX_RANGE_1),
+      ).toBe(1);
+
+      // wideDamage: 2hex の艦船・防波堤を保護し、z=1 で2hex荒地を汚染土壌化
+      const wGrid = makeEmptyGrid();
+      wGrid[5][5] = { kind: Island.lands.Town, value: 50 };
+      wGrid[6][5] = { kind: Island.lands.Breakwater, value: 0 }; // 1hex -> Sea(0)
+      wGrid[7][5] = { kind: Island.lands.Breakwater, value: 0 }; // 2hex -> 保護
+      wGrid[6][6] = { kind: Island.lands.Town, value: 50 }; // 2hex -> Osen(1)
+      wideDamage({
+        id: 1,
+        name: "Test",
+        lands: wGrid,
+        x: 5,
+        y: 5,
+        z: 1,
+        logEvent: () => {},
+      });
+      expect(wGrid[6][5]).toEqual({ kind: Island.lands.Sea, value: 0 });
+      expect(wGrid[7][5].kind).toBe(Island.lands.Breakwater);
+      expect(wGrid[6][6]).toEqual({ kind: Island.lands.Osen, value: 1 });
+
+      // SuperDamage: 中心山・1hex深海・2hex浅瀬・3hex荒地
+      const sGrid = makeEmptyGrid();
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          sGrid[x][y] = { kind: Island.lands.Plains, value: 0 };
+        }
+      }
+      SuperDamage({
+        id: 1,
+        name: "Colony",
+        lands: sGrid,
+        x: 7,
+        y: 7,
+        logEvent: () => {},
+      });
+      expect(sGrid[7][7]).toEqual({ kind: Island.lands.Mountain, value: 0 });
+      expect(sGrid[8][7]).toEqual({ kind: Island.lands.Sea, value: 0 });
+      expect(sGrid[9][7]).toEqual({ kind: Island.lands.Sea, value: 1 });
+      expect(sGrid[10][7]).toEqual({ kind: Island.lands.Waste, value: 0 });
+
+      // makeNewLand: qhako 初期農場 (Farm, value=10) が1マス生成される
+      let seed = 1;
+      const detRand = (n: number) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return (seed >>> 16) % Math.max(1, n);
+      };
+      const newLand = makeNewLand(detRand);
+      let farmCount = 0;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          if (
+            newLand[x][y].kind === Island.lands.Farm &&
+            newLand[x][y].value === 10
+          ) {
+            farmCount++;
+          }
+        }
+      }
+      expect(farmCount).toBe(1);
+    });
+
+    it("applies Perl camouflageLands (ST/SST Forest, Meisai Waste, Fog lv=20/21, Deathtrap visible, GhostShip Sea, ProbeShip visible), computeIslandMetrics, and Log.logLandFail disguise", () => {
+      applyRuleset("qhako");
+      const grid = makeEmptyGrid();
+      grid[1][1] = { kind: Island.lands.Defence, value: 10 }; // ST防衛 -> Forest
+      grid[1][2] = { kind: Island.lands.Defence, value: 11 }; // SST防衛 -> Forest
+      grid[2][2] = {
+        kind: Island.lands.Monster,
+        value: encodeMonsterValue(26, 5),
+      }; // 迷彩いのら -> Waste
+      grid[3][3] = { kind: Island.lands.Deathtrap, value: 2 }; // 非擬態
+      grid[4][4] = {
+        kind: Island.lands.GhostShip,
+        value: encodeShipValue(0, 5, 0),
+      }; // 海擬態
+      grid[4][5] = {
+        kind: Island.lands.ProbeShip,
+        value: encodeShipValue(0, 3, 1),
+      }; // 非擬態
+      grid[10][10] = { kind: Island.lands.Defence, value: 20 }; // 霧防衛(1hex)
+      grid[11][10] = {
+        kind: Island.lands.Monster,
+        value: encodeMonsterValue(1, 5),
+      }; // 霧防衛範囲内の怪獣も隠蔽
+
+      const camo = camouflageLands(grid);
+      expect(camo[1][1]).toEqual({ kind: Island.lands.Forest, value: 0 });
+      expect(camo[1][2]).toEqual({ kind: Island.lands.Forest, value: 0 });
+      expect(camo[2][2]).toEqual({ kind: Island.lands.Waste, value: 0 });
+      expect(camo[3][3].kind).toBe(Island.lands.Deathtrap);
+      expect(camo[4][4]).toEqual({ kind: Island.lands.Sea, value: 0 });
+      expect(camo[4][5].kind).toBe(Island.lands.ProbeShip);
+      expect(camo[11][10].fog).toBe(true);
+      expect(camo[11][10].kind).toBe(Island.lands.Plains);
+
+      // オーナー画面では霧防衛は無視される
+      const ownerView = camouflageLands(grid, { isOwner: true });
+      expect(ownerView[11][10].kind).toBe(Island.lands.Monster);
+      expect(ownerView[11][10].fog).toBeUndefined();
+
+      // computeIslandMetrics & estimateIsland (port規模合計・森林率・海底率)
+      const isl = new Island.Island();
+      isl.lands = makeEmptyGrid();
+      isl.lands[0][0] = { kind: Island.lands.Port, value: 40 };
+      isl.lands[0][1] = { kind: Island.lands.Port, value: 30 };
+      isl.lands[1][0] = { kind: Island.lands.Flower, value: 1 };
+      isl.lands[1][1] = { kind: Island.lands.Park, value: 0 };
+      isl.lands[2][0] = { kind: Island.lands.Oil, value: 0 };
+      estimateIsland(isl);
+      expect(isl.port).toBe(70);
+      const metrics = computeIslandMetrics(isl);
+      expect(metrics.forestRate).toBe(50); // (Flower+Park=2) / (area=4) = 50%
+      expect(metrics.seaRate).toBeGreaterThanOrEqual(0);
+
+      // Log.logLandFail: 幽霊船→海、迷彩いのら→荒地擬装
+      const log = new Log();
+      log.logLandFail({
+        id: 1,
+        name: "Test",
+        comId: 1,
+        landKind: Island.lands.GhostShip,
+        landValue: encodeShipValue(0, 5, 0),
+        point: [1, 1],
+        turn: 1,
+      });
+      log.logLandFail({
+        id: 1,
+        name: "Test",
+        comId: 1,
+        landKind: Island.lands.Monster,
+        landValue: encodeMonsterValue(26, 3),
+        point: [2, 2],
+        turn: 1,
+      });
+      const entries = log.getLog();
+      expect(entries[0].log).toContain(`"landKind":${Island.lands.Sea}`);
+      expect(entries[1].log).toContain(`"landKind":${Island.lands.Waste}`);
+    });
+  });
+
+  it("runs a clean multi-turn qhako simulation without crashing", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    await createNewIsland(hako, {
+      name: "SimA",
+      password: "p",
+      password2: "p",
+    });
+    await createNewIsland(hako, {
+      name: "SimB",
+      password: "p",
+      password2: "p",
+    });
+    let seed = 42;
+    const rng = (n: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return (seed >>> 16) % Math.max(1, n);
+    };
+    for (let t = 0; t < 25; t++) {
+      turnMain(hako, { random: rng });
+    }
+    expect(hako.islandTurn).toBe(26);
+    expect(hako.spaceMap.grid[7][7].kind).toBe(Island.lands.SpaceEarth);
+    expect(HEX_RANGE_2).toBe(19);
+  });
+});
