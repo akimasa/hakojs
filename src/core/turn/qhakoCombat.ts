@@ -1,48 +1,39 @@
 import coms from "../coms";
-import { getWeaponCostMultiplier, isAntiNukeDisabled } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
-  addBaseExp,
-  bigMonsterSpec,
   countAround,
-  encodeBigMonsterValue,
   encodeMonsterValue,
-  encodeShipValue,
-  expToLevel,
   HEX_RANGE_2,
   HEX_RANGE_3,
+  HEX_RANGE_4,
   inBounds,
   isSeaKind,
-  monsterSpec,
+  seaAround,
   shipSpec,
   stepHex,
 } from "../hex";
 import * as Island from "../Island";
-import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
+import { parsePrize } from "../prize";
 import settings from "../settings";
-import { parseWeather, WEATHER_FOG, WEATHER_HEAVY_RAIN } from "../weather";
+import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import {
   ORDER_FLAG_AUTO_MONSTER_MISSILE,
   ORDER_FLAG_KEEP_WEATHER_ABORT,
 } from "./economy";
-import { clearKInoraMultiHex } from "./qhakoMonsters";
+import {
+  executeQhakoMissileUnified,
+  isSss1Active,
+  isSss2ActiveTurn,
+  setSss1Active,
+  setSss2ActiveTurn,
+  superDamageQhako,
+} from "./missile";
+
+export { isSss1Active, isSss2ActiveTurn };
 
 function isQhakoMissileId(kind: number): boolean {
   return kind >= 50 && kind <= 59;
-}
-
-function findWarpReceiver(
-  lands: Island.Land[][],
-): { wx: number; wy: number } | null {
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      if (lands[x][y].kind === Island.lands.WarpR) {
-        return { wx: x, wy: y };
-      }
-    }
-  }
-  return null;
 }
 
 function findMonsterOnIsland(
@@ -61,314 +52,155 @@ function findMonsterOnIsland(
   return null;
 }
 
-function hasAegisNearby(
+function hasTargetOwnedAegisAround(
   lands: Island.Land[][],
-  tx: number,
-  ty: number,
+  targetId: number,
+  x: number,
+  y: number,
+  range: number,
 ): boolean {
-  for (let i = 0; i < HEX_RANGE_2; i++) {
-    const { sx, sy } = stepHex(tx, ty, i);
+  for (let i = 0; i < range; i++) {
+    const { sx, sy } = stepHex(x, y, i);
     if (!inBounds(sx, sy)) continue;
-    if (lands[sx][sy].kind === Island.lands.AegisShip) {
-      return true;
+    const cell = lands[sx][sy];
+    if (cell.kind === Island.lands.AegisShip) {
+      const spec = shipSpec(cell.value);
+      if (spec.ownerId === targetId) {
+        return true;
+      }
     }
   }
   return false;
 }
 
-function applyMissileImpact(
+function applyTsunamiOnIsland(
   ctx: TurnContext,
-  attacker: Island.Island,
-  defender: Island.Island,
-  kind: number,
-  tx: number,
-  ty: number,
-  stealth: boolean,
-  basePos?: { bx: number; by: number },
-): "hit" | "intercepted" | "miss" {
-  const Commands = coms.coms;
-  const tLands = defender.lands;
-  if (!inBounds(tx, ty)) return "miss";
-
-  // 転移装置ワープ
-  if (tLands[tx][ty].kind === Island.lands.Warp) {
-    const dest = findWarpReceiver(tLands);
-    if (dest) {
-      tx = dest.wx;
-      ty = dest.wy;
-    }
-  }
-
-  // 防衛施設／海底防施／イージス艦迎撃（アルミ箔有効中は無効）
-  const foilLocal =
-    ctx.islandMemo[defender.id]?.foilHexes?.has(`${tx},${ty}`) ?? false;
-  const allowIntercept =
-    defender.foilTurns <= 0 &&
-    !foilLocal &&
-    kind !== Commands.missileSPP.id &&
-    kind !== Commands.missileNCM.id;
-  if (allowIntercept) {
-    let intercepted = false;
-    if (
-      hasAegisNearby(tLands, tx, ty) ||
-      ((defender.satellites[2] ?? 0) > 0 && ctx.random(3) === 0)
-    ) {
-      intercepted = true;
-    } else {
-      for (let i = 0; i < HEX_RANGE_2; i++) {
-        const { sx, sy } = stepHex(tx, ty, i);
-        if (!inBounds(sx, sy)) continue;
-        const cell = tLands[sx][sy];
-        if (cell.kind === Island.lands.Defence) {
-          // 防衛施設レベル降格 (SS=3 -> S=2 -> 通常=0、1はclassic自爆フラグのためスキップ)
-          if (cell.value > 2) {
-            cell.value--;
-          } else if (cell.value === 2) {
-            cell.value = 0;
-          }
-          intercepted = true;
-          break;
-        }
-        if (
-          cell.kind === Island.lands.Sea &&
-          cell.kind2 === Island.lands.Defence
-        ) {
-          intercepted = true;
-          break;
-        }
-      }
-    }
-    if (intercepted) {
-      return "intercepted";
-    }
-  }
-
-  const cell = tLands[tx][ty];
-
-  // 超巨大都市はミサイル無効
-  if (cell.kind === Island.lands.Hugecity) {
-    return "intercepted";
-  }
-
-  // トランプめくり
-  if (cell.kind === Island.lands.Trump) {
-    tLands[tx][ty] = { kind: Island.lands.Plains, value: 0 };
-    attacker.money = Math.min(settings.maxMoney, attacker.money + 200);
-    return "hit";
-  }
-
-  // 銀行強奪
-  if (cell.kind === Island.lands.Bank) {
-    const stolen = Math.min(defender.money, 500);
-    defender.money -= stolen;
-    attacker.money = Math.min(settings.maxMoney, attacker.money + stolen);
-    tLands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
-    return "hit";
-  }
-
-  // 埋立弾・S埋立弾
-  if (kind === Commands.missileRM.id || kind === Commands.missileSRM.id) {
-    if (isSeaKind(cell.kind, true)) {
-      tLands[tx][ty] = {
-        kind: Island.lands.Waste,
-        value: 0,
-        nation: attacker.id,
-      };
-      return "hit";
-    }
-    return "miss";
-  }
-
-  // バイオミサイル
-  if (kind === Commands.bioMissile.id) {
-    if (!isSeaKind(cell.kind)) {
-      tLands[tx][ty] = {
-        kind: Island.lands.Osen,
-        value: 0,
-        nation: attacker.id,
-      };
-      return "hit";
-    }
-    return "miss";
-  }
-
-  // 核ミサイル（広域破壊＋汚染＋反核運動）
-  if (kind === Commands.missileNCM.id) {
-    for (let i = 0; i < HEX_RANGE_2; i++) {
-      const { sx, sy } = stepHex(tx, ty, i);
-      if (!inBounds(sx, sy)) continue;
+  island: Island.Island,
+  isBig = false,
+): void {
+  const lands = island.lands;
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "disaster.tsunamiStart",
+      island: island.name,
+    },
+    island.id,
+  );
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const cell = lands[x][y];
+      const k = cell.kind;
       if (
-        !isSeaKind(tLands[sx][sy].kind) &&
-        tLands[sx][sy].kind !== Island.lands.Hugecity
+        k === Island.lands.Sea ||
+        k === Island.lands.Waste ||
+        k === Island.lands.Plains ||
+        k === Island.lands.Forest ||
+        k === Island.lands.Mountain ||
+        k === Island.lands.Monster ||
+        k === Island.lands.KInora ||
+        k === Island.lands.Hugecity ||
+        k === Island.lands.Sbase ||
+        k === Island.lands.Oil ||
+        k === Island.lands.Breakwater ||
+        k === Island.lands.SMonument ||
+        (k >= 101 && k <= 116)
       ) {
-        tLands[sx][sy] = {
-          kind: i < 7 ? Island.lands.Osen : Island.lands.Waste,
-          value: 0,
-          nation: attacker.id,
-        };
+        continue;
+      }
+      const seaCount = seaAround(lands, x, y, 7, false);
+      if (seaCount <= 0) continue;
+      const threshold = isBig ? seaCount * 2 : seaCount;
+      if (ctx.random(12) < threshold) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.tsunamiHit",
+            island: island.name,
+            point: [x, y],
+            landKind: k,
+            landValue: cell.value,
+          },
+          island.id,
+        );
+        lands[x][y] = { kind: Island.lands.Waste, value: 0 };
       }
     }
-    attacker.evil += 50;
-    if (!isAntiNukeDisabled()) {
-      defender.antiNuke++;
-    }
-    return "hit";
+  }
+}
+
+function applySpyEarthquake(
+  ctx: TurnContext,
+  tIsland: Island.Island,
+  x: number,
+  y: number,
+): void {
+  const lands = tIsland.lands;
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "disaster.earthquakeStart",
+      island: tIsland.name,
+    },
+    tIsland.id,
+  );
+
+  // 海震源なら大津波連動 (Perl L5820-5885)
+  if (inBounds(x, y) && isSeaKind(lands[x][y].kind)) {
+    applyTsunamiOnIsland(ctx, tIsland, true);
   }
 
-  // 破壊PP弾・SPP・その他弾頭
-  if (cell.kind === Island.lands.KInora) {
-    const bSpec = bigMonsterSpec(cell.value);
-    const dmg = kind === Commands.missileSPP.id ? 3 : 1;
-    const nextHp = bSpec.hp - dmg;
-    if (nextHp <= 0) {
-      clearKInoraMultiHex(defender);
-      const parsed = addMonsterPrize(parsePrize(attacker.prize), 36);
-      parsed.flags |= 1 << 11; // bit 11: 究想いのら賞
-      attacker.prize = formatPrize(parsed);
-      if (!stealth) {
-        const isBfTarget = Boolean(defender.isBattleField) || defender.id > 90;
-        const kReceiver = isBfTarget ? attacker : defender;
-        kReceiver.money = Math.min(settings.maxMoney, kReceiver.money + 10000);
-        ctx.addPrizeMoney?.(kReceiver.id, 10000);
-      }
+  for (let i = 0; i < HEX_RANGE_4; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy)) continue;
+    const cell = lands[sx][sy];
+    const k = cell.kind;
+    if (
+      k !== Island.lands.Town &&
+      k !== Island.lands.Slum &&
+      k !== Island.lands.Haribote &&
+      k !== Island.lands.Factory
+    ) {
+      continue;
+    }
+    const dist = i === 0 ? 0 : i < 7 ? 1 : i < 19 ? 2 : i < 37 ? 3 : 4;
+    const damage = Math.max(10, (5 - dist) * 20);
+    if (k === Island.lands.Haribote || cell.value <= damage) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.earthquakeHit",
+          island: tIsland.name,
+          point: [sx, sy],
+          landKind: k,
+          landValue: cell.value,
+        },
+        tIsland.id,
+      );
+      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
     } else {
-      tLands[tx][ty].value = encodeBigMonsterValue(
-        bSpec.limit,
-        nextHp,
-        bSpec.landKind,
-        bSpec.pos,
+      cell.value -= damage;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.earthquakeHit",
+          island: tIsland.name,
+          point: [sx, sy],
+          landKind: k,
+          landValue: cell.value,
+        },
+        tIsland.id,
       );
     }
-    return "hit";
   }
+}
 
-  if (cell.kind === Island.lands.Monster) {
-    const spec = monsterSpec(cell.value);
-    const special = settings.monsterSpecial[spec.kind] ?? 0;
-    const dmg = kind === Commands.missileSPP.id ? 3 : 1;
-    const nextHp = spec.hp - dmg;
-    if (nextHp <= 0) {
-      // いのらゴースト(5)は討伐時に1/5でジバクレイ(15)へ変異して生存
-      if (spec.kind === 5 && ctx.random(5) === 0) {
-        const jHp =
-          (settings.monsterBHP[15] ?? 2) +
-          ctx.random((settings.monsterDHP[15] ?? 2) + 1);
-        tLands[tx][ty].value = encodeMonsterValue(15, jHp);
-        return "hit";
-      }
-      // ゴールドゴースト(31)討伐時は純金の碑(Monument value=9)を残す
-      tLands[tx][ty] =
-        spec.kind === 31
-          ? { kind: Island.lands.Monument, value: 9 }
-          : { kind: Island.lands.Waste, value: 0 };
-      const parsed = addMonsterPrize(parsePrize(attacker.prize), spec.kind);
-      const gainedExp = settings.monsterExp[spec.kind] ?? 0;
-      attacker.allex += gainedExp;
-      attacker.esa = spec.kind;
-      defender.esa = spec.kind;
-      attacker.monsterFeed += 1;
-      attacker.prize = formatPrize(parsed);
-      const bounty = settings.monsterValue[spec.kind] ?? 500;
-      if (!stealth && bounty > 0) {
-        const isBfTarget = Boolean(defender.isBattleField) || defender.id > 90;
-        const receiver = isBfTarget ? attacker : defender;
-        receiver.money = Math.min(settings.maxMoney, receiver.money + bounty);
-        ctx.addPrizeMoney?.(receiver.id, bounty);
-      }
-      // ジバクレイ(15) / タイムボカン(17) 討伐時の周囲6マス道連れ自爆
-      if (spec.kind === 15 || spec.kind === 17) {
-        for (let d = 1; d <= 6; d++) {
-          const adj = stepHex(tx, ty, d);
-          if (!inBounds(adj.sx, adj.sy)) continue;
-          const adjCell = tLands[adj.sx][adj.sy];
-          if (
-            !isSeaKind(adjCell.kind) &&
-            adjCell.kind !== Island.lands.Mountain &&
-            adjCell.kind !== Island.lands.Hugecity
-          ) {
-            tLands[adj.sx][adj.sy] = { kind: Island.lands.Waste, value: 0 };
-          }
-        }
-      }
-    } else {
-      tLands[tx][ty].value = encodeMonsterValue(spec.kind, nextHp);
-      // バイオミサイル被弾時のクジラ(6)/キング(7)/メタル(8) 汚染変異 -> イダテン(13) or ラピット(14)
-      if (
-        kind === Commands.bioMissile.id &&
-        (spec.kind === 6 || spec.kind === 7 || spec.kind === 8) &&
-        ctx.random(4) === 0
-      ) {
-        const mutKind = ctx.random(2) === 0 ? 13 : 14;
-        const mutHp =
-          (settings.monsterBHP[mutKind] ?? 2) +
-          ctx.random((settings.monsterDHP[mutKind] ?? 2) + 1);
-        tLands[tx][ty].value = encodeMonsterValue(mutKind, mutHp);
-      }
-      // 反撃能力 (special === 8): 50%で発射基地を反撃破壊
-      if (special === 8 && basePos && ctx.random(2) === 0) {
-        attacker.lands[basePos.bx][basePos.by] = {
-          kind: Island.lands.Waste,
-          value: 0,
-        };
-      }
-    }
-    return "hit";
-  }
-
-  if (
-    kind === Commands.missilePLD.id &&
-    !isSeaKind(cell.kind, true) &&
-    cell.kind !== Island.lands.Mountain
-  ) {
-    tLands[tx][ty] = {
-      kind: Island.lands.Sea,
-      value: 1,
-      nation: attacker.id,
-    };
-    return "hit";
-  }
-
-  // 艦船命中（!isSeaKind より先に判定し、HP減算・撃沈時は下層地形復元＆撃沈数加算）
-  if (cell.kind >= 101 && cell.kind <= 116) {
-    const sSpec = shipSpec(cell.value);
-    const dmg = kind === Commands.missileSPP.id ? 3 : 1;
-    const nextHp = sSpec.hp - dmg;
-    if (nextHp <= 0) {
-      tLands[tx][ty] = {
-        kind: cell.kind2 ?? Island.lands.Sea,
-        value: cell.value2 ?? 0,
-      };
-      ctx.addShipSink?.(attacker.id, 1);
-    } else {
-      tLands[tx][ty].value = encodeShipValue(
-        sSpec.order,
-        nextHp,
-        sSpec.ownerId,
-      );
-    }
-    return "hit";
-  }
-
-  if (!isSeaKind(cell.kind)) {
-    // 病院が周囲2hexにあれば町の被害を軽減（全壊させず人口半減）
-    if (
-      cell.kind === Island.lands.Town &&
-      cell.value > 10 &&
-      countAround(tLands, tx, ty, Island.lands.Hospital, 19) > 0
-    ) {
-      tLands[tx][ty].value = Math.max(1, Math.floor(cell.value / 2));
-      return "hit";
-    }
-    tLands[tx][ty] = {
-      kind: Island.lands.Waste,
-      value: 0,
-      nation: attacker.id,
-    };
-    return "hit";
-  }
-
-  void ctx;
-  return "miss";
+function isUnProtected(tIsland: Island.Island): boolean {
+  return (
+    settings.unProtectionTurns > 0 &&
+    (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+      tIsland.evil === 0)
+  );
 }
 
 export function executeQhakoCombatCommand(
@@ -382,7 +214,7 @@ export function executeQhakoCombatCommand(
 ): number | null {
   const Commands = coms.coms;
   const { kind, target, x, y } = command;
-  const arg = command.arg;
+  let arg = command.arg;
   const id = island.id;
   const name = island.name;
   const turn = ctx.turn;
@@ -418,49 +250,115 @@ export function executeQhakoCombatCommand(
     return 0;
   }
 
-  // 工作員派遣 (66): arg=0地震, arg=1アルミ箔, arg=2焼討ち
+  // 工作員派遣 (66): arg=0地震(3T後/海50%失敗), arg=1アルミ箔(1T後周囲2hexのみ1T無効), arg>=2即時食料20%減
   if (kind === Commands.spyAgent.id) {
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
     if (!isDelayed) {
-      if (
-        tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-        tIsland.evil === 0
-      ) {
+      if (isUnProtected(tIsland)) {
         return 0;
       }
       island.evil += 30;
       island.money -= cost;
+
+      const emitSpyFail = (): number => {
+        // Perl logSpyF: 失敗・阻止時は遅延ログを出力
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "spyFail",
+            island: name,
+            amount: arg,
+          },
+          id,
+          target,
+          "late",
+        );
+        return 1;
+      };
+
       if (ctx.random(5) === 0) {
-        return 1;
+        return emitSpyFail();
       }
-      if (countAround(tIsland.lands, x, y, Island.lands.Police, 37) > 0) {
-        return 1;
+      if (
+        countAround(tIsland.lands, x, y, Island.lands.Police, HEX_RANGE_3) > 0
+      ) {
+        return emitSpyFail();
       }
       if (
         inBounds(x, y) &&
         isSeaKind(tIsland.lands[x][y].kind) &&
-        countAround(tIsland.lands, x, y, Island.lands.AegisShip, 37) > 0
+        hasTargetOwnedAegisAround(tIsland.lands, target, x, y, HEX_RANGE_3)
       ) {
-        return 1;
+        return emitSpyFail();
       }
-      const delayTurns = arg === 0 ? 3 : 1;
-      ctx.enqueueDelayedCommand({
-        executeTurn: turn + delayTurns,
-        islandId: id,
-        kind,
+
+      if (arg === 0) {
+        // 海上は50%で失敗
+        if (
+          inBounds(x, y) &&
+          isSeaKind(tIsland.lands[x][y].kind) &&
+          ctx.random(2) === 0
+        ) {
+          return emitSpyFail();
+        }
+        ctx.enqueueDelayedCommand({
+          executeTurn: turn + 3,
+          islandId: id,
+          kind,
+          target,
+          x,
+          y,
+          arg: 0,
+        });
+      } else if (arg === 1) {
+        ctx.enqueueDelayedCommand({
+          executeTurn: turn + 1,
+          islandId: id,
+          kind,
+          target,
+          x,
+          y,
+          arg: 1,
+        });
+      } else {
+        // arg >= 2: 即時相手食料20%減少
+        const burned = Math.floor(tIsland.food * 0.2);
+        tIsland.food = Math.max(0, tIsland.food - burned);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "spyArson",
+            island: tIsland.name,
+            amount: burned,
+          },
+          target,
+          undefined,
+          "late",
+        );
+      }
+
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "spyAgent",
+          island: name,
+          amount: arg,
+        },
+        id,
         target,
-        x,
-        y,
-        arg,
-      });
+        "secret",
+      );
       return 1;
     }
-    // 警察署が周囲3hex(37マス)にあれば工作員を阻止
-    if (countAround(tIsland.lands, x, y, Island.lands.Police, 37) > 0) {
-      return 1;
-    }
-    if (arg === 1) {
+
+    // 遅延実行 (arg=0: 3T後地震 / arg=1: 1T後周囲2hexのみ1T防衛無効)
+    if (arg === 0) {
+      applySpyEarthquake(ctx, tIsland, x, y);
+    } else if (arg === 1) {
       const tMemo = ctx.islandMemo[tIsland.id];
       if (tMemo) {
         for (let i = 0; i < HEX_RANGE_2; i++) {
@@ -470,58 +368,76 @@ export function executeQhakoCombatCommand(
           }
         }
       }
-      tIsland.foilTurns = Math.max(tIsland.foilTurns, 2);
-    } else if (arg === 2) {
-      for (let i = 0; i < 3; i++) {
-        const px = rpx[i];
-        const py = rpy[i];
-        if (
-          tIsland.lands[px][py].kind === Island.lands.Town ||
-          tIsland.lands[px][py].kind === Island.lands.Forest
-        ) {
-          tIsland.lands[px][py] = { kind: Island.lands.Waste, value: 0 };
-        }
-      }
-    } else {
-      if (inBounds(x, y) && !isSeaKind(tIsland.lands[x][y].kind)) {
-        tIsland.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-      }
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "spyFoil",
+          island: tIsland.name,
+          point: [x, y],
+        },
+        target,
+        undefined,
+        "public",
+      );
     }
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.event",
-        eventKey: "spyAgent",
-        island: name,
-        amount: arg,
-      },
-      id,
-      target,
-    );
     return 1;
   }
 
-  // 偵察 (67): 37hex看破（機密ログ）
+  // 偵察 (67): ターン消費(return 1)、37hex内の基地/森/防衛/ハリボテ/銀行/幽霊船/海賊船を看破
   if (kind === Commands.recon.id) {
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
-    if (
-      tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-      tIsland.evil === 0
-    ) {
+    if (isUnProtected(tIsland)) {
       return 0;
     }
     island.evil += 30;
     island.money -= cost;
+
     let baseCount = 0;
     let trapCount = 0;
     for (let i = 0; i < HEX_RANGE_3; i++) {
       const { sx, sy } = stepHex(x, y, i);
       if (!inBounds(sx, sy)) continue;
       const cell = tIsland.lands[sx][sy];
-      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
+      const tL = cell.kind;
+      if (tL === Island.lands.Base || tL === Island.lands.Sbase) {
         baseCount++;
-      } else if (cell.kind === Island.lands.Deathtrap) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "reconBase",
+            island: tIsland.name,
+            point: [sx, sy],
+            amount: cell.value,
+          },
+          id,
+          target,
+          "secret",
+        );
+      } else if (
+        tL === Island.lands.Forest ||
+        tL === Island.lands.Defence ||
+        tL === Island.lands.Haribote ||
+        tL === Island.lands.Bank ||
+        tL === Island.lands.GhostShip ||
+        tL === Island.lands.Pirate
+      ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "reconSpot",
+            island: tIsland.name,
+            point: [sx, sy],
+            amount: tL,
+          },
+          id,
+          target,
+          "secret",
+        );
+      } else if (tL === Island.lands.Deathtrap) {
         trapCount++;
       }
     }
@@ -539,15 +455,88 @@ export function executeQhakoCombatCommand(
       target,
       "secret",
     );
-    return 0;
+    return 1;
   }
 
   // コロニー落し (65)
   if (kind === Commands.colonyDrop.id) {
+    // arg === 1: 自島 SSS1 即時発動 (Perl L2073-2078)
+    if (arg === 1 && target === id && !isDelayed) {
+      setSss1Active(island, true);
+      island.money -= cost;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "sss1",
+          island: name,
+        },
+        id,
+      );
+      return 1;
+    }
+    // arg === 2: 自島 SSS2 1ターン後発動 (Perl L2079-2083, L4598-4603)
+    if (arg === 2 && target === id) {
+      if (!isDelayed) {
+        island.money -= cost;
+        ctx.enqueueDelayedCommand({
+          executeTurn: turn + 1,
+          islandId: id,
+          kind,
+          target: id,
+          x,
+          y,
+          arg: 2,
+        });
+        return 1;
+      }
+      setSss1Active(island, true);
+      setSss2ActiveTurn(island, turn);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "sss2",
+          island: name,
+        },
+        id,
+      );
+      return 1;
+    }
+
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
+
     if (!isDelayed) {
-      // Perl hako-turn.cgi L2140: コロニー落しには兵器 200 が必要
+      // 宇宙賞 (bit 9 = 512) チェック (Perl L2086-2093)
+      const parsedPrize = parsePrize(island.prize);
+      if (!(parsedPrize.flags & 512)) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "noSpacePrize",
+            island: name,
+          },
+          id,
+        );
+        return 0;
+      }
+      // 国連保護チェック (Perl L2096-2100)
+      if (target !== id && isUnProtected(tIsland)) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "unProtected",
+            island: name,
+          },
+          id,
+          target,
+        );
+        return 0;
+      }
+      // 兵器200必須 (Perl L2140)
       if (island.weapon < 200) {
         ctx.logEvent(
           {
@@ -560,7 +549,7 @@ export function executeQhakoCombatCommand(
         );
         return 0;
       }
-      // Perl L2142: 標的島が天候不順 ($wkind > 1) かつ軍事衛星なしなら中止 (bit 9 で保持可)
+      // 標的島天候不順チェック (Perl L2142)
       const targetWeather = parseWeather(tIsland.weather);
       const hasMilSat = (island.satellites[3] ?? 0) > 0;
       if (targetWeather.today > 1 && !hasMilSat) {
@@ -597,10 +586,13 @@ export function executeQhakoCombatCommand(
         }
         return 0;
       }
+
       island.money -= cost;
       island.weapon -= 200;
+      island.evil += 200;
+      // Perl $HcomcolonyTurn = 2 (遅延2T)
       ctx.enqueueDelayedCommand({
-        executeTurn: turn + 3,
+        executeTurn: turn + 2,
         islandId: id,
         kind,
         target,
@@ -610,10 +602,28 @@ export function executeQhakoCombatCommand(
       });
       return 1;
     }
-    // SSS防衛判定: 数量1,2かつ標的周囲2hexにSS防衛(value>=3)または迎撃衛星があれば着弾を大幅軽減
+
+    // SSS2発動中ならコロニー落しも無効化
+    if (target !== id && isSss2ActiveTurn(tIsland, turn)) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "sss2Blocked",
+          island: tIsland.name,
+          point: [x, y],
+        },
+        tIsland.id,
+        id,
+      );
+      return 1;
+    }
+
+    // 互換: 他島向け arg=1/2 かつ標的周囲2hexにSS防衛/防衛衛星がある場合の軽減
     let sssDefended = false;
-    if (arg === 1 || arg === 2) {
-      let hasSsDefence = (tIsland.satellites[2] ?? 0) > 0;
+    if ((arg === 1 || arg === 2) && target !== id) {
+      let hasSsDefence =
+        (tIsland.satellites[4] ?? 0) > 0 || (tIsland.satellites[2] ?? 0) > 0;
       for (let i = 0; i < HEX_RANGE_2 && !hasSsDefence; i++) {
         const pt = stepHex(x, y, i);
         if (!inBounds(pt.sx, pt.sy)) continue;
@@ -624,7 +634,6 @@ export function executeQhakoCombatCommand(
       }
       if (hasSsDefence) {
         sssDefended = true;
-        // 中心のみ荒地化し、深海化と広域破壊を防ぐ
         if (
           inBounds(x, y) &&
           !isSeaKind(tIsland.lands[x][y].kind) &&
@@ -645,19 +654,11 @@ export function executeQhakoCombatCommand(
         );
       }
     }
+
     if (!sssDefended) {
-      for (let i = 0; i < HEX_RANGE_3; i++) {
-        const { sx, sy } = stepHex(x, y, i);
-        if (!inBounds(sx, sy)) continue;
-        if (i < 7) {
-          tIsland.lands[sx][sy] = {
-            kind: Island.lands.Sea,
-            value: i === 0 ? 0 : 1,
-          };
-        } else if (!isSeaKind(tIsland.lands[sx][sy].kind)) {
-          tIsland.lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
-        }
-      }
+      // Perl SuperDamage + 津波併発 (tunami = 2)
+      superDamageQhako(ctx, tIsland, x, y);
+      applyTsunamiOnIsland(ctx, tIsland, false);
     }
     ctx.logEvent(
       {
@@ -673,16 +674,72 @@ export function executeQhakoCombatCommand(
     return 1;
   }
 
-  // S怪獣派遣 (69) / 怪獣操作 (70, 71)
-  if (
-    kind === Commands.sendSMonster.id ||
-    kind === Commands.manipulateMonster.id ||
-    kind === Commands.manipulateMonsterST.id
-  ) {
+  // S怪獣派遣 (69)
+  if (kind === Commands.sendSMonster.id) {
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
-    if (kind === Commands.sendSMonster.id && !isDelayed) {
+
+    if (!isDelayed) {
+      if (isUnProtected(tIsland)) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "unProtected",
+            island: name,
+          },
+          id,
+          target,
+        );
+        return 0;
+      }
+      // 建造禁止怪獣チェック (Perl L3232-3237)
+      const isSurvivalUnrestricted =
+        settings.gameMode === "survival" && turn > 100;
+      if (
+        !isSurvivalUnrestricted &&
+        (arg > 30 || (arg >= 12 && arg <= 17) || arg === 23 || arg === 24)
+      ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "invalidSMonster",
+            island: name,
+            amount: arg,
+          },
+          id,
+        );
+        return 0;
+      }
+      // 兵器200必須 (Perl L3238-3243)
+      if (island.weapon < 200) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.cancel.noMoney",
+            island: name,
+            comId: kind,
+          },
+          id,
+        );
+        return 0;
+      }
+      island.weapon -= 200;
+      if (id !== target) {
+        island.evil += 40;
+      }
       island.money -= cost;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.sendMonster",
+          island: name,
+          target: tIsland.name,
+        },
+        id,
+        target,
+      );
       ctx.enqueueDelayedCommand({
         executeTurn: turn + 2,
         islandId: id,
@@ -694,68 +751,153 @@ export function executeQhakoCombatCommand(
       });
       return 1;
     }
-    if (!isDelayed) {
-      island.money -= cost;
+
+    // 遅延到着: 指定怪獣ID (arg) を保持して対象島へ1体配置
+    const maxKind = Math.max(0, settings.monsterBHP.length - 1);
+    const monsterKind = Math.max(0, Math.min(maxKind, arg));
+    const bhp = settings.monsterBHP[monsterKind] ?? 2;
+    const dhp = settings.monsterDHP[monsterKind] ?? 1;
+    const hp = bhp + ctx.random(dhp + 1);
+    const totalPoints = settings.islandSize * settings.islandSize;
+    let placed = false;
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      const c = tIsland.lands[px][py];
+      if (
+        !isSeaKind(c.kind) &&
+        c.kind !== Island.lands.Mountain &&
+        c.kind !== Island.lands.Hugecity &&
+        c.kind !== Island.lands.Monster &&
+        c.kind !== Island.lands.KInora
+      ) {
+        tIsland.lands[px][py] = {
+          kind: Island.lands.Monster,
+          value: encodeMonsterValue(monsterKind, hp),
+        };
+        placed = true;
+        break;
+      }
     }
-    if (kind === Commands.sendSMonster.id) {
-      ctx.islandMemo[tIsland.id].monstersend += 2;
-    } else {
-      // 怪獣操作 / ST怪獣操作: 対象島の既存怪獣を指定座標(tx,ty)または方角(arg)へ操縦
-      let srcX = x;
-      let srcY = y;
-      if (
-        !inBounds(srcX, srcY) ||
-        tIsland.lands[srcX][srcY].kind !== Island.lands.Monster
-      ) {
-        const found = findMonsterOnIsland(tIsland.lands);
-        if (
-          !found ||
-          tIsland.lands[found.mx][found.my].kind !== Island.lands.Monster
-        ) {
-          return 0;
-        }
-        srcX = found.mx;
-        srcY = found.my;
-      }
-      const mCell = tIsland.lands[srcX][srcY];
-      let destX = command.tx ?? -1;
-      let destY = command.ty ?? -1;
-      if (!inBounds(destX, destY) || (destX === srcX && destY === srcY)) {
-        const dir = arg >= 1 && arg <= 6 ? arg : ctx.random(6) + 1;
-        const nextPt = stepHex(srcX, srcY, dir);
-        destX = nextPt.sx;
-        destY = nextPt.sy;
-      }
-      if (!inBounds(destX, destY)) {
-        return 0;
-      }
-      const destCell = tIsland.lands[destX][destY];
-      if (
-        isSeaKind(destCell.kind) ||
-        destCell.kind === Island.lands.Mountain ||
-        destCell.kind === Island.lands.Hugecity ||
-        destCell.kind === Island.lands.Monster ||
-        destCell.kind === Island.lands.KInora
-      ) {
-        return 0;
-      }
-      tIsland.lands[destX][destY] = {
-        kind: Island.lands.Monster,
-        value: mCell.value,
-      };
-      tIsland.lands[srcX][srcY] = { kind: Island.lands.Waste, value: 0 };
+    if (!placed) {
+      ctx.islandMemo[tIsland.id].monstersend += 1;
     }
     ctx.logEvent(
       {
         v: 1,
-        kind: "command.sendMonster",
+        kind: "qhako.event",
+        eventKey: "sendSMonsterArrive",
         island: name,
-        target: tIsland.name,
+        amount: monsterKind,
       },
       id,
       target,
-      kind === Commands.manipulateMonsterST.id ? "secret" : "public",
     );
+    return 1;
+  }
+
+  // 怪獣操作 (70) / ST怪獣操作 (71)
+  if (
+    kind === Commands.manipulateMonster.id ||
+    kind === Commands.manipulateMonsterST.id
+  ) {
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland) return 0;
+
+    if (arg < 1) {
+      arg = 1;
+    } else if (arg >= 7) {
+      arg = 6;
+    }
+
+    if (!isDelayed) {
+      island.money -= cost;
+    }
+
+    // 対象島の既存怪獣を指定座標(tx,ty)または方角(arg)へ操縦
+    let srcX = x;
+    let srcY = y;
+    if (
+      !inBounds(srcX, srcY) ||
+      tIsland.lands[srcX][srcY].kind !== Island.lands.Monster
+    ) {
+      const found = findMonsterOnIsland(tIsland.lands);
+      if (
+        !found ||
+        tIsland.lands[found.mx][found.my].kind !== Island.lands.Monster
+      ) {
+        return 0;
+      }
+      srcX = found.mx;
+      srcY = found.my;
+    }
+    const mCell = tIsland.lands[srcX][srcY];
+    let destX = command.tx ?? -1;
+    let destY = command.ty ?? -1;
+    if (!inBounds(destX, destY) || (destX === srcX && destY === srcY)) {
+      const nextPt = stepHex(srcX, srcY, arg);
+      destX = nextPt.sx;
+      destY = nextPt.sy;
+    }
+    if (!inBounds(destX, destY)) {
+      return 0;
+    }
+    const destCell = tIsland.lands[destX][destY];
+    if (
+      isSeaKind(destCell.kind) ||
+      destCell.kind === Island.lands.Mountain ||
+      destCell.kind === Island.lands.Hugecity ||
+      destCell.kind === Island.lands.Monster ||
+      destCell.kind === Island.lands.KInora
+    ) {
+      return 0;
+    }
+    tIsland.lands[destX][destY] = {
+      kind: Island.lands.Monster,
+      value: mCell.value,
+    };
+    tIsland.lands[srcX][srcY] = { kind: Island.lands.Waste, value: 0 };
+
+    // command.sendMonster の誤用を解消し、ST怪獣操作は機密＋遅延の2本立て（遅延ログに攻撃側 id を残さない）
+    if (kind === Commands.manipulateMonsterST.id) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "manipulateMonsterST",
+          island: name,
+          amount: arg,
+        },
+        id,
+        target,
+        "secret",
+      );
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "manipulateMonsterST",
+          island: tIsland.name,
+          amount: arg,
+        },
+        target,
+        undefined,
+        "late",
+      );
+    } else {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "manipulateMonster",
+          island: name,
+          amount: arg,
+        },
+        id,
+        target,
+        "public",
+      );
+    }
     return 1;
   }
 
@@ -763,206 +905,19 @@ export function executeQhakoCombatCommand(
     return null;
   }
 
-  // 追加ミサイル10種
-  const tIsland = ctx.getIsland(target);
-  // 反核運動 (antiNuke >= 3) が高まっている場合、核ミサイル発射を阻止（戦争モード時は無効）
-  if (kind === Commands.missileNCM.id && !isAntiNukeDisabled()) {
-    const worldAntiNuke = (ctx.getAllIslands?.() ?? []).reduce(
-      (sum, isl) => sum + isl.antiNuke,
-      0,
-    );
-    if (island.antiNuke >= 3 || worldAntiNuke >= 5) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "antiNukeBlock",
-          island: name,
-        },
-        id,
-      );
-      return 0;
-    }
-  }
-  if (!tIsland) {
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "command.cancel.noTargetPeople",
-        island: name,
-        comId: kind,
-      },
-      id,
-    );
-    return 0;
-  }
-
-  let remaining = arg === 0 ? 10000 : arg;
-  let fired = 0;
-  let hits = 0;
-  let intercepted = 0;
-  let misses = 0;
-  const stealth =
-    kind === Commands.missileSRM.id || kind === Commands.missileGM.id;
-  const totalPoints = settings.islandSize * settings.islandSize;
-  const weather = parseWeather(island.weather);
-  const weatherMissChance =
-    kind === Commands.missileGM.id || kind === Commands.missileMGM.id
-      ? 0
-      : weather.today === WEATHER_HEAVY_RAIN
-        ? 25
-        : weather.today === WEATHER_FOG
-          ? 15
-          : 0;
-
-  let count = 0;
-  while (remaining > 0 && island.money >= cost && count < totalPoints) {
-    const bx = rpx[count];
-    const by = rpy[count];
-    const baseCell = island.lands[bx][by];
-    if (
-      baseCell.kind !== Island.lands.Base &&
-      baseCell.kind !== Island.lands.Sbase
-    ) {
-      count++;
-      continue;
-    }
-
-    let shots = expToLevel(baseCell);
-    while (shots > 0 && remaining > 0 && island.money >= cost) {
-      shots--;
-      remaining--;
-      fired++;
-      island.money -= cost;
-
-      if (weatherMissChance > 0 && ctx.random(100) < weatherMissChance) {
-        misses++;
-        continue;
-      }
-
-      let tx = x;
-      let ty = y;
-      if (kind === Commands.missileMGM.id) {
-        const mPos = findMonsterOnIsland(tIsland.lands);
-        if (mPos) {
-          tx = mPos.mx;
-          ty = mPos.my;
-        }
-      } else if (
-        kind !== Commands.missileSPP.id &&
-        kind !== Commands.missilePLD.id &&
-        kind !== Commands.missileGM.id &&
-        kind !== Commands.missileSRM.id
-      ) {
-        const dir = ctx.random(7);
-        const pt = stepHex(x, y, dir);
-        tx = pt.sx;
-        ty = pt.sy;
-      }
-
-      const targets: Array<{ sx: number; sy: number }> = [{ sx: tx, sy: ty }];
-      if (kind === Commands.missileDM.id) {
-        // 拡散弾: 追加2方向
-        targets.push(stepHex(tx, ty, 1), stepHex(tx, ty, 4));
-      } else if (kind === Commands.missileRNG.id) {
-        // リングミサイル: 周囲6ヘクス
-        for (let d = 1; d < 7; d++) {
-          targets.push(stepHex(tx, ty, d));
-        }
-      }
-
-      // 兵器保有時は1発あたり兵器を消費（戦争モード時は倍率適用）
-      const weaponUse = Math.max(1, Math.round(getWeaponCostMultiplier()));
-      if (island.weapon >= weaponUse) {
-        island.weapon -= weaponUse;
-      }
-      for (const pt of targets) {
-        const res = applyMissileImpact(
-          ctx,
-          island,
-          tIsland,
-          kind,
-          pt.sx,
-          pt.sy,
-          stealth,
-          { bx, by },
-        );
-        if (res === "hit") {
-          hits++;
-          addBaseExp(island, bx, by, 1);
-        } else if (res === "intercepted") {
-          intercepted++;
-        } else {
-          misses++;
-        }
-      }
-    }
-    count++;
-  }
-
-  // 地下ミサイル基地(kind=7)からの追加発射（各1発）
-  if (remaining > 0 && island.underground.length > 0) {
-    for (const slot of island.underground) {
-      for (let ux = 0; ux < slot.grid.length && remaining > 0; ux++) {
-        for (
-          let uy = 0;
-          uy < (slot.grid[ux]?.length ?? 0) && remaining > 0;
-          uy++
-        ) {
-          if (slot.grid[ux][uy].kind === 7 && island.money >= cost) {
-            remaining--;
-            fired++;
-            island.money -= cost;
-            const res = applyMissileImpact(
-              ctx,
-              island,
-              tIsland,
-              kind,
-              x,
-              y,
-              stealth,
-            );
-            if (res === "hit") hits++;
-            else if (res === "intercepted") intercepted++;
-            else misses++;
-          }
-        }
-      }
-    }
-  }
-
-  if (fired === 0) {
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "missile.noBase",
-        island: name,
-        comId: kind,
-      },
-      id,
-    );
-    return 0;
-  }
-
-  ctx.logEvent(
-    {
-      v: 1,
-      kind: "qhako.missileSummary",
-      island: stealth ? undefined : name,
-      target: tIsland.name,
-      comId: kind,
-      fired,
-      hits,
-      intercepted,
-      misses,
-    },
-    id,
+  // 追加ミサイル10種は統一ミサイルエンジンへ委譲
+  return executeQhakoMissileUnified(
+    ctx,
+    island,
+    kind,
     target,
-    stealth ? "late" : "public",
+    x,
+    y,
+    arg,
+    cost,
+    rpx,
+    rpy,
   );
-  void turn;
-  ctx.islandMemo[id].afMissile = 2;
-  return 0;
 }
 
 export function runAutoMonsterMissile(
@@ -994,57 +949,104 @@ export function runAutoMonsterMissile(
   );
 }
 
+// 占有勝敗 (Perl hako-turn.cgi L9875-9925)
 export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
   if (settings.possessThreshold <= 0) return;
+  const totalPoints = settings.islandSize * settings.islandSize;
+
   for (const defender of hako.islands) {
     let totalLand = 0;
+    let unoccupied = 0;
     const ownerCounts = new Map<number, number>();
+
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = defender.lands[x][y];
+        const nation = cell.nation ?? 0;
+        if (nation > 0 && nation !== defender.id) {
+          ownerCounts.set(nation, (ownerCounts.get(nation) ?? 0) + 1);
+        } else {
+          unoccupied++;
+        }
         if (!isSeaKind(cell.kind, true)) {
           totalLand++;
-          if (cell.nation && cell.nation !== defender.id) {
-            ownerCounts.set(
-              cell.nation,
-              (ownerCounts.get(cell.nation) ?? 0) + 1,
-            );
-          }
         }
       }
     }
-    if (totalLand <= 0) continue;
-    for (const [attackerId, count] of ownerCounts) {
-      const ratio = (count * 100) / totalLand;
-      if (ratio >= settings.possessThreshold) {
-        const attacker = hako.islands.find((i) => i.id === attackerId);
-        if (!attacker) continue;
-        const reward = Math.min(defender.money, 5000);
-        defender.money -= reward;
-        attacker.money = Math.min(settings.maxMoney, attacker.money + reward);
-        attacker.rankPoint += 50;
-        // 占有を解除
-        for (let x = 0; x < settings.islandSize; x++) {
-          for (let y = 0; y < settings.islandSize; y++) {
-            if (defender.lands[x][y].nation === attackerId) {
-              defender.lands[x][y].nation = 0;
-            }
-          }
+    if (ownerCounts.size === 0) continue;
+
+    const sortedOwners = [...ownerCounts.entries()].sort((a, b) => b[1] - a[1]);
+    const [topAttackerId, topCount] = sortedOwners[0];
+    const landRatio = totalLand > 0 ? (topCount * 100) / totalLand : 0;
+    const boardRatio = Math.floor((topCount * 10000) / totalPoints + 0.5) / 100;
+
+    // Perl 基準: 自島未占有マス数 < possessThreshold (互換: 陸地占有率 >= possessThreshold も許容)
+    const triggered =
+      unoccupied < settings.possessThreshold ||
+      (totalLand > 0 && landRatio >= settings.possessThreshold);
+    if (!triggered) continue;
+
+    const winner = hako.islands.find((i) => i.id === topAttackerId);
+    if (!winner) continue;
+
+    // 勝利報酬: 資金99999 / 食料99999 / 兵器9999 / evil=20000(保護国外) / 順位点+50
+    const rewardMoney = 99999;
+    winner.money = Math.min(settings.maxMoney, winner.money + rewardMoney);
+    winner.food = Math.min(settings.maxFood, winner.food + 99999);
+    winner.weapon = Math.min(settings.maxWeapon, winner.weapon + 9999);
+    if (winner.evil > 0) {
+      winner.evil = 20000;
+    }
+    winner.rankPoint += 50;
+
+    // 敗北島の武装放棄 (防衛施設・ミサイル基地・土管→花、海底基地→海) + 全マス nation=0 + 国連保護化 (evil=0)
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = defender.lands[x][y];
+        cell.nation = 0;
+        if (
+          cell.kind === Island.lands.Defence ||
+          cell.kind === Island.lands.Base ||
+          cell.kind === Island.lands.Dokan
+        ) {
+          defender.lands[x][y] = {
+            kind: Island.lands.Flower,
+            value: ctx.random(13) + 1,
+            nation: 0,
+          };
+        } else if (cell.kind === Island.lands.Sbase) {
+          defender.lands[x][y] = {
+            kind: Island.lands.Sea,
+            value: 0,
+            kind2: Island.lands.Sea,
+            value2: 0,
+            nation: 0,
+          };
         }
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.possessVictory",
-            island: attacker.name,
-            target: defender.name,
-            ratio: Math.floor(ratio),
-            reward,
-          },
-          attacker.id,
-          defender.id,
-        );
-        break;
       }
     }
+    defender.evil = 0;
+
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.possessVictory",
+        island: winner.name,
+        target: defender.name,
+        ratio: Math.floor(Math.max(landRatio, boardRatio)),
+        reward: rewardMoney,
+      },
+      winner.id,
+      defender.id,
+    );
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "possessDisarm",
+        island: defender.name,
+      },
+      defender.id,
+    );
   }
 }
