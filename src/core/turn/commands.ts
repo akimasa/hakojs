@@ -520,7 +520,12 @@ export function executeSingleCommand(
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.dbase.id) {
       // 防衛施設
-      if (landKind === Island.lands.Defence) {
+      if (landKind === Island.lands.Defence && isQhakoRuleset() && arg !== 1) {
+        // qhako: 既存防衛施設への重ね建てで S防衛(2) -> SS防衛(3) へ強化
+        const nextLv = lv < 2 ? 2 : Math.min(3, lv + 1);
+        island.lands[x][y].value = nextLv;
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else if (landKind === Island.lands.Defence) {
         // すでに防衛施設の場合
         island.lands[x][y].value = 1; // 自爆装置セット
         ctx.logEvent(
@@ -658,6 +663,22 @@ export function executeSingleCommand(
     kind === Commands.missileST.id ||
     kind === Commands.missileLD.id
   ) {
+    if (isQhakoRuleset() && island.ally > 0 && target !== id) {
+      const tIsl = ctx.getIsland(target);
+      if (tIsl && tIsl.ally === island.ally) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "allyAttackBlocked",
+            island: name,
+          },
+          id,
+          target,
+        );
+        return 0;
+      }
+    }
     // 発見後攻撃制限（自島への誤射/テスト撃ちは除外）
     if (
       isQhakoRuleset() &&
@@ -877,6 +898,29 @@ export function executeSingleCommand(
   }
 
   if (isQhakoRuleset()) {
+    // 同陣営への誤射・攻撃制限 (ally > 0 の味方島への攻撃コマンドを中止)
+    if (
+      island.ally > 0 &&
+      target !== id &&
+      ((kind >= 50 && kind <= 59) ||
+        (kind >= 65 && kind <= 71 && kind !== Commands.dummyOrder.id))
+    ) {
+      const tIsl = ctx.getIsland(target);
+      if (tIsl && tIsl.ally === island.ally) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "allyAttackBlocked",
+            island: name,
+          },
+          id,
+          target,
+        );
+        return 0;
+      }
+    }
+
     // 発見後攻撃制限（追加ミサイル・特殊攻撃も含む）
     if (
       settings.attackRestrictTurn > 0 &&

@@ -1,6 +1,7 @@
 import coms from "../coms";
 import { countAround, inBounds, isSeaKind } from "../hex";
 import * as Island from "../Island";
+import { formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import type { TurnContext } from "./context";
 
@@ -293,11 +294,14 @@ export function executeQhakoCommand(
         id,
       );
     } else if (landKind === Island.lands.Monument && lv >= 18) {
-      // Lv7 からロケット打ち上げ成功
+      // Lv7 からロケット打ち上げ成功 + 宇宙賞 (bit 9) 付与
       island.lands[x][y] = { kind: Island.lands.Monument, value: 11 };
       island.rocketLevel++;
       const reward = 10000;
       island.money = Math.min(settings.maxMoney, island.money + reward);
+      const parsedPrize = parsePrize(island.prize);
+      parsedPrize.flags |= 1 << 9;
+      island.prize = formatPrize(parsedPrize);
       ctx.logEvent(
         {
           v: 1,
@@ -452,7 +456,12 @@ export function executeQhakoCommand(
       stepVal: 20,
       maxVal: 200,
     },
-    [Commands.fireStation.id]: { land: Island.lands.Fire, initVal: 0 },
+    [Commands.fireStation.id]: {
+      land: Island.lands.Fire,
+      initVal: 0,
+      stepVal: 5,
+      maxVal: 20,
+    },
     [Commands.windmill.id]: { land: Island.lands.Windmill, initVal: 0 },
     [Commands.port.id]: { land: Island.lands.Port, initVal: 0 },
     [Commands.police.id]: { land: Island.lands.Police, initVal: 0 },

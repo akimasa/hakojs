@@ -83,9 +83,14 @@ function countBonusFacilities(
       } else if (cell.kind === Island.lands.Fuji) {
         commerceBonus += 30;
       } else if (cell.kind === Island.lands.Flower) {
-        commerceBonus += 5;
+        // 花12種(0..11)＋サボテン(12)の個体別ボーナス
+        commerceBonus += cell.value === 12 ? 12 : 4 + (cell.value % 6);
       } else if (cell.kind === Island.lands.Trump) {
-        commerceBonus += Math.min(20, cell.value);
+        // トランプ: ジョーカー(14)は特大ランダム収支、1..13は数字に応じた収入
+        commerceBonus +=
+          cell.value === 14
+            ? randomFn(81) - 20
+            : Math.min(26, Math.max(2, cell.value * 2));
       } else if (
         cell.kind === Island.lands.Stadium ||
         cell.kind === Island.lands.Amusement ||

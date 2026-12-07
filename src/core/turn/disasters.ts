@@ -3,7 +3,9 @@ import {
   encodeMonsterValue,
   estimateIsland,
   inBounds,
+  isSeaKind,
   monsterSpec,
+  seaAround,
   stepHex,
   wideDamage,
 } from "../hex";
@@ -70,6 +72,36 @@ export function processIslandDisastersAndPrizes(
           );
           lands[x][y] = { kind: Island.lands.Waste, value: 0 };
         }
+      }
+    }
+    // qhako: 地震発生時に一定確率で海底大津波が連動発生（防波堤除く海隣接陸地へ被害）
+    if (isQhakoRuleset() && ctx.random(4) === 0) {
+      let tsunamiHits = 0;
+      for (let i = 0; i < totalPoints && tsunamiHits < 4; i++) {
+        const tx = rpx[i];
+        const ty = rpy[i];
+        const c = lands[tx][ty];
+        if (
+          !isSeaKind(c.kind, true) &&
+          c.kind !== Island.lands.Mountain &&
+          c.kind !== Island.lands.Hugecity &&
+          seaAround(lands, tx, ty, 7, true) > 0
+        ) {
+          lands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+          tsunamiHits++;
+        }
+      }
+      if (tsunamiHits > 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "quakeTsunami",
+            island: name,
+            amount: tsunamiHits,
+          },
+          id,
+        );
       }
     }
   }
@@ -608,6 +640,26 @@ export function processIslandDisastersAndPrizes(
   } else if (!(parsed.flags & 256) && damage >= 2000) {
     parsed.flags |= 256;
     ctx.logPrize(id, name, 9);
+  }
+
+  // qhako: 人口150万人達成時の博覧会プレゼント授与＆重複防止フラグ (bit 10)
+  if (isQhakoRuleset() && !(parsed.flags & (1 << 10)) && pop >= 15000) {
+    parsed.flags |= 1 << 10;
+    island.presents[9] = (island.presents[9] ?? 0) + 1;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "expoAward",
+        island: name,
+      },
+      id,
+    );
+  }
+
+  // qhako: 反核運動カウントの自然鎮静化
+  if (isQhakoRuleset() && island.antiNuke > 0 && ctx.random(10) === 0) {
+    island.antiNuke--;
   }
 
   island.prize = formatPrize(parsed);

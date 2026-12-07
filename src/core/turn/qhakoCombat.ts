@@ -560,6 +560,25 @@ export function executeQhakoCombatCommand(
 
   // 追加ミサイル10種
   const tIsland = ctx.getIsland(target);
+  // 反核運動 (antiNuke >= 3) が高まっている場合、核ミサイル発射を阻止（戦争モード時は無効）
+  if (kind === Commands.missileNCM.id && !isAntiNukeDisabled()) {
+    const worldAntiNuke = (ctx.getAllIslands?.() ?? []).reduce(
+      (sum, isl) => sum + isl.antiNuke,
+      0,
+    );
+    if (island.antiNuke >= 3 || worldAntiNuke >= 5) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "antiNukeBlock",
+          island: name,
+        },
+        id,
+      );
+      return 0;
+    }
+  }
   if (!tIsland) {
     ctx.logEvent(
       {
