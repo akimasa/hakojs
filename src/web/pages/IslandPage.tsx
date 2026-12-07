@@ -14,6 +14,55 @@ import {
 } from "../lib/api";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 
+export interface ExtendedPetMonster {
+  name: string;
+  imageUrl?: string;
+  kind: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  hit?: number;
+  exp: number;
+  stage: number;
+  special?: number;
+  away: boolean;
+  targetId?: number;
+  wins: number;
+  losses?: number;
+  loses?: number;
+  lose?: number;
+  esa?: number | string;
+  feed?: number | string;
+  feedName?: string;
+  esaName?: string;
+  opponent?: ExtendedPetMonster & { islandId?: number; islandName?: string };
+}
+
+export function resolveViewerCustomBg(
+  targetProfile: { customBg?: string; useBgImage?: boolean } | null | undefined,
+  viewerUseBgImage: boolean | null | undefined,
+): string {
+  if (!targetProfile?.customBg) return "";
+  if (viewerUseBgImage === false) return "";
+  return targetProfile.customBg;
+}
+
+export function getPetGrowthLabel(
+  pet: Pick<ExtendedPetMonster, "atk" | "def" | "spd" | "hit" | "stage">,
+  isJa: boolean,
+): string {
+  const total = pet.atk + pet.def + pet.spd + (pet.hit ?? 0);
+  if (pet.stage === 0 || (pet.stage === undefined && total < 12)) {
+    return isJa ? "幼年" : "Young";
+  }
+  if (pet.stage === 1 || (pet.stage === undefined && total < 25)) {
+    return isJa ? "壮年" : "Adult";
+  }
+  return isJa ? "老年" : "Elder";
+}
+
 export function IslandPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -24,6 +73,12 @@ export function IslandPage() {
   const [jumpTargetId, setJumpTargetId] = useState<string>(id ?? "");
   const [authVisit, setAuthVisit] = useState(false);
   const [transparentOwnShips, setTransparentOwnShips] = useState(true);
+  const [viewerUseBgImage, setViewerUseBgImage] = useState<boolean | null>(
+    null,
+  );
+  const [allPetMonsters, setAllPetMonsters] = useState<
+    Array<{ islandId: number; islandName: string; monster: ExtendedPetMonster }>
+  >([]);
   const [error, setError] = useState<string | null>(null);
 
   const islandNameMap = useMemo(
@@ -46,16 +101,21 @@ export function IslandPage() {
         const storedPw = localStorage.getItem("password") ?? "";
         const useAuthVisit =
           authVisit && !Number.isNaN(storedViewerId) && storedPw.length > 0;
-        const [loadedSettings, islandRes, namesRes] = await Promise.all([
-          ensureSettings(),
-          useAuthVisit
-            ? apiClient.api.island[":id"].visit.$post({
-                param: { id: id ?? "" },
-                json: { viewerIslandId: storedViewerId, password: storedPw },
-              })
-            : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
-          apiClient.api.islands.names.$get(),
-        ]);
+        const [loadedSettings, islandRes, namesRes, profilesRes, monstersRes] =
+          await Promise.all([
+            ensureSettings(),
+            useAuthVisit
+              ? apiClient.api.island[":id"].visit.$post({
+                  param: { id: id ?? "" },
+                  json: { viewerIslandId: storedViewerId, password: storedPw },
+                })
+              : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
+            apiClient.api.islands.names.$get(),
+            !Number.isNaN(storedViewerId) && storedViewerId > 0
+              ? fetch("/api/profiles").catch(() => null)
+              : Promise.resolve(null),
+            apiClient.api.monsters.$get().catch(() => null),
+          ]);
         if (!islandRes.ok) {
           const errJson = (await islandRes.json()) as {
             errCode?: string;
@@ -70,10 +130,71 @@ export function IslandPage() {
         const namesData = namesRes.ok
           ? ((await namesRes.json()) as IslandNameItem[])
           : [];
+        let resolvedViewerUseBg: boolean | null = null;
+        if (!Number.isNaN(storedViewerId) && storedViewerId > 0) {
+          try {
+            const rawDraft = localStorage.getItem(
+              `hakojs_profile_draft_${storedViewerId}`,
+            );
+            if (rawDraft) {
+              const parsed = JSON.parse(rawDraft) as { useBgImage?: boolean };
+              if (typeof parsed.useBgImage === "boolean") {
+                resolvedViewerUseBg = parsed.useBgImage;
+              }
+            }
+          } catch {
+            // ignore draft parse error
+          }
+          if (profilesRes?.ok) {
+            const profJson = (await profilesRes.json()) as {
+              profiles?: Array<{
+                islandId?: number;
+                id?: number;
+                useBgImage?: boolean;
+                lastModify?: number;
+              }>;
+            };
+            const viewerProf = profJson.profiles?.find(
+              (pr) => (pr.islandId ?? pr.id) === storedViewerId,
+            );
+            if (viewerProf && typeof viewerProf.useBgImage === "boolean") {
+              if (
+                resolvedViewerUseBg === null ||
+                (viewerProf.lastModify ?? 0) > 0
+              ) {
+                resolvedViewerUseBg = viewerProf.useBgImage;
+              }
+            }
+          }
+          if (
+            resolvedViewerUseBg === null &&
+            storedViewerId === islandData.island.id &&
+            typeof islandData.island.profile?.useBgImage === "boolean"
+          ) {
+            resolvedViewerUseBg = islandData.island.profile.useBgImage;
+          }
+        }
+        let monstersList: Array<{
+          islandId: number;
+          islandName: string;
+          monster: ExtendedPetMonster;
+        }> = [];
+        if (monstersRes?.ok) {
+          const mJson = (await monstersRes.json()) as {
+            monsters?: Array<{
+              islandId: number;
+              islandName: string;
+              monster: ExtendedPetMonster;
+            }>;
+          };
+          monstersList = mJson.monsters ?? [];
+        }
         if (!cancelled) {
           setSettings(loadedSettings);
           setData(islandData);
           setIslandNames(namesData);
+          setViewerUseBgImage(resolvedViewerUseBg);
+          setAllPetMonsters(monstersList);
         }
       } catch {
         if (!cancelled) setError(locale.ui.islandPage.loadFailed);
@@ -113,8 +234,7 @@ export function IslandPage() {
     data.island.profile && !data.island.profile.hideProfile
       ? data.island.profile
       : null;
-  const customBg =
-    profile?.customBg && (profile.useBgImage ?? true) ? profile.customBg : "";
+  const customBg = resolveViewerCustomBg(profile, viewerUseBgImage);
   const customCss = profile?.customCss ?? "";
   const myhomeImage = profile?.myhomeImage ?? "";
   const storedViewerId = Number.parseInt(
@@ -283,52 +403,180 @@ export function IslandPage() {
         </div>
       )}
 
-      {pet && (
-        <div className="my-3 flex justify-center">
-          <div className="border border-[#88aaaa] bg-[#f6fff6] px-3 py-2 text-xs min-w-[280px]">
-            <div className="font-bold text-sm mb-1 flex items-center justify-between">
-              <span>
-                {isJa ? "育成怪獣" : "Pet Monster"}: {pet.name} (Stage{" "}
-                {pet.stage})
-              </span>
-              {pet.away && (
-                <span className="px-1 bg-amber-100 text-amber-800 border border-amber-400">
-                  {isJa ? "遠征中" : "Away"}
-                </span>
-              )}
+      {pet &&
+        (() => {
+          const extPet = pet as ExtendedPetMonster;
+          const petLosses = extPet.losses ?? extPet.loses ?? extPet.lose ?? 0;
+          const origSpecies =
+            extPet.kind > 0
+              ? (locale.monsters[extPet.kind] ?? `#${extPet.kind}`)
+              : isJa
+                ? "　"
+                : "-";
+          const rawFeed =
+            extPet.feedName ?? extPet.esaName ?? extPet.esa ?? extPet.feed;
+          const feedLabel =
+            typeof rawFeed === "string" && rawFeed.trim()
+              ? rawFeed
+              : typeof rawFeed === "number" && rawFeed > 0
+                ? (locale.monsters[rawFeed] ?? `#${rawFeed}`)
+                : isJa
+                  ? "無"
+                  : "None";
+          const stayIslandName =
+            extPet.away && extPet.targetId
+              ? locale.format.islandName(
+                  islandNameMap.get(extPet.targetId) ?? `#${extPet.targetId}`,
+                )
+              : formattedIslandName;
+          const oppEntry = extPet.opponent
+            ? {
+                islandName:
+                  extPet.opponent.islandName ??
+                  (extPet.opponent.islandId
+                    ? (islandNameMap.get(extPet.opponent.islandId) ??
+                      `#${extPet.opponent.islandId}`)
+                    : ""),
+                monster: extPet.opponent,
+              }
+            : extPet.targetId
+              ? allPetMonsters.find((m) => m.islandId === extPet.targetId)
+              : allPetMonsters.find(
+                  (m) =>
+                    m.islandId !== data.island.id &&
+                    m.monster.away &&
+                    m.monster.targetId === data.island.id,
+                );
+          const opp = oppEntry?.monster;
+          const oppLosses = opp
+            ? (opp.losses ?? opp.loses ?? opp.lose ?? 0)
+            : 0;
+          const oppSpecies = opp
+            ? opp.kind > 0
+              ? (locale.monsters[opp.kind] ?? `#${opp.kind}`)
+              : isJa
+                ? "　"
+                : "-"
+            : "";
+          const oppRawFeed = opp
+            ? (opp.feedName ?? opp.esaName ?? opp.esa ?? opp.feed)
+            : undefined;
+          const oppFeedLabel =
+            typeof oppRawFeed === "string" && oppRawFeed.trim()
+              ? oppRawFeed
+              : typeof oppRawFeed === "number" && oppRawFeed > 0
+                ? (locale.monsters[oppRawFeed] ?? `#${oppRawFeed}`)
+                : isJa
+                  ? "無"
+                  : "None";
+          return (
+            <div className="my-3 flex justify-center overflow-x-auto">
+              <table className="text-xs">
+                <thead>
+                  <tr>
+                    <th colSpan={14}>
+                      {isJa ? "怪獣バトル" : "Monster Battle"}
+                    </th>
+                  </tr>
+                  <tr>
+                    <th>{isJa ? "島" : "Island"}</th>
+                    <th>{isJa ? "怪獣名" : "Name"}</th>
+                    <th>{isJa ? "外観" : "Img"}</th>
+                    <th>{isJa ? "元怪獣" : "Species"}</th>
+                    <th>{isJa ? "勝数" : "Wins"}</th>
+                    <th>{isJa ? "負数" : "Losses"}</th>
+                    <th>{isJa ? "成長" : "Stage"}</th>
+                    <th>HP</th>
+                    <th>{isJa ? "攻撃" : "ATK"}</th>
+                    <th>{isJa ? "守備" : "DEF"}</th>
+                    <th>{isJa ? "回避" : "SPD"}</th>
+                    <th>{isJa ? "命中" : "HIT"}</th>
+                    <th>{isJa ? "居場所" : "Location"}</th>
+                    <th>{isJa ? "餌" : "Feed"}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>{formattedIslandName}</td>
+                    <td>{extPet.name}</td>
+                    <td>
+                      {extPet.imageUrl ? (
+                        <img
+                          src={extPet.imageUrl}
+                          alt={extPet.name}
+                          width={32}
+                          height={32}
+                          className="w-8 h-8 inline-block"
+                        />
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                    <td>{origSpecies}</td>
+                    <td>{extPet.wins}</td>
+                    <td>{petLosses}</td>
+                    <td>{getPetGrowthLabel(extPet, isJa)}</td>
+                    <td>
+                      {extPet.hp}/{extPet.maxHp}
+                    </td>
+                    <td>{extPet.atk}</td>
+                    <td>{extPet.def}</td>
+                    <td>{extPet.spd}</td>
+                    <td>{extPet.hit ?? 0}</td>
+                    <td>{stayIslandName}</td>
+                    <td>{feedLabel}</td>
+                  </tr>
+                  {opp && (
+                    <>
+                      <tr>
+                        <td
+                          colSpan={14}
+                          className="text-center font-bold text-[#cc0000]"
+                        >
+                          VERSUS
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          {oppEntry?.islandName
+                            ? locale.format.islandName(oppEntry.islandName)
+                            : "-"}
+                        </td>
+                        <td>{opp.name}</td>
+                        <td>
+                          {opp.imageUrl ? (
+                            <img
+                              src={opp.imageUrl}
+                              alt={opp.name}
+                              width={32}
+                              height={32}
+                              className="w-8 h-8 inline-block"
+                            />
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                        <td>{oppSpecies}</td>
+                        <td>{opp.wins}</td>
+                        <td>{oppLosses}</td>
+                        <td>{getPetGrowthLabel(opp, isJa)}</td>
+                        <td>
+                          {opp.hp}/{opp.maxHp}
+                        </td>
+                        <td>{opp.atk}</td>
+                        <td>{opp.def}</td>
+                        <td>{opp.spd}</td>
+                        <td>{opp.hit ?? 0}</td>
+                        <td>{stayIslandName}</td>
+                        <td>{oppFeedLabel}</td>
+                      </tr>
+                    </>
+                  )}
+                </tbody>
+              </table>
             </div>
-            <div className="flex items-center gap-3">
-              {pet.imageUrl && (
-                <img
-                  src={pet.imageUrl}
-                  alt={pet.name}
-                  className="w-10 h-10 border border-[#88aaaa]"
-                />
-              )}
-              <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
-                <div>
-                  HP: <b>{pet.hp}</b>/{pet.maxHp}
-                </div>
-                <div>
-                  ATK: <b>{pet.atk}</b>
-                </div>
-                <div>
-                  DEF: <b>{pet.def}</b>
-                </div>
-                <div>
-                  SPD: <b>{pet.spd}</b>
-                </div>
-                <div>
-                  EXP: <b>{pet.exp}</b>
-                </div>
-                <div>
-                  {isJa ? "勝利" : "Wins"}: <b>{pet.wins}</b>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       <LocalBbs
         islandId={data.island.id}

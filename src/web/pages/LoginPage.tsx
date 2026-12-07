@@ -51,6 +51,92 @@ import {
   updateCommandArg,
 } from "../lib/commandEditor";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
+import {
+  type ExtendedPetMonster,
+  getPetGrowthLabel,
+  resolveViewerCustomBg,
+} from "./IslandPage";
+
+const MONTH_NAMES_JA = [
+  "",
+  "睦月",
+  "如月",
+  "弥生",
+  "卯月",
+  "皐月",
+  "水無月",
+  "文月",
+  "葉月",
+  "長月",
+  "神無月",
+  "霜月",
+  "師走",
+] as const;
+
+const MONTH_NAMES_EN = [
+  "",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+const LOGIN_CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
+
+const EXCHANGE_RES_JA: Record<string, string> = {
+  money: "資金",
+  food: "食料",
+  ore: "鉱石",
+  oil: "原油",
+  weapon: "兵器",
+};
+
+const EXCHANGE_RES_EN: Record<string, string> = {
+  money: "Money",
+  food: "Food",
+  ore: "Ore",
+  oil: "Oil",
+  weapon: "Weapon",
+};
+
+export interface ExchangeOfferItem {
+  id: number;
+  sellerId: number;
+  sellResource: string;
+  sellAmount: number;
+  wantResource: string;
+  wantAmount: number;
+  bidderId: number;
+  bidAmount: number;
+  npc?: string;
+  rtime?: number;
+  updatedAt?: number;
+}
+
+export function filterUpdatedExchangeOffers(
+  offers: ExchangeOfferItem[],
+  cmdtime: number,
+): ExchangeOfferItem[] {
+  return offers.filter((o) => {
+    if (o.sellerId === -99999) return false;
+    const rtime = o.rtime ?? o.updatedAt;
+    if (rtime !== undefined && cmdtime > rtime) return false;
+    return true;
+  });
+}
+
+export function formatMonthName(turn: number, isJa: boolean): string {
+  const idx = (Math.max(0, turn) % 12) + 1;
+  return isJa ? MONTH_NAMES_JA[idx] : MONTH_NAMES_EN[idx];
+}
 
 interface LoginLocationState {
   id?: string | number;
@@ -122,7 +208,16 @@ export function LoginPage() {
   const [lockCoord2, setLockCoord2] = useState(false);
   const [presentPopupMode, setPresentPopupMode] = useState(false);
   const [popupMode, setPopupMode] = useState<PopupMenuMode>("owner");
-  const [exchangeOfferCount, setExchangeOfferCount] = useState(0);
+  const [exchangeOffers, setExchangeOffers] = useState<ExchangeOfferItem[]>([]);
+  const [islandAllyMap, setIslandAllyMap] = useState<Map<number, number>>(
+    () => new Map(),
+  );
+  const [tournamentOpponentId, setTournamentOpponentId] = useState<
+    number | null
+  >(null);
+  const [allPetMonsters, setAllPetMonsters] = useState<
+    Array<{ islandId: number; islandName: string; monster: ExtendedPetMonster }>
+  >([]);
   const [petNameInput, setPetNameInput] = useState("");
   const [petImageInput, setPetImageInput] = useState("");
   const [petSaving, setPetSaving] = useState(false);
@@ -232,11 +327,77 @@ export function LoginPage() {
           .$get()
           .then(async (exRes) => {
             if (exRes.ok) {
-              const exJson = (await exRes.json()) as { offers?: unknown[] };
-              setExchangeOfferCount(exJson.offers?.length ?? 0);
+              const exJson = (await exRes.json()) as {
+                offers?: ExchangeOfferItem[];
+              };
+              setExchangeOffers(exJson.offers ?? []);
             }
           })
           .catch(() => {});
+        void apiClient.api.monsters
+          .$get()
+          .then(async (mRes) => {
+            if (mRes.ok) {
+              const mJson = (await mRes.json()) as {
+                monsters?: Array<{
+                  islandId: number;
+                  islandName: string;
+                  monster: ExtendedPetMonster;
+                }>;
+              };
+              setAllPetMonsters(mJson.monsters ?? []);
+            }
+          })
+          .catch(() => {});
+        const islExt = payload.island as unknown as {
+          fightId?: number;
+          tournamentOpponentId?: number;
+        };
+        const directOpp = islExt.fightId ?? islExt.tournamentOpponentId ?? null;
+        setTournamentOpponentId(directOpp && directOpp > 0 ? directOpp : null);
+        if (
+          loadedSettings.gameMode === "tournament" ||
+          loadedSettings.gameMode === "tournament_monster"
+        ) {
+          void apiClient.api.tournament.fights
+            .$get()
+            .then(async (tRes) => {
+              if (!tRes.ok) return;
+              const tJson = await tRes.json();
+              const pair = tJson.pairs?.find(
+                (pr) =>
+                  (pr.islandAId === payload.island.id ||
+                    pr.islandBId === payload.island.id) &&
+                  !pr.winnerId,
+              );
+              if (pair) {
+                const oppId =
+                  pair.islandAId === payload.island.id
+                    ? pair.islandBId
+                    : pair.islandAId;
+                if (oppId > 0) setTournamentOpponentId(oppId);
+              }
+            })
+            .catch(() => {});
+        }
+        if (((loadedSettings as { allyFlg?: number }).allyFlg ?? 0) > 0) {
+          void apiClient.api.islands
+            .$get()
+            .then(async (sumRes) => {
+              if (!sumRes.ok) return;
+              const sumJson = (await sumRes.json()) as {
+                islands?: Array<{ id: number; ally?: number }>;
+              };
+              const aMap = new Map<number, number>();
+              for (const isl of sumJson.islands ?? []) {
+                if ((isl.ally ?? 0) > 0) aMap.set(isl.id, isl.ally ?? 0);
+              }
+              setIslandAllyMap(aMap);
+            })
+            .catch(() => {});
+        } else {
+          setIslandAllyMap(new Map());
+        }
         setTurn(payload.turn);
         setOwnerLogs(payload.logs);
         setTarget(payload.island.id);
@@ -344,25 +505,53 @@ export function LoginPage() {
     setSubmitFeedback(null);
   }, []);
 
+  const submitCommandsImmediate = useCallback(
+    async (nextCommands: CommandItem[]) => {
+      if (!islandData) return;
+      setSubmitting(true);
+      setSubmitFeedback(null);
+      try {
+        const res = await apiClient.api.island[":id"].command.update.$post({
+          param: { id: String(islandData.id) },
+          json: {
+            password,
+            commands: nextCommands,
+          },
+        });
+        if (res.ok) {
+          setCommandsDirty(false);
+          setSubmitFeedback(null);
+        } else {
+          const err = (await res.json()) as { errCode?: string; err?: string };
+          setSubmitFeedback({
+            errCode: err.errCode,
+            err: err.err,
+            fallbackKey: "submitFailed",
+          });
+        }
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [islandData, password],
+  );
+
   const executeAutoCommand = useCallback(
-    (autoKind: number, baseSlotIndex: number) => {
+    (autoKind: number, baseSlotIndex: number, immediateSubmit = false) => {
       if (!islandData || !commandsMap || !settings) return;
+      let result: CommandEditResult | null = null;
       if (
         autoKind === commandsMap.autoPrepare2.id &&
         settings.ruleset === "qhako"
       ) {
-        commitEditResult(
-          insertCommand(islandData.commands, baseSlotIndex, {
-            kind: commandsMap.prepare2.id,
-            target: 0,
-            x: 0,
-            y: 0,
-            arg: 22,
-          }),
-        );
-        return;
-      }
-      if (
+        result = insertCommand(islandData.commands, baseSlotIndex, {
+          kind: commandsMap.prepare2.id,
+          target: 0,
+          x: 0,
+          y: 0,
+          arg: 22,
+        });
+      } else if (
         autoKind === commandsMap.autoPrepare.id ||
         autoKind === commandsMap.autoPrepare2.id
       ) {
@@ -370,46 +559,48 @@ export function LoginPage() {
           autoKind === commandsMap.autoPrepare.id
             ? commandsMap.prepare.id
             : commandsMap.prepare2.id;
-        commitEditResult(
-          applyAutoWasteCommand(
-            islandData.commands,
-            baseSlotIndex,
-            islandData.lands,
-            settings.islandSize,
-            targetKind,
-          ),
+        result = applyAutoWasteCommand(
+          islandData.commands,
+          baseSlotIndex,
+          islandData.lands,
+          settings.islandSize,
+          targetKind,
         );
-        return;
-      }
-      if (
+      } else if (
         "autoCut" in commandsMap &&
         commandsMap.autoCut &&
         autoKind === commandsMap.autoCut.id
       ) {
-        commitEditResult(
-          applyAutoCutCommand(
-            islandData.commands,
-            baseSlotIndex,
-            islandData.lands,
-            settings.islandSize,
-            commandsMap.selltree.id,
-            Math.random,
-            arg > 0 ? arg : undefined,
-          ),
+        result = applyAutoCutCommand(
+          islandData.commands,
+          baseSlotIndex,
+          islandData.lands,
+          settings.islandSize,
+          commandsMap.selltree.id,
+          Math.random,
+          arg > 0 ? arg : undefined,
         );
-        return;
+      } else if (autoKind === commandsMap.autoDelete.id) {
+        result = applyAutoDeleteCommand(
+          islandData.commands,
+          baseSlotIndex,
+          commandsMap.donothing.id,
+        );
       }
-      if (autoKind === commandsMap.autoDelete.id) {
-        commitEditResult(
-          applyAutoDeleteCommand(
-            islandData.commands,
-            baseSlotIndex,
-            commandsMap.donothing.id,
-          ),
-        );
+      if (!result) return;
+      commitEditResult(result);
+      if (immediateSubmit) {
+        void submitCommandsImmediate(result.commands);
       }
     },
-    [arg, commandsMap, commitEditResult, islandData, settings],
+    [
+      arg,
+      commandsMap,
+      commitEditResult,
+      islandData,
+      settings,
+      submitCommandsImmediate,
+    ],
   );
 
   const applyCommandEdit = useCallback(
@@ -589,9 +780,7 @@ export function LoginPage() {
 
       if (e.key === "Backspace") {
         e.preventDefault();
-        if (slotNumber > 1) {
-          handleDeleteAt(slotNumber - 2);
-        }
+        handleDeleteAt(slotNumber > 1 ? slotNumber - 2 : 0);
         return;
       }
 
@@ -800,27 +989,134 @@ export function LoginPage() {
     );
   }
 
+  const isJa = localeCode === "ja";
   const formattedIslandName = locale.format.islandName(islandData.name);
+  const monthName = formatMonthName(turn, isJa);
+  const isTournamentMode =
+    settings.gameMode === "tournament" ||
+    settings.gameMode === "tournament_monster";
+  const showAllyMarks =
+    ((settings as { allyFlg?: number }).allyFlg ?? 0) > 0 && !isTournamentMode;
+
+  const formatIslandOptionLabel = (item: IslandNameItem): string => {
+    const base = locale.format.islandName(item.name);
+    if (!showAllyMarks) return base;
+    const allyId =
+      (item as { ally?: number }).ally ?? islandAllyMap.get(item.id) ?? 0;
+    const mark = allyId > 0 ? (LOGIN_CAMP_MARKS[allyId] ?? "") : "";
+    return mark ? `${mark} ${base}` : base;
+  };
+
+  const targetIslandOptions = (() => {
+    if (isTournamentMode && tournamentOpponentId) {
+      const oppItem = islandsNames.find(
+        (item) => item.id === tournamentOpponentId,
+      );
+      const ownItem = islandsNames.find((item) => item.id === islandData.id);
+      if (oppItem) {
+        return ownItem ? [oppItem, ownItem] : [oppItem];
+      }
+    }
+    return islandsNames;
+  })();
+
   const canSelectPrevTarget =
     prevTargetId !== null &&
     prevTargetId !== target &&
-    islandsNames.some((item) => item.id === prevTargetId);
+    targetIslandOptions.some((item) => item.id === prevTargetId);
+
+  const ownerCmdTime =
+    (islandData as unknown as { cmdtime?: number }).cmdtime ?? 0;
+  const updatedExchangeOffers = filterUpdatedExchangeOffers(
+    exchangeOffers,
+    ownerCmdTime,
+  );
+
+  const ownerProfile = islandData.profile;
+  const ownerCustomBg = resolveViewerCustomBg(
+    ownerProfile,
+    ownerProfile?.useBgImage,
+  );
+  const ownerCustomCss = ownerProfile?.customCss ?? "";
 
   return (
-    <div className="login">
+    <div
+      className="login island-custom-scope"
+      style={
+        ownerCustomBg
+          ? {
+              backgroundImage: `url(${ownerCustomBg})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              padding: "8px",
+            }
+          : undefined
+      }
+    >
+      {ownerCustomCss && <style>{ownerCustomCss}</style>}
       <div className="header">
+        <span className="mr-2">
+          {isJa
+            ? `ターン${turn} (${monthName})`
+            : `Turn ${turn} (${monthName})`}
+        </span>
         {renderLogParts(locale.ui.loginPage.planTitle(formattedIslandName))}
       </div>
       <div className="mb-2 flex justify-center">
         <IslandHeader island={islandData} settings={settings} />
       </div>
       {settings.ruleset === "qhako" &&
-        exchangeOfferCount > 0 &&
+        updatedExchangeOffers.length > 0 &&
         (orderFlags & 8) === 0 && (
-          <div className="mb-2 text-center text-xs">
-            <Link to="/exchange">
-              {locale.ui.loginPage.exchangeNotice(exchangeOfferCount)}
-            </Link>
+          <div className="mb-2 flex flex-col items-center text-xs">
+            <div className="mb-1">
+              <Link to="/exchange">
+                {isJa
+                  ? `更新された取引情報 (${updatedExchangeOffers.length}件)`
+                  : locale.ui.loginPage.exchangeNotice(
+                      updatedExchangeOffers.length,
+                    )}
+              </Link>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>{isJa ? "取引番号" : "ID"}</th>
+                  <th>{isJa ? "提供資源" : "Sell"}</th>
+                  <th>{isJa ? "数量" : "Qty"}</th>
+                  <th>{isJa ? "希望資源" : "Want"}</th>
+                  <th>{isJa ? "数量" : "Qty"}</th>
+                  <th>{isJa ? "応募数量" : "Bid Qty"}</th>
+                  <th>{isJa ? "応募島名" : "Bidder"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {updatedExchangeOffers.map((offer) => {
+                  const resDict = isJa ? EXCHANGE_RES_JA : EXCHANGE_RES_EN;
+                  const bidderLabel =
+                    offer.bidderId > 0
+                      ? getIslandDisplayName(offer.bidderId)
+                      : offer.npc
+                        ? offer.npc
+                        : "-";
+                  return (
+                    <tr key={`ex2-${offer.id}`}>
+                      <td className="text-right">{offer.id}</td>
+                      <td>
+                        {resDict[offer.sellResource] ?? offer.sellResource}
+                      </td>
+                      <td className="text-right">{offer.sellAmount}</td>
+                      <td>
+                        {resDict[offer.wantResource] ?? offer.wantResource}
+                      </td>
+                      <td className="text-right">{offer.wantAmount}</td>
+                      <td className="text-right">{offer.bidAmount}</td>
+                      <td>{bidderLabel}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       <div className="main">
@@ -1127,9 +1423,9 @@ export function LoginPage() {
               value={target}
               onChange={(e) => selectTargetIsland(Number(e.target.value))}
             >
-              {islandsNames.map((item) => (
+              {targetIslandOptions.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {locale.format.islandName(item.name)}
+                  {formatIslandOptionLabel(item)}
                 </option>
               ))}
             </select>
@@ -1275,7 +1571,7 @@ export function LoginPage() {
           onMoveCommand={handleMoveTo}
           onDeleteCommandAt={handleDeleteAt}
           onExecuteAutoCommand={(autoKind) =>
-            executeAutoCommand(autoKind, slotNumber - 1)
+            executeAutoCommand(autoKind, slotNumber - 1, true)
           }
         />
       </div>
@@ -1446,12 +1742,173 @@ export function LoginPage() {
             <div className="big mb-1">
               {locale.ui.loginPage.petMonsterHeading}
             </div>
-            <div className="text-xs mb-1">
-              HP {islandData.petMonster.hp}/{islandData.petMonster.maxHp} | ATK{" "}
-              {islandData.petMonster.atk} / DEF {islandData.petMonster.def} /
-              SPD {islandData.petMonster.spd} | Wins{" "}
-              {islandData.petMonster.wins}
-            </div>
+            {(() => {
+              const extPet = islandData.petMonster as ExtendedPetMonster;
+              const petLosses =
+                extPet.losses ?? extPet.loses ?? extPet.lose ?? 0;
+              const origSpecies =
+                extPet.kind > 0
+                  ? (locale.monsters[extPet.kind] ?? `#${extPet.kind}`)
+                  : isJa
+                    ? "　"
+                    : "-";
+              const rawFeed =
+                extPet.feedName ?? extPet.esaName ?? extPet.esa ?? extPet.feed;
+              const feedLabel =
+                typeof rawFeed === "string" && rawFeed.trim()
+                  ? rawFeed
+                  : typeof rawFeed === "number" && rawFeed > 0
+                    ? (locale.monsters[rawFeed] ?? `#${rawFeed}`)
+                    : isJa
+                      ? "無"
+                      : "None";
+              const stayIslandName =
+                extPet.away && extPet.targetId
+                  ? getIslandDisplayName(extPet.targetId)
+                  : formattedIslandName;
+              const oppEntry = extPet.opponent
+                ? {
+                    islandName:
+                      extPet.opponent.islandName ??
+                      (extPet.opponent.islandId
+                        ? (islandNameMap.get(extPet.opponent.islandId) ??
+                          `#${extPet.opponent.islandId}`)
+                        : ""),
+                    monster: extPet.opponent,
+                  }
+                : extPet.targetId
+                  ? allPetMonsters.find((m) => m.islandId === extPet.targetId)
+                  : allPetMonsters.find(
+                      (m) =>
+                        m.islandId !== islandData.id &&
+                        m.monster.away &&
+                        m.monster.targetId === islandData.id,
+                    );
+              const opp = oppEntry?.monster;
+              const oppLosses = opp
+                ? (opp.losses ?? opp.loses ?? opp.lose ?? 0)
+                : 0;
+              const oppSpecies = opp
+                ? opp.kind > 0
+                  ? (locale.monsters[opp.kind] ?? `#${opp.kind}`)
+                  : isJa
+                    ? "　"
+                    : "-"
+                : "";
+              const oppRawFeed = opp
+                ? (opp.feedName ?? opp.esaName ?? opp.esa ?? opp.feed)
+                : undefined;
+              const oppFeedLabel =
+                typeof oppRawFeed === "string" && oppRawFeed.trim()
+                  ? oppRawFeed
+                  : typeof oppRawFeed === "number" && oppRawFeed > 0
+                    ? (locale.monsters[oppRawFeed] ?? `#${oppRawFeed}`)
+                    : isJa
+                      ? "無"
+                      : "None";
+              return (
+                <div className="my-2 flex justify-center overflow-x-auto">
+                  <table className="text-xs">
+                    <thead>
+                      <tr>
+                        <th>{isJa ? "島" : "Island"}</th>
+                        <th>{isJa ? "怪獣名" : "Name"}</th>
+                        <th>{isJa ? "外観" : "Img"}</th>
+                        <th>{isJa ? "元怪獣" : "Species"}</th>
+                        <th>{isJa ? "勝数" : "Wins"}</th>
+                        <th>{isJa ? "負数" : "Losses"}</th>
+                        <th>{isJa ? "成長" : "Stage"}</th>
+                        <th>HP</th>
+                        <th>{isJa ? "攻撃" : "ATK"}</th>
+                        <th>{isJa ? "守備" : "DEF"}</th>
+                        <th>{isJa ? "回避" : "SPD"}</th>
+                        <th>{isJa ? "命中" : "HIT"}</th>
+                        <th>{isJa ? "居場所" : "Location"}</th>
+                        <th>{isJa ? "餌" : "Feed"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>{formattedIslandName}</td>
+                        <td>{extPet.name}</td>
+                        <td>
+                          {extPet.imageUrl ? (
+                            <img
+                              src={extPet.imageUrl}
+                              alt={extPet.name}
+                              width={32}
+                              height={32}
+                              className="w-8 h-8 inline-block"
+                            />
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                        <td>{origSpecies}</td>
+                        <td>{extPet.wins}</td>
+                        <td>{petLosses}</td>
+                        <td>{getPetGrowthLabel(extPet, isJa)}</td>
+                        <td>
+                          {extPet.hp}/{extPet.maxHp}
+                        </td>
+                        <td>{extPet.atk}</td>
+                        <td>{extPet.def}</td>
+                        <td>{extPet.spd}</td>
+                        <td>{extPet.hit ?? 0}</td>
+                        <td>{stayIslandName}</td>
+                        <td>{feedLabel}</td>
+                      </tr>
+                      {opp && (
+                        <>
+                          <tr>
+                            <td
+                              colSpan={14}
+                              className="text-center font-bold text-[#cc0000]"
+                            >
+                              VERSUS
+                            </td>
+                          </tr>
+                          <tr>
+                            <td>
+                              {oppEntry?.islandName
+                                ? locale.format.islandName(oppEntry.islandName)
+                                : "-"}
+                            </td>
+                            <td>{opp.name}</td>
+                            <td>
+                              {opp.imageUrl ? (
+                                <img
+                                  src={opp.imageUrl}
+                                  alt={opp.name}
+                                  width={32}
+                                  height={32}
+                                  className="w-8 h-8 inline-block"
+                                />
+                              ) : (
+                                "-"
+                              )}
+                            </td>
+                            <td>{oppSpecies}</td>
+                            <td>{opp.wins}</td>
+                            <td>{oppLosses}</td>
+                            <td>{getPetGrowthLabel(opp, isJa)}</td>
+                            <td>
+                              {opp.hp}/{opp.maxHp}
+                            </td>
+                            <td>{opp.atk}</td>
+                            <td>{opp.def}</td>
+                            <td>{opp.spd}</td>
+                            <td>{opp.hit ?? 0}</td>
+                            <td>{stayIslandName}</td>
+                            <td>{oppFeedLabel}</td>
+                          </tr>
+                        </>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
             {petSavedMsg && <p className="text-sm">{petSavedMsg}</p>}
             <form
               onSubmit={handleSavePetMonster}

@@ -11,7 +11,10 @@ import { WEATHER_ICON_URLS } from "../lib/landMeta";
 
 interface IslandHeaderProps {
   island: {
+    id?: number;
     name: string;
+    isBattleField?: boolean;
+    ally?: number;
     pop: number;
     money: number | PublicMoney | null;
     food: number;
@@ -105,11 +108,73 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
   const moneyDisplay =
     rawMoneyText !== null ? rawMoneyText : hideMode === 0 ? secretText : null;
 
+  const CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
+  const CAMP_NAMES_JA = ["無所属", "同盟軍", "連合軍", "帝国軍"] as const;
+  const CAMP_NAMES_EN = ["None", "Alliance", "Coalition", "Empire"] as const;
+
   if (settings?.ruleset === "qhako") {
     const w = parseWeather(island.weather ?? 1114);
     const wNames = locale.ui.header.weatherNames;
     const weatherText = `${wNames[w.today] ?? "?"} (${w.whp})`;
     const forecastText = `${wNames[w.tomorrow] ?? "?"} → ${wNames[w.dayAfter] ?? "?"}`;
+
+    const isBattleField =
+      Boolean(island.isBattleField) ||
+      (island.id !== undefined && island.id > 90);
+
+    if (isBattleField) {
+      return (
+        <div className="island-header">
+          <table>
+            <tbody>
+              <tr>
+                <th>ID</th>
+                <td>{island.id ?? "-"}</td>
+                <th>{locale.ui.header.weather}</th>
+                <th>{isJa ? "今日" : "Today"}</th>
+                <td>
+                  <span className="inline-flex items-center gap-1">
+                    <img
+                      src={WEATHER_ICON_URLS[w.today] ?? WEATHER_ICON_URLS[1]}
+                      alt={wNames[w.today] ?? ""}
+                      width={16}
+                      height={16}
+                      className="w-4 h-4 inline-block"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
+                    <span>{wNames[w.today] ?? "?"}</span>
+                  </span>
+                </td>
+                <th>{isJa ? "明日" : "Tomorrow"}</th>
+                <td>{wNames[w.tomorrow] ?? "?"}</td>
+                <th>{isJa ? "明後日" : "Day After"}</th>
+                <td>{wNames[w.dayAfter] ?? "?"}</td>
+                <th>{isJa ? "湿度" : "Humidity"}</th>
+                <td>{w.whp}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="text-xs text-[#aa0000] mt-1 text-center">
+            {isJa
+              ? "注意：Battle Fieldへのノーマル、PPミサイル、記念碑落し、移民、怪獣派遣以外の命令は無視されます。"
+              : "Note: Only Normal/PP Missiles, Monument Drop, Emigration, and Send Monster commands take effect on Battle Field."}
+          </div>
+        </div>
+      );
+    }
+
+    const allyId = island.ally ?? 0;
+    const showAlly =
+      ((settings as { allyFlg?: number }).allyFlg ?? 0) > 0 &&
+      settings.gameMode !== "tournament" &&
+      settings.gameMode !== "tournament_monster" &&
+      allyId > 0;
+    const allyMark = CAMP_MARKS[allyId] ?? "";
+    const allyName =
+      (isJa ? CAMP_NAMES_JA[allyId] : CAMP_NAMES_EN[allyId]) ??
+      (isJa ? `陣営 #${allyId}` : `Camp #${allyId}`);
 
     const { missileK, missileA, allex } = computeMilitaryStats(
       island,
@@ -161,6 +226,11 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
 
     return (
       <div className="island-header">
+        {showAlly && (
+          <div className="text-xs text-center mb-1 font-bold">
+            {isJa ? "所属陣営" : "Camp"}: {allyMark} {allyName}
+          </div>
+        )}
         <table>
           <thead>
             <tr>

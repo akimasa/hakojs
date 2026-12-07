@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { lands as Lands } from "../../core/lands";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -22,6 +23,15 @@ interface SpaceGridResponse {
     grid: Array<
       Array<{ kind: number; value: number; nation?: number; dis?: number }>
     >;
+    food?: number;
+    pop?: number;
+    solarWindTurn?: number;
+  };
+  solarFlareTurn?: number;
+  turn?: number;
+  stats?: {
+    pop?: number;
+    food?: number;
   };
   topIds: number[];
 }
@@ -104,6 +114,7 @@ export function TargetMapModal({
     }
 
     let cancelled = false;
+    setRemoteData(null);
     setLoading(true);
     setError(null);
 
@@ -199,20 +210,78 @@ export function TargetMapModal({
 
   const undergroundSlots = isOwnIsland
     ? ownIsland.underground
-    : (remoteData?.island.underground ?? ownIsland.underground);
+    : !loading && !error
+      ? remoteData?.island.underground
+      : undefined;
+
+  const modalTitle =
+    tab === "space"
+      ? isJa
+        ? "宇宙マップ"
+        : "Space Map"
+      : tab === "ocean"
+        ? isJa
+          ? "海域マップ"
+          : "Ocean Map"
+        : tab === "underground"
+          ? isJa
+            ? `${displayName}（地下）`
+            : `${displayName} (Underground)`
+          : locale.ui.loginPage.targetMapTitle(displayName);
+
+  const modalHint =
+    tab === "space"
+      ? isJa
+        ? "入力した命令と地点が開発画面の予定命令と座標に反映されます。太陽風発生中は、全て命令が中止になります。"
+        : "Selected commands and coordinates are applied to your plan. All space commands are cancelled while Solar Wind is active."
+      : tab === "ocean"
+        ? isJa
+          ? "入力した命令と地点が開発画面の予定命令と座標に反映されます。"
+          : "Selected commands and coordinates are applied to your plan."
+        : tab === "underground"
+          ? isJa
+            ? "入力した命令と地点が開発画面の予定命令と座標１(土管)、座標２(地下座標)に反映されます。"
+            : "Selected commands and coordinates are applied to Point 1 (Pipe) and Point 2 (Underground)."
+          : locale.ui.loginPage.targetMapHint;
+
+  const ugBaseCost =
+    Object.values(commandsMap).find((def) => def.id === 86)?.cost ?? 800;
+
+  const spaceInfo = useMemo(() => {
+    if (!spaceData) return null;
+    const spaceTurn = spaceData.turn ?? ownTurn;
+    const solarWindTurn =
+      spaceData.solarFlareTurn ?? spaceData.spaceMap.solarWindTurn ?? 0;
+    const isSolarWindActive = solarWindTurn > 0 && solarWindTurn <= spaceTurn;
+    let computedPop = 0;
+    for (const col of spaceData.spaceMap.grid) {
+      for (const cell of col) {
+        if (cell.kind === Lands.SpaceCity) {
+          computedPop += cell.value;
+        }
+      }
+    }
+    const pop = spaceData.stats?.pop ?? spaceData.spaceMap.pop ?? computedPop;
+    const food = spaceData.stats?.food ?? spaceData.spaceMap.food ?? 0;
+    return {
+      turn: spaceTurn,
+      solarWindTurn,
+      isSolarWindActive,
+      pop,
+      food,
+    };
+  }, [ownTurn, spaceData]);
 
   return createPortal(
     <div
       className="target-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={locale.ui.loginPage.targetMapTitle(displayName)}
+      aria-label={modalTitle}
     >
       <div className="target-modal">
         <div className="flex items-center justify-between gap-4 mb-2">
-          <div className="big">
-            {locale.ui.loginPage.targetMapTitle(displayName)}
-          </div>
+          <div className="big">{modalTitle}</div>
           <button type="button" className="classic-btn" onClick={onClose}>
             {locale.ui.loginPage.targetMapClose}
           </button>
@@ -248,7 +317,7 @@ export function TargetMapModal({
           </div>
         )}
 
-        <p className="text-sm mb-2">{locale.ui.loginPage.targetMapHint}</p>
+        <p className="text-sm mb-2">{modalHint}</p>
         {addedNotice && (
           <p className="text-sm font-bold text-[#006600] mb-2">{addedNotice}</p>
         )}
@@ -296,7 +365,18 @@ export function TargetMapModal({
 
         {tab === "underground" && (
           <div className="my-2">
-            {undergroundSlots && undergroundSlots.length > 0 ? (
+            <div className="text-xs text-center mb-2">
+              {isJa
+                ? `地下建設コスト: ${locale.format.money(ugBaseCost)}（地下合成石油工場は ${locale.format.money(ugBaseCost * 3)}）`
+                : `Underground build cost: ${locale.format.money(ugBaseCost)} (Underground Oil Plant: ${locale.format.money(ugBaseCost * 3)})`}
+            </div>
+            {!isOwnIsland && loading && (
+              <div>{locale.ui.loginPage.targetMapLoading}</div>
+            )}
+            {!isOwnIsland && error && <p className="err">{error}</p>}
+            {(isOwnIsland || (!loading && !error)) &&
+            undergroundSlots &&
+            undergroundSlots.length > 0 ? (
               <div className="flex flex-wrap justify-center gap-4">
                 {undergroundSlots.map((slot, sIdx) => (
                   <div
@@ -366,31 +446,80 @@ export function TargetMapModal({
                   </div>
                 ))}
               </div>
-            ) : (
+            ) : isOwnIsland || (!loading && !error) ? (
               <p className="text-sm">{locale.ui.noRecords}</p>
-            )}
+            ) : null}
           </div>
         )}
 
         {tab === "space" && spaceData && (
-          <div className="flex justify-center">
-            <SubmapGrid
-              variant="space"
-              size={spaceData.spaceMap.size}
-              grid={spaceData.spaceMap.grid}
-              islandNameMap={mergedNameMap}
-              topOwnerIds={new Set(spaceData.topIds)}
-              showBottomNavi={true}
-              onSelectCell={(x, y, _, anchor) => {
-                onPickPoint(x, y);
-                setPickedPoint({
-                  x,
-                  y,
-                  mode: "space",
-                  anchor,
-                });
-              }}
-            />
+          <div className="space-y-2">
+            {spaceInfo && (
+              <div className="flex flex-col items-center gap-1">
+                <table className="text-xs">
+                  <tbody>
+                    <tr>
+                      <th>{isJa ? "宇宙歴" : "Space Turn"}</th>
+                      <td>
+                        {isJa
+                          ? `${spaceInfo.turn}ターン`
+                          : `Turn ${spaceInfo.turn}`}
+                      </td>
+                      <th>{isJa ? "太陽風予報" : "Solar Wind"}</th>
+                      <td>
+                        {spaceInfo.isSolarWindActive ? (
+                          <b className="text-[#cc0000]">
+                            {isJa ? "発生中" : "Active"}
+                          </b>
+                        ) : spaceInfo.solarWindTurn > spaceInfo.turn ? (
+                          isJa ? (
+                            `${spaceInfo.solarWindTurn}ターンから`
+                          ) : (
+                            `From Turn ${spaceInfo.solarWindTurn}`
+                          )
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                      <th>{isJa ? "宇宙総人口" : "Space Pop"}</th>
+                      <td>{locale.format.popWithUnit(spaceInfo.pop)}</td>
+                      <th>{isJa ? "残食料" : "Remaining Food"}</th>
+                      <td>
+                        {spaceInfo.food <= 0
+                          ? "0"
+                          : locale.format.food(spaceInfo.food)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                {spaceInfo.isSolarWindActive && (
+                  <p className="text-xs font-bold text-[#cc0000]">
+                    {isJa
+                      ? "※ 太陽風発生中は、全て命令が中止になります。"
+                      : "Warning: All space commands are cancelled while Solar Wind is active."}
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="flex justify-center">
+              <SubmapGrid
+                variant="space"
+                size={spaceData.spaceMap.size}
+                grid={spaceData.spaceMap.grid}
+                islandNameMap={mergedNameMap}
+                topOwnerIds={new Set(spaceData.topIds)}
+                showBottomNavi={true}
+                onSelectCell={(x, y, _, anchor) => {
+                  onPickPoint(x, y);
+                  setPickedPoint({
+                    x,
+                    y,
+                    mode: "space",
+                    anchor,
+                  });
+                }}
+              />
+            </div>
           </div>
         )}
 

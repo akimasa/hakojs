@@ -125,11 +125,20 @@ export function LocalBbs({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const lbbsAuth = (settings as { lbbsAuth?: number }).lbbsAuth ?? 1;
+  const lbbsAnon = (settings as { lbbsAnon?: number }).lbbsAnon ?? 0;
+  const allyFlg = (settings as { allyFlg?: number }).allyFlg ?? 0;
+  const isTouristAuth = mode === "tourist" && lbbsAuth !== 0;
+
   useEffect(() => {
     if (mode === "owner" && (postType === "secret" || postType === "anon")) {
       setPostType("public");
+    } else if (mode === "tourist" && lbbsAuth === 0 && postType !== "public") {
+      setPostType("public");
+    } else if (mode === "tourist" && lbbsAnon === 0 && postType === "anon") {
+      setPostType("public");
     }
-  }, [mode, postType]);
+  }, [lbbsAnon, lbbsAuth, mode, postType]);
 
   useEffect(() => {
     if (viewerIslandId) {
@@ -168,16 +177,24 @@ export function LocalBbs({
 
   const postTypeOptions: ReadonlyArray<readonly [BbsPostType, string]> =
     mode === "owner"
-      ? [
-          ["public", isJa ? "公開" : "Public"],
-          ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
-        ]
-      : [
-          ["public", isJa ? "公開" : "Public"],
-          ["secret", isJa ? "極秘" : "Secret"],
-          ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
-          ["anon", isJa ? "匿名" : "Anonymous"],
-        ];
+      ? allyFlg > 0
+        ? [
+            ["public", isJa ? "公開" : "Public"],
+            ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
+          ]
+        : [["public", isJa ? "公開" : "Public"]]
+      : lbbsAuth === 0
+        ? [["public", isJa ? "公開" : "Public"]]
+        : [
+            ...(lbbsAnon !== 0
+              ? ([["anon", isJa ? "観光客" : "Anonymous"]] as const)
+              : []),
+            ["public", isJa ? "公開" : "Public"],
+            ["secret", isJa ? "極秘" : "Secret"],
+            ...(allyFlg > 0
+              ? ([["ally_secret", isJa ? "陣営極秘" : "Camp Secret"]] as const)
+              : []),
+          ];
 
   async function handlePost(e: FormEvent) {
     e.preventDefault();
@@ -187,11 +204,15 @@ export function LocalBbs({
       const effectivePostType =
         mode === "owner" && (postType === "secret" || postType === "anon")
           ? "public"
-          : postType;
+          : mode === "tourist" && lbbsAuth === 0
+            ? "public"
+            : mode === "tourist" && lbbsAnon === 0 && postType === "anon"
+              ? "public"
+              : postType;
       const effectiveMode =
         mode === "owner"
           ? "owner"
-          : effectivePostType !== "anon" && effectivePassword
+          : lbbsAuth !== 0 && effectivePostType !== "anon" && effectivePassword
             ? "foreigner"
             : "tourist";
       const res = await apiClient.api.island[":id"].bbs.$post({
@@ -313,105 +334,113 @@ export function LocalBbs({
                 />
               </td>
             </tr>
-            <tr>
-              <td colSpan={3} className="text-xs">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-bold">
-                    {isJa ? "投稿種別:" : "Type:"}
-                  </span>
-                  {postTypeOptions.map(([val, label]) => (
-                    <label key={val} className="inline-flex items-center gap-1">
-                      <input
-                        type="radio"
-                        name={`lbbs-type-${islandId}`}
-                        checked={postType === val}
-                        onChange={() => setPostType(val)}
-                      />
-                      <span
-                        className={
-                          val === "secret"
-                            ? "text-red-700 font-semibold"
-                            : val === "ally_secret"
-                              ? "text-indigo-700 font-semibold"
-                              : ""
-                        }
-                      >
-                        {label}
+            {(mode === "owner" || isTouristAuth) &&
+              postTypeOptions.length > 1 && (
+                <tr>
+                  <td colSpan={3} className="text-xs">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-bold">
+                        {isJa ? "投稿種別:" : "Type:"}
                       </span>
+                      {postTypeOptions.map(([val, label]) => (
+                        <label
+                          key={val}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <input
+                            type="radio"
+                            name={`lbbs-type-${islandId}`}
+                            checked={postType === val}
+                            onChange={() => setPostType(val)}
+                          />
+                          <span
+                            className={
+                              val === "secret"
+                                ? "text-red-700 font-semibold"
+                                : val === "ally_secret"
+                                  ? "text-indigo-700 font-semibold"
+                                  : ""
+                            }
+                          >
+                            {label}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              )}
+            {(mode === "owner" || isTouristAuth) && (
+              <tr>
+                <td className="text-xs">
+                  {mode === "tourist" ? (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span>{isJa ? "自島:" : "Island:"}</span>
+                      <select
+                        value={foreignerId}
+                        onChange={(e) => setForeignerId(e.target.value)}
+                      >
+                        <option value="">
+                          {isJa
+                            ? "(未選択 / GUEST・管理人)"
+                            : "(None / GUEST·Admin)"}
+                        </option>
+                        {islandNames.map((isl) => (
+                          <option key={isl.id} value={isl.id}>
+                            {isl.name} (#{isl.id})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <span>{locale.ui.bbs.passwordLabel}</span>
+                  )}
+                </td>
+                <td className="text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1">
+                      <span>{locale.ui.bbs.passwordLabel}</span>
+                      <input
+                        type="password"
+                        size={16}
+                        value={effectivePassword}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={
+                          mode === "tourist"
+                            ? isJa
+                              ? "島PW / GUEST / 管理人"
+                              : "Island / GUEST / Master"
+                            : ""
+                        }
+                      />
                     </label>
-                  ))}
-                </div>
-              </td>
-            </tr>
-            <tr>
-              <td className="text-xs">
-                {mode === "tourist" ? (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span>{isJa ? "自島:" : "Island:"}</span>
+                  </div>
+                </td>
+                <td className="text-xs">
+                  <div className="flex items-center gap-1">
+                    <span>{locale.ui.bbs.indexLabel}</span>
                     <select
-                      value={foreignerId}
-                      onChange={(e) => setForeignerId(e.target.value)}
+                      value={deleteIdx}
+                      onChange={(e) => setDeleteIdx(Number(e.target.value))}
                     >
-                      <option value="">
-                        {isJa
-                          ? "(未選択 / GUEST・管理人)"
-                          : "(None / GUEST·Admin)"}
-                      </option>
-                      {islandNames.map((isl) => (
-                        <option key={isl.id} value={isl.id}>
-                          {isl.name} (#{isl.id})
+                      {Array.from({ length: settings.lbbsMax }, (_, idx) => (
+                        <option key={idx} value={idx}>
+                          {idx + 1}
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      className="classic-btn"
+                      disabled={submitting}
+                      onClick={handleDelete}
+                    >
+                      {locale.ui.bbs.deleteButton}
+                    </button>
                   </div>
-                ) : (
-                  <span>{locale.ui.bbs.passwordLabel}</span>
-                )}
-              </td>
-              <td className="text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1">
-                    <span>{locale.ui.bbs.passwordLabel}</span>
-                    <input
-                      type="password"
-                      size={16}
-                      value={effectivePassword}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={
-                        mode === "tourist"
-                          ? isJa
-                            ? "島PW / GUEST / 管理人"
-                            : "Island / GUEST / Master"
-                          : ""
-                      }
-                    />
-                  </label>
-                </div>
-              </td>
-              <td className="text-xs">
-                <div className="flex items-center gap-1">
-                  <span>{locale.ui.bbs.indexLabel}</span>
-                  <select
-                    value={deleteIdx}
-                    onChange={(e) => setDeleteIdx(Number(e.target.value))}
-                  >
-                    {Array.from({ length: settings.lbbsMax }, (_, idx) => (
-                      <option key={idx} value={idx}>
-                        {idx + 1}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="classic-btn"
-                    disabled={submitting}
-                    onClick={handleDelete}
-                  >
-                    {locale.ui.bbs.deleteButton}
-                  </button>
-                </div>
-              </td>
-            </tr>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </form>

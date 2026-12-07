@@ -158,10 +158,13 @@ export function CommandPopupMenu({
       : `(${point.x}, ${point.y})`
     : headerTitle;
 
+  const isJa = locale.code === "ja";
   const developIds = isQhako ? POPUP_QHAKO_DEVELOP_IDS : POPUP_DEVELOP_IDS;
   const buildIds = isQhako ? POPUP_QHAKO_BUILD_IDS : POPUP_BUILD_IDS;
-  const buildCol1 = isQhako ? buildIds.slice(0, 12) : buildIds;
-  const buildCol2 = isQhako ? buildIds.slice(12) : [];
+  const ugCost = defsById.get(86)?.cost ?? 800;
+  const ugCostLabel =
+    ugCost === 0 ? (isJa ? "無料" : "Free") : locale.format.money(ugCost);
+  const ugOilCostLabel = locale.format.money(ugCost * 3);
 
   const presentEntries = (presents ?? [])
     .slice(0, locale.ui.loginPage.presentNames.length)
@@ -262,16 +265,15 @@ export function CommandPopupMenu({
             <div className="popup-menu-heading">
               {locale.ui.loginPage.popupBuildTitle}
             </div>
-            {buildCol1.map((cmdId) => renderCmdButton(cmdId))}
-          </div>
-          {buildCol2.length > 0 && (
-            <div className="popup-menu-col">
-              <div className="popup-menu-heading">
-                {locale.ui.loginPage.popupBuildTitle} (2)
+            {buildIds.map((cmdId) => (
+              <div key={`bwrap-${cmdId}`}>
+                {renderCmdButton(cmdId)}
+                {isQhako && cmdId === 30 && (
+                  <hr className="my-1 border-[#88aaaa]" />
+                )}
               </div>
-              {buildCol2.map((cmdId) => renderCmdButton(cmdId))}
-            </div>
-          )}
+            ))}
+          </div>
         </div>
       )}
 
@@ -279,6 +281,11 @@ export function CommandPopupMenu({
         <div className="popup-menu-col">
           <div className="popup-menu-heading">
             {locale.ui.loginPage.popupPresentTitle}
+          </div>
+          <div className="px-2 py-0.5 text-[11px] text-[#555555]">
+            {isJa
+              ? "プレゼント建設(無料) / プレゼント譲渡(無料)"
+              : "Build Present (Free) / Transfer Present (Free)"}
           </div>
           {presentEntries.length === 0 ? (
             <div className="px-2 py-1 text-xs text-[#666666]">
@@ -293,8 +300,9 @@ export function CommandPopupMenu({
                   className="popup-menu-item flex-1"
                 >
                   <span>
-                    {entry.name} {locale.ui.loginPage.presentBuild} (
-                    {entry.count})
+                    {isJa
+                      ? `${entry.name}${locale.ui.loginPage.presentBuild}`
+                      : `${entry.name} ${locale.ui.loginPage.presentBuild}`}
                   </span>
                 </button>
                 <button
@@ -302,7 +310,9 @@ export function CommandPopupMenu({
                   onClick={() => onSelectCommand(98, entry.idx)}
                   className="popup-menu-all"
                 >
-                  {locale.ui.loginPage.presentAid}
+                  {isJa
+                    ? `${entry.name}${locale.ui.loginPage.presentAid}(${entry.count})`
+                    : `${locale.ui.loginPage.presentAid} (${entry.count})`}
                 </button>
               </div>
             ))
@@ -338,7 +348,7 @@ export function CommandPopupMenu({
       {mode === "underground" && (
         <div className="popup-menu-col">
           <div className="popup-menu-heading">
-            {locale.ui.loginPage.popupUndergroundTitle}
+            {`${locale.ui.loginPage.popupUndergroundTitle}(${ugCostLabel})`}
           </div>
           {locale.ui.loginPage.ugFacilityNames.map((fName, idx) => (
             <button
@@ -347,7 +357,7 @@ export function CommandPopupMenu({
               onClick={() => onSelectCommand(86, idx)}
               className="popup-menu-item"
             >
-              <span>{fName}</span>
+              <span>{idx === 4 ? `${fName}(${ugOilCostLabel})` : fName}</span>
             </button>
           ))}
         </div>

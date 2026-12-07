@@ -9,11 +9,11 @@ const DRAG_THRESHOLD_PX = 5;
 
 const TARGET_POINT_ATTACK_IDS = new Set([66, 67, 68, 70, 71]);
 const TARGET_ISLAND_ONLY_IDS = new Set([
-  35, 43, 44, 57, 65, 69, 98, 102, 104, 106, 113, 115, 116, 144,
+  35, 43, 44, 57, 65, 69, 82, 98, 102, 104, 106, 113, 115, 116, 144,
 ]);
 const NO_COORD_IDS = new Set([
-  41, 42, 45, 46, 82, 101, 103, 105, 107, 108, 109, 110, 111, 112, 114, 117,
-  123, 139,
+  41, 42, 45, 46, 101, 103, 105, 107, 108, 109, 110, 111, 112, 114, 117, 123,
+  139,
 ]);
 const TWO_COORD_IDS = new Set([36, 70, 71, 86]);
 const SPACE_COORD_IDS = new Set([
@@ -266,7 +266,7 @@ export function CommandListPanel({
     const cmdName = getCommandLabel(c.kind, cmdDef?.name);
     const rawCost = cmdDef?.cost ?? 0;
     const totalAmount = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
-    const dirIdx = Math.max(1, Math.min(6, c.arg || 1));
+    const dirIdx = Math.max(1, Math.min(6, c.arg));
     const dirLabel = (isJa ? DIR_NAMES_JA : DIR_NAMES_EN)[dirIdx];
 
     // 地ならし ALL (1枠コマンド arg=22)
