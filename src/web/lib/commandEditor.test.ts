@@ -237,8 +237,8 @@ describe("commandEditor", () => {
   });
 
   it("includes Phase 6 P and Y shortcut key mappings", () => {
-    expect(SHORTCUT_KEY_TO_COMMAND_ID.P).toBe(43);
-    expect(SHORTCUT_KEY_TO_COMMAND_ID.Y).toBe(1);
+    expect(SHORTCUT_KEY_TO_COMMAND_ID.P).toBe(20);
+    expect(SHORTCUT_KEY_TO_COMMAND_ID.Y).toBe(57);
   });
 });
 

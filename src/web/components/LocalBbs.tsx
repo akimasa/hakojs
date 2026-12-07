@@ -126,6 +126,12 @@ export function LocalBbs({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    if (mode === "owner" && (postType === "secret" || postType === "anon")) {
+      setPostType("public");
+    }
+  }, [mode, postType]);
+
+  useEffect(() => {
     if (viewerIslandId) {
       setForeignerId(String(viewerIslandId));
     }
@@ -160,24 +166,41 @@ export function LocalBbs({
   const hasForeignerId =
     !Number.isNaN(parsedForeignerId) && parsedForeignerId > 0;
 
+  const postTypeOptions: ReadonlyArray<readonly [BbsPostType, string]> =
+    mode === "owner"
+      ? [
+          ["public", isJa ? "公開" : "Public"],
+          ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
+        ]
+      : [
+          ["public", isJa ? "公開" : "Public"],
+          ["secret", isJa ? "極秘" : "Secret"],
+          ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
+          ["anon", isJa ? "匿名" : "Anonymous"],
+        ];
+
   async function handlePost(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setStatusMsg(null);
     try {
+      const effectivePostType =
+        mode === "owner" && (postType === "secret" || postType === "anon")
+          ? "public"
+          : postType;
       const effectiveMode =
         mode === "owner"
           ? "owner"
-          : postType !== "anon" && effectivePassword
+          : effectivePostType !== "anon" && effectivePassword
             ? "foreigner"
             : "tourist";
       const res = await apiClient.api.island[":id"].bbs.$post({
         param: { id: String(islandId) },
         json: {
           mode: effectiveMode,
-          postType,
+          postType: effectivePostType,
           name:
-            postType === "anon" && !name.trim()
+            effectivePostType === "anon" && !name.trim()
               ? isJa
                 ? "匿名"
                 : "Anon"
@@ -296,14 +319,7 @@ export function LocalBbs({
                   <span className="font-bold">
                     {isJa ? "投稿種別:" : "Type:"}
                   </span>
-                  {(
-                    [
-                      ["public", isJa ? "公開" : "Public"],
-                      ["secret", isJa ? "極秘" : "Secret"],
-                      ["ally_secret", isJa ? "陣営極秘" : "Camp Secret"],
-                      ["anon", isJa ? "匿名" : "Anonymous"],
-                    ] as const
-                  ).map(([val, label]) => (
+                  {postTypeOptions.map(([val, label]) => (
                     <label key={val} className="inline-flex items-center gap-1">
                       <input
                         type="radio"

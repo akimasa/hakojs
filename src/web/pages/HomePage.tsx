@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { Link, useNavigate } from "react-router";
+import { lands as Lands } from "../../core/lands";
 import { hasMonsterPrize, parsePrize } from "../../core/prize";
 import { parseWeather } from "../../core/weather";
 import type { LocaleBundle } from "../../i18n";
@@ -31,6 +32,66 @@ function formatRemainingTime(nextTimeMs: number, locale: LocaleBundle): string {
   const minutes = Math.floor(remaining / 60);
   const seconds = remaining - minutes * 60;
   return locale.format.remainingTime(days, hours, minutes, seconds);
+}
+
+export const CAMP_NAMES_JA = ["無所属", "同盟軍", "連合軍", "帝国軍"] as const;
+export const CAMP_NAMES_EN = [
+  "Independent",
+  "Alliance",
+  "Coalition",
+  "Empire",
+] as const;
+export const CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
+
+export function getCampDisplay(
+  ally: number,
+  isJa: boolean,
+): { mark: string; name: string } {
+  const mark = CAMP_MARKS[ally] ?? "";
+  const name =
+    (isJa ? CAMP_NAMES_JA[ally] : CAMP_NAMES_EN[ally]) ??
+    (isJa ? `陣営 #${ally}` : `Camp #${ally}`);
+  return { mark, name };
+}
+
+export function getProtectionMark(
+  island: { evil?: number; turnsu?: number },
+  settings: { unProtectionTurns: number; gameMode?: string },
+): "○" | "△" | "×" {
+  const evil = island.evil ?? 0;
+  const turnsu = island.turnsu ?? 0;
+  const unProt = settings.unProtectionTurns;
+  const isWar = settings.gameMode === "war";
+  if (turnsu + evil < unProt || evil === 0) {
+    return "×";
+  }
+  if (evil < unProt && !isWar) {
+    return "△";
+  }
+  return "○";
+}
+
+export function formatCampAlistTsv(
+  ally: number,
+  islands: SummaryResponse["islands"],
+  locale: LocaleBundle,
+): string {
+  const isJa = locale.code === "ja";
+  const header = isJa
+    ? "島名\t人口\t資金\t食料\t兵器"
+    : "Island\tPop\tMoney\tFood\tWeapon";
+  const secretText = isJa ? "機密" : "Classified";
+  const rows = islands
+    .filter((i) => !i.isBattleField && (i.ally ?? 0) === ally)
+    .map((i) => {
+      const name = locale.format.islandName(i.name);
+      const pop = locale.format.popWithUnit(i.pop);
+      const money = locale.format.publicMoney(i.money) ?? secretText;
+      const food = locale.format.food(i.food);
+      const weapon = isJa ? `${i.weapon ?? 0}発` : String(i.weapon ?? 0);
+      return `${name}\t${pop}\t${money}\t${food}\t${weapon}`;
+    });
+  return [header, ...rows].join("\n");
 }
 
 type HomeViewMode = "simple" | "detail" | "settings";
@@ -73,19 +134,47 @@ export function HomePage() {
   const [changeError, setChangeError] = useState(false);
   const [submittingChange, setSubmittingChange] = useState(false);
 
+  const [oceanCoords, setOceanCoords] = useState<Map<number, string>>(
+    () => new Map(),
+  );
+  const [alistAlly, setAlistAlly] = useState<number | null>(null);
+  const [alistCopied, setAlistCopied] = useState(false);
   const [advancingTurn, setAdvancingTurn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
-      const [islandsRes, logsRes, historyRes] = await Promise.all([
+      const [islandsRes, logsRes, historyRes, oceanRes] = await Promise.all([
         apiClient.api.islands.$get(),
         apiClient.api.logs.$get(),
         apiClient.api.history.$get(),
+        apiClient.api.ocean.$get().catch(() => null),
       ]);
       const islandsData = await islandsRes.json();
       const logsData = await logsRes.json();
       const historyData = await historyRes.json();
+
+      if (oceanRes?.ok) {
+        const oceanJson = (await oceanRes.json()) as {
+          oceanMap?: {
+            size: number;
+            grid: Array<Array<{ kind: number; value: number }>>;
+          };
+        };
+        const coords = new Map<number, string>();
+        if (oceanJson.oceanMap) {
+          const { size, grid } = oceanJson.oceanMap;
+          for (let ox = 0; ox < size; ox++) {
+            for (let oy = 0; oy < size; oy++) {
+              const cell = grid[ox]?.[oy];
+              if (cell && cell.kind === Lands.OceanPlayer && cell.value > 0) {
+                coords.set(cell.value, `(${ox},${oy})`);
+              }
+            }
+          }
+        }
+        setOceanCoords(coords);
+      }
 
       setSummary(islandsData);
       setLogs(logsData);
@@ -251,7 +340,7 @@ export function HomePage() {
   const normalIslands = summary.islands.filter((i) => !i.isBattleField);
   const bfIslands = summary.islands.filter((i) => i.isBattleField);
   const isDetail = homeMode === "detail";
-  const detailColCount = (showMoneyCol ? 7 : 6) + (isDetail ? 6 : 0);
+  const detailColCount = (showMoneyCol ? 7 : 6) + (isDetail ? 10 : 0);
 
   function renderIslandRows(list: NonNullable<typeof summary>["islands"]) {
     return list.map((island) => {
@@ -275,11 +364,18 @@ export function HomePage() {
       const turnPrizeCount = parsedPrize.turns.length;
       const vprizeCount = (island.vprizes ?? []).reduce((a, b) => a + b, 0);
       const presentCount = (island.presents ?? []).reduce((a, b) => a + b, 0);
-      const protMark = island.predelete
-        ? "△"
-        : (island.evil ?? 0) > 0
-          ? "○"
-          : "×";
+      const islandExt = island as typeof island & {
+        turnsu?: number;
+        winP?: number;
+        loseP?: number;
+        possess?: number;
+      };
+      const protMark = summary
+        ? getProtectionMark(islandExt, summary.settings)
+        : "○";
+      const campMark =
+        (island.ally ?? 0) > 0 ? (CAMP_MARKS[island.ally ?? 0] ?? "") : "";
+      const isJa = locale.code === "ja";
       const weatherInfo = parseWeather(island.weather ?? 1114);
       const weatherText =
         locale.ui.header.weatherNames[weatherInfo.today] ?? "";
@@ -291,6 +387,7 @@ export function HomePage() {
               {island.rank}
             </td>
             <td rowSpan={2}>
+              {campMark && <b className="mr-1">{campMark}</b>}
               <Link
                 to={`/island/${island.id}`}
                 className={island.absent > 0 ? "name-absent" : "name"}
@@ -298,6 +395,11 @@ export function HomePage() {
                 {locale.format.islandName(island.name)}
                 {island.absent > 0 && `(${island.absent})`}
               </Link>
+              {island.predelete && (
+                <span className="ml-1 text-xs font-bold text-[#cc0000]">
+                  {isJa ? "【管理人あずかり】" : "[Admin Custody]"}
+                </span>
+              )}
               {isDetail &&
                 (island.commentLabels ?? []).map((lbl, lIdx) => (
                   <span
@@ -317,7 +419,13 @@ export function HomePage() {
                   className="inline-flex items-center mr-1 text-xs"
                 >
                   <img
-                    src="/img/prize0.gif"
+                    src={
+                      turnPrizeCount >= 5
+                        ? "/img/prize00.gif"
+                        : turnPrizeCount >= 3
+                          ? "/img/prize.gif"
+                          : "/img/prize0.gif"
+                    }
                     alt="Turn Prize"
                     width={16}
                     height={16}
@@ -358,12 +466,14 @@ export function HomePage() {
                   🎁×{presentCount}
                 </span>
               )}
-              {/* 賞アイコンの表示 */}
-              {Array.from({ length: 9 }, (_, idx) => idx + 1).map((p) => {
+              {/* 賞アイコンの表示 (prize1..10 + prize11) */}
+              {Array.from({ length: 10 }, (_, idx) => idx + 1).map((p) => {
                 const bit = 1 << (p - 1);
                 if (!(parsedPrize.flags & bit)) return null;
                 const label =
-                  locale.prizes[p] ?? summary?.settings.prize[p] ?? "";
+                  locale.prizes[p] ??
+                  summary?.settings.prize[p] ??
+                  (p === 10 ? (isJa ? "宇宙賞" : "Space Prize") : "");
                 return (
                   <img
                     key={`flag-prize-${island.id}-${p}`}
@@ -376,6 +486,26 @@ export function HomePage() {
                   />
                 );
               })}
+              {((parsedPrize.flags & 2048) !== 0 ||
+                (parsedPrize.flags & 1024) !== 0) && (
+                <img
+                  key={`flag-prize-${island.id}-11`}
+                  src="/img/prize11.gif"
+                  alt={
+                    locale.prizes[11] ??
+                    summary?.settings.prize[11] ??
+                    (isJa ? "究想いのら賞" : "K-Inora Prize")
+                  }
+                  title={
+                    locale.prizes[11] ??
+                    summary?.settings.prize[11] ??
+                    (isJa ? "究想いのら賞" : "K-Inora Prize")
+                  }
+                  width={16}
+                  height={16}
+                  className="prize-icon"
+                />
+              )}
               {/* 倒した怪獣リスト */}
               {maxMonster !== -1 && (
                 <img
@@ -388,7 +518,14 @@ export function HomePage() {
                 />
               )}
             </td>
-            <td>{locale.format.popWithUnit(island.pop)}</td>
+            <td>
+              {locale.format.popWithUnit(island.pop)}
+              {isDetail && (island.spacePop ?? 0) > 0 && (
+                <div className="text-[11px] opacity-80">
+                  ({locale.format.popWithUnit(island.spacePop ?? 0)})
+                </div>
+              )}
+            </td>
             <td>{locale.format.area(island.area)}</td>
             {showMoneyCol && (
               <td>{locale.format.publicMoney(island.money) ?? ""}</td>
@@ -399,6 +536,8 @@ export function HomePage() {
             <td>{scale.mountain}</td>
             {isDetail && (
               <>
+                <td>{locale.format.scale(island.tower ?? 0)}</td>
+                <td className="center">{oceanCoords.get(island.id) ?? "-"}</td>
                 <td className="center">{protMark}</td>
                 <td>{island.ownerName || "-"}</td>
                 <td className="center">
@@ -421,6 +560,10 @@ export function HomePage() {
                 </td>
                 <td className="center">{island.monsterCount ?? 0}</td>
                 <td className="center">{island.warExp ?? 0}</td>
+                <td className="center">
+                  {`${islandExt.winP ?? 0}/${islandExt.loseP ?? 0}`}
+                </td>
+                <td className="center">{islandExt.possess ?? island.area}</td>
                 <td>{island.tournamentOpponentName || "-"}</td>
               </>
             )}
@@ -594,31 +737,101 @@ export function HomePage() {
                       <th>{locale.code === "ja" ? "総領土" : "Total Area"}</th>
                       <th>{locale.code === "ja" ? "総経済力" : "Economy"}</th>
                       <th>{locale.code === "ja" ? "総軍事力" : "Military"}</th>
+                      <th>{locale.code === "ja" ? "一覧" : "List"}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.campSummary.map((c, idx) => (
-                      <tr key={`camp-sum-${c.ally}`}>
-                        <td className="center">{idx + 1}</td>
-                        <td>
-                          {c.ally === 0
-                            ? locale.code === "ja"
-                              ? "無所属"
-                              : "Independent"
-                            : locale.code === "ja"
-                              ? `陣営 #${c.ally}`
-                              : `Camp #${c.ally}`}
-                        </td>
-                        <td className="center">{c.islandCount}</td>
-                        <td>{locale.format.popWithUnit(c.totalPop)}</td>
-                        <td className="center">{c.sharePercent}%</td>
-                        <td>{locale.format.area(c.totalArea)}</td>
-                        <td>{locale.format.money(c.totalMoney)}</td>
-                        <td className="center">{c.totalMilitary}P</td>
-                      </tr>
-                    ))}
+                    {summary.campSummary.map((c, idx) => {
+                      const camp = getCampDisplay(c.ally, locale.code === "ja");
+                      return (
+                        <tr key={`camp-sum-${c.ally}`}>
+                          <td className="center">{idx + 1}</td>
+                          <td>
+                            {camp.mark && <b className="mr-1">{camp.mark}</b>}
+                            {camp.name}
+                          </td>
+                          <td className="center">{c.islandCount}</td>
+                          <td>{locale.format.popWithUnit(c.totalPop)}</td>
+                          <td className="center">{c.sharePercent}%</td>
+                          <td>{locale.format.area(c.totalArea)}</td>
+                          <td>{locale.format.money(c.totalMoney)}</td>
+                          <td className="center">{c.totalMilitary}P</td>
+                          <td className="center">
+                            <button
+                              type="button"
+                              className="classic-btn text-xs"
+                              onClick={() => {
+                                setAlistAlly((prev) =>
+                                  prev === c.ally ? null : c.ally,
+                                );
+                                setAlistCopied(false);
+                              }}
+                            >
+                              alist
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+                {alistAlly !== null && (
+                  <div className="mt-2 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs">
+                    <div className="flex items-center justify-between mb-1">
+                      <strong>
+                        {(() => {
+                          const camp = getCampDisplay(
+                            alistAlly,
+                            locale.code === "ja",
+                          );
+                          return `${camp.mark ? `${camp.mark} ` : ""}${camp.name} ${locale.code === "ja" ? "所属一覧 (TSV)" : "Members (TSV)"}`;
+                        })()}
+                      </strong>
+                      <div className="space-x-1">
+                        <button
+                          type="button"
+                          className="classic-btn"
+                          onClick={() => {
+                            const tsv = formatCampAlistTsv(
+                              alistAlly,
+                              summary.islands,
+                              locale,
+                            );
+                            void navigator.clipboard
+                              ?.writeText(tsv)
+                              .then(() => setAlistCopied(true))
+                              .catch(() => {});
+                          }}
+                        >
+                          {alistCopied
+                            ? locale.code === "ja"
+                              ? "コピー済み"
+                              : "Copied"
+                            : locale.code === "ja"
+                              ? "クリップボードにコピー"
+                              : "Copy TSV"}
+                        </button>
+                        <button
+                          type="button"
+                          className="classic-btn"
+                          onClick={() => setAlistAlly(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      readOnly
+                      rows={5}
+                      className="w-full font-mono text-xs"
+                      value={formatCampAlistTsv(
+                        alistAlly,
+                        summary.islands,
+                        locale,
+                      )}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -642,11 +855,15 @@ export function HomePage() {
                 <th>{locale.ui.home.colMountain}</th>
                 {isDetail && (
                   <>
+                    <th>{locale.code === "ja" ? "商業" : "Comm"}</th>
+                    <th>{locale.code === "ja" ? "海域" : "Ocean"}</th>
                     <th>{locale.ui.home.colProtection}</th>
                     <th>{locale.ui.home.colOwner}</th>
                     <th>{locale.ui.home.colWeather}</th>
                     <th>{locale.ui.home.colMonsters}</th>
                     <th>{locale.ui.home.colWarExp}</th>
+                    <th>{locale.code === "ja" ? "勝P/負P" : "W/L P"}</th>
+                    <th>{locale.code === "ja" ? "占有数" : "Occ"}</th>
                     <th>{locale.ui.home.colOpponent}</th>
                   </>
                 )}
@@ -672,11 +889,15 @@ export function HomePage() {
                     <th>{locale.ui.home.colMountain}</th>
                     {isDetail && (
                       <>
+                        <th>{locale.code === "ja" ? "商業" : "Comm"}</th>
+                        <th>{locale.code === "ja" ? "海域" : "Ocean"}</th>
                         <th>{locale.ui.home.colProtection}</th>
                         <th>{locale.ui.home.colOwner}</th>
                         <th>{locale.ui.home.colWeather}</th>
                         <th>{locale.ui.home.colMonsters}</th>
                         <th>{locale.ui.home.colWarExp}</th>
+                        <th>{locale.code === "ja" ? "勝P/負P" : "W/L P"}</th>
+                        <th>{locale.code === "ja" ? "占有数" : "Occ"}</th>
                         <th>{locale.ui.home.colOpponent}</th>
                       </>
                     )}
@@ -692,7 +913,7 @@ export function HomePage() {
       )}
 
       <h1>{locale.ui.home.newIslandHeading}</h1>
-      {summary.islands.length < summary.settings.maxIsland ? (
+      {normalIslands.length < summary.settings.maxIsland ? (
         <form onSubmit={handleNewIslandSubmit}>
           <div>{locale.ui.home.newIslandNamePrompt}</div>
           <input

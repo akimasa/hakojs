@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -8,17 +8,20 @@ import {
   type OwnerLoginResponse,
   type SummarySettings,
 } from "../lib/api";
+import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 import { CommandPopupMenu, type PopupMenuMode } from "./CommandPopupMenu";
 import { IslandHeader } from "./IslandHeader";
 import { IslandMap, type MapPointAnchor } from "./IslandMap";
 import { SubmapGrid } from "./SubmapGrid";
 
-type TargetTab = "island" | "underground" | "space" | "ocean";
+export type TargetTab = "island" | "underground" | "space" | "ocean";
 
 interface SpaceGridResponse {
   spaceMap: {
     size: number;
-    grid: Array<Array<{ kind: number; value: number; nation?: number }>>;
+    grid: Array<
+      Array<{ kind: number; value: number; nation?: number; dis?: number }>
+    >;
   };
   topIds: number[];
 }
@@ -37,6 +40,8 @@ interface TargetMapModalProps {
   ownTurn: number;
   settings: SummarySettings;
   commandsMap: CommandDefMap;
+  initialTab?: TargetTab;
+  islandNameMap?: ReadonlyMap<number, string>;
   onPickPoint: (x: number, y: number, tx?: number, ty?: number) => void;
   onQuickInsertAttack: (
     cmdId: number,
@@ -55,12 +60,15 @@ export function TargetMapModal({
   ownTurn,
   settings,
   commandsMap,
+  initialTab = "island",
+  islandNameMap,
   onPickPoint,
   onQuickInsertAttack,
   onClose,
 }: TargetMapModalProps) {
   const { locale, resolveApiError } = useI18n();
-  const [tab, setTab] = useState<TargetTab>("island");
+  const isJa = locale.code === "ja";
+  const [tab, setTab] = useState<TargetTab>(initialTab);
   const [remoteData, setRemoteData] =
     useState<CamouflagedIslandResponse | null>(null);
   const [spaceData, setSpaceData] = useState<SpaceGridResponse | null>(null);
@@ -81,9 +89,13 @@ export function TargetMapModal({
   const isQhako = settings.ruleset === "qhako";
 
   useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
     setPickedPoint(null);
     setAddedNotice(null);
-    if (tab !== "island") return;
+    if (tab !== "island" && tab !== "underground") return;
     if (isOwnIsland) {
       setRemoteData(null);
       setError(null);
@@ -172,9 +184,22 @@ export function TargetMapModal({
     ? locale.format.islandName(displayIsland.name)
     : `#${targetIslandId}`;
 
-  const oceanNameMap = new Map(
-    (oceanData?.islands ?? []).map((i) => [i.id, i.name]),
-  );
+  const mergedNameMap = useMemo(() => {
+    const map = new Map<number, string>();
+    if (islandNameMap) {
+      for (const [id, name] of islandNameMap.entries()) {
+        map.set(id, name);
+      }
+    }
+    for (const isl of oceanData?.islands ?? []) {
+      map.set(isl.id, isl.name);
+    }
+    return map;
+  }, [islandNameMap, oceanData]);
+
+  const undergroundSlots = isOwnIsland
+    ? ownIsland.underground
+    : (remoteData?.island.underground ?? ownIsland.underground);
 
   return createPortal(
     <div
@@ -243,6 +268,8 @@ export function TargetMapModal({
                     lands={displayIsland.lands}
                     settings={settings}
                     turn={displayTurn}
+                    viewerIslandId={ownIsland.id}
+                    islandNameMap={mergedNameMap}
                     selectedPoint={
                       pickedPoint
                         ? { x: pickedPoint.x, y: pickedPoint.y }
@@ -269,45 +296,71 @@ export function TargetMapModal({
 
         {tab === "underground" && (
           <div className="my-2">
-            {ownIsland.underground && ownIsland.underground.length > 0 ? (
+            {undergroundSlots && undergroundSlots.length > 0 ? (
               <div className="flex flex-wrap justify-center gap-4">
-                {ownIsland.underground.map((slot, sIdx) => (
+                {undergroundSlots.map((slot, sIdx) => (
                   <div
                     key={`modal-ug-${sIdx}`}
                     className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
                   >
                     <div className="mb-1 text-center font-mono">
-                      ({slot.x}, {slot.y})
+                      {slot.x < 0 ? "(?, ?)" : `(${slot.x}, ${slot.y})`}
                     </div>
-                    {slot.grid.map((row, rx) => (
-                      <div key={`mug-r-${rx}`} className="flex">
-                        {row.map((cell, ry) => (
-                          <button
-                            key={`mug-c-${rx}-${ry}`}
-                            type="button"
-                            onClick={(e) => {
-                              onPickPoint(slot.x, slot.y, rx, ry);
-                              setPickedPoint({
-                                x: slot.x,
-                                y: slot.y,
-                                tx: rx,
-                                ty: ry,
-                                mode: "underground",
-                                anchor: {
-                                  clientX: e.clientX,
-                                  clientY: e.clientY,
-                                },
-                              });
-                            }}
-                            className="w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer"
-                          >
-                            {cell.kind === 0
-                              ? "·"
-                              : cell.kind === 1
-                                ? "出"
-                                : `F${cell.kind}`}
-                          </button>
-                        ))}
+                    {[0, 1, 2].map((ry) => (
+                      <div key={`mug-r-${ry}`} className="flex">
+                        {[0, 1, 2].map((rx) => {
+                          const cell = slot.grid[rx]?.[ry] ?? {
+                            kind: 0,
+                            value: 0,
+                          };
+                          const label = getUndergroundCellLabel(
+                            cell.kind,
+                            cell.value,
+                            isJa,
+                            settings.unitPop,
+                          );
+                          const title = `(${rx}, ${ry}) ${label}`;
+                          return (
+                            <button
+                              key={`mug-c-${rx}-${ry}`}
+                              type="button"
+                              title={title}
+                              onClick={(e) => {
+                                if (slot.x >= 0) {
+                                  onPickPoint(slot.x, slot.y, rx, ry);
+                                  setPickedPoint({
+                                    x: slot.x,
+                                    y: slot.y,
+                                    tx: rx,
+                                    ty: ry,
+                                    mode: "underground",
+                                    anchor: {
+                                      clientX: e.clientX,
+                                      clientY: e.clientY,
+                                    },
+                                  });
+                                }
+                              }}
+                              className="relative w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer overflow-hidden flex items-center justify-center p-0"
+                            >
+                              <img
+                                src={getUndergroundImage(cell.kind)}
+                                alt={title}
+                                width={32}
+                                height={32}
+                                className="absolute inset-0 w-8 h-8 block"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
+                              <span className="relative z-[1] text-[10px] drop-shadow">
+                                {cell.kind === 4 && cell.value > 0
+                                  ? `${cell.value}`
+                                  : ""}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     ))}
                   </div>
@@ -325,6 +378,7 @@ export function TargetMapModal({
               variant="space"
               size={spaceData.spaceMap.size}
               grid={spaceData.spaceMap.grid}
+              islandNameMap={mergedNameMap}
               topOwnerIds={new Set(spaceData.topIds)}
               showBottomNavi={true}
               onSelectCell={(x, y, _, anchor) => {
@@ -346,7 +400,7 @@ export function TargetMapModal({
               variant="ocean"
               size={oceanData.oceanMap.size}
               grid={oceanData.oceanMap.grid}
-              islandNameMap={oceanNameMap}
+              islandNameMap={mergedNameMap}
               showBottomNavi={true}
               onSelectCell={(x, y, _, anchor) => {
                 onPickPoint(x, y);

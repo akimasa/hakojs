@@ -20,7 +20,7 @@ import {
 import { LocalBbs } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
 import { QuantityPopup } from "../components/QuantityPopup";
-import { TargetMapModal } from "../components/TargetMapModal";
+import { TargetMapModal, type TargetTab } from "../components/TargetMapModal";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -50,6 +50,7 @@ import {
   SHORTCUT_KEY_TO_COMMAND_ID,
   updateCommandArg,
 } from "../lib/commandEditor";
+import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 
 interface LoginLocationState {
   id?: string | number;
@@ -143,6 +144,8 @@ export function LoginPage() {
     clientY: number;
   } | null>(null);
   const [targetMapOpen, setTargetMapOpen] = useState(false);
+  const [targetMapInitialTab, setTargetMapInitialTab] =
+    useState<TargetTab>("island");
   const [hoveredStatus, setHoveredStatus] = useState<HoveredCellInfo | null>(
     null,
   );
@@ -293,6 +296,11 @@ export function LoginPage() {
     };
   }, [commandsDirty, locale.ui.loginPage.unsavedLeaveWarning]);
 
+  const islandNameMap = useMemo(
+    () => new Map(islandsNames.map((item) => [item.id, item.name])),
+    [islandsNames],
+  );
+
   const commandList = useMemo(() => {
     if (!commandsMap) return [];
     return Object.values(commandsMap);
@@ -340,6 +348,21 @@ export function LoginPage() {
     (autoKind: number, baseSlotIndex: number) => {
       if (!islandData || !commandsMap || !settings) return;
       if (
+        autoKind === commandsMap.autoPrepare2.id &&
+        settings.ruleset === "qhako"
+      ) {
+        commitEditResult(
+          insertCommand(islandData.commands, baseSlotIndex, {
+            kind: commandsMap.prepare2.id,
+            target: 0,
+            x: 0,
+            y: 0,
+            arg: 22,
+          }),
+        );
+        return;
+      }
+      if (
         autoKind === commandsMap.autoPrepare.id ||
         autoKind === commandsMap.autoPrepare2.id
       ) {
@@ -370,6 +393,8 @@ export function LoginPage() {
             islandData.lands,
             settings.islandSize,
             commandsMap.selltree.id,
+            Math.random,
+            arg > 0 ? arg : undefined,
           ),
         );
         return;
@@ -384,7 +409,7 @@ export function LoginPage() {
         );
       }
     },
-    [commandsMap, commitEditResult, islandData, settings],
+    [arg, commandsMap, commitEditResult, islandData, settings],
   );
 
   const applyCommandEdit = useCallback(
@@ -546,13 +571,13 @@ export function LoginPage() {
 
       if (e.key === "-" || e.code === "NumpadSubtract") {
         e.preventDefault();
-        handleDeleteAt(slotNumber - 1);
+        applyCommandEdit("insert", activeCommandsMap.donothing.id);
         return;
       }
 
       if (e.key === "." || e.code === "NumpadDecimal") {
         e.preventDefault();
-        applyCommandEdit("insert", kind);
+        handleDeleteAt(slotNumber - 1);
         return;
       }
 
@@ -593,7 +618,6 @@ export function LoginPage() {
     commandsMap,
     handleDeleteAt,
     islandData,
-    kind,
     settings,
     slotNumber,
     targetMapOpen,
@@ -1029,6 +1053,7 @@ export function LoginPage() {
                 className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
                 onClick={() => {
                   setPopupAnchor(null);
+                  setTargetMapInitialTab("island");
                   setTargetMapOpen(true);
                 }}
               >
@@ -1056,6 +1081,47 @@ export function LoginPage() {
               )}
               <span>]</span>
             </div>
+            {settings.ruleset === "qhako" && (
+              <div className="text-xs font-normal space-x-1 my-1">
+                <span>[</span>
+                <button
+                  type="button"
+                  className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
+                  onClick={() => {
+                    setPopupAnchor(null);
+                    setTargetMapInitialTab("space");
+                    setTargetMapOpen(true);
+                  }}
+                >
+                  {locale.ui.loginPage.targetModeSpace}
+                </button>
+                <span>/</span>
+                <button
+                  type="button"
+                  className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
+                  onClick={() => {
+                    setPopupAnchor(null);
+                    setTargetMapInitialTab("ocean");
+                    setTargetMapOpen(true);
+                  }}
+                >
+                  {locale.ui.loginPage.targetModeOcean}
+                </button>
+                <span>/</span>
+                <button
+                  type="button"
+                  className="underline text-[#0000ee] bg-transparent border-0 p-0 cursor-pointer"
+                  onClick={() => {
+                    setPopupAnchor(null);
+                    setTargetMapInitialTab("underground");
+                    setTargetMapOpen(true);
+                  }}
+                >
+                  {locale.ui.loginPage.targetModeUnderground}
+                </button>
+                <span>]</span>
+              </div>
+            )}
             <select
               name="target"
               value={target}
@@ -1165,6 +1231,8 @@ export function LoginPage() {
             settings={settings}
             turn={turn}
             myhomeImage={islandData.profile?.myhomeImage || undefined}
+            viewerIslandId={islandData.id}
+            islandNameMap={islandNameMap}
             selectedPoint={{ x, y }}
             selectedPoint2={lockCoord2 ? { x: tx, y: ty } : undefined}
             commands={islandData.commands}
@@ -1258,12 +1326,23 @@ export function LoginPage() {
           ownTurn={turn}
           settings={settings}
           commandsMap={commandsMap}
+          initialTab={targetMapInitialTab}
+          islandNameMap={islandNameMap}
           onPickPoint={(nx, ny, ntx, nty) => {
-            setX(nx);
-            setY(ny);
             if (ntx !== undefined && nty !== undefined) {
+              setX(nx);
+              setY(ny);
               setTx(ntx);
               setTy(nty);
+            } else {
+              if (lockCoord1 || settings.ruleset !== "qhako") {
+                setX(nx);
+                setY(ny);
+              }
+              if (lockCoord2 && settings.ruleset === "qhako") {
+                setTx(nx);
+                setTy(ny);
+              }
             }
           }}
           onQuickInsertAttack={(cmdId, nx, ny, overrideArg, ntx, nty) => {
@@ -1296,36 +1375,61 @@ export function LoginPage() {
                   className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
                 >
                   <div className="mb-1 text-center font-mono">
-                    ({slot.x}, {slot.y})
+                    {localeCode === "ja" ? `地下${sIdx}` : `UG${sIdx}`} (
+                    {slot.x}, {slot.y})
                   </div>
-                  {slot.grid.map((row, rx) => (
-                    <div key={`oug-r-${rx}`} className="flex">
-                      {row.map((cell, ry) => (
-                        <button
-                          key={`oug-c-${rx}-${ry}`}
-                          type="button"
-                          onClick={(e) => {
-                            setX(slot.x);
-                            setY(slot.y);
-                            setTx(rx);
-                            setTy(ry);
-                            if (!hidePopup) {
-                              setPopupMode("underground");
-                              setPopupAnchor({
-                                clientX: e.clientX,
-                                clientY: e.clientY,
-                              });
-                            }
-                          }}
-                          className="w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer"
-                        >
-                          {cell.kind === 0
-                            ? "·"
-                            : cell.kind === 1
-                              ? "出"
-                              : `F${cell.kind}`}
-                        </button>
-                      ))}
+                  {[0, 1, 2].map((ry) => (
+                    <div key={`oug-r-${ry}`} className="flex">
+                      {[0, 1, 2].map((rx) => {
+                        const cell = slot.grid[rx]?.[ry] ?? {
+                          kind: 0,
+                          value: 0,
+                        };
+                        const label = getUndergroundCellLabel(
+                          cell.kind,
+                          cell.value,
+                          localeCode === "ja",
+                          settings.unitPop,
+                        );
+                        const title = `(${rx}, ${ry}) ${label}`;
+                        return (
+                          <button
+                            key={`oug-c-${rx}-${ry}`}
+                            type="button"
+                            title={title}
+                            onClick={(e) => {
+                              setX(slot.x);
+                              setY(slot.y);
+                              setTx(rx);
+                              setTy(ry);
+                              if (!hidePopup) {
+                                setPopupMode("underground");
+                                setPopupAnchor({
+                                  clientX: e.clientX,
+                                  clientY: e.clientY,
+                                });
+                              }
+                            }}
+                            className="relative w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer overflow-hidden flex items-center justify-center p-0"
+                          >
+                            <img
+                              src={getUndergroundImage(cell.kind)}
+                              alt={title}
+                              width={32}
+                              height={32}
+                              className="absolute inset-0 w-8 h-8 block"
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
+                            <span className="relative z-[1] text-[10px] drop-shadow">
+                              {cell.kind === 4 && cell.value > 0
+                                ? `${cell.value}`
+                                : ""}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   ))}
                 </div>

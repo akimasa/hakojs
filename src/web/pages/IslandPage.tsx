@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
@@ -12,7 +12,7 @@ import {
   type IslandNameItem,
   type SummarySettings,
 } from "../lib/api";
-import { getUndergroundImage } from "../lib/landMeta";
+import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 
 export function IslandPage() {
   const { id } = useParams<{ id: string }>();
@@ -25,6 +25,11 @@ export function IslandPage() {
   const [authVisit, setAuthVisit] = useState(false);
   const [transparentOwnShips, setTransparentOwnShips] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const islandNameMap = useMemo(
+    () => new Map(islandNames.map((item) => [item.id, item.name])),
+    [islandNames],
+  );
 
   useEffect(() => {
     if (!id) return;
@@ -195,6 +200,7 @@ export function IslandPage() {
           showFloatingNavi={true}
           myhomeImage={myhomeImage || undefined}
           viewerIslandId={activeViewerId}
+          islandNameMap={islandNameMap}
           transparentOwnShips={authVisit && transparentOwnShips}
         />
       </div>
@@ -232,36 +238,44 @@ export function IslandPage() {
               className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
             >
               <div className="mb-1 text-center">
+                {isJa ? `地下${sIdx}` : `UG${sIdx}`}{" "}
                 {slot.x < 0 ? "(?, ?)" : `(${slot.x}, ${slot.y})`}
               </div>
-              {slot.grid.map((row, rx) => (
-                <div key={`ug-r-${rx}`} className="flex">
-                  {row.map((cell, ry) => (
-                    <div
-                      key={`ug-c-${rx}-${ry}`}
-                      className="relative w-8 h-8 border border-[#553311] flex items-center justify-center overflow-hidden"
-                    >
-                      <img
-                        src={getUndergroundImage(cell.kind)}
-                        alt={`ug-${cell.kind}`}
-                        width={32}
-                        height={32}
-                        className="absolute inset-0 w-8 h-8 block"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                      <span>
-                        {cell.kind === 0
-                          ? "·"
-                          : cell.kind === 1
-                            ? "出"
-                            : (locale.ui.loginPage.ugFacilityNames[
-                                cell.kind - 4
-                              ]?.slice(0, 2) ?? `F${cell.kind}`)}
-                      </span>
-                    </div>
-                  ))}
+              {[0, 1, 2].map((ry) => (
+                <div key={`ug-r-${ry}`} className="flex">
+                  {[0, 1, 2].map((rx) => {
+                    const cell = slot.grid[rx]?.[ry] ?? { kind: 0, value: 0 };
+                    const label = getUndergroundCellLabel(
+                      cell.kind,
+                      cell.value,
+                      isJa,
+                      settings.unitPop,
+                    );
+                    const title = `(${rx}, ${ry}) ${label}`;
+                    return (
+                      <div
+                        key={`ug-c-${rx}-${ry}`}
+                        title={title}
+                        className="relative w-8 h-8 border border-[#553311] flex items-center justify-center overflow-hidden"
+                      >
+                        <img
+                          src={getUndergroundImage(cell.kind)}
+                          alt={title}
+                          width={32}
+                          height={32}
+                          className="absolute inset-0 w-8 h-8 block"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                        <span className="relative z-[1] text-[10px] drop-shadow">
+                          {cell.kind === 4 && cell.value > 0
+                            ? `${cell.value}`
+                            : ""}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               ))}
             </div>

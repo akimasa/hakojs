@@ -35,6 +35,7 @@ interface IslandMapProps {
   commandsMap?: CommandDefMap | null;
   myhomeImage?: string;
   viewerIslandId?: number;
+  islandNameMap?: ReadonlyMap<number, string>;
   transparentOwnShips?: boolean;
 }
 
@@ -52,6 +53,7 @@ export function IslandMap({
   commandsMap,
   myhomeImage,
   viewerIslandId,
+  islandNameMap,
   transparentOwnShips = false,
 }: IslandMapProps) {
   const { locale } = useI18n();
@@ -156,6 +158,7 @@ export function IslandMap({
               const meta = getLandMeta(cell, settings, locale, turn, {
                 myhomeImage,
                 viewerIslandId,
+                islandNameMap,
               });
               const underMeta =
                 transparentOwnShips &&
@@ -166,7 +169,7 @@ export function IslandMap({
                       settings,
                       locale,
                       turn,
-                      { myhomeImage, viewerIslandId },
+                      { myhomeImage, viewerIslandId, islandNameMap },
                     )
                   : null;
               const cmdHint = commandHints.get(`${x},${y}`) ?? "";

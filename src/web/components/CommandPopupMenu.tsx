@@ -226,16 +226,24 @@ export function CommandPopupMenu({
                       <kbd className="popup-menu-kbd">{shortcut}</kbd>
                     )}
                   </button>
-                  {showAllWaste && onSelectAutoWaste && (
-                    <button
-                      type="button"
-                      title={formatCostTitle(def)}
-                      onClick={() => onSelectAutoWaste(cmdId)}
-                      className="popup-menu-all"
-                    >
-                      {locale.ui.loginPage.allWasteShort}
-                    </button>
-                  )}
+                  {showAllWaste &&
+                    (onSelectAutoWaste ||
+                      (isQhako && cmdId === commandsMap.prepare2.id)) && (
+                      <button
+                        type="button"
+                        title={formatCostTitle(def)}
+                        onClick={() => {
+                          if (isQhako && cmdId === commandsMap.prepare2.id) {
+                            onSelectCommand(cmdId, 22);
+                          } else {
+                            onSelectAutoWaste?.(cmdId);
+                          }
+                        }}
+                        className="popup-menu-all"
+                      >
+                        {locale.ui.loginPage.allWasteShort}
+                      </button>
+                    )}
                   {showAllCut && (
                     <button
                       type="button"

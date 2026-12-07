@@ -1,3 +1,4 @@
+import { bigMonsterSpec, shipSpec } from "../../core/hex";
 import { expToLevel, lands as Lands } from "../../core/lands";
 import type { LocaleBundle } from "../../i18n";
 import type { LandCell, SummarySettings } from "./api";
@@ -14,6 +15,7 @@ export interface LandMeta {
 export interface LandMetaOptions {
   myhomeImage?: string;
   viewerIslandId?: number;
+  islandNameMap?: ReadonlyMap<number, string>;
 }
 
 export const WEATHER_ICON_URLS: readonly string[] = [
@@ -25,23 +27,59 @@ export const WEATHER_ICON_URLS: readonly string[] = [
   "/img/weather/ooame.gif",
 ];
 
+const UNDERGROUND_IMAGES: readonly string[] = [
+  "/img/ug.gif",
+  "/img/ug_dokan.gif",
+  "/img/ug_hasigo.gif",
+  "/img/ug_road.gif",
+  "/img/ug_tosi.gif",
+  "/img/ug_farm.gif",
+  "/img/ug_fact.gif",
+  "/img/ug_kiti.gif",
+  "/img/ug_oil.gif",
+];
+
+const UNDERGROUND_NAMES_JA: readonly string[] = [
+  "地下空間",
+  "地下出口",
+  "地下梯子",
+  "地下",
+  "地下都市",
+  "地下農場",
+  "地下工場",
+  "地下ミサイル基地",
+  "地下合成石油工場",
+];
+
+const UNDERGROUND_NAMES_EN: readonly string[] = [
+  "Underground",
+  "Exit",
+  "Ladder",
+  "Tunnel",
+  "Underground City",
+  "Underground Farm",
+  "Underground Factory",
+  "Underground Missile Base",
+  "Underground Synthetic Oil Plant",
+];
+
 export function getUndergroundImage(kind: number): string {
-  switch (kind) {
-    case 1:
-      return "/img/ug_hasigo.gif";
-    case 4:
-      return "/img/ug_tosi.gif";
-    case 5:
-      return "/img/ug_farm.gif";
-    case 6:
-      return "/img/ug_fact.gif";
-    case 7:
-      return "/img/ug_kiti.gif";
-    case 8:
-      return "/img/ug_oil.gif";
-    default:
-      return "/img/ug.gif";
+  return UNDERGROUND_IMAGES[kind] ?? "/img/ug.gif";
+}
+
+export function getUndergroundCellLabel(
+  kind: number,
+  value: number,
+  isJa: boolean,
+  unitPop = "00人",
+): string {
+  const base =
+    (isJa ? UNDERGROUND_NAMES_JA[kind] : UNDERGROUND_NAMES_EN[kind]) ??
+    (isJa ? "地下空間" : "Underground");
+  if (kind === 4) {
+    return isJa ? `${base}(${value}${unitPop})` : `${base} (${value}00)`;
   }
+  return base;
 }
 
 export function getOceanImage(kind: number): string {
@@ -56,13 +94,19 @@ export function getSpaceImage(kind: number, value: number): string {
     case Lands.SpaceEarth:
       return "/img/cosmo2.gif";
     case Lands.SpaceUnit:
-      return value >= 20
+      return value === 20
         ? "/img/cosmo6.gif"
-        : value >= 10
-          ? "/img/cosmo5.gif"
-          : "/img/cosmo4.gif";
+        : value === 1
+          ? "/img/cosmo4.gif"
+          : value === 10
+            ? "/img/cosmo5.gif"
+            : "/img/cosmo3.gif";
     case Lands.SpaceCity:
-      return "/img/cosmo7.gif";
+      return value < 30
+        ? "/img/cosmo7.gif"
+        : value < 100
+          ? "/img/cosmo8.gif"
+          : "/img/cosmo9.gif";
     case Lands.SpaceFarm:
       return "/img/cosmo10.gif";
     case Lands.SpaceFactory:
@@ -71,8 +115,11 @@ export function getSpaceImage(kind: number, value: number): string {
       return "/img/cosmo12.gif";
     case Lands.SpaceDefence:
       return "/img/cosmo14.gif";
-    case Lands.SpaceSatellite:
-      return `/img/cosmo2${Math.abs(value) % 5}.gif`;
+    case Lands.SpaceSatellite: {
+      const rawIdx = value >= 1000 ? Math.floor(value / 1000) : value;
+      const satIdx = Math.max(0, Math.min(4, rawIdx));
+      return `/img/cosmo${20 + satIdx}.gif`;
+    }
     case Lands.Monster:
       return `/img/cmonster${(Math.floor(value / 100) % 4) + 1}.gif`;
     default:
@@ -81,6 +128,43 @@ export function getSpaceImage(kind: number, value: number): string {
 }
 
 const MSHIP_AVAILABLE = new Set([1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15]);
+
+const SHIP_ORDERS_JA: readonly string[] = [
+  "特殊",
+  "移動",
+  "防御",
+  "撤退",
+  "攻撃",
+];
+const SHIP_ORDERS_EN: readonly string[] = [
+  "Special",
+  "Move",
+  "Defend",
+  "Retreat",
+  "Attack",
+];
+
+const WARP_DIRS_JA: readonly string[] = [
+  "",
+  "右上",
+  "右",
+  "右下",
+  "左下",
+  "左",
+  "左上",
+];
+const WARP_DIRS_EN: readonly string[] = ["", "NE", "E", "SE", "SW", "W", "NW"];
+
+const MEGA_DIRS_JA: readonly string[] = [
+  "",
+  "南西",
+  "西",
+  "北西",
+  "北東",
+  "東",
+  "南東",
+];
+const MEGA_DIRS_EN: readonly string[] = ["", "SW", "W", "NW", "NE", "E", "SE"];
 
 const QHAKO_LAND_IMAGE: Readonly<Record<number, string>> = {
   [Lands.Osen]: "/img/land21.gif",
@@ -117,7 +201,28 @@ const QHAKO_LAND_IMAGE: Readonly<Record<number, string>> = {
   [Lands.Hospital]: "/img/land66.gif",
 };
 
-const DEFENCE_SUFFIXES = ["", " S", " SS", " ST", " SST", " 霧", " S霧"];
+function getDefenceLabel(
+  value: number,
+  isJa: boolean,
+  fallback: string,
+): string {
+  switch (value) {
+    case 2:
+      return isJa ? "S防衛施設" : "S Defence";
+    case 3:
+      return isJa ? "SS防衛施設" : "SS Defence";
+    case 10:
+      return isJa ? "ST防衛施設" : "ST Defence";
+    case 11:
+      return isJa ? "SST防衛施設" : "SST Defence";
+    case 20:
+      return isJa ? "霧付き防衛施設" : "Fog Defence";
+    case 21:
+      return isJa ? "S霧付き防衛施設" : "S Fog Defence";
+    default:
+      return fallback;
+  }
+}
 
 export function getLandMeta(
   data: LandCell,
@@ -126,11 +231,12 @@ export function getLandMeta(
   turn?: number,
   options?: LandMetaOptions,
 ): LandMeta {
+  const isJa = locale.code === "ja";
   if (data.fog) {
     return {
       image: "/img/land54.gif",
-      alt: locale.code === "ja" ? "濃霧" : "Dense Fog",
-      symbol: locale.code === "ja" ? "霧" : "Fog",
+      alt: isJa ? "濃霧" : "Dense Fog",
+      symbol: isJa ? "霧" : "Fog",
       tileClass: "bg-[#cfd8dc] text-[#455a64] border-[#90a4ae]",
       isFog: true,
     };
@@ -143,7 +249,7 @@ export function getLandMeta(
       // 養殖場
       return {
         image: "/img/land17.gif",
-        alt: `${locale.lands.name(kind, value)} (${value})`,
+        alt: isJa ? `養殖場(${value}00匹)` : `Fish Farm (${value}00)`,
         symbol,
         tileClass: "bg-[#2288aa] text-[#ffffff] border-[#116688]",
       };
@@ -171,7 +277,7 @@ export function getLandMeta(
       // 温泉
       return {
         image: "/img/land18.gif",
-        alt: `${locale.lands.name(kind, value)} (Lv${value - 9})`,
+        alt: isJa ? `温泉(毎秒${value}リットル)` : `Hot Spring (${value} L/s)`,
         symbol,
         tileClass: "bg-[#eeaa77] text-[#552200] border-[#cc8855]",
       };
@@ -284,47 +390,102 @@ export function getLandMeta(
     };
   }
 
-  if (kind === Lands.Defence || kind === Lands.Haribote) {
-    const suffix =
-      kind === Lands.Defence && settings.ruleset === "qhako"
-        ? (DEFENCE_SUFFIXES[value] ?? "")
-        : "";
+  if (kind === Lands.Defence) {
+    const baseName = locale.lands.name(kind, value);
+    const alt =
+      settings.ruleset === "qhako"
+        ? getDefenceLabel(value, isJa, baseName)
+        : baseName;
+    const isFogDefence = value === 20 || value === 21;
     return {
       image: "/img/land10.gif",
-      alt: `${locale.lands.name(kind, value)}${suffix}`,
+      alt,
       symbol,
-      tileClass:
-        value >= 5 && kind === Lands.Defence
-          ? "bg-[#77aaaa] text-[#ffffff] border-[#558888]"
-          : "bg-[#66bb99] text-[#003322] border-[#449977]",
+      tileClass: isFogDefence
+        ? "bg-[#77aaaa] text-[#ffffff] border-[#558888]"
+        : "bg-[#66bb99] text-[#003322] border-[#449977]",
+    };
+  }
+
+  if (kind === Lands.Haribote) {
+    if (value > 0 && settings.ruleset === "qhako") {
+      const monsterKind = Math.floor(value / 100);
+      const hp = value - monsterKind * 100;
+      const special = settings.monsterSpecial[monsterKind];
+      let imgFile = settings.monsterImage[monsterKind] ?? "monster0.gif";
+      if (
+        turn !== undefined &&
+        ((special === 3 && turn % 2 === 1) || (special === 4 && turn % 2 === 0))
+      ) {
+        imgFile = settings.monsterImage2[monsterKind] || imgFile;
+      }
+      const name =
+        locale.monsters[monsterKind] ?? settings.monsterName[monsterKind] ?? "";
+      return {
+        image: `/img/${imgFile}`,
+        alt: locale.format.monsterAlt(name, hp),
+        symbol,
+        tileClass: "bg-[#66bb99] text-[#003322] border-[#449977]",
+      };
+    }
+    return {
+      image: "/img/land10.gif",
+      alt: locale.lands.name(kind, value),
+      symbol,
+      tileClass: "bg-[#66bb99] text-[#003322] border-[#449977]",
     };
   }
 
   if (kind === Lands.Oil) {
-    const isSubFacility = value >= 5;
-    const tileClass =
-      value >= 35
-        ? "bg-[#3377bb] text-[#ffffcc] border-[#115599]"
-        : value >= 10
-          ? "bg-[#339977] text-[#ffffff] border-[#117755]"
-          : value === 5 || value === 6 || value === 7
-            ? "bg-[#556688] text-[#ffffff] border-[#334466]"
-            : "bg-[#444466] text-[#ffcc44] border-[#222244]";
-    const oilImg =
-      value >= 35
-        ? "/img/land49.gif"
-        : value >= 10
-          ? "/img/land35.gif"
-          : value >= 5
-            ? "/img/land25.gif"
-            : "/img/land16.gif";
+    if (value === 5) {
+      return {
+        image: "/img/land25.gif",
+        alt: isJa ? "海底防衛施設" : "Undersea Defence",
+        symbol,
+        tileClass: "bg-[#556688] text-[#ffffff] border-[#334466]",
+      };
+    }
+    if (value === 6) {
+      return {
+        image: "/img/land49.gif",
+        alt: isJa ? "海底デストラップ" : "Undersea Deathtrap",
+        symbol,
+        tileClass: "bg-[#556688] text-[#ffffff] border-[#334466]",
+      };
+    }
+    if (value === 7) {
+      return {
+        image: "/img/land35.gif",
+        alt: isJa ? "海底消防署" : "Undersea Fire Station",
+        symbol,
+        tileClass: "bg-[#556688] text-[#ffffff] border-[#334466]",
+      };
+    }
+    if (value >= 35) {
+      return {
+        image: "/img/land19.gif",
+        alt: isJa
+          ? `海底都市(${value}${settings.unitPop})`
+          : `Undersea City (${value}00)`,
+        symbol,
+        tileClass: "bg-[#3377bb] text-[#ffffcc] border-[#115599]",
+      };
+    }
+    if (value >= 10) {
+      return {
+        image: "/img/land20.gif",
+        alt: isJa
+          ? `海底農場(${value}0${settings.unitPop}規模)`
+          : `Undersea Farm (${value}000)`,
+        symbol,
+        tileClass: "bg-[#339977] text-[#ffffff] border-[#117755]",
+      };
+    }
     return {
-      image: oilImg,
-      alt: isSubFacility
-        ? `${locale.lands.name(kind, value)} (${value})`
-        : locale.lands.name(kind, value),
+      image: "/img/land16.gif",
+      alt: locale.lands.name(kind, value),
       symbol,
-      tileClass,
+      tileClass: "bg-[#444466] text-[#ffcc44] border-[#222244]",
     };
   }
 
@@ -349,13 +510,20 @@ export function getLandMeta(
     ) {
       imgFile = settings.monsterImage2[monsterKind] || imgFile;
     }
+    if (settings.ruleset === "qhako" && monsterKind === 26) {
+      // 迷彩いのら: 観光・オーナー問わず荒地擬態
+      return {
+        image: `/img/${imgFile}`,
+        alt: isJa ? "荒地" : "Wasteland",
+        symbol: locale.lands.symbol(Lands.Waste, 0),
+        tileClass: "bg-[#d2b48c] text-[#553311] border-[#b09068]",
+      };
+    }
     const name =
       locale.monsters[monsterKind] ?? settings.monsterName[monsterKind] ?? "";
-    const specialTag =
-      special !== undefined && special > 0 ? ` [Sp.${special}]` : "";
     return {
       image: `/img/${imgFile}`,
-      alt: `${locale.format.monsterAlt(name, hp)}${specialTag}`,
+      alt: locale.format.monsterAlt(name, hp),
       symbol,
       tileClass: "bg-[#cc2222] text-[#ffffff] border-[#991111]",
     };
@@ -368,49 +536,186 @@ export function getLandMeta(
       kind === Lands.Slum ||
       kind === Lands.KInora ||
       kind === Lands.Deathtrap;
-    const baseName = locale.lands.name(kind, value);
-    const detail =
-      value > 0 &&
-      (kind === Lands.Tower ||
-        kind === Lands.Port ||
-        kind === Lands.Fire ||
-        kind === Lands.Osen ||
-        kind === Lands.Deathtrap ||
-        kind === Lands.Seisei ||
-        kind === Lands.Trump ||
-        kind === Lands.Flower)
-        ? ` (${value})`
-        : "";
+    let alt = locale.lands.name(kind, value);
     let image = QHAKO_LAND_IMAGE[kind] ?? `/img/land${kind}.gif`;
-    if (kind === Lands.Myhome) {
-      image = options?.myhomeImage || `/img/land${51 + (value % 3)}.gif`;
-    } else if (kind === Lands.Megacity) {
-      image =
-        value >= 1000
-          ? "/img/land43.gif"
-          : value >= 500
-            ? "/img/land42.gif"
-            : "/img/land41.gif";
-    } else if (kind === Lands.Megatower) {
-      image = value >= 150 ? "/img/land46.gif" : "/img/land45.gif";
-    } else if (kind === Lands.Fire && value > 0) {
-      image = "/img/land37.gif";
-    } else if (kind === Lands.Breakwater && value > 0) {
-      image = "/img/land59_2.gif";
-    } else if (kind === Lands.Flower) {
-      image = `/img/flower${(value % 13) + 1}.gif`;
-    } else if (kind === Lands.Trump) {
-      image = `/img/trump${value % 15}.gif`;
+
+    if (kind === Lands.Slum) {
+      alt = isJa
+        ? `スラム街(${value}${settings.unitPop})`
+        : `Slum (${value}00)`;
+    } else if (kind === Lands.Tower) {
+      alt = isJa
+        ? `商業ビル(${value}0${settings.unitPop}規模)`
+        : `Commercial Tower (${value}000)`;
+    } else if (kind === Lands.Port) {
+      alt = isJa
+        ? `港(${value}0${settings.unitPop}規模)`
+        : `Port (${value}000)`;
+    } else if (kind === Lands.Tcity) {
+      alt = isJa
+        ? `商業都市(300${settings.unitPop} ${value}0${settings.unitPop}規模)`
+        : `Commercial City (30000 / ${value}000)`;
+    } else if (kind === Lands.Seisei) {
+      if (value === 10) {
+        alt = isJa ? "銅精製場" : "Copper Refinery";
+      } else if (value === 30) {
+        alt = isJa ? "金精製場" : "Gold Refinery";
+      } else {
+        alt = isJa ? "石炭精製場" : "Coal Refinery";
+      }
+    } else if (kind === Lands.Bank) {
+      alt = isJa
+        ? `銀行(投資額${value}000${settings.unitMoney})`
+        : `Bank (Investment ${value}000)`;
+    } else if (kind === Lands.Fire) {
+      if (value >= 10) {
+        image = "/img/land37.gif";
+        alt = isJa ? "S消防署" : "S Fire Station";
+      } else {
+        image = "/img/land34.gif";
+        alt = isJa ? "消防署" : "Fire Station";
+      }
+    } else if (kind === Lands.Breakwater) {
+      image = value === 1 ? "/img/land59.gif" : "/img/land59_2.gif";
+      alt = isJa ? "防波堤" : "Breakwater";
+    } else if (kind === Lands.Myhome) {
+      if (value > 10) {
+        image = options?.myhomeImage || "/img/land53.gif";
+        alt = isJa ? "マイホーム(豪邸)" : "My Home (Mansion)";
+      } else if (value > 5) {
+        image = options?.myhomeImage || "/img/land52.gif";
+        alt = isJa ? "マイホーム(池付)" : "My Home (With Pond)";
+      } else {
+        image = options?.myhomeImage || "/img/land51.gif";
+        alt = isJa ? "マイホーム(２階建)" : "My Home (2-Story)";
+      }
+    } else if (kind === Lands.Warp) {
+      if (value > 0) {
+        const destName = options?.islandNameMap?.get(value);
+        const destLabel = destName
+          ? locale.format.islandName(destName)
+          : `#${value}`;
+        alt = isJa ? `転移装置 (${destLabel})` : `Warp Gate (${destLabel})`;
+      } else {
+        alt = isJa ? "転移装置" : "Warp Gate";
+      }
+    } else if (kind === Lands.WarpR) {
+      const dir = (isJa ? WARP_DIRS_JA : WARP_DIRS_EN)[value];
+      alt = dir
+        ? isJa
+          ? `転移先装置 (${dir})`
+          : `Warp Receiver (${dir})`
+        : isJa
+          ? "転移先装置"
+          : "Warp Receiver";
+    } else if (kind === Lands.Osen) {
+      alt = isJa ? `汚染土壌(LV${value})` : `Polluted Soil (LV${value})`;
+    } else if (kind === Lands.Deathtrap) {
+      alt = isJa ? `デストラップ(LV${value})` : `Deathtrap (LV${value})`;
     } else if (kind === Lands.KInora) {
-      image = "/img/kinora.gif";
+      const spec = bigMonsterSpec(value);
+      image =
+        spec.landKind >= 0 &&
+        spec.landKind <= 2 &&
+        spec.pos >= 0 &&
+        spec.pos <= 6
+          ? `/img/kinora${spec.landKind}${spec.pos}.gif`
+          : "/img/kinora.gif";
+      alt =
+        spec.pos === 0
+          ? isJa
+            ? `怪獣究想いのら(体力${spec.hp})(残${spec.limit})`
+            : `K-Inora (HP:${spec.hp}, Left:${spec.limit})`
+          : isJa
+            ? "怪獣究想いのら"
+            : "K-Inora";
+    } else if (kind === Lands.Hugecity) {
+      if (value < 50) {
+        image = "/img/land60.gif";
+        alt = isJa ? "超巨大都市(中心)" : "Huge City (Center)";
+      } else if (value < 60) {
+        image = "/img/land61.gif";
+        alt = isJa ? "超巨大都市(都市)" : "Huge City (Urban)";
+      } else if (value < 70) {
+        image = "/img/land62.gif";
+        alt = isJa ? "超巨大都市(工場)" : "Huge City (Factory)";
+      } else if (value < 80) {
+        image = "/img/land63.gif";
+        alt = isJa ? "超巨大都市(商業)" : "Huge City (Commercial)";
+      } else {
+        image = "/img/land64.gif";
+        alt = isJa ? "超巨大都市(農場)" : "Huge City (Farm)";
+      }
+    } else if (kind === Lands.Megacity) {
+      if (value >= 1 && value <= 6) {
+        const dir = (isJa ? MEGA_DIRS_JA : MEGA_DIRS_EN)[value];
+        image =
+          value === 1 || value === 4
+            ? "/img/land42.gif"
+            : value === 3 || value === 6
+              ? "/img/land43.gif"
+              : "/img/land41.gif";
+        alt = isJa ? `巨大都市−${dir}` : `Mega City (${dir})`;
+      } else {
+        image =
+          value >= 1000
+            ? "/img/land43.gif"
+            : value >= 500
+              ? "/img/land42.gif"
+              : "/img/land41.gif";
+      }
+    } else if (kind === Lands.Megatower) {
+      if (value >= 1 && value <= 6) {
+        const dir = (isJa ? MEGA_DIRS_JA : MEGA_DIRS_EN)[value];
+        image =
+          value === 2
+            ? "/img/land45.gif"
+            : value === 5
+              ? "/img/land44.gif"
+              : "/img/land46.gif";
+        alt = isJa ? `巨大ビル−${dir}` : `Mega Tower (${dir})`;
+      } else {
+        image = value >= 150 ? "/img/land46.gif" : "/img/land45.gif";
+      }
+    } else if (kind === Lands.MegaFact) {
+      if (value >= 1 && value <= 6) {
+        const dir = (isJa ? MEGA_DIRS_JA : MEGA_DIRS_EN)[value];
+        alt = isJa ? `巨大工場−${dir}` : `Mega Factory (${dir})`;
+      }
+    } else if (kind === Lands.MegaFarm) {
+      if (value >= 1 && value <= 6) {
+        const dir = (isJa ? MEGA_DIRS_JA : MEGA_DIRS_EN)[value];
+        alt = isJa ? `巨大農場−${dir}` : `Mega Farm (${dir})`;
+      }
+    } else if (kind === Lands.Trump) {
+      if (value < 1 || value > 14) {
+        image = "/img/trump0.gif";
+        alt = isJa ? "トランプ裏" : "Trump (Back)";
+      } else {
+        image = `/img/trump${value}.gif`;
+        alt =
+          value === 14
+            ? isJa
+              ? "トランプジョーカー"
+              : "Trump Joker"
+            : isJa
+              ? `トランプ${value}`
+              : `Trump ${value}`;
+      }
+    } else if (kind === Lands.Flower) {
+      const lv = value < 1 || value > 13 ? 1 : value;
+      image = `/img/flower${lv}.gif`;
+      alt = lv === 13 ? (isJa ? "サボテン" : "Cactus") : isJa ? "花" : "Flower";
     } else if (kind === Lands.Fuji) {
-      image = "/img/fuji/fuji1.gif";
+      const lv = Math.max(0, Math.min(2, value));
+      image = `/img/fuji/fuji${lv + 1}.gif`;
     } else if (kind === Lands.SMonument) {
       image = `/img/smonument${value % 2}.gif`;
     }
+
     return {
       image,
-      alt: `${baseName}${detail}`,
+      alt,
       symbol,
       tileClass: isSeaFacility
         ? "bg-[#3377aa] text-[#ffffff] border-[#225588]"
@@ -423,29 +728,60 @@ export function getLandMeta(
   if (kind >= 101 && kind <= 116) {
     const shipIdx = kind - 100;
     const numStr = String(shipIdx).padStart(2, "0");
-    const hp = Math.floor((value % 10000) / 1000);
-    const ownerId = value % 1000;
+    const { order, hp, ownerId } = shipSpec(value);
     const isOwnShip =
-      Boolean(options?.viewerIslandId) && ownerId === options?.viewerIslandId;
+      Boolean(options?.viewerIslandId) &&
+      ownerId > 0 &&
+      ownerId === options?.viewerIslandId;
+    const orderLabel =
+      (isJa ? SHIP_ORDERS_JA : SHIP_ORDERS_EN)[order] ?? String(order);
     const underHint =
       isOwnShip && data.kind2 !== undefined
         ? ` / ${locale.lands.name(data.kind2, data.value2 ?? 0)}`
         : "";
-    const shipInfo =
-      hp > 0 || ownerId > 0
-        ? ` (HP:${hp}${ownerId > 0 ? ` #${ownerId}` : ""})`
-        : "";
+
+    if (kind === Lands.GhostShip) {
+      return {
+        image: "/img/ship08.gif",
+        alt: locale.lands.name(Lands.Sea, 0),
+        symbol: locale.lands.symbol(Lands.Sea, 0),
+        tileClass: "bg-[#3399cc] text-[#cceeff] border-[#2288bb]",
+        isOwnShip: false,
+      };
+    }
+
+    if (kind === Lands.BalloonS) {
+      const bIdx = Math.max(1, Math.min(6, hp || 1));
+      return {
+        image: `/img/ship16${bIdx}.gif`,
+        alt: locale.lands.name(kind, value),
+        symbol,
+        tileClass: "bg-[#226699] text-[#ffffff] border-[#114477]",
+        isOwnShip: false,
+      };
+    }
+
+    const baseName = locale.lands.name(kind, value);
+    let alt: string;
+    if (isOwnShip) {
+      const ownerName = options?.islandNameMap?.get(ownerId);
+      const ownerLabel = ownerName
+        ? locale.format.islandName(ownerName)
+        : `#${ownerId}`;
+      alt = `${baseName}(${ownerLabel} H${hp})(${orderLabel})${underHint}`;
+    } else {
+      // 他島船は所属IDを隠し、HPと指令状態のみ表示
+      alt = `${baseName}(H${hp})(${orderLabel})`;
+    }
+
     const image =
       isOwnShip && MSHIP_AVAILABLE.has(shipIdx)
         ? `/img/mship${numStr}.gif`
-        : kind === Lands.BalloonS
-          ? "/img/ship161.gif"
-          : kind === Lands.GhostShip
-            ? "/img/ship08.gif"
-            : `/img/ship${numStr}.gif`;
+        : `/img/ship${numStr}.gif`;
+
     return {
       image,
-      alt: `${locale.lands.name(kind, value)}${shipInfo}${underHint}`,
+      alt,
       symbol,
       tileClass: isOwnShip
         ? "bg-[#1e88a8] text-[#e0f7fa] border-[#00acc1]"

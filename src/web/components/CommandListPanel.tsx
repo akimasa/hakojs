@@ -7,14 +7,74 @@ import { renderLogParts } from "./LogList";
 
 const DRAG_THRESHOLD_PX = 5;
 
-const TARGET_POINT_ATTACK_IDS = new Set([65, 66, 67, 68, 70, 71]);
+const TARGET_POINT_ATTACK_IDS = new Set([66, 67, 68, 70, 71]);
 const TARGET_ISLAND_ONLY_IDS = new Set([
-  35, 43, 44, 69, 98, 102, 104, 106, 113, 115, 116,
+  35, 43, 44, 57, 65, 69, 98, 102, 104, 106, 113, 115, 116, 144,
 ]);
 const NO_COORD_IDS = new Set([
-  41, 42, 45, 46, 82, 101, 103, 105, 110, 111, 112, 114, 117,
+  41, 42, 45, 46, 82, 101, 103, 105, 107, 108, 109, 110, 111, 112, 114, 117,
+  123, 139,
 ]);
-const TWO_COORD_IDS = new Set([36, 70, 71, 81, 86]);
+const TWO_COORD_IDS = new Set([36, 70, 71, 86]);
+const SPACE_COORD_IDS = new Set([
+  120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
+  136, 137, 138, 143,
+]);
+const OCEAN_COORD_IDS = new Set([140, 141, 142]);
+const REPEATABLE_BUILD_IDS = new Set([
+  12, 13, 14, 15, 22, 25, 30, 120, 122, 124, 125,
+]);
+
+const DIR_NAMES_JA = ["", "右上", "右", "右下", "左下", "左", "左上"] as const;
+const DIR_NAMES_EN = ["", "NE", "E", "SE", "SW", "W", "NW"] as const;
+
+const SHIP_ORDER_JA = ["特殊", "移動", "防御", "撤退", "攻撃"] as const;
+const SHIP_ORDER_EN = [
+  "Special",
+  "Move",
+  "Defend",
+  "Retreat",
+  "Attack",
+] as const;
+
+const MONUMENT_JA = ["モノリス", "平和記念", "戦いの碑", "廉価記念碑"] as const;
+const MONUMENT_EN = [
+  "Monolith",
+  "Peace Monument",
+  "Battle Monument",
+  "Budget Monument",
+] as const;
+
+const SMONUMENT_JA = ["海底記念碑", "海底記念碑(青)"] as const;
+const SMONUMENT_EN = ["Undersea Monument", "Undersea Monument (Blue)"] as const;
+
+const SAT_NAMES_JA = [
+  "気象衛星",
+  "観測衛星",
+  "迎撃衛星",
+  "軍事衛星",
+  "防衛衛星",
+] as const;
+const SAT_NAMES_EN = [
+  "Weather Sat",
+  "Recon Sat",
+  "Intercept Sat",
+  "Military Sat",
+  "Defence Sat",
+] as const;
+
+const SEND_MONSTER_JA = [
+  "メカいのら派遣",
+  "メカジラ派遣",
+  "グラテネスいのら派遣",
+  "海底メカいのら派遣",
+] as const;
+const SEND_MONSTER_EN = [
+  "Send Mecha-Inora",
+  "Send Mecha-Zilla",
+  "Send Gratenes",
+  "Send Sea Mecha-Inora",
+] as const;
 
 interface DragState {
   fromIndex: number;
@@ -56,6 +116,7 @@ export function CommandListPanel({
   onExecuteAutoCommand,
 }: CommandListPanelProps) {
   const { locale } = useI18n();
+  const isJa = locale.code === "ja";
   const listRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
   const suppressNextClickRef = useRef(false);
@@ -200,6 +261,274 @@ export function CommandListPanel({
     ? getCommandLabel(ghostCmd.kind, ghostDef?.name)
     : "";
 
+  const formatSlotContent = (c: CommandItem) => {
+    const cmdDef = getCommandDef(c.kind);
+    const cmdName = getCommandLabel(c.kind, cmdDef?.name);
+    const rawCost = cmdDef?.cost ?? 0;
+    const totalAmount = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
+    const dirIdx = Math.max(1, Math.min(6, c.arg || 1));
+    const dirLabel = (isJa ? DIR_NAMES_JA : DIR_NAMES_EN)[dirIdx];
+
+    // 地ならし ALL (1枠コマンド arg=22)
+    if (c.kind === commandsMap.prepare2.id && c.arg === 22) {
+      return isJa ? "荒地全て地ならし" : "Level All Wastelands";
+    }
+
+    // コロニー落し SSS1 / SSS2
+    if (c.kind === 65 && (c.arg === 1 || c.arg === 2)) {
+      return isJa
+        ? `スーパーシールドシステム発動！！(${c.arg})`
+        : `Super Shield System (${c.arg})`;
+    }
+
+    // 怪獣派遣 4種別
+    if (c.kind === 35) {
+      const mIdx = c.arg >= 1 && c.arg <= 3 ? c.arg : 0;
+      const mLabel = (isJa ? SEND_MONSTER_JA : SEND_MONSTER_EN)[mIdx];
+      return renderLogParts(
+        locale.ui.loginPage.formatSlotTarget(
+          getIslandDisplayName(c.target),
+          mLabel,
+        ),
+      );
+    }
+
+    // ダミー命令 3種別
+    if (c.kind === 68) {
+      const dummyLabel =
+        c.arg === 1
+          ? isJa
+            ? "ダミー採掘場"
+            : "Dummy Mine"
+          : c.arg === 2
+            ? isJa
+              ? "ダミー埋め立て"
+              : "Dummy Reclaim"
+            : isJa
+              ? "ダミー農場"
+              : "Dummy Farm";
+      return renderLogParts(
+        locale.ui.loginPage.formatSlotPoint(c.x, c.y, dummyLabel),
+      );
+    }
+
+    // 転移装置 / 転移先装置
+    if (c.kind === 36) {
+      if (c.arg === 0) {
+        const dest = getIslandDisplayName(c.target);
+        return (
+          <>
+            {renderLogParts(
+              locale.ui.loginPage.formatSlotPoint(c.x, c.y, cmdName),
+            )}
+            {isJa ? `（${dest}行き）` : ` (to ${dest})`}
+          </>
+        );
+      }
+      const recvLabel = isJa ? "転移先装置建設" : "Build Warp Receiver";
+      return (
+        <>
+          {renderLogParts(
+            locale.ui.loginPage.formatSlotPoint(c.x, c.y, recvLabel),
+          )}
+          {` (${dirLabel})`}
+        </>
+      );
+    }
+
+    // 船指令変更 (81)
+    if (c.kind === 81) {
+      const orderIdx = Math.max(0, Math.min(4, c.arg));
+      const orderLabel = (isJa ? SHIP_ORDER_JA : SHIP_ORDER_EN)[orderIdx];
+      return (
+        <>
+          {renderLogParts(
+            locale.ui.loginPage.formatSlotMissile(
+              getIslandDisplayName(c.target),
+              c.x,
+              c.y,
+              cmdName,
+            ),
+          )}
+          {` (${orderLabel})`}
+        </>
+      );
+    }
+
+    // 宇宙食料打上げ (123)
+    if (c.kind === 123) {
+      const amount = (c.arg === 0 ? 1 : c.arg) * 100;
+      return `${cmdName} (${locale.format.food(amount)})`;
+    }
+
+    // 資源購入 (107..109)
+    if (c.kind >= 107 && c.kind <= 109) {
+      return `${cmdName} (${c.arg === 0 ? 1 : c.arg})`;
+    }
+
+    // 宇宙マップ対象コマンド (120..122, 124..138, 143)
+    if (SPACE_COORD_IDS.has(c.kind)) {
+      const spacePrefix = isJa ? "宇宙" : "Space";
+      const isSpaceMissile = c.kind === 127 || c.kind === 137 || c.kind === 138;
+      let extra = "";
+      if (isSpaceMissile) {
+        extra = ` (${locale.format.missileArg(c.arg)})`;
+      } else if (c.kind === 134) {
+        const satIdx = Math.max(0, Math.min(4, c.arg));
+        extra = ` (${(isJa ? SAT_NAMES_JA : SAT_NAMES_EN)[satIdx]})`;
+      } else if (REPEATABLE_BUILD_IDS.has(c.kind) && c.arg > 0) {
+        extra = ` (${locale.format.repeatCount(c.arg)})`;
+      }
+      return (
+        <>
+          {renderLogParts(
+            locale.ui.loginPage.formatSlotMissile(
+              spacePrefix,
+              c.x,
+              c.y,
+              cmdName,
+            ),
+          )}
+          {extra}
+        </>
+      );
+    }
+
+    // 海域ミサイル (140..142)
+    if (OCEAN_COORD_IDS.has(c.kind)) {
+      const oceanPrefix = isJa ? "海域" : "Ocean";
+      return (
+        <>
+          {renderLogParts(
+            locale.ui.loginPage.formatSlotMissile(
+              oceanPrefix,
+              c.x,
+              c.y,
+              cmdName,
+            ),
+          )}
+          {` (${locale.format.missileArg(c.arg)})`}
+        </>
+      );
+    }
+
+    const isMissile = isMissileCommand(c.kind);
+    const isTargetPointAttack = TARGET_POINT_ATTACK_IDS.has(c.kind);
+    const isTargetOnly = TARGET_ISLAND_ONLY_IDS.has(c.kind);
+    const isNoCoord = NO_COORD_IDS.has(c.kind);
+    const hasCoord2 =
+      TWO_COORD_IDS.has(c.kind) && c.tx !== undefined && c.ty !== undefined;
+
+    const presentName =
+      c.kind === 20 || c.kind === 98
+        ? locale.ui.loginPage.presentNames[c.arg]
+        : undefined;
+    const ugFacName =
+      c.kind === 86 ? locale.ui.loginPage.ugFacilityNames[c.arg] : undefined;
+
+    let mainPart: React.ReactNode;
+    if (c.kind === 10) {
+      // 移民
+      mainPart = isJa
+        ? `(${c.x},${c.y})の人を${getIslandDisplayName(c.target)}へ${cmdName}`
+        : `${cmdName} (${c.x},${c.y}) -> ${getIslandDisplayName(c.target)}`;
+    } else if (isTargetOnly) {
+      mainPart = renderLogParts(
+        locale.ui.loginPage.formatSlotTarget(
+          getIslandDisplayName(c.target),
+          cmdName,
+        ),
+      );
+    } else if (isNoCoord) {
+      mainPart = cmdName;
+    } else if (isMissile || isTargetPointAttack) {
+      mainPart = renderLogParts(
+        locale.ui.loginPage.formatSlotMissile(
+          getIslandDisplayName(c.target),
+          c.x,
+          c.y,
+          cmdName,
+        ),
+      );
+    } else if (hasCoord2 && c.tx !== undefined && c.ty !== undefined) {
+      mainPart = renderLogParts(
+        locale.ui.loginPage.formatSlotPoint2(c.x, c.y, c.tx, c.ty, cmdName),
+      );
+    } else {
+      mainPart = renderLogParts(
+        locale.ui.loginPage.formatSlotPoint(c.x, c.y, cmdName),
+      );
+    }
+
+    let suffix: React.ReactNode = null;
+    if (c.kind === 58) {
+      // 誘導弾は常に1発
+      suffix = <> ({locale.format.missileArg(1)})</>;
+    } else if (isMissile && c.kind !== 57 && c.kind !== 139) {
+      suffix = <> ({locale.format.missileArg(c.arg)})</>;
+    } else if (presentName) {
+      suffix = <> ({presentName})</>;
+    } else if (ugFacName) {
+      suffix = <> ({ugFacName})</>;
+    } else if (c.kind === 70 || c.kind === 71 || c.kind === 82) {
+      suffix = <> ({dirLabel})</>;
+    } else if (c.kind === 18) {
+      const mName = (isJa ? MONUMENT_JA : MONUMENT_EN)[c.arg];
+      if (mName) {
+        suffix = (
+          <>
+            {" "}
+            ({mName}
+            {c.target > 0 ? ` / ${getIslandDisplayName(c.target)}` : ""})
+          </>
+        );
+      }
+    } else if (c.kind === 38) {
+      const smName = (isJa ? SMONUMENT_JA : SMONUMENT_EN)[c.arg];
+      if (smName) {
+        suffix = (
+          <>
+            {" "}
+            ({smName}
+            {c.target > 0 ? ` / ${getIslandDisplayName(c.target)}` : ""})
+          </>
+        );
+      }
+    } else if (c.kind === 16 && (c.arg === 1 || c.arg === 2)) {
+      suffix = <> ({c.arg === 1 ? "ST" : isJa ? "霧" : "Fog"})</>;
+    } else if (
+      c.kind === commandsMap.sell.id ||
+      c.kind === commandsMap.food.id
+    ) {
+      suffix = <> ({locale.format.food(totalAmount)})</>;
+    } else if (c.kind === commandsMap.money.id) {
+      suffix = <> ({locale.format.money(totalAmount)})</>;
+    } else if (c.kind >= 101 && c.kind <= 106) {
+      suffix = <> ({c.arg === 0 ? 1 : c.arg})</>;
+    } else if (
+      (c.kind === commandsMap.destroy.id && c.arg > 0) ||
+      c.kind === 8 ||
+      c.kind === 21
+    ) {
+      const budget = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
+      suffix = <> ({locale.format.budget(budget)})</>;
+    } else if (
+      (REPEATABLE_BUILD_IDS.has(c.kind) || c.kind === 45) &&
+      c.arg > 0
+    ) {
+      suffix = <> ({locale.format.repeatCount(c.arg)})</>;
+    } else if (c.arg > 0 && (c.kind === 80 || c.kind === 66 || c.kind === 69)) {
+      suffix = <> ({c.arg})</>;
+    }
+
+    return (
+      <>
+        {mainPart}
+        {suffix}
+      </>
+    );
+  };
+
   return (
     <div className={`commands ${commandsDirty ? "dirty" : ""}`}>
       <div className="mb-2 text-center border-b border-[#88aaaa] pb-2">
@@ -240,20 +569,6 @@ export function CommandListPanel({
       <div ref={listRef} className="command-list-items select-none">
         {commands.map((c, idx) => {
           const isSelected = slotNumber === idx + 1;
-          const isMissile = isMissileCommand(c.kind);
-          const isOceanOrSpaceMissile =
-            c.kind === 127 || (c.kind >= 140 && c.kind <= 142);
-          const isTargetPointAttack = TARGET_POINT_ATTACK_IDS.has(c.kind);
-          const isTargetOnly = TARGET_ISLAND_ONLY_IDS.has(c.kind);
-          const isNoCoord = NO_COORD_IDS.has(c.kind);
-          const hasCoord2 =
-            TWO_COORD_IDS.has(c.kind) &&
-            c.tx !== undefined &&
-            c.ty !== undefined;
-          const cmdDef = getCommandDef(c.kind);
-          const cmdName = getCommandLabel(c.kind, cmdDef?.name);
-          const rawCost = cmdDef?.cost ?? 0;
-          const totalAmount = (c.arg === 0 ? 1 : c.arg) * Math.abs(rawCost);
           const slotStr = String(idx + 1).padStart(2, "0");
 
           const showDropBefore =
@@ -263,15 +578,6 @@ export function CommandListPanel({
             !drag.isOutside &&
             idx === commands.length - 1 &&
             drag.insertIndex === commands.length;
-
-          const presentName =
-            c.kind === 20 || c.kind === 98
-              ? locale.ui.loginPage.presentNames[c.arg]
-              : undefined;
-          const ugFacName =
-            c.kind === 86
-              ? locale.ui.loginPage.ugFacilityNames[c.arg]
-              : undefined;
 
           return (
             <div
@@ -313,75 +619,7 @@ export function CommandListPanel({
                   isSelected ? "selected" : ""
                 }`}
               >
-                {slotStr}:{" "}
-                {isOceanOrSpaceMissile
-                  ? renderLogParts(
-                      locale.ui.loginPage.formatSlotPoint(c.x, c.y, cmdName),
-                    )
-                  : isMissile || isTargetPointAttack
-                    ? renderLogParts(
-                        locale.ui.loginPage.formatSlotMissile(
-                          getIslandDisplayName(c.target),
-                          c.x,
-                          c.y,
-                          cmdName,
-                        ),
-                      )
-                    : isTargetOnly
-                      ? renderLogParts(
-                          locale.ui.loginPage.formatSlotTarget(
-                            getIslandDisplayName(c.target),
-                            cmdName,
-                          ),
-                        )
-                      : isNoCoord
-                        ? cmdName
-                        : hasCoord2 && c.tx !== undefined && c.ty !== undefined
-                          ? renderLogParts(
-                              locale.ui.loginPage.formatSlotPoint2(
-                                c.x,
-                                c.y,
-                                c.tx,
-                                c.ty,
-                                cmdName,
-                              ),
-                            )
-                          : renderLogParts(
-                              locale.ui.loginPage.formatSlotPoint(
-                                c.x,
-                                c.y,
-                                cmdName,
-                              ),
-                            )}
-                {isMissile ? (
-                  <> ({locale.format.missileArg(c.arg)})</>
-                ) : presentName ? (
-                  <> ({presentName})</>
-                ) : ugFacName ? (
-                  <> ({ugFacName})</>
-                ) : c.kind === commandsMap.sell.id ||
-                  c.kind === commandsMap.food.id ? (
-                  <> ({locale.format.food(totalAmount)})</>
-                ) : c.kind === commandsMap.money.id ? (
-                  <> ({locale.format.money(totalAmount)})</>
-                ) : c.kind >= 101 && c.kind <= 106 ? (
-                  <> ({(c.arg === 0 ? 1 : c.arg) * 10})</>
-                ) : c.kind === commandsMap.destroy.id && c.arg > 0 ? (
-                  <> ({locale.format.budget(c.arg * rawCost)})</>
-                ) : (c.kind === commandsMap.farm.id ||
-                    c.kind === commandsMap.factory.id ||
-                    c.kind === commandsMap.mountain.id) &&
-                  c.arg > 0 ? (
-                  <> ({locale.format.repeatCount(c.arg)})</>
-                ) : c.arg > 0 &&
-                  (c.kind === 80 ||
-                    c.kind === 81 ||
-                    c.kind === 82 ||
-                    c.kind === 65 ||
-                    c.kind === 66 ||
-                    c.kind === 69) ? (
-                  <> (#{c.arg})</>
-                ) : null}
+                {slotStr}: {formatSlotContent(c)}
               </button>
             </div>
           );

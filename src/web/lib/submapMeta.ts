@@ -1,10 +1,12 @@
-import { lands as Lands } from "../../core/lands";
+import { expToLevel, lands as Lands } from "../../core/lands";
 import type { LocaleBundle } from "../../i18n";
 
 export interface SubmapCell {
   kind: number;
   value: number;
   nation?: number;
+  dis?: number;
+  dissatisfaction?: number;
 }
 
 export interface SubmapCellMeta {
@@ -12,6 +14,32 @@ export interface SubmapCellMeta {
   alt: string;
   symbol: string;
   tileClass: string;
+}
+
+const SAT_NAMES_JA: readonly string[] = [
+  "気象衛星",
+  "観測衛星",
+  "迎撃衛星",
+  "軍事衛星",
+  "防衛衛星",
+];
+
+const SAT_NAMES_EN: readonly string[] = [
+  "Weather Satellite",
+  "Recon Satellite",
+  "Intercept Satellite",
+  "Military Satellite",
+  "Defence Satellite",
+];
+
+const DEFAULT_BASE_LEVEL_UP = [20, 60, 120, 200, 250];
+const DEFAULT_SBASE_LEVEL_UP = [50, 200, 250];
+
+function formatDissatisfaction(dis: number, isJa: boolean): string {
+  if (dis > 100) return isJa ? "(不満頂点)" : " (Critical Unrest)";
+  if (dis > 45) return isJa ? "(不満)" : " (Unrest)";
+  if (dis > 30) return isJa ? "(やや不満)" : " (Mild Unrest)";
+  return "";
 }
 
 export function getOceanCellMeta(
@@ -72,15 +100,18 @@ export function getSpaceCellMeta(
   islandNameMap?: ReadonlyMap<number, string>,
 ): SubmapCellMeta {
   const { kind, value, nation } = cell;
+  const isJa = locale.code === "ja";
   const symbol = locale.lands.symbol(kind, value);
   const ownerSuffix = nation
     ? ` (${islandNameMap?.get(nation) ?? `#${nation}`})`
     : "";
+  const disValue = cell.dis ?? cell.dissatisfaction ?? 0;
+  const disSuffix = formatDissatisfaction(disValue, isJa);
 
   if (kind === Lands.Sea) {
     return {
       image: "/img/cosmo1.gif",
-      alt: locale.code === "ja" ? "虚無" : "Void",
+      alt: isJa ? "虚無" : "Void",
       symbol: "·",
       tileClass: "border-[#1a1a3a] bg-[#08081a] text-[#445577]",
     };
@@ -104,9 +135,25 @@ export function getSpaceCellMeta(
           : value === 10
             ? "/img/cosmo5.gif"
             : "/img/cosmo3.gif";
+    const unitName =
+      value === 20
+        ? isJa
+          ? "宇宙破壊ユニット"
+          : "Space Demolition Unit"
+        : value === 1
+          ? isJa
+            ? "宇宙建設中ユニット"
+            : "Space Unit (Building)"
+          : value === 10
+            ? isJa
+              ? "宇宙ユニット"
+              : "Space Unit"
+            : isJa
+              ? "宇宙基礎ユニット"
+              : "Space Base Unit";
     return {
       image,
-      alt: `${locale.lands.name(kind, value)}${ownerSuffix}`,
+      alt: `${unitName}${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -119,9 +166,21 @@ export function getSpaceCellMeta(
         : value < 100
           ? "/img/cosmo8.gif"
           : "/img/cosmo9.gif";
+    const cityName =
+      value < 30
+        ? isJa
+          ? "宇宙村"
+          : "Space Village"
+        : value < 100
+          ? isJa
+            ? "宇宙町"
+            : "Space Town"
+          : isJa
+            ? "宇宙都市"
+            : "Space City";
     return {
       image,
-      alt: `${locale.lands.name(kind, value)} (${value})${ownerSuffix}`,
+      alt: `${cityName} (${value})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -130,7 +189,7 @@ export function getSpaceCellMeta(
   if (kind === Lands.SpaceFarm) {
     return {
       image: "/img/cosmo10.gif",
-      alt: `${locale.lands.name(kind, value)} (${value})${ownerSuffix}`,
+      alt: `${isJa ? "宇宙農場" : "Space Farm"} (${isJa ? `${value}000人規模` : `${value}000`})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -139,16 +198,22 @@ export function getSpaceCellMeta(
   if (kind === Lands.SpaceFactory) {
     return {
       image: "/img/cosmo11.gif",
-      alt: `${locale.lands.name(kind, value)} (${value})${ownerSuffix}`,
+      alt: `${isJa ? "宇宙工場" : "Space Factory"} (${isJa ? `${value}000人規模` : `${value}000`})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
   }
 
   if (kind === Lands.SpaceBase) {
+    const level = expToLevel(
+      Lands.Base,
+      value,
+      DEFAULT_BASE_LEVEL_UP,
+      DEFAULT_SBASE_LEVEL_UP,
+    );
     return {
       image: "/img/cosmo12.gif",
-      alt: `${locale.lands.name(kind, value)}${ownerSuffix}`,
+      alt: `${isJa ? "宇宙ミサイル基地" : "Space Missile Base"} (Lv${level}/${isJa ? "経験値" : "EXP"} ${value})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -157,7 +222,7 @@ export function getSpaceCellMeta(
   if (kind === Lands.SpaceDefence) {
     return {
       image: "/img/cosmo14.gif",
-      alt: `${locale.lands.name(kind, value)}${ownerSuffix}`,
+      alt: `${isJa ? "宇宙防衛施設" : "Space Defence"}${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -166,19 +231,25 @@ export function getSpaceCellMeta(
   if (kind === Lands.SpaceSatellite) {
     const rawIdx = value >= 1000 ? Math.floor(value / 1000) : value;
     const satIdx = Math.max(0, Math.min(4, rawIdx));
+    const energy = value >= 1000 ? value % 1000 : 0;
+    const satName = (isJa ? SAT_NAMES_JA : SAT_NAMES_EN)[satIdx];
     return {
       image: `/img/cosmo${20 + satIdx}.gif`,
-      alt: `${locale.lands.name(kind, value)}${ownerSuffix}`,
+      alt: `${satName} (${energy}EN)${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
   }
 
   if (kind === Lands.Monster) {
-    const cIdx = (Math.floor(value / 100) % 4) + 1;
+    const mKind = Math.floor(value / 100);
+    const hp = value % 100;
+    const cIdx = (mKind % 4) + 1;
+    const monsterName =
+      locale.monsters[mKind] ?? (isJa ? "宇宙怪獣" : "Space Monster");
     return {
       image: `/img/cmonster${cIdx}.gif`,
-      alt: `${locale.lands.name(kind, value)}${ownerSuffix}`,
+      alt: `${monsterName} (${isJa ? `体力${hp}` : `HP:${hp}`})${ownerSuffix}`,
       symbol,
       tileClass: "border-[#883344] bg-[#331122] text-[#ffcccc]",
     };
@@ -186,7 +257,7 @@ export function getSpaceCellMeta(
 
   return {
     image: "/img/cosmo1.gif",
-    alt: `${locale.lands.name(kind, value)}${ownerSuffix}`,
+    alt: `${locale.lands.name(kind, value)}${ownerSuffix}${disSuffix}`,
     symbol,
     tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
   };

@@ -30,12 +30,12 @@ export const POPUP_BUILD_IDS = [11, 12, 13, 14, 15, 16, 17, 18, 19] as const;
 export const POPUP_ATTACK_IDS = [31, 32, 33, 34, 35] as const;
 
 export const POPUP_QHAKO_DEVELOP_IDS = [
-  1, 2, 3, 6, 4, 7, 5, 8, 9, 10, 40, 80,
+  1, 2, 3, 6, 4, 7, 5, 8, 9, 10, 40, 80, 81,
 ] as const;
 
 export const POPUP_QHAKO_BUILD_IDS = [
-  11, 12, 13, 14, 49, 15, 16, 17, 18, 38, 48, 21, 22, 23, 24, 25, 26, 27, 28,
-  29, 30, 36, 37, 47, 85,
+  11, 12, 13, 14, 49, 15, 16, 17, 18, 38, 48, 21, 22, 23, 24, 25, 27, 28, 29,
+  30, 36, 37, 47, 85,
 ] as const;
 
 export const POPUP_QHAKO_MISSILE_IDS = [
@@ -72,8 +72,8 @@ export const SHORTCUT_KEY_TO_COMMAND_ID: Readonly<Record<string, number>> = {
   D: 16, // 防衛施設建設
   M: 32, // PPミサイル発射
   A: 45, // 誘致活動
-  P: 43, // 資金援助
-  Y: 1, // 整地/予備
+  P: 20, // プレゼント建設
+  Y: 57, // 怪獣誘導弾発射
 };
 
 const COMMAND_ID_TO_SHORTCUT_KEY: Record<number, string> = Object.fromEntries(
@@ -146,8 +146,8 @@ export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
   }
   if (cmdId === 81) {
     return isJa
-      ? "座標1の艦船へ指令変更。座標2で移動先・数量で指令種別を指定。"
-      : "Change ship orders at Coord 1. Use Coord 2 for destination & Qty for order.";
+      ? "座標1の艦船へ指令変更。数量で指令種別(0:特殊〜4:攻撃)を指定。"
+      : "Change ship orders at Coord 1. Qty selects order (0:Special..4:Attack).";
   }
   if (cmdId === 85) {
     return isJa
@@ -161,8 +161,8 @@ export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
   }
   if (cmdId === 70 || cmdId === 71) {
     return isJa
-      ? "目標島の座標1の怪獣を座標2方向へ操作します。"
-      : "Direct monster at Coord 1 toward Coord 2 on target island.";
+      ? "目標島の座標1の怪獣を数量(1..6方向)へ操作します。"
+      : "Direct monster at Coord 1 on target island using Qty (1..6 direction).";
   }
   if (cmdId === 65) {
     return isJa
@@ -363,7 +363,9 @@ export function applyAutoWasteCommand(
   const wastePoints: Array<{ x: number; y: number }> = [];
   for (let px = 0; px < islandSize; px++) {
     for (let py = 0; py < islandSize; py++) {
-      if (lands[px]?.[py]?.kind === Lands.Waste) {
+      const cell = lands[px]?.[py];
+      // 温泉 (Waste, value >= 10) を保護し、荒地/着弾点 (value <= 1) のみ対象とする
+      if (cell && cell.kind === Lands.Waste && cell.value <= 1) {
         wastePoints.push({ x: px, y: py });
       }
     }
@@ -401,6 +403,7 @@ export function applyAutoCutCommand(
   islandSize: number,
   selltreeKind: number,
   random: () => number = Math.random,
+  maxCount?: number,
 ): CommandEditResult {
   if (commands.length === 0) return { commands: [], nextIndex: 0 };
   const idx = clampSlotIndex(index, commands.length);
@@ -421,7 +424,12 @@ export function applyAutoCutCommand(
     forestPoints[j] = tmp;
   }
 
-  const generated: CommandItem[] = forestPoints.map((pt) => ({
+  const limited =
+    maxCount !== undefined && maxCount > 0
+      ? forestPoints.slice(0, maxCount)
+      : forestPoints;
+
+  const generated: CommandItem[] = limited.map((pt) => ({
     kind: selltreeKind,
     target: 0,
     x: pt.x,
@@ -470,6 +478,7 @@ export function formatCellCommands(
 
   commands.forEach((cmd, idx) => {
     if (cmd.x !== x || cmd.y !== y) return;
+    if (cmd.kind === commandsMap.prepare2.id && cmd.arg === 22) return;
     const isSelfMapCommand =
       (cmd.kind >= 1 && cmd.kind <= 30) ||
       (cmd.kind >= 36 && cmd.kind <= 40) ||
