@@ -11,25 +11,25 @@ import {
   recordShipSink,
   SHIP_RANKING_POINTS,
   settleExchangeOffer,
-} from "../core/community";
-import coms from "../core/coms";
-import Hakojima from "../core/Hakojima";
-import { encodeMonsterValue } from "../core/hex";
-import { lands as LandKind } from "../core/Island";
-import { createNewIsland } from "../core/islandActions";
+} from "../../src/core/community";
+import coms from "../../src/core/coms";
+import Hakojima from "../../src/core/Hakojima";
+import { encodeMonsterValue } from "../../src/core/hex";
+import { lands as LandKind } from "../../src/core/Island";
+import { createNewIsland } from "../../src/core/islandActions";
 import {
   getCamouflagedIsland,
   getIsland,
   getIslandsCamouflagedSummary,
-} from "../core/queries";
+} from "../../src/core/queries";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
-} from "../core/settings";
-import { syncOceanMap } from "../core/turn/submaps";
-import { createApp } from "./app";
-import { openNodeRepository } from "./db/node-driver";
-import type { GameRepository } from "./db/repository";
+} from "../../src/core/settings";
+import { syncOceanMap } from "../../src/core/turn/submaps";
+import { createApp } from "../../src/server/app";
+import { openNodeRepository } from "../../src/server/db/node-driver";
+import type { GameRepository } from "../../src/server/db/repository";
 
 async function mustCreateIsland(
   hako: Hakojima,

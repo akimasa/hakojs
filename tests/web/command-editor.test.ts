@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import coms from "../../core/coms";
-import { lands as Lands } from "../../core/lands";
-import { ja } from "../../i18n";
-import type { CommandItem, LandCell } from "./api";
+import coms from "../../src/core/coms";
+import { lands as Lands } from "../../src/core/lands";
+import { ja } from "../../src/i18n";
+import type { CommandItem, LandCell } from "../../src/web/lib/api";
 import {
   applyAutoCutCommand,
   applyAutoDeleteCommand,
@@ -27,7 +27,7 @@ import {
   QUANTITY_OPTIONS,
   SHORTCUT_KEY_TO_COMMAND_ID,
   updateCommandArg,
-} from "./commandEditor";
+} from "../../src/web/lib/commandEditor";
 
 function makeCmd(kind: number, x = 0, y = 0, arg = 0, target = 0): CommandItem {
   return { kind, x, y, arg, target };

@@ -21,8 +21,8 @@ import {
   recordShipSink,
   SHIP_RANKING_POINTS,
   settleExchangeOffer,
-} from "./community";
-import coms from "./coms";
+} from "../../../src/core/community";
+import coms from "../../../src/core/coms";
 import {
   applyTournamentMonsterAutoExpedition,
   applyWarModeToNewIsland,
@@ -41,8 +41,8 @@ import {
   processGameModeTurnEnd,
   resolveTournamentCommandTarget,
   setGameModeFlags,
-} from "./gameMode";
-import Hakojima from "./Hakojima";
+} from "../../../src/core/gameMode";
+import Hakojima from "../../../src/core/Hakojima";
 import {
   camouflageLands,
   chkAroundEX,
@@ -57,25 +57,31 @@ import {
   makeNewLand,
   SuperDamage,
   wideDamage,
-} from "./hex";
-import * as Island from "./Island";
-import { createNewIsland } from "./islandActions";
-import Log from "./Log";
-import { formatPrize, parsePrize } from "./prize";
+} from "../../../src/core/hex";
+import * as Island from "../../../src/core/Island";
+import { createNewIsland } from "../../../src/core/islandActions";
+import Log from "../../../src/core/Log";
+import { formatPrize, parsePrize } from "../../../src/core/prize";
 import {
   getCamouflagedIsland,
   getIsland,
   getIslandsCamouflagedSummary,
   getSummary,
-} from "./queries";
-import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
-import { createIslandMemo, type TurnContext } from "./turn/context";
-import { processIslandDisastersAndPrizes } from "./turn/disasters";
-import { turnMain } from "./turn/engine";
+} from "../../../src/core/queries";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
+import { turnMain } from "../../../src/core/turn/engine";
 import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
-} from "./turn/qhakoEvents";
+} from "../../../src/core/turn/qhakoEvents";
 import {
   executeOceanCommand,
   executeSpaceCommand,
@@ -86,14 +92,14 @@ import {
   SPACE_LOG_ID,
   syncOceanMap,
   wideDamageSpace,
-} from "./turn/submaps";
+} from "../../../src/core/turn/submaps";
 import {
   advanceWeather,
   getSeasonMonth,
   getWeatherTurnFlags,
   isWinterMonth,
   parseWeather,
-} from "./weather";
+} from "../../../src/core/weather";
 
 function makeEmptyGrid(size = settings.islandSize): Island.Land[][] {
   return Array.from({ length: size }, () =>

@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
-import coms from "../../core/coms";
-import { encodeBigMonsterValue, encodeShipValue } from "../../core/hex";
-import { lands as Lands } from "../../core/lands";
-import { getLocale } from "../../i18n";
-import {
-  CAMP_MARKS,
-  formatCampAlistTsv,
-  getCampDisplay,
-  getProtectionMark,
-} from "../pages/HomePage";
-import type { LandCell, SummaryResponse, SummarySettings } from "./api";
+import coms from "../../src/core/coms";
+import { encodeBigMonsterValue, encodeShipValue } from "../../src/core/hex";
+import { lands as Lands } from "../../src/core/lands";
+import { getLocale } from "../../src/i18n";
+import type {
+  LandCell,
+  SummaryResponse,
+  SummarySettings,
+} from "../../src/web/lib/api";
 import {
   applyAutoCutCommand,
   applyAutoWasteCommand,
@@ -17,13 +15,19 @@ import {
   POPUP_QHAKO_BUILD_IDS,
   POPUP_QHAKO_DEVELOP_IDS,
   SHORTCUT_KEY_TO_COMMAND_ID,
-} from "./commandEditor";
+} from "../../src/web/lib/commandEditor";
 import {
   getLandMeta,
   getUndergroundCellLabel,
   getUndergroundImage,
-} from "./landMeta";
-import { getSpaceCellMeta } from "./submapMeta";
+} from "../../src/web/lib/landMeta";
+import { getSpaceCellMeta } from "../../src/web/lib/submapMeta";
+import {
+  CAMP_MARKS,
+  formatCampAlistTsv,
+  getCampDisplay,
+  getProtectionMark,
+} from "../../src/web/pages/HomePage";
 
 const ja = getLocale("ja");
 const en = getLocale("en");

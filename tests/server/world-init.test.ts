@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { recordAccessStat } from "../core/community";
-import coms from "../core/coms";
-import Hakojima from "../core/Hakojima";
-import type { DelayedCommand } from "../core/Island";
-import { lands as LandKind } from "../core/Island";
-import { createNewIsland } from "../core/islandActions";
-import { getIsland } from "../core/queries";
-import { applyRuleset, resetSettingsToDefaults } from "../core/settings";
-import { resetWorld } from "../core/snapshot";
-import { openNodeRepository } from "./db/node-driver";
-import type { GameRepository } from "./db/repository";
+import { recordAccessStat } from "../../src/core/community";
+import coms from "../../src/core/coms";
+import Hakojima from "../../src/core/Hakojima";
+import type { DelayedCommand } from "../../src/core/Island";
+import { lands as LandKind } from "../../src/core/Island";
+import { createNewIsland } from "../../src/core/islandActions";
+import { getIsland } from "../../src/core/queries";
+import { applyRuleset, resetSettingsToDefaults } from "../../src/core/settings";
+import { resetWorld } from "../../src/core/snapshot";
+import { openNodeRepository } from "../../src/server/db/node-driver";
+import type { GameRepository } from "../../src/server/db/repository";
 
 describe("qhako 5.54 parity (agent-02 server: repository & world init)", () => {
   const repos: GameRepository[] = [];

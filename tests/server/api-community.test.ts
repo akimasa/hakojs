@@ -5,18 +5,21 @@ import {
   recordMonsterKill,
   recordPrizeMoney,
   recordShipSink,
-} from "../core/community";
-import Hakojima from "../core/Hakojima";
-import { lands as LandKind } from "../core/Island";
-import { createBattleField, createNewIsland } from "../core/islandActions";
-import { getIsland } from "../core/queries";
+} from "../../src/core/community";
+import Hakojima from "../../src/core/Hakojima";
+import { lands as LandKind } from "../../src/core/Island";
+import {
+  createBattleField,
+  createNewIsland,
+} from "../../src/core/islandActions";
+import { getIsland } from "../../src/core/queries";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
-} from "../core/settings";
-import { createApp } from "./app";
-import { openNodeRepository } from "./db/node-driver";
-import type { GameRepository } from "./db/repository";
+} from "../../src/core/settings";
+import { createApp } from "../../src/server/app";
+import { openNodeRepository } from "../../src/server/db/node-driver";
+import type { GameRepository } from "../../src/server/db/repository";
 
 async function mustCreateIsland(
   hako: Hakojima,

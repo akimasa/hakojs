@@ -1,20 +1,23 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import coms from "../../core/coms";
-import Hakojima from "../../core/Hakojima";
-import { lands as LandKind } from "../../core/Island";
-import { createNewIsland } from "../../core/islandActions";
-import { getIsland } from "../../core/queries";
-import { applyRuleset, resetSettingsToDefaults } from "../../core/settings";
-import { turnMain } from "../../core/turn/engine";
-import { formatHistoryText, getLocale } from "../../i18n";
-import { NodeSqliteDriver, openNodeRepository } from "./node-driver";
+import coms from "../../src/core/coms";
+import Hakojima from "../../src/core/Hakojima";
+import { lands as LandKind } from "../../src/core/Island";
+import { createNewIsland } from "../../src/core/islandActions";
+import { getIsland } from "../../src/core/queries";
+import { applyRuleset, resetSettingsToDefaults } from "../../src/core/settings";
+import { turnMain } from "../../src/core/turn/engine";
+import { formatHistoryText, getLocale } from "../../src/i18n";
+import {
+  NodeSqliteDriver,
+  openNodeRepository,
+} from "../../src/server/db/node-driver";
 import {
   DEFAULT_MIGRATIONS,
   GameRepository,
   type Migration,
-} from "./repository";
-import { CURRENT_SCHEMA_VERSION } from "./schema";
+} from "../../src/server/db/repository";
+import { CURRENT_SCHEMA_VERSION } from "../../src/server/db/schema";
 
 describe("GameRepository (SQLite with lands_json)", () => {
   const repos: GameRepository[] = [];

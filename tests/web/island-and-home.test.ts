@@ -2,23 +2,26 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import coms from "../core/coms";
-import { CommandListPanel } from "./components/CommandListPanel";
-import { IslandHeader } from "./components/IslandHeader";
-import { LocalBbs } from "./components/LocalBbs";
-import { I18nProvider } from "./i18n/I18nContext";
-import type { CommandDefMap, SummarySettings } from "./lib/api";
+import coms from "../../src/core/coms";
+import { CommandListPanel } from "../../src/web/components/CommandListPanel";
+import { IslandHeader } from "../../src/web/components/IslandHeader";
+import { LocalBbs } from "../../src/web/components/LocalBbs";
+import { I18nProvider } from "../../src/web/i18n/I18nContext";
+import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
 import {
   buildUpdateScheduleTimes,
   formatHomeMonthName,
   getCampPopTrend,
   shouldShowDisasterHalfLife,
-} from "./pages/HomePage";
-import { getPetGrowthLabel, resolveViewerCustomBg } from "./pages/IslandPage";
+} from "../../src/web/pages/HomePage";
+import {
+  getPetGrowthLabel,
+  resolveViewerCustomBg,
+} from "../../src/web/pages/IslandPage";
 import {
   filterUpdatedExchangeOffers,
   formatMonthName,
-} from "./pages/LoginPage";
+} from "../../src/web/pages/LoginPage";
 
 const memoryStorage = new Map<string, string>();
 if (typeof globalThis.localStorage === "undefined") {

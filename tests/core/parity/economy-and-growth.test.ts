@@ -1,34 +1,46 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseLogEvent } from "../i18n";
-import coms from "./coms";
-import Hakojima from "./Hakojima";
-import { makeNewLand, stepHex } from "./hex";
-import type * as Island from "./Island";
-import { createBattleField, createNewIsland } from "./islandActions";
-import { lands as LandKind } from "./lands";
-import { parsePrize } from "./prize";
-import { getIsland } from "./queries";
-import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
-import { executeCommand, executeSingleCommand } from "./turn/commands";
-import { createIslandMemo, type TurnContext } from "./turn/context";
+import coms from "../../../src/core/coms";
+import Hakojima from "../../../src/core/Hakojima";
+import { makeNewLand, stepHex } from "../../../src/core/hex";
+import type * as Island from "../../../src/core/Island";
+import {
+  createBattleField,
+  createNewIsland,
+} from "../../../src/core/islandActions";
+import { lands as LandKind } from "../../../src/core/lands";
+import { parsePrize } from "../../../src/core/prize";
+import { getIsland } from "../../../src/core/queries";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import {
+  executeCommand,
+  executeSingleCommand,
+} from "../../../src/core/turn/commands";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
 import {
   applyQhakoIncome,
   capAndConvertResources,
   ORDER_FLAG_FIRE_AUTO_RECOVER,
   ORDER_FLAG_KEEP_WEATHER_ABORT,
   ORDER_FLAG_OIL_MONEY,
-} from "./turn/economy";
-import { checkAndAdvanceTurn } from "./turn/engine";
-import { processEachHex } from "./turn/growth";
+} from "../../../src/core/turn/economy";
+import { checkAndAdvanceTurn } from "../../../src/core/turn/engine";
+import { processEachHex } from "../../../src/core/turn/growth";
 import {
   calcMegaMergeDenom,
   checkMegaAround,
   maintainFujiAround,
   maintainMegaAndHugeFacilities,
   mergeGiantFacilities,
-} from "./turn/merge";
-import { queueFireAutoRecoverCommands } from "./turn/qhakoCommands";
-import { processUndergroundEconomy } from "./turn/underground";
+} from "../../../src/core/turn/merge";
+import { queueFireAutoRecoverCommands } from "../../../src/core/turn/qhakoCommands";
+import { processUndergroundEconomy } from "../../../src/core/turn/underground";
+import { parseLogEvent } from "../../../src/i18n";
 
 function makeEmptyLands(): Island.Land[][] {
   return Array.from({ length: settings.islandSize }, () =>

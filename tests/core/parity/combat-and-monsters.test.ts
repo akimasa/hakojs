@@ -1,14 +1,24 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parseLogEvent } from "../i18n";
-import coms from "./coms";
-import Hakojima from "./Hakojima";
-import { encodeMonsterValue, encodeShipValue, shipSpec } from "./hex";
-import { createNewIsland } from "./islandActions";
-import { lands as LandKind } from "./lands";
-import { formatPrize, parsePrize } from "./prize";
-import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
-import { turnMain } from "./turn/engine";
-import { isSss1Active, isSss2ActiveTurn } from "./turn/qhakoCombat";
+import coms from "../../../src/core/coms";
+import Hakojima from "../../../src/core/Hakojima";
+import {
+  encodeMonsterValue,
+  encodeShipValue,
+  shipSpec,
+} from "../../../src/core/hex";
+import { createNewIsland } from "../../../src/core/islandActions";
+import { lands as LandKind } from "../../../src/core/lands";
+import { formatPrize, parsePrize } from "../../../src/core/prize";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import { turnMain } from "../../../src/core/turn/engine";
+import {
+  isSss1Active,
+  isSss2ActiveTurn,
+} from "../../../src/core/turn/qhakoCombat";
+import { parseLogEvent } from "../../../src/i18n";
 
 async function mustCreateIsland(
   hako: Hakojima,
@@ -749,15 +759,18 @@ import {
   encodeBigMonsterValue,
   monsterSpec,
   stepHex,
-} from "./hex";
-import { createBattleField } from "./islandActions";
-import { createIslandMemo, type TurnContext } from "./turn/context";
+} from "../../../src/core/hex";
+import { createBattleField } from "../../../src/core/islandActions";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
 import {
   getSpaceInoraMeteoBonus,
   processPriorityMonsters,
   processQhakoMonsters,
   spawnKInoraMultiHex,
-} from "./turn/qhakoMonsters";
+} from "../../../src/core/turn/qhakoMonsters";
 import {
   COM_SPECIAL_SPP,
   countMonsShipPool,
@@ -768,7 +781,7 @@ import {
   executeSpecialSppCommand,
   processQhakoShips,
   type QhakoShipIslandExt,
-} from "./turn/qhakoShips";
+} from "../../../src/core/turn/qhakoShips";
 
 function makePoints(): { rpx: number[]; rpy: number[] } {
   const rpx: number[] = [];
@@ -1253,7 +1266,7 @@ import {
   MONSTER_CUP_PRESENT_SLOT,
   type PetMonsterExt,
   processPetMonsterBattles,
-} from "./turn/monsterBattle";
+} from "../../../src/core/turn/monsterBattle";
 
 describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tournament", () => {
   afterEach(() => {

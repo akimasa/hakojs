@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import Log from "../core/Log";
-import { lands } from "../core/lands";
-import { formatPublicMoney } from "../core/queries";
-import settings from "../core/settings";
+import Log from "../../src/core/Log";
+import { lands } from "../../src/core/lands";
+import { formatPublicMoney } from "../../src/core/queries";
+import settings from "../../src/core/settings";
 import {
   en,
   encodeHistoryEvent,
@@ -21,7 +21,7 @@ import {
   parseLogEvent,
   registerLocale,
   resolveLocale,
-} from "./index";
+} from "../../src/i18n/index";
 
 const ALL_LOG_EVENTS: LogEvent[] = [
   { v: 1, kind: "command.cancel.noMoney", island: "Alpha", comId: 1 },

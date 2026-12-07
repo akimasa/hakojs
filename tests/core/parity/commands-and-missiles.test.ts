@@ -1,21 +1,24 @@
 import { afterEach, describe, expect, it } from "vitest";
-import coms from "./coms";
-import Hakojima from "./Hakojima";
+import coms from "../../../src/core/coms";
+import Hakojima from "../../../src/core/Hakojima";
 import {
   encodeBigMonsterValue,
   encodeMonsterValue,
   encodeShipValue,
   monsterSpec,
   stepHex,
-} from "./hex";
-import { createNewIsland } from "./islandActions";
-import { lands as LandKind } from "./lands";
-import { formatPrize, parsePrize } from "./prize";
-import { getIsland } from "./queries";
-import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
-import { turnMain } from "./turn/engine";
-import { wideDamageQhako } from "./turn/missile";
-import { spawnKInoraMultiHex } from "./turn/qhakoMonsters";
+} from "../../../src/core/hex";
+import { createNewIsland } from "../../../src/core/islandActions";
+import { lands as LandKind } from "../../../src/core/lands";
+import { formatPrize, parsePrize } from "../../../src/core/prize";
+import { getIsland } from "../../../src/core/queries";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import { turnMain } from "../../../src/core/turn/engine";
+import { wideDamageQhako } from "../../../src/core/turn/missile";
+import { spawnKInoraMultiHex } from "../../../src/core/turn/qhakoMonsters";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {

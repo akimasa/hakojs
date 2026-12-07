@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import coms from "./coms";
-import Hakojima from "./Hakojima";
+import coms from "../../../src/core/coms";
+import Hakojima from "../../../src/core/Hakojima";
 import {
   bigMonsterSpec,
   encodeBigMonsterValue,
@@ -9,13 +9,19 @@ import {
   monsterSpec,
   shipSpec,
   stepHex,
-} from "./hex";
-import { lands as LandKind } from "./Island";
-import { createNewIsland } from "./islandActions";
-import { formatPrize, parsePrize } from "./prize";
-import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
-import { createIslandMemo, type TurnContext } from "./turn/context";
-import { turnMain } from "./turn/engine";
+} from "../../../src/core/hex";
+import { lands as LandKind } from "../../../src/core/Island";
+import { createNewIsland } from "../../../src/core/islandActions";
+import { formatPrize, parsePrize } from "../../../src/core/prize";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import { turnMain } from "../../../src/core/turn/engine";
 import {
   applyMonsterSei,
   executePetMonsterCommand,
@@ -25,7 +31,7 @@ import {
   monSeaCls,
   type PetMonsterExt,
   processPetMonsterBattles,
-} from "./turn/monsterBattle";
+} from "../../../src/core/turn/monsterBattle";
 import {
   clearKInoraMultiHex,
   computeMissileK,
@@ -38,13 +44,13 @@ import {
   selectMissileOverloadMonsterKind,
   selectWildMonsterKind,
   spawnKInoraMultiHex,
-} from "./turn/qhakoMonsters";
+} from "../../../src/core/turn/qhakoMonsters";
 import {
   getShipMeta,
   SHIP_SPECS,
   shipAppear,
   shipEvacuation,
-} from "./turn/qhakoShips";
+} from "../../../src/core/turn/qhakoShips";
 import {
   executeOceanCommand,
   executeSpaceCommand,
@@ -55,12 +61,12 @@ import {
   type SpaceSubmapState,
   spaceEstimate,
   spaceHex,
-} from "./turn/submaps";
+} from "../../../src/core/turn/submaps";
 import {
   executeUndergroundCommand,
   processUndergroundEconomy,
   restoreSeaBackingTerrain,
-} from "./turn/underground";
+} from "../../../src/core/turn/underground";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {

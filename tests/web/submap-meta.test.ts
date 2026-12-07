@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { lands as Lands } from "../../core/lands";
-import { getLocale } from "../../i18n";
-import { getOceanCellMeta, getSpaceCellMeta } from "./submapMeta";
+import { lands as Lands } from "../../src/core/lands";
+import { getLocale } from "../../src/i18n";
+import {
+  getOceanCellMeta,
+  getSpaceCellMeta,
+} from "../../src/web/lib/submapMeta";
 
-const staticDir = path.resolve(import.meta.dirname, "../../../static");
+const staticDir = path.resolve(import.meta.dirname, "../../static");
 
 describe("submapMeta", () => {
   const ja = getLocale("ja");

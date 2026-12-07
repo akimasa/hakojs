@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createExchangeOffer } from "./community";
-import coms from "./coms";
-import { applyWarModeToNewIsland, processGameModeTurnEnd } from "./gameMode";
-import Hakojima from "./Hakojima";
+import { createExchangeOffer } from "../../../src/core/community";
+import coms from "../../../src/core/coms";
+import {
+  applyWarModeToNewIsland,
+  processGameModeTurnEnd,
+} from "../../../src/core/gameMode";
+import Hakojima from "../../../src/core/Hakojima";
 import {
   createBattleField,
   createNewIsland,
   maskBbsForViewer,
   postIslandBbs,
-} from "./islandActions";
-import { expToLevel, lands } from "./lands";
-import { getIsland } from "./queries";
+} from "../../../src/core/islandActions";
+import { expToLevel, lands } from "../../../src/core/lands";
+import { getIsland } from "../../../src/core/queries";
 import settings, {
   applyRuleset,
   getEffectiveBaseLevelUp,
@@ -18,25 +21,31 @@ import settings, {
   getMaxBaseLevel,
   getMaxSBaseLevel,
   resetSettingsToDefaults,
-} from "./settings";
-import { resetWorld } from "./snapshot";
-import { applyQhakoIncome, getQhakoEconomyMeta } from "./turn/economy";
-import { checkAndAdvanceTurn, turnMain } from "./turn/engine";
-import { processEachHex } from "./turn/growth";
-import { calcMegaMergeDenom, mergeGiantFacilities } from "./turn/merge";
+} from "../../../src/core/settings";
+import { resetWorld } from "../../../src/core/snapshot";
+import {
+  applyQhakoIncome,
+  getQhakoEconomyMeta,
+} from "../../../src/core/turn/economy";
+import { checkAndAdvanceTurn, turnMain } from "../../../src/core/turn/engine";
+import { processEachHex } from "../../../src/core/turn/growth";
+import {
+  calcMegaMergeDenom,
+  mergeGiantFacilities,
+} from "../../../src/core/turn/merge";
 import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
   setIslandRefugeeAchive,
-} from "./turn/qhakoEvents";
+} from "../../../src/core/turn/qhakoEvents";
 import {
   advanceWeather,
   parseWeather,
   setWeatherTurnFlags,
   WEATHER_HEAVY_RAIN,
   WEATHER_SUNNY,
-} from "./weather";
+} from "../../../src/core/weather";
 
 describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions, snapshot)", () => {
   afterEach(() => {

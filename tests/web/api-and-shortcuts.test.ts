@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import coms from "../core/coms";
-import { lands as Lands } from "../core/lands";
-import { getLocale, type LogPart } from "../i18n";
+import coms from "../../src/core/coms";
+import { lands as Lands } from "../../src/core/lands";
+import { getLocale, type LogPart } from "../../src/i18n";
 
 function renderLogPartsText(parts: LogPart[]): string {
   return parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
@@ -11,7 +11,7 @@ import {
   formatIslandScale,
   type LandCell,
   type SummarySettings,
-} from "./lib/api";
+} from "../../src/web/lib/api";
 import {
   applyAutoCutCommand,
   applyAutoWasteCommand,
@@ -22,8 +22,8 @@ import {
   POPUP_BUILD_DIVIDER_AFTER_ID,
   POPUP_QHAKO_BUILD_IDS,
   POPUP_QHAKO_DEVELOP_IDS,
-} from "./lib/commandEditor";
-import { getLandMeta } from "./lib/landMeta";
+} from "../../src/web/lib/commandEditor";
+import { getLandMeta } from "../../src/web/lib/landMeta";
 
 const ja = getLocale("ja");
 const en = getLocale("en");

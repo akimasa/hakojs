@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { lands } from "../core/lands";
-import { applyRuleset, resetSettingsToDefaults } from "../core/settings";
+import { lands } from "../../src/core/lands";
+import { applyRuleset, resetSettingsToDefaults } from "../../src/core/settings";
 import {
   en,
   encodeHistoryEvent,
@@ -8,7 +8,7 @@ import {
   formatHistoryText,
   formatLogText,
   ja,
-} from "./index";
+} from "../../src/i18n/index";
 
 describe("qhako parity i18n fixes (agent-07)", () => {
   afterEach(() => {

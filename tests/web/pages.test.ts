@@ -3,26 +3,32 @@ import {
   buildDerivedAnalyzerStats,
   isSafeHttpUrl,
   normalizeAnalyzerHost,
-} from "./pages/AnalyzerPage";
-import { formatCampMissileText } from "./pages/CampPage";
+} from "../../src/web/pages/AnalyzerPage";
+import { formatCampMissileText } from "../../src/web/pages/CampPage";
 import {
   buildWeatherHistoryTurns,
   normalizeWorldStatsHistory,
   WORLD_CHART_METRICS,
-} from "./pages/HistoryPage";
+} from "../../src/web/pages/HistoryPage";
 import {
   formatOrderFlags,
   isRecentLbbsTurn,
   sortLbbsEntriesSpaceFirst,
-} from "./pages/LbbsListPage";
-import { jstPartsToMs, msToJstParts } from "./pages/MaintenancePage";
+} from "../../src/web/pages/LbbsListPage";
+import {
+  jstPartsToMs,
+  msToJstParts,
+} from "../../src/web/pages/MaintenancePage";
 import {
   PET_SPECIAL_NAMES_JA,
   resolveGrowthStageLabel,
   resolvePetLosses,
   resolvePetSpecialName,
-} from "./pages/MonstersPage";
-import { DEFAULT_USE_BG_IMAGE, isExternalCssUrl } from "./pages/ProfilesPage";
+} from "../../src/web/pages/MonstersPage";
+import {
+  DEFAULT_USE_BG_IMAGE,
+  isExternalCssUrl,
+} from "../../src/web/pages/ProfilesPage";
 import {
   classifyFightLog,
   formatMonsterKillBreakdown,
@@ -30,9 +36,9 @@ import {
   normalizePrizeMoneyRows,
   normalizeShipSinkRows,
   type RankingData,
-} from "./pages/RankingPage";
-import { formatDisasterRate } from "./pages/RulesPage";
-import { buildSpaceTop5 } from "./pages/SpacePage";
+} from "../../src/web/pages/RankingPage";
+import { formatDisasterRate } from "../../src/web/pages/RulesPage";
+import { buildSpaceTop5 } from "../../src/web/pages/SpacePage";
 
 describe("Agent 10 qhako 5.54 parity fixes", () => {
   describe("RankingPage", () => {

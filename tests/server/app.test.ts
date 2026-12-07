@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import coms from "../core/coms";
-import Hakojima from "../core/Hakojima";
-import { encodeShipValue } from "../core/hex";
-import { lands as LandKind } from "../core/Island";
-import { createNewIsland } from "../core/islandActions";
-import * as lib from "../core/lib";
-import { getIsland } from "../core/queries";
+import coms from "../../src/core/coms";
+import Hakojima from "../../src/core/Hakojima";
+import { encodeShipValue } from "../../src/core/hex";
+import { lands as LandKind } from "../../src/core/Island";
+import { createNewIsland } from "../../src/core/islandActions";
+import * as lib from "../../src/core/lib";
+import { getIsland } from "../../src/core/queries";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
-} from "../core/settings";
-import { turnMain } from "../core/turn/engine";
-import { formatHistoryText, formatLogText, getLocale } from "../i18n";
-import { createApp } from "./app";
-import { openNodeRepository } from "./db/node-driver";
-import type { GameRepository } from "./db/repository";
+} from "../../src/core/settings";
+import { turnMain } from "../../src/core/turn/engine";
+import { formatHistoryText, formatLogText, getLocale } from "../../src/i18n";
+import { createApp } from "../../src/server/app";
+import { openNodeRepository } from "../../src/server/db/node-driver";
+import type { GameRepository } from "../../src/server/db/repository";
 
 async function mustCreateIsland(
   hako: Hakojima,
