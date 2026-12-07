@@ -8,6 +8,7 @@ import {
   WEATHER_HEAVY_RAIN,
   WEATHER_SUNNY,
 } from "../weather";
+import type { IslandMemo, TurnContext } from "./context";
 
 export const ORDER_FLAG_STOP_ORE = 1;
 export const ORDER_FLAG_STOP_OIL = 2;
@@ -31,6 +32,15 @@ export interface QhakoEconomyMeta {
   hasTreasureShip: boolean;
   ugOilProcessedInEconomy: boolean;
   missileK: number;
+  displus: number;
+  harvestEvent?: "greatHarvest" | "goodHarvest" | "badHarvest";
+}
+
+export interface QhakoIncomeOptions {
+  rankIndex?: number;
+  turn?: number;
+  memo?: IslandMemo;
+  logEvent?: TurnContext["logEvent"];
 }
 
 const economyMetaStore = new WeakMap<Island.Island, QhakoEconomyMeta>();
@@ -73,6 +83,7 @@ function countBonusFacilities(
 ): {
   slumPop: number;
   bigcityPop: number;
+  bigcityCount: number;
   hugecityCount: number;
   commerceBonus: number;
   windmillFarmBonus: number;
@@ -86,6 +97,7 @@ function countBonusFacilities(
 } {
   let slumPop = 0;
   let bigcityPop = 0;
+  let bigcityCount = 0;
   let hugecityCount = 0;
   let commerceBonus = 0;
   let windmillFarmBonus = 0;
@@ -102,9 +114,15 @@ function countBonusFacilities(
       const cell = island.lands[x]?.[y];
       if (!cell) continue;
       if (cell.kind === Island.lands.Slum) {
-        slumPop += cell.value;
+        // Perl hako-turn.cgi:9487-9494: スラム規模130以上は通常都市へ自動復帰
+        if (cell.value >= 130) {
+          cell.kind = Island.lands.Town;
+        } else {
+          slumPop += cell.value;
+        }
       } else if (cell.kind === Island.lands.Bigcity) {
         bigcityPop += cell.value;
+        bigcityCount++;
       } else if (cell.kind === Island.lands.Hugecity) {
         hugecityCount++;
       } else if (cell.kind === Island.lands.Farm) {
@@ -183,6 +201,7 @@ function countBonusFacilities(
   return {
     slumPop,
     bigcityPop,
+    bigcityCount,
     hugecityCount,
     commerceBonus,
     windmillFarmBonus,
@@ -205,10 +224,12 @@ function countBonusFacilities(
 export function applyQhakoIncome(
   island: Island.Island,
   randomFn: (n: number) => number = (n) => Math.floor(Math.random() * n),
+  options?: QhakoIncomeOptions,
 ): QhakoEconomyMeta {
   const {
     slumPop,
     bigcityPop,
+    bigcityCount,
     hugecityCount,
     commerceBonus,
     windmillFarmBonus,
@@ -238,6 +259,26 @@ export function applyQhakoIncome(
     island.evil = 300;
   }
 
+  // Perl (hako-turn.cgi:659-660): 保護国かつ順位点40以上は地震確率+0.5% (prepare2++)
+  if (island.evil === 0 && island.rankPoint >= 40 && options?.memo) {
+    options.memo.prepare2++;
+  }
+
+  // Perl (hako-turn.cgi:662-672): 上位5島資金ボーナス(100T超)・上位10島順位点・ターン杯リセット
+  const rankIndex = options?.rankIndex;
+  const turn = options?.turn ?? 0;
+  if (rankIndex !== undefined && rankIndex >= 0) {
+    if (rankIndex < 5 && turn > 100) {
+      island.money += 100 - rankIndex * 20;
+    }
+    if (rankIndex < 10) {
+      island.rankPoint += 10 - rankIndex;
+    }
+  }
+  if (turn > 0 && turn % settings.turnPrizeUnit === 0) {
+    island.rankPoint = 0;
+  }
+
   // スラム人口を労働力から除外 (Perl L625)
   let remainingPop = Math.max(0, island.pop - slumPop);
 
@@ -260,6 +301,32 @@ export function applyQhakoIncome(
       : weather.today === WEATHER_HEAVY_RAIN || weather.today === WEATHER_FOG
         ? 0.9
         : 1.0;
+
+  // Perl (hako-turn.cgi:627-637): 大豊作(1%, x4) / 豊作(5%, x2) / 凶作(4%, x0) + whp条件 (1 < whp < 8)
+  const agRoll = randomFn(1000);
+  let harvestMult = 1;
+  let harvestEvent: QhakoEconomyMeta["harvestEvent"];
+  if (agRoll < 10 && weather.whp > 1 && weather.whp < 8) {
+    harvestMult = 4;
+    harvestEvent = "greatHarvest";
+  } else if (agRoll < 60 && weather.whp > 1 && weather.whp < 8) {
+    harvestMult = 2;
+    harvestEvent = "goodHarvest";
+  } else if (agRoll < 100) {
+    harvestMult = 0;
+    harvestEvent = "badHarvest";
+  }
+  if (harvestEvent && options?.logEvent) {
+    options.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: harvestEvent,
+        island: island.name,
+      },
+      island.id,
+    );
+  }
 
   // 人口10万(1000)未満は商業ビル無効 (Perl L675)
   let tower = remainingPop < 1000 ? 0 : island.tower;
@@ -285,7 +352,7 @@ export function applyQhakoIncome(
   // 1. 食料生産（農場 + 海底農場 + 風車周囲2hex農場2倍ボーナス）
   const farmCap = (island.farm + island.sfarm + windmillFarmBonus) * 10;
   if (remainingPop > farmCap) {
-    island.food += Math.trunc(farmCap * weatherFactor);
+    island.food += Math.trunc(farmCap * weatherFactor * harvestMult);
     remainingPop -= farmCap;
 
     // 2. 鉱石生産（採掘場: mountain*10 労働消費で +mountain、不足時は int(pop/10)）
@@ -356,7 +423,7 @@ export function applyQhakoIncome(
     );
   } else {
     // 農業だけで手一杯の場合（全員野良仕事）
-    island.food += Math.trunc(remainingPop * weatherFactor);
+    island.food += Math.trunc(remainingPop * weatherFactor * harvestMult);
     remainingPop = 0;
     const bankInterest = Math.min(2000, bankDepositInterest);
     island.money = Math.max(
@@ -369,8 +436,10 @@ export function applyQhakoIncome(
     );
   }
 
-  // 食料消費（大都市は通常人口の3倍消費＝追加で2倍分、超巨大都市も追加消費）
-  const extraFood = bigcityPop * settings.eatenFood * 2 + hugecityCount * 40;
+  // 食料消費（Perl hako-turn.cgi:5337: $HbigcityFood==0 のとき大都市1マスあたり400追加消費）
+  void bigcityPop;
+  const bigcityExtra = settings.bigcityFood ? 0 : bigcityCount * 400;
+  const extraFood = bigcityExtra + hugecityCount * 40;
   island.food = Math.trunc(
     island.food - island.pop * settings.eatenFood - extraFood,
   );
@@ -378,6 +447,8 @@ export function applyQhakoIncome(
   // 資源上限超過分の自動換金とクランプ
   capAndConvertResources(island);
 
+  // Perl hako-turn.cgi:4877, 4883: 宝船 displus=70、黄金期 displus=150
+  const displus = goldenAge ? 150 : hasTreasureShip ? 70 : 0;
   const meta: QhakoEconomyMeta = {
     slumPop,
     goldenAge,
@@ -387,6 +458,8 @@ export function applyQhakoIncome(
     hasTreasureShip,
     ugOilProcessedInEconomy,
     missileK,
+    displus,
+    harvestEvent,
   };
   economyMetaStore.set(island, meta);
   return meta;

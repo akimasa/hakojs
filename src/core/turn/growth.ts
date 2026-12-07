@@ -88,6 +88,7 @@ export function processEachHex(
   const parsedWeather = qhakoMode ? parseWeather(island.weather) : null;
   const wkind = parsedWeather?.today ?? 1;
   const whp = parsedWeather?.whp ?? 4;
+  const wFlags = qhakoMode ? getWeatherTurnFlags(island) : undefined;
 
   if (island.food < 0) {
     // 食料不足
@@ -105,7 +106,6 @@ export function processEachHex(
 
   if (qhakoMode) {
     const ecoMeta = getQhakoEconomyMeta(island);
-    const wFlags = getWeatherTurnFlags(island);
     // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
     // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
     if (wFlags?.floodTriggered) {
@@ -313,11 +313,66 @@ export function processEachHex(
         // 周りに農場、町があれば、ここも町になる
         island.lands[x][y] = { kind: Island.lands.Town, value: 1 };
       }
-    } else if (landKind === Island.lands.Forest) {
-      // 森
-      if (lv < 200) {
-        // 木を増やす
+    } else if (qhakoMode && landKind === Island.lands.Sea && lv >= 10) {
+      // 養殖場成長/減衰 (Perl hako-turn.cgi:5044-5055)
+      if (wFlags?.droughtTriggered || wFlags?.floodTriggered) {
+        const nextLv = lv - 5;
+        island.lands[x][y].value = nextLv < 10 ? 1 : nextLv;
+      } else if (lv < 200) {
         island.lands[x][y].value++;
+      } else {
+        island.lands[x][y].value = 200;
+      }
+    } else if (landKind === Island.lands.Forest) {
+      // 森 (Perl hako-turn.cgi:5143-5160: 雨+5 / 日照り-5 / 通常+1 / lv>=200自動伐採)
+      if (lv < 200) {
+        if (qhakoMode && wFlags?.rainForestGrowth) {
+          island.lands[x][y].value = Math.min(200, lv + 5);
+        } else if (qhakoMode && wFlags?.droughtTriggered) {
+          island.lands[x][y].value = Math.max(1, lv - 5);
+        } else {
+          island.lands[x][y].value++;
+        }
+      } else if (qhakoMode && lv >= 200) {
+        const gain = settings.treeValue * lv;
+        island.money += gain;
+        island.lands[x][y].value = 1;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "autoTree",
+            island: name,
+            amount: gain,
+            point: [x, y],
+          },
+          id,
+        );
+      }
+    } else if (qhakoMode && landKind === Island.lands.Monument) {
+      // 記念碑: 1/10000 でゴールドゴースト化、純金の碑(lv=9)は300億収入 (Perl hako-turn.cgi:5202-5210)
+      if (ctx.random(10000) === 0) {
+        const bhp = settings.monsterBHP[31] ?? 1;
+        const dhp = settings.monsterDHP[31] ?? 3;
+        const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
+        island.lands[x][y] = {
+          kind: Island.lands.Monster,
+          value: 3100 + hp,
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+            monsterKind: 31,
+          },
+          id,
+        );
+      } else if (lv === 9) {
+        island.money += 300;
       }
     } else if (landKind === Island.lands.Defence) {
       if (lv === 1) {
@@ -406,8 +461,8 @@ export function processEachHex(
           id,
         );
       } else {
-        // 原油産出モード時は growth.oilIncome を誤出力しない
-        island.oil = Math.min(settings.maxOil, island.oil + 15);
+        // 原油産出モード時は growth.oilIncome を誤出力しない (Perl hako-turn.cgi:5292-5293: oilMoney=400)
+        island.oil = Math.min(settings.maxOil, island.oil + settings.oilMoney);
       }
       // 枯渇判定
       if (ctx.random(1000) < settings.oilRatio) {
@@ -578,6 +633,22 @@ export function processEachHex(
           }
         } else if (subLv < 100) {
           island.lands[x][y].value2 = Math.min(100, subLv + ctx.random(5) + 1);
+        }
+      } else if (landKind === Island.lands.Seisei) {
+        // 精製場枯渇判定 (Perl hako-turn.cgi:5370-5383; 収入は economy.ts 側で集計)
+        if (ctx.random(1000) < settings.oilRatio) {
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "growth.oilDry",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
         }
       } else if (landKind === Island.lands.Osen) {
         // 汚染土壌の自然浄化 (Perl L5211-5220)

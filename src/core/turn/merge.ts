@@ -427,5 +427,15 @@ export function mergeGiantFacilities(
     }
   }
 
+  // Perl hako-turn.cgi:5468-5472: 合体失敗後に大都市の lv > 200 が残留しないよう 200 へクランプ
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = lands[x][y];
+      if (cell.kind === Island.lands.Town && cell.value > 200) {
+        cell.value = 200;
+      }
+    }
+  }
+
   return mergedCount;
 }

@@ -335,7 +335,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
 
       expect(isl2.lands[1][1].value).toBe(10); // S消防署
       expect(isl2.lands[2][2].kind).toBe(LandKind.Tcity);
-      expect(isl2.oil).toBe(15);
+      expect(isl2.oil).toBe(400);
       // 原油産出モードで growth.oilIncome が誤出力されないこと
       expect(
         hako.logData

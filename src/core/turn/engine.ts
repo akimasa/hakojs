@@ -16,7 +16,7 @@ import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
 import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
-import { advanceWeather } from "../weather";
+import { advanceWeather, getWeatherTurnFlags } from "../weather";
 import { executeCommand, executeSingleCommand } from "./commands";
 import {
   applyIncome,
@@ -39,6 +39,7 @@ import { checkPossessVictory, runAutoMonsterMissile } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
+  recordTurnStartBalance,
 } from "./qhakoEvents";
 import { processQhakoMonsters } from "./qhakoMonsters";
 import { processQhakoShips } from "./qhakoShips";
@@ -291,15 +292,28 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       estimateIsland(island);
-      // ターン開始前の人口をメモる (収入処理前)
+      // ターン開始前の人口・資金・食料・宇宙賞保有状態をメモる (収入処理前: Perl L76-79)
       islandMemo[island.id].oldPop = island.pop;
+      if (qhakoMode) {
+        recordTurnStartBalance(
+          island,
+          island.money,
+          island.food,
+          (parsePrize(island.prize).flags & 512) !== 0,
+        );
+      }
       if (qhakoMode && island.predelete) {
         continue;
       }
       if (qhakoMode && isBattleFieldIsland(island)) {
         // Battle Field (ID 91..99) は収入処理をスキップ（Perl L612 準拠）
       } else if (qhakoMode) {
-        applyQhakoIncome(island, randomFn);
+        applyQhakoIncome(island, randomFn, {
+          rankIndex: order[i],
+          turn: hako.islandTurn,
+          memo: islandMemo[island.id],
+          logEvent: ctx.logEvent,
+        });
         processUndergroundEconomy(ctx, island);
       } else {
         applyIncome(island);
@@ -355,10 +369,14 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         processQhakoShips(ctx, island, rpx, rpy);
         processQhakoMonsters(ctx, hako, island, rpx, rpy);
         const ecoMeta = getQhakoEconomyMeta(island);
+        const wFlags = getWeatherTurnFlags(island);
         mergeGiantFacilities(island, {
           random: randomFn,
           propaganda: islandMemo[island.id]?.propaganda === 1,
           eventBonus: (ecoMeta?.fujiEventBonus ?? 0) > 0,
+          hasDisaster: Boolean(
+            wFlags?.floodTriggered || wFlags?.droughtTriggered,
+          ),
         });
       }
     }

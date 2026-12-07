@@ -6,7 +6,7 @@ import { createNewIsland } from "./islandActions";
 import { lands as LandKind } from "./lands";
 import { formatPrize, parsePrize } from "./prize";
 import { getIsland } from "./queries";
-import { applyRuleset, resetSettingsToDefaults } from "./settings";
+import settings, { applyRuleset, resetSettingsToDefaults } from "./settings";
 import { turnMain } from "./turn/engine";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
@@ -759,7 +759,10 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
       y: 3,
       arg: 1,
     };
+    const prevOilRatio = settings.oilRatio;
+    settings.oilRatio = 0;
     turnMain(hako, { random: (n) => (n === 1000 ? 0 : safeRandom(n)) });
+    settings.oilRatio = prevOilRatio;
     expect(isl.lands[2][3].kind).toBe(LandKind.Seisei);
     expect(isl.lands[2][3].value).toBeGreaterThanOrEqual(30);
 

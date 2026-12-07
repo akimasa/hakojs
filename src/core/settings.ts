@@ -84,6 +84,7 @@ export interface Settings {
   treeValue: number; // 木の単位当たりの売値
   costChangeName: number; // 名前変更のコスト
   eatenFood: number; // 人口1単位あたりの食料消費量
+  bigcityFood?: number; // 大都市食料追加消費無効化 ($HbigcityFood: 0=400消費あり, 1=なし)
 
   // 基地の経験値
   maxExpPoint: number; // 経験値の最大値（ただし、最大でも255まで）
@@ -207,6 +208,8 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     allyBbs: 0,
     allyDisp: 0,
     disHangen: 0,
+    disHugeMeteo: 5,
+    bigcityFood: 0,
     guestPassword: "guest",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
@@ -293,6 +296,8 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     allyDisp: 1,
     disHangen: 0,
     disCrime: 10,
+    disHugeMeteo: 4,
+    bigcityFood: 0,
     guestPassword: "guest",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
