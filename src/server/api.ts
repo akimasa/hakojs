@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
+  type AccessLogStats,
   applyAdminPunish,
   applyPersistedGameSettings,
   bidExchangeOffer,
@@ -9,6 +10,7 @@ import {
   createExchangeOffer,
   deleteExchangeOffer,
   MONSTER_RANKING_POINTS,
+  type OwnerProfile,
   PRIZE_MONEY_CATEGORIES,
   postCampBbs,
   type ResourceKey,
@@ -34,7 +36,6 @@ import {
   postIslandBbs,
   updateIslandComment,
 } from "../core/islandActions";
-import { expToLevel } from "../core/lands";
 import {
   encodepass,
   verifyMasterPassword,
@@ -54,6 +55,7 @@ import {
 import settings from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
 import { checkAndAdvanceTurn, debugAdvanceTurn } from "../core/turn/engine";
+import { computeMissileK } from "../core/turn/qhakoMonsters";
 import { syncOceanMap } from "../core/turn/submaps";
 import { type ErrorCode, formatError } from "../i18n";
 import type { GameRepository } from "./db/repository";
@@ -220,6 +222,7 @@ const profileUpdateSchema = z.object({
   sex: z.enum(["male", "female", "other", ""]).optional(),
   job: z.string().max(80).optional(),
   email: z.string().max(100).optional(),
+  icq: z.string().max(32).optional(),
   webTitle: z.string().max(80).optional(),
   webAddress: z.string().max(200).optional(),
   photo: z.string().max(200).optional(),
@@ -231,6 +234,17 @@ const lbbsQuerySchema = z.object({
   masterPassword: z.string().optional(),
   viewerIslandId: z.number().int().min(1).optional(),
   password: z.string().optional(),
+});
+
+const lbbsDirectPostSchema = z.object({
+  targetType: z.enum(["island", "ocean", "space"]).optional(),
+  targetIslandId: z.number().int().min(1).optional(),
+  mode: z.enum(["tourist", "owner", "foreigner"]).optional(),
+  postType: z.enum(["public", "secret", "ally_secret", "anon"]).optional(),
+  name: z.string(),
+  message: z.string(),
+  password: z.string().optional(),
+  foreignerId: z.number().int().min(1).optional(),
 });
 
 const lockSchema = z.object({
@@ -296,7 +310,7 @@ const adminGameSettingsSchema = z.object({
   gameMode: z
     .enum(["normal", "war", "survival", "tournament", "tournament_monster"])
     .optional(),
-  possessThreshold: z.number().int().min(0).max(100).optional(),
+  possessThreshold: z.number().int().min(0).max(10000).optional(),
   debug: z.number().int().min(0).max(1).optional(),
   topLogTurn: z.number().int().min(1).max(100).optional(),
   logMax: z.number().int().min(1).max(100).optional(),
@@ -321,34 +335,121 @@ function isBattleFieldIsland(island: Island): boolean {
   return island.isBattleField || island.id > 90;
 }
 
-function computeMissileK(island: Island): number {
-  let total = 0;
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = island.lands[x]?.[y];
-      if (!cell) continue;
-      if (cell.kind === LandKind.Base) {
-        total += expToLevel(
-          LandKind.Base,
-          cell.value,
-          settings.baseLevelUp,
-          settings.sBaseLevelUp,
-        );
-      } else if (cell.kind === LandKind.Sbase) {
-        total += expToLevel(
-          LandKind.Sbase,
-          cell.value,
-          settings.baseLevelUp,
-          settings.sBaseLevelUp,
-        );
-      } else if (cell.kind === LandKind.Dokan) {
-        total += cell.value % 100;
-      } else if (cell.kind === LandKind.Defence && cell.value === 3) {
-        total += 1;
-      }
-    }
+type ExtendedOwnerProfile = OwnerProfile & { icq?: string };
+type ExtendedAccessLogEntry = AccessLogStats["recent"][number] & {
+  host?: string;
+  ua?: string;
+};
+type ExtendedAccessLogStats = AccessLogStats & {
+  byHost?: Record<string, number>;
+  recent: ExtendedAccessLogEntry[];
+};
+
+const EXCHANGE_RATE = 10;
+const OUT_OF_RANGE_MONSTER_POINTS = 20;
+const SHIP_RANKING_NAMES: readonly string[] = [
+  "海賊船",
+  "海獣掃討艇",
+  "イージス艦",
+  "海底探査船",
+  "予備1",
+  "予備2",
+  "幽霊船",
+  "宝船",
+  "漁船(小)",
+  "漁船(中)",
+  "漁船(大)",
+  "海竜",
+  "流氷",
+  "貨物船",
+  "客船",
+  "海風船",
+];
+const LBBS_ORDER_BITS: readonly number[] = [4, 5, 7, 11, 3, 8, 6, 9, 10];
+const EXTERNAL_CSS_URL_REGEX = /^https?:\/\/[^\s<>"']+\.css(?:\?[^\s<>"']*)?$/i;
+
+function isTournamentMode(): boolean {
+  return (
+    settings.gameMode === "tournament" ||
+    settings.gameMode === "tournament_monster"
+  );
+}
+
+function formatOrderMarks(orderFlags: number): string {
+  return LBBS_ORDER_BITS.map((bit) =>
+    (orderFlags & (1 << bit)) !== 0 ? "■" : "□",
+  ).join("");
+}
+
+function cutColumnEuc(raw: string, maxCols: number): string {
+  let cols = 0;
+  let out = "";
+  for (const ch of raw) {
+    const code = ch.codePointAt(0) ?? 0;
+    const width = code <= 0x7f ? 1 : 2;
+    if (cols + width > maxCols) break;
+    out += ch;
+    cols += width;
   }
-  return total;
+  return out;
+}
+
+function sanitizeProfileCss(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (EXTERNAL_CSS_URL_REGEX.test(trimmed)) {
+    return sanitizeSafeUrl(trimmed);
+  }
+  return sanitizeCustomCss(trimmed);
+}
+
+function maskAccessHost(rawHost: string): string {
+  const host = rawHost.trim().slice(0, 120);
+  if (!host) return "";
+  const jpMatch = host.match(/^.+\.([^.]+)\.(ac|ne|go|gr|co|or|ad)\.jp$/i);
+  if (jpMatch) {
+    return `*.${jpMatch[1]}.${jpMatch[2]}.jp`;
+  }
+  if (/^YahooBB\d+\.bbtec\.net$/i.test(host)) {
+    return "YahooBB***.bbtec.net";
+  }
+  return host;
+}
+
+function formatAnalyzerResponse(
+  rawStats: AccessLogStats,
+  authenticated: boolean,
+) {
+  const stats = rawStats as ExtendedAccessLogStats;
+  const byDate = stats.byDate ?? {};
+  const byHost = stats.byHost ?? {};
+  const byUa = stats.byUa ?? {};
+  if (!authenticated) {
+    return {
+      total: stats.total,
+      byCategory: stats.byCategory,
+      byDate,
+      byDay: byDate,
+      byUa,
+      byHost,
+      byIp: {},
+      byReferer: {},
+      byIsland: {},
+      recent: [],
+      authenticated: false,
+    };
+  }
+  return {
+    ...stats,
+    byDate,
+    byDay: byDate,
+    byHost,
+    recent: stats.recent.map((entry) => ({
+      ...entry,
+      ...(entry.userAgent ? { ua: entry.userAgent } : {}),
+    })),
+    authenticated: true,
+  };
 }
 
 function computeSpaceAssetScore(hako: Hakojima, islandId: number): number {
@@ -491,7 +592,30 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           undefined;
         const userAgent = c.req.header("user-agent") ?? undefined;
         const referer = c.req.header("referer") ?? undefined;
+        const rawHost =
+          c.req.header("x-forwarded-host") ??
+          c.req.header("host") ??
+          ip ??
+          undefined;
+        const host = rawHost ? maskAccessHost(rawHost) : undefined;
         recordAccessStat(hako, reqPath, { ip, userAgent, referer });
+        const extStats = hako.community.accessStats as ExtendedAccessLogStats;
+        if (host) {
+          if (!extStats.byHost) extStats.byHost = {};
+          if (
+            host in extStats.byHost ||
+            Object.keys(extStats.byHost).length < 200
+          ) {
+            extStats.byHost[host] = (extStats.byHost[host] ?? 0) + 1;
+          }
+          if (extStats.recent[0]) {
+            extStats.recent[0].host = host;
+          }
+        }
+        if (userAgent && extStats.recent[0]) {
+          extStats.recent[0].ua = extStats.recent[0].userAgent;
+        }
+        repo.saveCommunity(hako);
 
         if (
           hako.community.maintenanceLock &&
@@ -594,11 +718,73 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .get("/monsters", (c) => {
         const list = hako.islands
           .filter((i) => i.petMonster !== null)
-          .map((i) => ({
-            islandId: i.id,
-            islandName: i.name,
-            monster: i.petMonster,
-          }));
+          .map((i) => {
+            const pm = i.petMonster as NonNullable<Island["petMonster"]> & {
+              loses?: number;
+              losses?: number;
+              skl?: number;
+            };
+            const loses = pm.loses ?? pm.losses ?? 0;
+            const esa = i.esa || i.monsterFeed || 0;
+            const feedName =
+              esa > 0 ? (settings.monsterName[esa] ?? "無") : "無";
+            const baseMonsterName =
+              pm.kind > 0 ? (settings.monsterName[pm.kind] ?? "") : "";
+            const skl = pm.skl ?? pm.exp ?? 0;
+            const growthTotal = pm.atk + pm.def + pm.spd + skl;
+            const growthStage = growthTotal < 12 ? 0 : growthTotal < 25 ? 1 : 2;
+            const growthStageLabel =
+              growthStage === 0 ? "幼年" : growthStage === 1 ? "壮年" : "老年";
+            const targetIsland =
+              pm.away && pm.targetId ? getIsland(hako, pm.targetId) : undefined;
+            const stayIslandId = pm.away
+              ? (targetIsland?.id ?? pm.targetId ?? i.id)
+              : i.id;
+            const stayIslandName = pm.away
+              ? (targetIsland?.name ?? "")
+              : i.name;
+            const opponentId = targetIsland?.id;
+            const opponentName = targetIsland?.petMonster?.name ?? "";
+            const statusText = pm.away
+              ? targetIsland
+                ? opponentName
+                  ? `${targetIsland.name}島で${opponentName}と戦闘中`
+                  : `${targetIsland.name}島へ遠征中`
+                : "遠征中"
+              : "自島";
+            return {
+              islandId: i.id,
+              islandName: i.name,
+              loses,
+              esa,
+              feedName,
+              growthStage,
+              growthStageLabel,
+              stayIslandId,
+              stayIslandName,
+              opponentId,
+              opponentName,
+              statusText,
+              monster: {
+                ...pm,
+                loses,
+                losses: loses,
+                lose: loses,
+                esa,
+                feed: esa,
+                feedName,
+                baseMonsterName,
+                growthStage,
+                growthStageLabel,
+                stayIslandId,
+                stayIslandName,
+                opponentId,
+                opponentName,
+                statusText,
+                skl,
+              },
+            };
+          });
         return c.json({ monsters: list, turn: hako.islandTurn }, 200);
       })
       .post(
@@ -1057,7 +1243,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       // 資源取引所 (/exchange)
       .get("/exchange", (c) => {
         return c.json(
-          { offers: hako.community.offers, turn: hako.islandTurn },
+          {
+            offers: hako.community.offers,
+            turn: hako.islandTurn,
+            rate: EXCHANGE_RATE,
+            autoMode: true,
+          },
           200,
         );
       })
@@ -1073,6 +1264,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           if (body.sellResource === body.wantResource) {
             return c.json({ err: "SAME_RESOURCE_EXCHANGE" }, 400);
+          }
+          if (
+            body.sellAmount % EXCHANGE_RATE !== 0 ||
+            body.wantAmount % EXCHANGE_RATE !== 0
+          ) {
+            return c.json({ err: "AMOUNT_MUST_BE_MULTIPLE_OF_10" }, 400);
           }
           try {
             const offer = createExchangeOffer(
@@ -1103,6 +1300,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
+          if (body.bidAmount % EXCHANGE_RATE !== 0) {
+            return c.json(
+              { ok: false, reason: "AMOUNT_MUST_BE_MULTIPLE_OF_10" },
+              400,
+            );
+          }
           const res = bidExchangeOffer(
             hako,
             body.offerId,
@@ -1129,6 +1332,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           const isMaster = await verifyMasterPassword(body.password);
           if (!isMaster) {
+            if (isTournamentMode()) {
+              return c.json(apiErr("FORBIDDEN"), 403);
+            }
             try {
               await authIsland(hako, body.islandId, body.password);
             } catch {
@@ -1140,6 +1346,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             ) {
               return c.json(apiErr("FORBIDDEN"), 403);
             }
+          }
+          if (offer.bidderId <= 0) {
+            return c.json({ ok: false, reason: "NO_BIDDER" }, 400);
           }
           const res = settleExchangeOffer(hako, body.offerId);
           repo.saveAll(hako);
@@ -1167,6 +1376,21 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       )
       // 陣営・同盟 (/camp)
       .get("/camp", (c) => {
+        const effectiveAllyFlg = isTournamentMode() ? 0 : settings.allyFlg;
+        const effectiveAllyDisp = isTournamentMode() ? 0 : settings.allyDisp;
+        const enabled = effectiveAllyFlg !== 0;
+        if (!enabled) {
+          return c.json(
+            {
+              camps: [],
+              shareHistory: [],
+              allyFlg: effectiveAllyFlg,
+              allyDisp: effectiveAllyDisp,
+              enabled: false,
+            },
+            200,
+          );
+        }
         const camps = new Map<
           number,
           {
@@ -1183,6 +1407,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
         >();
         for (const isl of hako.islands) {
+          if (isBattleFieldIsland(isl)) continue;
           const entry = camps.get(isl.ally) ?? {
             ally: isl.ally,
             count: 0,
@@ -1205,11 +1430,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           {
             camps: Array.from(camps.values()),
             shareHistory: hako.community.campShareHistory,
+            allyFlg: effectiveAllyFlg,
+            allyDisp: effectiveAllyDisp,
+            enabled: true,
           },
           200,
         );
       })
       .post("/camp/hq", zValidator("json", campAuthSchema), async (c) => {
+        if (isTournamentMode() || settings.allyDisp === 0) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
         const { islandId, password } = c.req.valid("json");
         try {
           await authIsland(hako, islandId, password);
@@ -1222,41 +1453,70 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         }
         // 無所属(ally <= 0)および Battle Field は作戦本部閲覧対象外
         if (viewer.ally <= 0 || isBattleFieldIsland(viewer)) {
-          return c.json({ ally: viewer.ally, allies: [], bbs: [] }, 200);
+          return c.json(
+            {
+              ally: viewer.ally,
+              allies: [],
+              bbs: [],
+              allyFlg: settings.allyFlg,
+              allyDisp: settings.allyDisp,
+            },
+            200,
+          );
         }
         const allies = hako.islands
           .filter((i) => i.ally === viewer.ally && !isBattleFieldIsland(i))
-          .map((i) => ({
-            id: i.id,
-            name: i.name,
-            ownerName: i.ownerName,
-            money: i.money,
-            food: i.food,
-            ore: i.ore,
-            oil: i.oil,
-            weapon: i.weapon,
-            missileK: computeMissileK(i),
-            commands: i.commands.slice(0, 15).map((cmd) => ({
-              kind: cmd.kind,
-              target: cmd.target,
-              targetName: getIsland(hako, cmd.target)?.name ?? "",
-              x: cmd.x,
-              y: cmd.y,
-              arg: cmd.arg,
-              tx: cmd.tx ?? 0,
-              ty: cmd.ty ?? 0,
-            })),
-          }));
+          .map((i) => {
+            const missileK = computeMissileK(i);
+            return {
+              id: i.id,
+              name: i.name,
+              ownerName: i.ownerName,
+              absent: i.absent,
+              money: i.money,
+              food: i.food,
+              ore: i.ore,
+              oil: i.oil,
+              weapon: i.weapon,
+              missileA: missileK,
+              missileK,
+              commands: i.commands.slice(0, 15).map((cmd) => ({
+                kind: cmd.kind,
+                target: cmd.target,
+                targetName: getIsland(hako, cmd.target)?.name ?? "",
+                x: cmd.x,
+                y: cmd.y,
+                arg: cmd.arg,
+                tx: cmd.tx ?? 0,
+                ty: cmd.ty ?? 0,
+              })),
+            };
+          });
         const bbs = hako.community.campBbs.filter(
           (b) => b.ally === viewer.ally,
         );
-        return c.json({ ally: viewer.ally, allies, bbs }, 200);
+        return c.json(
+          {
+            ally: viewer.ally,
+            allies,
+            bbs,
+            allyFlg: settings.allyFlg,
+            allyDisp: settings.allyDisp,
+          },
+          200,
+        );
       })
       .post("/camp/join", zValidator("json", campJoinSchema), async (c) => {
+        if (isTournamentMode()) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
         const { islandId, password, ally, masterPassword } =
           c.req.valid("json");
         const island = getIsland(hako, islandId);
         if (!island) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+        if (isBattleFieldIsland(island)) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
 
         const isMaster =
           (await verifyMasterPassword(password)) ||
@@ -1264,6 +1524,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             masterPassword !== "" &&
             (await verifyMasterPassword(masterPassword)));
         if (!isMaster) {
+          if (settings.ruleset === "qhako" && settings.allyFlg === 0) {
+            return c.json(apiErr("FORBIDDEN"), 403);
+          }
           try {
             await authIsland(hako, islandId, password);
           } catch {
@@ -1279,6 +1542,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         return c.json({ ok: true, ally: island.ally }, 200);
       })
       .post("/camp/bbs", zValidator("json", campBbsPostSchema), async (c) => {
+        if (isTournamentMode() || settings.allyFlg === 0) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
         const { islandId, password, author, message } = c.req.valid("json");
         try {
           await authIsland(hako, islandId, password);
@@ -1329,33 +1595,69 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         );
       })
       .get("/ranking", (c) => {
+        const startTurnRaw = Number.parseInt(
+          c.req.query("startTurn") ?? "1",
+          10,
+        );
+        const startTurn =
+          Number.isNaN(startTurnRaw) || startTurnRaw < 1 ? 1 : startTurnRaw;
+        const withinRange = hako.islandTurn >= startTurn;
         const activeIds = new Set(hako.islands.map((i) => i.id));
         const rankings = hako.community.rankings;
 
-        // 1. 怪獣撃退ランキング（種別ポイント重み・他島0.5倍・37種内訳）
+        // 1. 怪獣撃退ランキング（種別ポイント重み・他島0.5倍・範囲外index 20pt丸め・現役島対象[predelete含む]）
         const monsterKills = hako.islands
-          .map((isl) => {
-            const detail = rankings.monsterKillDetails?.[isl.id];
+          .map((isl, _idx) => {
+            const detail = withinRange
+              ? rankings.monsterKillDetails?.[isl.id]
+              : undefined;
             const own: number[] = Array(MONSTER_RANKING_POINTS.length).fill(0);
             const ext: number[] = Array(MONSTER_RANKING_POINTS.length).fill(0);
+            const breakdown: Record<string, number> = {};
             let points = 0;
             let count = 0;
             if (detail) {
+              const allKeys = new Set<number>();
               for (let k = 0; k < MONSTER_RANKING_POINTS.length; k++) {
+                allKeys.add(k);
+              }
+              for (const key of Object.keys(detail.own)) {
+                allKeys.add(Number(key));
+              }
+              for (const key of Object.keys(detail.ext)) {
+                allKeys.add(Number(key));
+              }
+              for (const k of allKeys) {
                 const o = detail.own[k] ?? 0;
                 const e = detail.ext[k] ?? 0;
-                own[k] = o;
-                ext[k] = e;
+                if (k >= 0 && k < MONSTER_RANKING_POINTS.length) {
+                  own[k] = o;
+                  ext[k] = e;
+                }
+                const pt =
+                  k >= 0 && k < MONSTER_RANKING_POINTS.length
+                    ? MONSTER_RANKING_POINTS[k]
+                    : OUT_OF_RANGE_MONSTER_POINTS;
                 count += o + e;
-                points += MONSTER_RANKING_POINTS[k] * (o + e * 0.5);
+                points += pt * (o + e * 0.5);
+                if (o + e > 0) {
+                  const label =
+                    settings.monsterName[k] ??
+                    (k === 32 ? "究想いのら" : `怪獣#${k}`);
+                  breakdown[label] = (breakdown[label] ?? 0) + o + e;
+                }
               }
-            } else {
+            } else if (withinRange) {
               const mask = parsePrize(isl.prize).monstersMask;
               for (let b = 0; b < MONSTER_RANKING_POINTS.length; b++) {
                 if ((mask & (1n << BigInt(b))) !== 0n) {
                   own[b] = 1;
                   count++;
                   points += MONSTER_RANKING_POINTS[b];
+                  const label =
+                    settings.monsterName[b] ??
+                    (b === 32 ? "究想いのら" : `怪獣#${b}`);
+                  breakdown[label] = (breakdown[label] ?? 0) + 1;
                 }
               }
               if (points === 0 && (rankings.monsterKills[isl.id] ?? 0) > 0) {
@@ -1363,36 +1665,45 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               }
             }
             return {
+              _idx,
               id: isl.id,
               name: isl.name,
               count,
               points,
               own,
               ext,
+              breakdown,
             };
           })
-          .sort((a, b) => b.points - a.points || b.count - a.count);
+          .sort((a, b) => b.points - a.points || a._idx - b._idx)
+          .map(({ _idx: _, ...row }) => row);
 
-        // 2. 部門賞ランキング（総部門賞数を第1キーで降順ソート）
+        // 2. 部門賞ランキング（総部門賞数を第1キー、配列順を第2キーでソート）
         const vprizes = hako.islands
-          .map((isl) => ({
+          .map((isl, _idx) => ({
+            _idx,
             id: isl.id,
             name: isl.name,
             vprizes: isl.vprizes,
-            total: isl.vprizes.reduce((a, b) => a + b, 0),
+            total: withinRange ? isl.vprizes.reduce((a, b) => a + b, 0) : 0,
             rankPoint: isl.rankPoint,
           }))
-          .sort((a, b) => b.total - a.total || b.rankPoint - a.rankPoint);
+          .sort((a, b) => b.total - a.total || a._idx - b._idx)
+          .map(({ _idx: _, ...row }) => row);
 
-        // 3. 船撃沈ランキング（艦種別ポイント・ミサイル0.5倍・放棄島除外）
+        // 3. 船撃沈ランキング（艦種別ポイント・ミサイル0.5倍・現役島のみ対象[predelete含む]）
         const filteredShipSinks: Record<number, number> = {};
         const shipSinkRanking = hako.islands
-          .map((isl) => {
-            const detail = rankings.shipSinkDetails?.[isl.id];
+          .map((isl, _idx) => {
+            const detail = withinRange
+              ? rankings.shipSinkDetails?.[isl.id]
+              : undefined;
             const byShip: number[] = Array(SHIP_RANKING_POINTS.length).fill(0);
             const byMissile: number[] = Array(SHIP_RANKING_POINTS.length).fill(
               0,
             );
+            const breakdown: Record<string, number> = {};
+            let count = 0;
             let points = 0;
             if (detail) {
               for (let s = 0; s < SHIP_RANKING_POINTS.length; s++) {
@@ -1400,29 +1711,41 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                 const mv = detail.missile[s] ?? 0;
                 byShip[s] = sv;
                 byMissile[s] = mv;
+                count += sv + mv;
                 points += SHIP_RANKING_POINTS[s] * (sv + mv * 0.5);
+                if (sv + mv > 0) {
+                  const shipLabel = SHIP_RANKING_NAMES[s] ?? `艦船#${s}`;
+                  breakdown[shipLabel] = sv + mv;
+                }
               }
-            } else {
+            } else if (withinRange) {
               points = rankings.shipSinks[isl.id] ?? 0;
+              count = points;
             }
-            if (points > 0) {
-              filteredShipSinks[isl.id] = points;
+            if (count > 0) {
+              filteredShipSinks[isl.id] = count;
             }
             return {
+              _idx,
               id: isl.id,
               name: isl.name,
+              count,
               points,
               byShip,
               byMissile,
+              breakdown,
             };
           })
-          .sort((a, b) => b.points - a.points);
+          .sort((a, b) => b.points - a.points || a._idx - b._idx)
+          .map(({ _idx: _, ...row }) => row);
 
-        // 4. 賞金ランキング（6カテゴリ内訳・放棄島除外）
+        // 4. 賞金ランキング（6カテゴリ内訳・現役島のみ対象[predelete含む]）
         const filteredPrizeMoney: Record<number, number> = {};
         const prizeMoneyRanking = hako.islands
-          .map((isl) => {
-            const detail = rankings.prizeMoneyDetails?.[isl.id];
+          .map((isl, _idx) => {
+            const detail = withinRange
+              ? rankings.prizeMoneyDetails?.[isl.id]
+              : undefined;
             const breakdown: Record<string, number> = {};
             let total = 0;
             for (const cat of PRIZE_MONEY_CATEGORIES) {
@@ -1430,36 +1753,57 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               breakdown[cat] = val;
               total += val;
             }
-            if (total === 0 && (rankings.prizeMoney[isl.id] ?? 0) > 0) {
+            if (
+              withinRange &&
+              total === 0 &&
+              (rankings.prizeMoney[isl.id] ?? 0) > 0
+            ) {
               total = rankings.prizeMoney[isl.id];
             }
             if (total > 0) {
               filteredPrizeMoney[isl.id] = total;
             }
             return {
+              _idx,
               id: isl.id,
               name: isl.name,
               total,
               breakdown,
             };
           })
-          .sort((a, b) => b.total - a.total);
+          .sort((a, b) => b.total - a.total || a._idx - b._idx)
+          .map(({ _idx: _, ...row }) => row);
 
-        // 5. 最大人口ランキング
+        // 5. 最大人口ランキング（startTurn以前ログ除外）
         const maxPop = Object.entries(rankings.maxPop)
           .map(([id, rec]) => ({ id: Number(id), ...rec }))
-          .filter((rec) => activeIds.has(rec.id) || rec.pop > 0)
+          .filter((rec) => {
+            if (rec.turn < startTurn) return false;
+            const activeIsl = getIsland(hako, rec.id);
+            if (
+              activeIsl &&
+              activeIsl.startTurn > 0 &&
+              rec.turn < activeIsl.startTurn
+            ) {
+              return false;
+            }
+            return activeIds.has(rec.id) || rec.pop > 0;
+          })
           .sort((a, b) => b.pop - a.pop);
 
         return c.json(
           {
+            turn: hako.islandTurn,
+            startTurn,
             monsterKills,
             vprizes,
             maxPop,
             prizeMoney: filteredPrizeMoney,
             prizeMoneyRanking,
+            prizeMoneyDetails: prizeMoneyRanking,
             shipSinks: filteredShipSinks,
             shipSinkRanking,
+            shipSinkDetails: shipSinkRanking,
           },
           200,
         );
@@ -1502,6 +1846,15 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             delayedCommands,
             shareHistory: hako.community.campShareHistory,
             worldStatsHistory,
+            worldHistory: worldStatsHistory.map((s) => ({
+              ...s,
+              pop: s.totalPop,
+              area: s.totalArea,
+              money: s.totalMoney,
+              farm: s.totalFarm,
+              factory: s.totalIndustry,
+              tower: s.totalTower,
+            })),
           },
           200,
         );
@@ -1548,34 +1901,81 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .get("/profiles", (c) => {
         const list = hako.islands
           .map((isl) => {
-            const p = hako.community.profiles[isl.id];
-            if (p?.hideProfile) return null;
+            const p = hako.community.profiles[isl.id] as
+              | ExtendedOwnerProfile
+              | undefined;
+            if (!p?.lastModify || p.lastModify <= 0 || p.hideProfile) {
+              return null;
+            }
             return {
+              islandId: isl.id,
+              islandName: isl.name,
+              ownerName: isl.ownerName,
+              bio: p.bio ?? "",
+              myhomeImage: sanitizeSafeUrl(p.myhomeImage ?? ""),
+              customBg: sanitizeSafeUrl(p.customBg ?? ""),
+              customCss: sanitizeProfileCss(p.customCss ?? ""),
+              lastModify: p.lastModify ?? 0,
+              address: p.address ?? "",
+              age: p.age ?? "",
+              sex: p.sex ?? "",
+              job: p.job ?? "",
+              email: p.email ?? "",
+              icq: p.icq ?? "",
+              webTitle: p.webTitle ?? "",
+              webAddress: sanitizeSafeUrl(p.webAddress ?? ""),
+              photo: sanitizeSafeUrl(p.photo ?? ""),
+              bestWebsites: (p.bestWebsites ?? [])
+                .map(sanitizeSafeUrl)
+                .filter(Boolean),
+              useBgImage: p.useBgImage ?? true,
+            };
+          })
+          .filter((x) => x !== null)
+          .sort((a, b) => b.lastModify - a.lastModify);
+        return c.json({ profiles: list }, 200);
+      })
+      .get("/profiles/:id", (c) => {
+        const id = Number.parseInt(c.req.param("id"), 10);
+        const isl = Number.isNaN(id) ? undefined : getIsland(hako, id);
+        if (!isl) {
+          return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+        }
+        const p = hako.community.profiles[id] as
+          | ExtendedOwnerProfile
+          | undefined;
+        if (p?.hideProfile) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
+        return c.json(
+          {
+            ok: true,
+            profile: {
               islandId: isl.id,
               islandName: isl.name,
               ownerName: isl.ownerName,
               bio: p?.bio ?? "",
               myhomeImage: sanitizeSafeUrl(p?.myhomeImage ?? ""),
               customBg: sanitizeSafeUrl(p?.customBg ?? ""),
-              customCss: sanitizeCustomCss(p?.customCss ?? ""),
+              customCss: sanitizeProfileCss(p?.customCss ?? ""),
               lastModify: p?.lastModify ?? 0,
               address: p?.address ?? "",
               age: p?.age ?? "",
               sex: p?.sex ?? "",
               job: p?.job ?? "",
               email: p?.email ?? "",
+              icq: p?.icq ?? "",
               webTitle: p?.webTitle ?? "",
               webAddress: sanitizeSafeUrl(p?.webAddress ?? ""),
               photo: sanitizeSafeUrl(p?.photo ?? ""),
               bestWebsites: (p?.bestWebsites ?? [])
                 .map(sanitizeSafeUrl)
                 .filter(Boolean),
-              useBgImage: p?.useBgImage ?? false,
-            };
-          })
-          .filter((x) => x !== null)
-          .sort((a, b) => b.lastModify - a.lastModify);
-        return c.json({ profiles: list }, 200);
+              useBgImage: p?.useBgImage ?? true,
+            },
+          },
+          200,
+        );
       })
       .post(
         "/profiles/:id/get",
@@ -1595,13 +1995,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               return c.json(apiErr("FORBIDDEN"), 403);
             }
           }
-          const p = hako.community.profiles[id];
+          const p = hako.community.profiles[id] as
+            | ExtendedOwnerProfile
+            | undefined;
           return c.json(
             {
               ok: true,
               profile: p
                 ? {
                     ...p,
+                    icq: p.icq ?? "",
+                    useBgImage: p.useBgImage ?? true,
                     islandName: isl.name,
                     ownerName: isl.ownerName,
                     lastModify: p.lastModify ?? 0,
@@ -1621,11 +2025,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                     sex: "",
                     job: "",
                     email: "",
+                    icq: "",
                     webTitle: "",
                     webAddress: "",
                     photo: "",
                     bestWebsites: [],
-                    useBgImage: false,
+                    useBgImage: true,
                   },
             },
             200,
@@ -1646,12 +2051,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
-          hako.community.profiles[id] = {
+          const updated: ExtendedOwnerProfile = {
             islandId: id,
-            bio: body.bio.slice(0, 500),
+            bio: cutColumnEuc(body.bio, 250),
             myhomeImage: sanitizeSafeUrl(body.myhomeImage),
             customBg: sanitizeSafeUrl(body.customBg),
-            customCss: sanitizeCustomCss(body.customCss),
+            customCss: sanitizeProfileCss(body.customCss),
             hideProfile: body.hideProfile,
             lastModify: Date.now(),
             address: (body.address ?? "").trim().slice(0, 80),
@@ -1659,6 +2064,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             sex: body.sex ?? "",
             job: (body.job ?? "").trim().slice(0, 80),
             email: (body.email ?? "").trim().slice(0, 100),
+            icq: (body.icq ?? "").trim().slice(0, 32),
             webTitle: (body.webTitle ?? "").trim().slice(0, 80),
             webAddress: sanitizeSafeUrl(body.webAddress ?? ""),
             photo: sanitizeSafeUrl(body.photo ?? ""),
@@ -1666,13 +2072,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               .slice(0, 3)
               .map(sanitizeSafeUrl)
               .filter(Boolean),
-            useBgImage: body.useBgImage ?? false,
+            useBgImage: body.useBgImage ?? true,
           };
+          hako.community.profiles[id] = updated;
           repo.saveCommunity(hako);
-          return c.json(
-            { ok: true, profile: hako.community.profiles[id] },
-            200,
-          );
+          return c.json({ ok: true, profile: updated }, 200);
         },
       )
       // 横断BBS (/lbbs)
@@ -1748,28 +2152,154 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         }
         for (const line of hako.oceanMap.bbs) {
           const parsed = parseBbsEntry(line);
-          const turn = parsed?.turn ?? 0;
+          if (!parsed) continue;
+          const visible = canViewBbsEntry(parsed, 0, {
+            isOwner: false,
+            isAdmin: isMaster,
+            viewerIslandId: verifiedViewerId,
+            viewerAlly,
+          });
+          const isSecret =
+            parsed.postType === "secret" || parsed.postType === "ally_secret";
+          if (!visible) {
+            const secretCode = parsed.postType === "ally_secret" ? 2 : 1;
+            entries.push({
+              source: "Ocean",
+              turn: parsed.turn,
+              isRecent: parsed.turn >= recentThreshold,
+              secret: true,
+              masked: true,
+              postType: parsed.postType,
+              raw: `${secretCode}<<0>->- 極秘 -`,
+            });
+            continue;
+          }
           entries.push({
             source: "Ocean",
-            turn,
-            isRecent: turn >= recentThreshold,
-            secret: false,
+            turn: parsed.turn,
+            isRecent: parsed.turn >= recentThreshold,
+            secret: isSecret,
+            masked: false,
+            postType: parsed.postType,
+            speakerName: parsed.speakerName || undefined,
+            speakerIslandId: parsed.speakerIslandId || undefined,
             raw: line,
           });
         }
         for (const line of hako.spaceMap.bbs) {
           const parsed = parseBbsEntry(line);
-          const turn = parsed?.turn ?? 0;
+          if (!parsed) continue;
+          const visible = canViewBbsEntry(parsed, 0, {
+            isOwner: false,
+            isAdmin: isMaster,
+            viewerIslandId: verifiedViewerId,
+            viewerAlly,
+          });
+          const isSecret =
+            parsed.postType === "secret" || parsed.postType === "ally_secret";
+          if (!visible) {
+            const secretCode = parsed.postType === "ally_secret" ? 2 : 1;
+            entries.push({
+              source: "Space",
+              turn: parsed.turn,
+              isRecent: parsed.turn >= recentThreshold,
+              secret: true,
+              masked: true,
+              postType: parsed.postType,
+              raw: `${secretCode}<<0>->- 極秘 -`,
+            });
+            continue;
+          }
           entries.push({
             source: "Space",
-            turn,
-            isRecent: turn >= recentThreshold,
-            secret: false,
+            turn: parsed.turn,
+            isRecent: parsed.turn >= recentThreshold,
+            secret: isSecret,
+            masked: false,
+            postType: parsed.postType,
+            speakerName: parsed.speakerName || undefined,
+            speakerIslandId: parsed.speakerIslandId || undefined,
             raw: line,
           });
         }
-        return c.json({ entries }, 200);
+        const islands = hako.islands.map((isl) => ({
+          id: isl.id,
+          name: isl.name,
+          comment: isl.comment,
+          orderFlags: isl.orderFlags,
+          orderMarks: formatOrderMarks(isl.orderFlags),
+          entryCount: isl.bbs.filter((line) => parseBbsEntry(line) !== null)
+            .length,
+        }));
+        const submaps = [
+          {
+            source: "Space" as const,
+            id: 999,
+            entryCount: hako.spaceMap.bbs.filter(
+              (line) => parseBbsEntry(line) !== null,
+            ).length,
+          },
+          {
+            source: "Ocean" as const,
+            id: 888,
+            entryCount: hako.oceanMap.bbs.filter(
+              (line) => parseBbsEntry(line) !== null,
+            ).length,
+          },
+        ];
+        return c.json({ entries, islands, submaps }, 200);
       })
+      .post(
+        "/lbbs/post",
+        zValidator("json", lbbsDirectPostSchema),
+        async (c) => {
+          if (settings.useLbbs === 0) {
+            return c.json(apiErr("BBS_DISABLED"), 403);
+          }
+          const body = c.req.valid("json");
+          const targetType =
+            body.targetType ??
+            (body.targetIslandId === 888
+              ? "ocean"
+              : body.targetIslandId === 999
+                ? "space"
+                : "island");
+          if (targetType === "ocean" || targetType === "space") {
+            if (!body.name.trim() || !body.message.trim()) {
+              return c.json(apiErr("BBS_EMPTY"), 400);
+            }
+            const safeName = body.name.trim().replace(/[<>]/g, "＞");
+            const safeMsg = body.message.trim();
+            const map = targetType === "ocean" ? hako.oceanMap : hako.spaceMap;
+            map.bbs.unshift(`0<<0>${hako.islandTurn}：${safeName}>${safeMsg}`);
+            map.bbs = map.bbs.slice(0, settings.lbbsMax);
+            repo.saveSubmaps(hako);
+            return c.json({ ok: true, bbs: map.bbs }, 200);
+          }
+          const targetId = body.targetIslandId;
+          if (!targetId) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const island = getIsland(hako, targetId);
+          if (!island) {
+            return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          }
+          const res = await postIslandBbs(hako, targetId, {
+            mode: body.mode ?? (body.foreignerId ? "foreigner" : "tourist"),
+            postType: body.postType,
+            name: body.name,
+            message: body.message,
+            password: body.password,
+            foreignerId: body.foreignerId,
+          });
+          if ("errCode" in res) {
+            const status = res.errCode === "PASSWORD_INVALID" ? 403 : 400;
+            return c.json({ errCode: res.errCode, err: res.err }, status);
+          }
+          repo.saveBbs(targetId, res.bbs);
+          return c.json({ ok: true, bbs: res.bbs }, 200);
+        },
+      )
       // 管理人室9機能拡張 & アクセス解析
       .post("/maintenance/lock", zValidator("json", lockSchema), async (c) => {
         const body = c.req.valid("json");
@@ -2005,12 +2535,21 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           );
         },
       )
+      .get("/analyzer", (c) => {
+        return c.json(
+          formatAnalyzerResponse(hako.community.accessStats, false),
+          200,
+        );
+      })
       .post("/analyzer", zValidator("json", passwordSchema), async (c) => {
         const { password } = c.req.valid("json");
         if (!(await verifyMasterPassword(password))) {
           return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
-        return c.json(hako.community.accessStats, 200);
+        return c.json(
+          formatAnalyzerResponse(hako.community.accessStats, true),
+          200,
+        );
       })
       .post(
         "/island/:id/settings",
