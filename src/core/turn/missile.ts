@@ -404,7 +404,14 @@ export function executeMissileCommand(
               continue;
             }
             // 怪獣しとめた（経験値）
-            addBaseExp(island, bx, by, settings.monsterExp[mSpec.kind] ?? 0);
+            const gainedExp = settings.monsterExp[mSpec.kind] ?? 0;
+            addBaseExp(island, bx, by, gainedExp);
+            if (isQhakoRuleset()) {
+              island.allex += gainedExp;
+              island.esa = mSpec.kind;
+              tIsland.esa = mSpec.kind;
+              island.monsterFeed += 1;
+            }
             logMissileResult({
               v: 1,
               kind: "missile.monsterKill",

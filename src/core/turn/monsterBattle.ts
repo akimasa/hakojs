@@ -105,10 +105,16 @@ export function executePetMonsterCommand(
   if (kind === Commands.monsFeed.id) {
     if (!island.petMonster) return 0;
     island.money -= cost;
+    // 野生怪獣討伐で得た餌(esa)があれば消費して追加ボーナス
+    const hasWildEsa = island.esa > 0;
+    if (hasWildEsa) {
+      island.esa = 0;
+      island.petMonster.exp += 5;
+    }
     island.monsterFeed += 10;
     island.petMonster.hp = Math.min(
       island.petMonster.maxHp,
-      island.petMonster.hp + 10,
+      island.petMonster.hp + (hasWildEsa ? 20 : 10),
     );
     tryEvolvePet();
     return 0;
@@ -118,27 +124,46 @@ export function executePetMonsterCommand(
     if (!island.petMonster) return 0;
     island.money -= cost;
     island.petMonster.away = true;
+    const tIsland = target !== island.id ? ctx.getIsland(target) : undefined;
+    if (tIsland?.petMonster && !tIsland.petMonster.away) {
+      island.petMonster.targetId = tIsland.id;
+    } else {
+      island.petMonster.targetId = undefined;
+    }
     return 0;
   }
 
   if (kind === Commands.monsTettai.id) {
-    if (!island.petMonster) return 0;
+    if (!island.petMonster?.away) return 0;
     island.petMonster.away = false;
+    island.petMonster.targetId = undefined;
     return 0;
   }
 
   if (kind === Commands.monsEsaAid.id) {
     const tIsland = ctx.getIsland(target);
     const send = Math.min(island.monsterFeed, Math.max(1, arg) * 5);
-    if (!tIsland || send <= 0) return 0;
+    if (!tIsland || (send <= 0 && island.esa <= 0)) return 0;
     island.monsterFeed -= send;
     tIsland.monsterFeed += send;
+    if (island.esa > 0 && tIsland.esa === 0) {
+      tIsland.esa = island.esa;
+      island.esa = 0;
+    }
     return 0;
   }
 
   if (kind === Commands.monsAid.id) {
     const tIsland = ctx.getIsland(target);
-    if (!tIsland || !island.petMonster || tIsland.petMonster) return 0;
+    if (
+      !tIsland ||
+      !island.petMonster ||
+      island.petMonster.away ||
+      island.petMonster.targetId ||
+      tIsland.petMonster
+    ) {
+      return 0;
+    }
     tIsland.petMonster = island.petMonster;
     island.petMonster = null;
     return 0;
@@ -146,7 +171,8 @@ export function executePetMonsterCommand(
 
   if (kind === Commands.monsSell.id) {
     if (!island.petMonster) return 0;
-    const price = 500 + island.petMonster.exp * 20;
+    // Perl $HcomMonsSell 準拠: (勝利数 + 1) * 1000
+    const price = (island.petMonster.wins + 1) * 1000;
     island.money = Math.min(settings.maxMoney, island.money + price);
     island.petMonster = null;
     return 0;
@@ -160,14 +186,41 @@ export function processPetMonsterBattles(
   hako: Hakojima,
   random: (n: number) => number,
 ): void {
-  const fighters = hako.islands.filter(
-    (i) => Boolean(i.petMonster?.away) && (i.petMonster?.hp ?? 0) > 0,
-  );
+  const paired = new Set<number>();
+  const matchPairs: Array<[Island.Island, Island.Island]> = [];
 
-  // 遠征中の育成怪獣同士の自動対戦
-  for (let i = 0; i + 1 < fighters.length; i += 2) {
-    const islA = fighters[i];
-    const islB = fighters[i + 1];
+  // 1. 相手指定遠征 (targetId) の1対1対戦を優先マッチング
+  for (const islA of hako.islands) {
+    const mA = islA.petMonster;
+    if (!mA?.away || mA.hp <= 0 || !mA.targetId || paired.has(islA.id)) {
+      continue;
+    }
+    const islB = hako.islands.find(
+      (i) =>
+        i.id === mA.targetId &&
+        !paired.has(i.id) &&
+        Boolean(i.petMonster) &&
+        (i.petMonster?.hp ?? 0) > 0,
+    );
+    if (islB) {
+      paired.add(islA.id);
+      paired.add(islB.id);
+      matchPairs.push([islA, islB]);
+    }
+  }
+
+  // 2. 残りの遠征中怪獣同士を自動マッチング
+  const freeFighters = hako.islands.filter(
+    (i) =>
+      !paired.has(i.id) &&
+      Boolean(i.petMonster?.away) &&
+      (i.petMonster?.hp ?? 0) > 0,
+  );
+  for (let i = 0; i + 1 < freeFighters.length; i += 2) {
+    matchPairs.push([freeFighters[i], freeFighters[i + 1]]);
+  }
+
+  for (const [islA, islB] of matchPairs) {
     const mA = islA.petMonster;
     const mB = islB.petMonster;
     if (!mA || !mB) continue;

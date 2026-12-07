@@ -115,6 +115,8 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       spaceDissatisfaction: raw.spaceDissatisfaction ?? 0,
       petMonster: raw.petMonster ?? null,
       monsterFeed: raw.monsterFeed ?? 0,
+      esa: raw.esa ?? 0,
+      allex: raw.allex ?? 0,
     };
   });
 

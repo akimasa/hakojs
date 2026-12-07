@@ -58,7 +58,8 @@ export interface PetMonster {
   exp: number;
   stage: number; // 0, 1, 2
   special: number; // 0..10 (8=自爆)
-  away: boolean; // 遠征中
+  away: boolean;
+  targetId?: number; // 遠征中
   wins: number;
 }
 
@@ -124,7 +125,9 @@ export class Island {
   public satellites: number[]; // 人工衛星5種保有数
   public spaceDissatisfaction: number; // 宇宙不満度
   public petMonster: PetMonster | null; // 育成怪獣
-  public monsterFeed: number; // 育成怪獣の餌ストック
+  public monsterFeed: number;
+  public esa: number;
+  public allex: number; // 育成怪獣の餌ストック
 
   constructor() {
     this.name = "";
@@ -182,6 +185,8 @@ export class Island {
     this.spaceDissatisfaction = 0;
     this.petMonster = null;
     this.monsterFeed = 0;
+    this.esa = 0;
+    this.allex = 0;
   }
 }
 

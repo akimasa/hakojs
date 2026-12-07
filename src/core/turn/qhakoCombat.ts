@@ -262,6 +262,11 @@ function applyMissileImpact(
           ? { kind: Island.lands.Monument, value: 9 }
           : { kind: Island.lands.Waste, value: 0 };
       const parsed = addMonsterPrize(parsePrize(attacker.prize), spec.kind);
+      const gainedExp = settings.monsterExp[spec.kind] ?? 0;
+      attacker.allex += gainedExp;
+      attacker.esa = spec.kind;
+      defender.esa = spec.kind;
+      attacker.monsterFeed += 1;
       attacker.prize = formatPrize(parsed);
       const bounty = settings.monsterValue[spec.kind] ?? 500;
       if (!stealth && bounty > 0) {

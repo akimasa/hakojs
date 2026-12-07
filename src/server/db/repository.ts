@@ -366,6 +366,8 @@ interface IslandMetaJson {
   spaceDissatisfaction?: number;
   petMonster?: PetMonster | null;
   monsterFeed?: number;
+  esa?: number;
+  allex?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -443,6 +445,8 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (meta.petMonster !== undefined) island.petMonster = meta.petMonster;
     if (typeof meta.monsterFeed === "number")
       island.monsterFeed = meta.monsterFeed;
+    if (typeof meta.esa === "number") island.esa = meta.esa;
+    if (typeof meta.allex === "number") island.allex = meta.allex;
   } catch {
     // ignore malformed meta
   }
