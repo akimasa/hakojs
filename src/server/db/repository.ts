@@ -69,6 +69,7 @@ type CommandRow = {
 type DelayedCommandRow = {
   id: number;
   execute_turn: number;
+  turn2?: number;
   island_id: number;
   kind: number;
   target: number;
@@ -403,6 +404,8 @@ function serializeIslandMeta(island: Island): string {
     meta.spaceDissatisfaction = island.spaceDissatisfaction;
   if (island.petMonster) meta.petMonster = island.petMonster;
   if (island.monsterFeed) meta.monsterFeed = island.monsterFeed;
+  if (island.esa) meta.esa = island.esa;
+  if (island.allex) meta.allex = island.allex;
   return JSON.stringify(meta);
 }
 
@@ -461,6 +464,18 @@ export class GameRepository {
 
   public initSchema(): void {
     this.runMigrations(DEFAULT_MIGRATIONS);
+    this.ensureDelayedTurn2Column();
+  }
+
+  private ensureDelayedTurn2Column(): void {
+    const cols = this.driver.all<{ name: string }>(
+      "PRAGMA table_info(delayed_commands)",
+    );
+    if (cols.length > 0 && !cols.some((col) => col.name === "turn2")) {
+      this.driver.exec(
+        "ALTER TABLE delayed_commands ADD COLUMN turn2 INTEGER NOT NULL DEFAULT -1;",
+      );
+    }
   }
 
   public runMigrations(migrations: readonly Migration[]): void {
@@ -557,8 +572,8 @@ export class GameRepository {
           y: row.y,
           arg: row.arg,
         };
-        if (row.tx) cmd.tx = row.tx;
-        if (row.ty) cmd.ty = row.ty;
+        if (typeof row.tx === "number" && row.tx >= 0) cmd.tx = row.tx;
+        if (typeof row.ty === "number" && row.ty >= 0) cmd.ty = row.ty;
         list.push(cmd);
       }
     }
@@ -620,11 +635,12 @@ export class GameRepository {
       }),
     );
 
+    this.ensureDelayedTurn2Column();
     const delayedRows = this.driver.all<DelayedCommandRow>(
-      "SELECT id, execute_turn, island_id, kind, target, x, y, arg, tx, ty FROM delayed_commands ORDER BY execute_turn ASC, id ASC",
+      "SELECT id, execute_turn, turn2, island_id, kind, target, x, y, arg, tx, ty FROM delayed_commands ORDER BY execute_turn ASC, id ASC",
     );
-    hako.delayedCommands = delayedRows.map(
-      (row): DelayedCommand => ({
+    hako.delayedCommands = delayedRows.map((row): DelayedCommand => {
+      const cmd: DelayedCommand & { turn2?: number } = {
         id: row.id,
         executeTurn: row.execute_turn,
         islandId: row.island_id,
@@ -633,10 +649,18 @@ export class GameRepository {
         x: row.x,
         y: row.y,
         arg: row.arg,
-        ...(row.tx ? { tx: row.tx } : {}),
-        ...(row.ty ? { ty: row.ty } : {}),
-      }),
-    );
+      };
+      if (typeof row.turn2 === "number" && row.turn2 >= 0) {
+        cmd.turn2 = row.turn2;
+      }
+      if (typeof row.tx === "number" && row.tx >= 0) {
+        cmd.tx = row.tx;
+      }
+      if (typeof row.ty === "number" && row.ty >= 0) {
+        cmd.ty = row.ty;
+      }
+      return cmd;
+    });
 
     const oceanRow = this.driver.get<{ data_json: string }>(
       "SELECT data_json FROM submaps WHERE key = 'ocean'",
@@ -656,6 +680,18 @@ export class GameRepository {
     hako.community = commRow
       ? (JSON.parse(commRow.data_json) as WorldCommunityState)
       : createDefaultCommunityState();
+    const accessRow = this.driver.get<{ data_json: string }>(
+      "SELECT data_json FROM submaps WHERE key = 'access_stats'",
+    );
+    if (accessRow) {
+      try {
+        hako.community.accessStats = JSON.parse(
+          accessRow.data_json,
+        ) as WorldCommunityState["accessStats"];
+      } catch {
+        // ignore malformed access_stats
+      }
+    }
 
     return true;
   }
@@ -697,12 +733,29 @@ export class GameRepository {
       this.upsertSubmap("ocean", hako.oceanMap);
       this.upsertSubmap("space", hako.spaceMap);
       this.upsertSubmapRaw("community", JSON.stringify(hako.community));
+      this.upsertSubmapRaw(
+        "access_stats",
+        JSON.stringify(hako.community.accessStats),
+      );
     });
   }
 
   public saveCommunity(hako: Hakojima): void {
     this.driver.transaction(() => {
       this.upsertSubmapRaw("community", JSON.stringify(hako.community));
+      this.upsertSubmapRaw(
+        "access_stats",
+        JSON.stringify(hako.community.accessStats),
+      );
+    });
+  }
+
+  public saveAccessStats(hako: Hakojima): void {
+    this.driver.transaction(() => {
+      this.upsertSubmapRaw(
+        "access_stats",
+        JSON.stringify(hako.community.accessStats),
+      );
     });
   }
 
@@ -904,26 +957,29 @@ export class GameRepository {
         cmd.x,
         cmd.y,
         cmd.arg,
-        cmd.tx ?? 0,
-        cmd.ty ?? 0,
+        cmd.tx ?? -1,
+        cmd.ty ?? -1,
       );
     });
   }
 
   private replaceDelayedCommands(delayed: DelayedCommand[]): void {
+    this.ensureDelayedTurn2Column();
     this.driver.exec("DELETE FROM delayed_commands;");
     for (const cmd of delayed) {
+      const turn2 = (cmd as DelayedCommand & { turn2?: number }).turn2;
       this.driver.run(
-        "INSERT INTO delayed_commands (execute_turn, island_id, kind, target, x, y, arg, tx, ty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO delayed_commands (execute_turn, turn2, island_id, kind, target, x, y, arg, tx, ty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         cmd.executeTurn,
+        turn2 ?? -1,
         cmd.islandId,
         cmd.kind,
         cmd.target,
         cmd.x,
         cmd.y,
         cmd.arg,
-        cmd.tx ?? 0,
-        cmd.ty ?? 0,
+        cmd.tx ?? -1,
+        cmd.ty ?? -1,
       );
     }
   }

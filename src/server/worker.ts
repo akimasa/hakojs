@@ -5,6 +5,7 @@ import {
   isValidRuleset,
   type Settings,
 } from "../core/settings";
+import { resetWorld } from "../core/snapshot";
 import { createApiRoutes } from "./api";
 import { DurableObjectSqlDriver } from "./db/do-driver";
 import { GameRepository } from "./db/repository";
@@ -59,6 +60,7 @@ export class HakojimaWorld extends DurableObject<Env> {
       if (this.repo.hasState()) {
         this.repo.loadInto(this.hako);
       } else {
+        resetWorld(this.hako);
         this.repo.saveAll(this.hako);
       }
     });

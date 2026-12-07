@@ -22,8 +22,10 @@ export interface CreateBattleFieldOptions {
   /** 1: 中心島, 2: 全面海, 3: 平地だらけ, 4: 都市Lv200だらけ */
   preset?: BattleFieldPreset;
   password?: string;
+  password2?: string;
   ownerName?: string;
   random?: (i: number) => number;
+  skipDiscoverHistory?: boolean;
 }
 
 export interface ChangeIslandArg {
@@ -353,7 +355,12 @@ export async function createNewIsland(
   }
   island.id = allocatedId;
   island.score = 0;
-  island.prize = "0,0,";
+  const initialSpacePrize =
+    isQhakoRuleset() &&
+    (settings as { spacePrize?: number | boolean }).spacePrize
+      ? 512
+      : 0;
+  island.prize = `${initialSpacePrize},0,`;
   island.absent = settings.giveupTurn - 3;
   island.comment = "";
   island.password = encodedPassword;
@@ -424,6 +431,23 @@ export function createBattleField(
   const random = options.random ?? defaultRandom;
   const preset: BattleFieldPreset = options.preset ?? 1;
 
+  // Perl hako-make.cgi:newIslandMain($HbfieldMode) 準拠: 島名・重複・禁止文字・確認パスワードチェック
+  if (!name) {
+    return { ok: false, ...actionErr("ISLAND_NAME_REQUIRED") };
+  }
+  if (isForbiddenIslandName(name)) {
+    return { ok: false, ...actionErr("ISLAND_NAME_INVALID") };
+  }
+  if (hako.islands.some((item) => item.name === name)) {
+    return { ok: false, ...actionErr("ISLAND_NAME_TAKEN") };
+  }
+  if (
+    options.password2 !== undefined &&
+    (options.password ?? "") !== options.password2
+  ) {
+    return { ok: false, ...actionErr("PASSWORD_MISMATCH") };
+  }
+
   const allocatedId = allocateIslandId(hako, true);
   if (allocatedId === null) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
@@ -440,7 +464,12 @@ export function createBattleField(
   }
   island.id = allocatedId;
   island.score = 0;
-  island.prize = "0,0,";
+  const initialSpacePrize =
+    isQhakoRuleset() &&
+    (settings as { spacePrize?: number | boolean }).spacePrize
+      ? 512
+      : 0;
+  island.prize = `${initialSpacePrize},0,`;
   island.absent = 0;
   island.comment = "(Battle Field)";
   island.password = options.password ?? "";
@@ -477,11 +506,13 @@ export function createBattleField(
   if (isQhakoRuleset()) {
     syncOceanMap(hako);
   }
-  pushHistoryEvent(hako, {
-    v: 1,
-    kind: "history.discover",
-    island: name,
-  });
+  if (!options.skipDiscoverHistory) {
+    pushHistoryEvent(hako, {
+      v: 1,
+      kind: "history.discover",
+      island: name,
+    });
+  }
   return { ok: true, id: island.id };
 }
 

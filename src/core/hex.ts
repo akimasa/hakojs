@@ -852,24 +852,76 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
     }
   }
 
-  const center = settings.islandSize / 2 - 1;
+  const baseCenter = Math.floor(settings.islandSize / 2) - 1;
 
   if (isQhakoRuleset()) {
-    const initialArea = settings.initialArea > 0 ? settings.initialArea : 45;
-    const initialBase = settings.initialBase > 0 ? settings.initialBase : 1;
-    const range = initialArea > 44 ? 10 : 8;
-    const range2 = initialArea > 44 ? 4 : 3;
-
-    // 中央の5*5に荒地を配置 (area = 25)
-    for (let y = center - 2; y < center + 3; y++) {
-      for (let x = center - 2; x < center + 3; x++) {
-        land[x][y].kind = Island.lands.Waste;
-      }
+    // Perl hako-make.cgi:354-510 準拠
+    let center = baseCenter;
+    const r = random(100);
+    if (r < 60) {
+      // no offset
+    } else if (r < 70) {
+      center += 1;
+    } else if (r < 80) {
+      center += 2;
+    } else if (r < 90) {
+      center -= 1;
+    } else {
+      center -= 2;
     }
+
+    let initialArea = settings.initialArea;
+    let initialBase = settings.initialBase > 0 ? settings.initialBase : 1;
+    const initialBaseEx =
+      (settings as { initialBaseEx?: number }).initialBaseEx ?? 0;
+
+    let rct = 999;
+    let range = 8;
+    let range2 = 3;
     let area = 25;
 
+    if (initialArea < 35) {
+      initialArea = 44;
+      rct = 100;
+    }
+
+    if (initialArea > 60) {
+      if (initialArea > 80) initialArea = 80;
+      center = baseCenter;
+      // 7x7 荒地を配置 (area = 49)
+      for (let y = center - 3; y < center + 4; y++) {
+        for (let x = center - 3; x < center + 4; x++) {
+          if (inBounds(x, y)) {
+            land[x][y].kind = Island.lands.Waste;
+          }
+        }
+      }
+      range = 12;
+      range2 = 5;
+      area = 49;
+      if (initialBase > 10) initialBase = 10;
+    } else {
+      if (initialArea > 44) {
+        center = baseCenter;
+        range = 10;
+        range2 = 4;
+        if (initialBase > 10) initialBase = 10;
+      } else {
+        if (initialBase > 5) initialBase = 5;
+      }
+      // 5x5 荒地を配置 (area = 25)
+      for (let y = center - 2; y < center + 3; y++) {
+        for (let x = center - 2; x < center + 3; x++) {
+          if (inBounds(x, y)) {
+            land[x][y].kind = Island.lands.Waste;
+          }
+        }
+      }
+      area = 25;
+    }
+
     // 範囲内に陸地を増殖
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < rct; i++) {
       const x = random(range) + center - range2;
       const y = random(range) + center - range2;
       if (!inBounds(x, y)) continue;
@@ -891,12 +943,21 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
       }
     }
 
+    const canOverwriteSea = (x: number, y: number): boolean =>
+      !(land[x][y].kind === Island.lands.Sea && initialArea === area);
+
     // 森を作る (value = 10)
     let count = 0;
-    while (count < 4) {
+    let attempts = 0;
+    while (count < 4 && attempts < 2000) {
+      attempts++;
       const x = random(4) + center - 1;
       const y = random(4) + center - 1;
-      if (land[x][y].kind !== Island.lands.Forest) {
+      if (
+        inBounds(x, y) &&
+        canOverwriteSea(x, y) &&
+        land[x][y].kind !== Island.lands.Forest
+      ) {
         land[x][y] = { kind: Island.lands.Forest, value: 10 };
         count++;
       }
@@ -904,10 +965,14 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
 
     // 町を作る (value = 10)
     count = 0;
-    while (count < 2) {
+    attempts = 0;
+    while (count < 2 && attempts < 2000) {
+      attempts++;
       const x = random(4) + center - 1;
       const y = random(4) + center - 1;
       if (
+        inBounds(x, y) &&
+        canOverwriteSea(x, y) &&
         land[x][y].kind !== Island.lands.Town &&
         land[x][y].kind !== Island.lands.Forest
       ) {
@@ -918,46 +983,54 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
 
     // 山を作る
     count = 0;
-    while (count < 1) {
+    attempts = 0;
+    while (count < 1 && attempts < 2000) {
+      attempts++;
       const x = random(range) + center - 3;
       const y = random(range) + center - 3;
       if (
         inBounds(x, y) &&
+        canOverwriteSea(x, y) &&
         land[x][y].kind !== Island.lands.Town &&
         land[x][y].kind !== Island.lands.Forest &&
-        land[x][y].kind !== Island.lands.Mountain &&
-        land[x][y].kind !== Island.lands.Sea
+        land[x][y].kind !== Island.lands.Mountain
       ) {
         land[x][y] = { kind: Island.lands.Mountain, value: 0 };
         count++;
       }
     }
 
-    // 基地を作る
+    // 基地を作る ($HinitialBase > 3 なら range=6, それ以外は 4, 初期経験値 $HinitialBaseEx)
     count = 0;
-    while (count < initialBase) {
-      const x = random(4) + center - 1;
-      const y = random(4) + center - 1;
+    attempts = 0;
+    const baseRange = initialBase > 3 ? 6 : 4;
+    while (count < initialBase && attempts < 2000) {
+      attempts++;
+      const x = random(baseRange) + center - 1;
+      const y = random(baseRange) + center - 1;
       if (
+        inBounds(x, y) &&
+        canOverwriteSea(x, y) &&
         land[x][y].kind !== Island.lands.Town &&
         land[x][y].kind !== Island.lands.Forest &&
         land[x][y].kind !== Island.lands.Mountain &&
         land[x][y].kind !== Island.lands.Base
       ) {
-        land[x][y] = { kind: Island.lands.Base, value: 0 };
+        land[x][y] = { kind: Island.lands.Base, value: initialBaseEx };
         count++;
       }
     }
 
     // Perl hako-make.cgi:494-510: 初期農場 (Farm, value=10) を1マス生成
     count = 0;
-    let farmAttempts = 0;
-    while (count < 1 && farmAttempts < 200) {
-      farmAttempts++;
+    attempts = 0;
+    while (count < 1 && attempts < 2000) {
+      attempts++;
       const x = random(4) + center - 1;
       const y = random(4) + center - 1;
       if (
-        land[x][y].kind !== Island.lands.Sea &&
+        inBounds(x, y) &&
+        canOverwriteSea(x, y) &&
         land[x][y].kind !== Island.lands.Town &&
         land[x][y].kind !== Island.lands.Forest &&
         land[x][y].kind !== Island.lands.Mountain &&
@@ -970,6 +1043,8 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
     }
     return land;
   }
+
+  const center = baseCenter;
 
   // classic モード: 中央の4*4に荒地を配置
   for (let y = center - 1; y < center + 3; y++) {

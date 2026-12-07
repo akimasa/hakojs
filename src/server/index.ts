@@ -7,6 +7,7 @@ import {
   isValidRuleset,
   type Settings,
 } from "../core/settings";
+import { resetWorld } from "../core/snapshot";
 import { createApp } from "./app";
 import { openNodeRepository } from "./db/node-driver";
 
@@ -54,6 +55,7 @@ const hako = new Hakojima();
 if (repo.hasState()) {
   repo.loadInto(hako);
 } else {
+  resetWorld(hako);
   repo.saveAll(hako);
 }
 

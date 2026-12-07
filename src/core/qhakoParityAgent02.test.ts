@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseLogEvent } from "../i18n";
 import coms from "./coms";
 import Hakojima from "./Hakojima";
-import { stepHex } from "./hex";
+import { makeNewLand, stepHex } from "./hex";
 import type * as Island from "./Island";
-import { createNewIsland } from "./islandActions";
+import { createBattleField, createNewIsland } from "./islandActions";
 import { lands as LandKind } from "./lands";
 import { parsePrize } from "./prize";
 import { getIsland } from "./queries";
@@ -954,6 +954,103 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(executeCommand(ctx, isl, rpx, rpy)).toBe(0); // prepare2
       expect(executeCommand(ctx, isl, rpx, rpy)).toBe(1); // fireStation
       expect(isl.lands[5][5].kind).toBe(LandKind.Fire);
+    });
+  });
+
+  describe("makeNewLand & islandActions (Commit 2 parity)", () => {
+    it("supports initialArea > 60 (7x7 waste, cap 80), initialBase cap (5/10), initialBaseEx, and sea overwrite guard at target area", () => {
+      // initialArea > 60 -> 7x7 荒地スタート (49マス以上)、上限80、基地上限10、initialBaseEx 反映
+      applyRuleset("qhako", { initialArea: 95, initialBase: 20 });
+      (settings as { initialBaseEx?: number }).initialBaseEx = 15;
+      try {
+        let seed = 1;
+        const lcg = (n: number): number => {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          return n > 0 ? seed % n : 0;
+        };
+        const land = makeNewLand(lcg);
+        let nonSea = 0;
+        let bases = 0;
+        let baseExOk = true;
+        for (const col of land) {
+          for (const cell of col) {
+            if (cell.kind !== LandKind.Sea) nonSea++;
+            if (cell.kind === LandKind.Base) {
+              bases++;
+              if (cell.value !== 15) baseExOk = false;
+            }
+          }
+        }
+        expect(nonSea).toBeGreaterThanOrEqual(49);
+        expect(nonSea).toBeLessThanOrEqual(80);
+        expect(bases).toBe(10);
+        expect(baseExOk).toBe(true);
+      } finally {
+        delete (settings as { initialBaseEx?: number }).initialBaseEx;
+      }
+
+      // initialArea <= 44 -> initialBase 上限 5
+      applyRuleset("qhako", { initialArea: 40, initialBase: 9 });
+      let seed2 = 7;
+      const lcg2 = (n: number): number => {
+        seed2 = (seed2 * 1103515245 + 12345) & 0x7fffffff;
+        return n > 0 ? seed2 % n : 0;
+      };
+      const landSmall = makeNewLand(lcg2);
+      const baseCountSmall = landSmall
+        .flat()
+        .filter((c) => c.kind === LandKind.Base).length;
+      expect(baseCountSmall).toBe(5);
+    });
+
+    it("applies spacePrize=512 on new islands and validates Battle Field name/duplicate/forbidden/password2", async () => {
+      applyRuleset("qhako");
+      (settings as { spacePrize?: number }).spacePrize = 1;
+      try {
+        const hako = new Hakojima();
+        const res = await createNewIsland(hako, {
+          name: "SpaceStart",
+          password: "pw",
+          password2: "pw",
+        });
+        expect(res.ok).toBe(true);
+        if (res.ok) {
+          const isl = getIsland(hako, res.id);
+          expect(isl?.prize).toBe("512,0,");
+        }
+
+        // BF: 禁止文字・重複名・パスワード不一致を拒否
+        const badChar = createBattleField(hako, "BF$Bad");
+        expect(badChar.ok).toBe(false);
+        if (!badChar.ok) expect(badChar.errCode).toBe("ISLAND_NAME_INVALID");
+
+        const dup = createBattleField(hako, "SpaceStart");
+        expect(dup.ok).toBe(false);
+        if (!dup.ok) expect(dup.errCode).toBe("ISLAND_NAME_TAKEN");
+
+        const mismatch = createBattleField(hako, "BF-Valid", {
+          password: "a",
+          password2: "b",
+        });
+        expect(mismatch.ok).toBe(false);
+        if (!mismatch.ok) expect(mismatch.errCode).toBe("PASSWORD_MISMATCH");
+
+        const okBf = createBattleField(hako, "BF-Valid", {
+          password: "a",
+          password2: "a",
+        });
+        expect(okBf.ok).toBe(true);
+        if (okBf.ok) {
+          const bfIsl = getIsland(hako, okBf.id);
+          expect(bfIsl?.prize).toBe("512,0,");
+          const discoverCount = hako.history.filter((h) =>
+            h.log.includes("BF-Valid"),
+          ).length;
+          expect(discoverCount).toBe(1);
+        }
+      } finally {
+        delete (settings as { spacePrize?: number }).spacePrize;
+      }
     });
   });
 });

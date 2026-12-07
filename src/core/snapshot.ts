@@ -99,7 +99,11 @@ export function resetWorld(
     populateOceanUninhabitedIslands(hako.oceanMap, settings.maxIsland, random);
   }
   hako.spaceMap = createSubmap(16);
+  const prevOverrides = hako.community?.settingsOverrides
+    ? { ...hako.community.settingsOverrides }
+    : {};
   hako.community = createDefaultCommunityState();
+  hako.community.settingsOverrides = prevOverrides;
 }
 
 export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {

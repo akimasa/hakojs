@@ -915,7 +915,8 @@ describe("Phase 1: 5-layer cells, 4-hex geometry, big prizes, ID reuse, delayed 
 
     expect(isl.lands).toHaveLength(16);
     expect(isl.lands[0]).toHaveLength(16);
-    expect(isl.area).toBeGreaterThanOrEqual(45);
+    expect(isl.area).toBeGreaterThanOrEqual(25);
+    expect(isl.area).toBeLessThanOrEqual(44);
 
     const grid = Array.from({ length: 16 }, () =>
       Array.from({ length: 16 }, () => ({ kind: LandKind.Sea, value: 0 })),
