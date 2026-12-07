@@ -409,7 +409,8 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.SpaceBase) return "宇宙ミサイル基地";
   if (kind === lands.SpaceDefence) return "宇宙防衛施設";
   if (kind === lands.SpaceSatellite) {
-    return satelliteNames[Math.floor(value / 1000)] ?? "人工衛星";
+    const satIdx = value >= 0 && value <= 4 ? value : Math.floor(value / 1000);
+    return satelliteNames[satIdx] ?? "人工衛星";
   }
   return "不明";
 }
@@ -534,8 +535,29 @@ export const ja = {
     pop: fmtPop,
     popWithUnit: fmtPop,
     food: fmtFood,
+    ore: (v: number): string => `${v}トン`,
+    oil: (v: number): string => `${v}万バレル`,
+    arms: (v: number): string => `${v}万トン`,
     area: fmtArea,
     tree: fmtTree,
+    seasonMonth: (month: number): string => {
+      const names = [
+        "",
+        "睦月",
+        "如月",
+        "弥生",
+        "卯月",
+        "皐月",
+        "水無月",
+        "文月",
+        "葉月",
+        "長月",
+        "神無月",
+        "霜月",
+        "師走",
+      ];
+      return names[month] ?? `${month}月`;
+    },
     scale: (v: number): string => (v > 0 ? `${v}000人` : "保有せず"),
     remainingTime: (days, hours, minutes, seconds) =>
       `(残り ${days}日${hours}時間${minutes}分${seconds}秒)`,
@@ -1147,6 +1169,8 @@ export const ja = {
         survival_sink: "サバイバル沈没",
         survival_win: "サバイバル優勝",
         tournament_win: "トーナメント優勝",
+        tournament_advance: "トーナメント予選通過",
+        tournament_lose_out: "トーナメント敗退",
         greatHarvest: "大豊作",
         goodHarvest: "豊作",
         badHarvest: "凶作",
@@ -1175,17 +1199,57 @@ export const ja = {
         monsEvoFail: "育成怪獣進化失敗",
         specialSpp: "海獣掃討艇による自動SPP砲撃",
         exchangePenaltyMissile: "取引委員会の制裁砲撃",
+        exchangeSellerAbandoned: "出品者による取引放棄",
+        exchangeBidderAbandoned: "入札者による取引放棄",
+        exchangeDefault: "取引不履行による制裁",
+        exchangeSettled: "取引所での取引成立",
+        exchangeExpired: "取引所の出品期限切れ",
         surrender: "降伏（賠償金支払）",
         antiNukeBlock: "反核運動による核発射阻止",
         allyAttackBlocked: "同陣営への攻撃中止",
-        expoAward: "150万人達成・博覧会プレゼント獲得",
+        expoAward: "繁栄達成記念・博覧会プレゼント獲得",
+        expoAward30: "30万人達成記念・博覧会プレゼント獲得",
+        expoAward50: "50万人達成記念・博覧会プレゼント獲得",
+        expoAward100: "100万人達成記念・博覧会プレゼント獲得",
+        expoAward150: "150万人達成記念・博覧会プレゼント獲得",
         quakeTsunami: "地震連動の海底大津波",
         dummyOrder: "ダミー命令実行",
         weatherAbort: "天候不順により中止",
         colonySss1: "コロニー落し（SSS1防衛）",
         colonySss2: "コロニー落し（SSS2防衛）",
         fireAutoRecover: "消防署の自動再建を予約",
+        meteoIntercepted: "隕石迎撃成功",
+        sss1: "スーパーシールドシステム1発動",
+        sss2: "スーパーシールドシステム2発動",
+        sss2Blocked: "スーパーシールドシステム2による攻撃無効化",
+        unProtected: "国連軍による保護・攻撃阻止",
+        stCaughtReveal: "STミサイル発射元の特定",
+        monsterCounterHugeMeteo: "怪獣の反撃（巨大隕石召喚）",
+        monsterCounterMeteo: "怪獣の反撃（隕石召喚）",
+        balloonMeteo: "海風船撃破による隕石落下",
+        spyFail: "工作員活動失敗",
+        spyArson: "工作員による放火工作",
+        spyFoil: "工作員によるアルミ箔散布",
+        reconBase: "偵察隊による基地発見",
+        reconSpot: "偵察隊による地形確認",
+        noSpacePrize: "宇宙賞未獲得のため中止",
+        invalidSMonster: "不正なS怪獣指定のため中止",
+        sendSMonsterArrive: "S怪獣の襲来",
+        manipulateMonster: "怪獣操作を実行",
+        manipulateMonsterST: "ST怪獣操作を実行",
+        possessDisarm: "占有解除・武装解除",
+        unShipKill: "国連軍による敵対艦船成敗",
+        shipWreck: "嵐による艦船遭難",
       };
+      if (e.eventKey === "expoAward" && e.amount !== undefined) {
+        const man = e.amount >= 1000 ? Math.floor(e.amount / 100) : e.amount;
+        return [
+          pName(fmtIsland(e.island)),
+          "で",
+          pBold(`${man}万人達成記念の博覧会が開催されることが決定しました`),
+          "。",
+        ];
+      }
       const punishLabel = e.eventKey.startsWith("punish_")
         ? punishNames[Number(e.eventKey.slice(7))]
         : undefined;
@@ -1256,11 +1320,23 @@ export const ja = {
       pName(fmtIsland(e.island)),
       `で整地系コマンドを ${e.count} 回実行しました。`,
     ],
-    "qhako.resourceTrade": (e) => [
-      pName(fmtIsland(e.island)),
-      ...(e.target ? ["から", pName(fmtIsland(e.target)), "へ"] : ["で"]),
-      `${e.resource} を ${e.amount} ${e.action === "sell" ? "売却" : e.action === "buy" ? "購入" : "援助"}しました。`,
-    ],
+    "qhako.resourceTrade": (e) => {
+      const resLabel =
+        e.resource === "ore" ? "鉱石" : e.resource === "oil" ? "原油" : "兵器";
+      const amountUnit =
+        e.resource === "ore"
+          ? `${e.amount}トン`
+          : e.resource === "oil"
+            ? `${e.amount}万バレル`
+            : `${e.amount}万トン`;
+      const actionLabel =
+        e.action === "sell" ? "売却" : e.action === "buy" ? "購入" : "援助";
+      return [
+        pName(fmtIsland(e.island)),
+        ...(e.target ? ["から", pName(fmtIsland(e.target)), "へ"] : ["で"]),
+        `${resLabel} ${amountUnit}を${actionLabel}しました。`,
+      ];
+    },
     "qhako.missileSummary": (e) => [
       missileActor(e.island),
       "が",
@@ -1274,7 +1350,12 @@ export const ja = {
         built: "建造",
         sold: "売却",
         dispatched: "他島派遣",
+        appear: "自然出現",
         appeared: "自然出現",
+        returned: "自島へ帰還",
+        warped: "転移装置で転送",
+        orderChanged: "指令変更",
+        deathtrapSunk: "デストラップにより撃沈",
       };
       return [
         pName(fmtIsland(e.island)),
@@ -1301,6 +1382,8 @@ export const ja = {
         monsterHit: "海域怪獣に命中",
         missileSplash: "海域ミサイル着弾",
         monsterAttack: "海域怪獣が襲来・上陸",
+        shieldHit: "海域シールドに命中",
+        playerHit: "プレイヤー島に命中",
       };
       return [
         pName(fmtIsland(e.island)),
@@ -1311,8 +1394,13 @@ export const ja = {
     "qhako.spaceEvent": (e) => {
       const spaceLabels: Record<string, string> = {
         solarWind: "太陽風が発生",
+        solarWindEnd: "太陽風が終息",
+        solarWindAbort: "太陽風のため宇宙コマンド中止",
         rebellion: "宇宙施設が独立蜂起",
         spaceMonsterAttack: "宇宙怪獣が地球へ特攻",
+        wideDamageSpace: "宇宙広域攻撃が着弾",
+        noSpacePrize: "宇宙賞未獲得のため中止",
+        satelliteFall: "人工衛星が墜落",
       };
       const label = e.eventKey.startsWith("cmd_")
         ? `${getCmdName(Number(e.eventKey.slice(4)))}を実行`
@@ -1561,8 +1649,8 @@ export const ja = {
         "未送信の開発計画があります。このままページを離れますか？",
       shortcutHeading: "キー入力簡易説明",
       shortcutLines: [
-        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り  -=行削除  .=行挿入",
-        "Z=地ならし  E=整地  S=植林  U=埋め立て  P=資金援助  Y=整地/予備",
+        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り  -=行挿入  .=行削除",
+        "Z=地ならし  E=整地  S=植林  U=埋め立て  P=プレゼント建設  Y=怪獣誘導弾発射",
         "K=掘削  N=農場  F=工場  B=ミサイル基地",
         "D=防衛施設  M=PPミサイル  A=誘致  Esc=閉じる",
       ],
@@ -1652,8 +1740,8 @@ export const ja = {
         "未送信の開発計画があります。このままページを離れますか？",
       shortcutHeading: "キー入力簡易説明",
       shortcutLines: [
-        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り  -=行削除  .=行挿入",
-        "Z=地ならし  E=整地  S=植林  U=埋め立て  P=資金援助  Y=整地/予備",
+        "0-9=数量  Del=削除  BS=1つ前削除  Ins=資金繰り  -=行挿入  .=行削除",
+        "Z=地ならし  E=整地  S=植林  U=埋め立て  P=プレゼント建設  Y=怪獣誘導弾発射",
         "K=掘削  N=農場  F=工場  B=ミサイル基地",
         "D=防衛施設  M=PPミサイル  A=誘致  Esc=閉じる",
       ],
@@ -1700,7 +1788,9 @@ export const ja = {
       ],
       presentBuild: "建設",
       presentAid: "譲渡",
-      noPresents: "所持プレゼントはありません。",
+      presentBuildLabel: (name) => `${name}建設`,
+      presentAidLabel: (name, count) => `${name}譲渡(${count})`,
+      noPresents: "プレゼントはありません。",
       ugFacilityNames: [
         "地下都市",
         "地下農場",
@@ -1720,6 +1810,11 @@ export const ja = {
         `(${x}, ${y})→(${tx}, ${ty})`,
         `で${cmdName}`,
       ],
+      formatSlotSpace: (spaceName, x, y, cmdName, particle = "で") => [
+        `${spaceName}`,
+        `(${x}, ${y})`,
+        `${particle}${cmdName}`,
+      ],
       undergroundHeading: "地下マップ（クリックで座標1・座標2へ反映）",
       petMonsterHeading: "育成怪獣プロフィール",
       petMonsterNameLabel: "名前",
@@ -1730,6 +1825,12 @@ export const ja = {
         `資源取引所に現在 ${count} 件の有効な出品があります。`,
       floatingNaviLabel: "追従ナビ",
       punishNames,
+    },
+    rankingPage: {
+      islandNameLabel: "島の名前",
+      pointsLabel: "ポイント",
+      monsterKillsLabel: "撃退内訳",
+      monsterKillCountLabel: "撃退数",
     },
     helpPage: {
       title: "箱庭諸島 (qhako) ヘルプ",

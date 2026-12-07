@@ -742,7 +742,7 @@ export function getLandMeta(
 
     if (kind === Lands.GhostShip) {
       return {
-        image: "/img/ship08.gif",
+        image: "/img/land0.gif",
         alt: locale.lands.name(Lands.Sea, 0),
         symbol: locale.lands.symbol(Lands.Sea, 0),
         tileClass: "bg-[#3399cc] text-[#cceeff] border-[#2288bb]",

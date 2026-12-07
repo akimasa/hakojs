@@ -705,8 +705,12 @@ export interface LocaleBundle {
     pop: (v: number) => string;
     popWithUnit: (v: number) => string;
     food: (v: number) => string;
+    ore: (v: number) => string;
+    oil: (v: number) => string;
+    arms: (v: number) => string;
     area: (v: number) => string;
     tree: (v: number) => string;
+    seasonMonth: (month: number) => string;
     scale: (v: number) => string;
     remainingTime: (
       days: number,
@@ -1041,6 +1045,8 @@ export interface LocaleBundle {
       presentNames: readonly string[];
       presentBuild: string;
       presentAid: string;
+      presentBuildLabel: (name: string) => string;
+      presentAidLabel: (name: string, count: number) => string;
       noPresents: string;
       ugFacilityNames: readonly string[];
       allForestShort: string;
@@ -1058,6 +1064,13 @@ export interface LocaleBundle {
         ty: number,
         cmdName: string,
       ) => LogPart[];
+      formatSlotSpace: (
+        spaceName: string,
+        x: number,
+        y: number,
+        cmdName: string,
+        particle?: "で" | "に" | "へ",
+      ) => LogPart[];
       undergroundHeading: string;
       petMonsterHeading: string;
       petMonsterNameLabel: string;
@@ -1067,6 +1080,12 @@ export interface LocaleBundle {
       exchangeNotice: (count: number) => string;
       floatingNaviLabel: string;
       punishNames: readonly string[];
+    };
+    rankingPage: {
+      islandNameLabel: string;
+      pointsLabel: string;
+      monsterKillsLabel: string;
+      monsterKillCountLabel: string;
     };
     helpPage: {
       title: string;

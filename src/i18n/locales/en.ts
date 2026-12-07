@@ -407,7 +407,8 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.SpaceBase) return "Space Base";
   if (kind === lands.SpaceDefence) return "Space Defense";
   if (kind === lands.SpaceSatellite) {
-    return satelliteNames[Math.floor(value / 1000)] ?? "Satellite";
+    const satIdx = value >= 0 && value <= 4 ? value : Math.floor(value / 1000);
+    return satelliteNames[satIdx] ?? "Satellite";
   }
   return "Unknown";
 }
@@ -532,8 +533,29 @@ export const en = {
     pop: fmtPop,
     popWithUnit: fmtPopWithUnit,
     food: fmtFood,
+    ore: (v: number): string => `${fmtNum(v)} t`,
+    oil: (v: number): string => `${fmtNum(v * 10000)} bbl`,
+    arms: (v: number): string => `${fmtNum(v * 10000)} t`,
     area: fmtArea,
     tree: fmtTree,
+    seasonMonth: (month: number): string => {
+      const names = [
+        "",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+      ];
+      return names[month] ?? `Month ${month}`;
+    },
     scale: (v: number): string => (v > 0 ? `${fmtNum(v * 1000)} jobs` : "None"),
     remainingTime: (days, hours, minutes, seconds) =>
       `(${days}d ${hours}h ${minutes}m ${seconds}s left)`,
@@ -1165,6 +1187,8 @@ export const en = {
         survival_sink: "Survival Sinking",
         survival_win: "Survival Victory",
         tournament_win: "Tournament Victory",
+        tournament_advance: "Tournament Qualification Advanced",
+        tournament_lose_out: "Eliminated from Tournament",
         greatHarvest: "Bumper Harvest",
         goodHarvest: "Good Harvest",
         badHarvest: "Poor Harvest",
@@ -1193,17 +1217,58 @@ export const en = {
         monsEvoFail: "Pet Monster Evolution Failed",
         specialSpp: "Monster-Hunter Auto SPP Strike",
         exchangePenaltyMissile: "Exchange Committee Penalty Strike",
+        exchangeSellerAbandoned: "Exchange Listing Abandoned by Seller",
+        exchangeBidderAbandoned: "Exchange Bid Abandoned by Bidder",
+        exchangeDefault: "Exchange Default Penalty",
+        exchangeSettled: "Exchange Trade Settled",
+        exchangeExpired: "Exchange Listing Expired",
         surrender: "Surrender (Reparations Paid)",
         antiNukeBlock: "Nuclear Launch Blocked by Anti-Nuke Movement",
         allyAttackBlocked: "Friendly-Fire Attack Cancelled",
-        expoAward: "1.5M Pop Milestone Expo Gift",
+        expoAward: "Prosperity Milestone Expo Gift",
+        expoAward30: "300K Pop Milestone Expo Gift",
+        expoAward50: "500K Pop Milestone Expo Gift",
+        expoAward100: "1M Pop Milestone Expo Gift",
+        expoAward150: "1.5M Pop Milestone Expo Gift",
         quakeTsunami: "Quake-Triggered Megatsunami",
         dummyOrder: "Dummy Order Executed",
         weatherAbort: "Cancelled due to bad weather",
         colonySss1: "Colony Drop (SSS1 Defense)",
         colonySss2: "Colony Drop (SSS2 Defense)",
         fireAutoRecover: "Auto-Rebuild Fire Station Scheduled",
+        meteoIntercepted: "Meteor Intercepted",
+        sss1: "Super Shield System 1 Activated",
+        sss2: "Super Shield System 2 Activated",
+        sss2Blocked: "Attack Blocked by SSS2",
+        unProtected: "Protected by UN Forces",
+        stCaughtReveal: "Stealth Missile Origin Revealed",
+        monsterCounterHugeMeteo: "Monster Counterattack (Huge Meteor)",
+        monsterCounterMeteo: "Monster Counterattack (Meteor)",
+        balloonMeteo: "Sea Balloon Popped (Meteor Summoned)",
+        spyFail: "Spy Mission Failed",
+        spyArson: "Spy Arson Attack",
+        spyFoil: "Spy Aluminum Foil Jamming",
+        reconBase: "Recon Discovered Missile Base",
+        reconSpot: "Recon Scouted Area",
+        noSpacePrize: "Aborted (No Space Prize)",
+        invalidSMonster: "Aborted (Invalid S-Monster)",
+        sendSMonsterArrive: "S-Monster Arrived",
+        manipulateMonster: "Monster Manipulated",
+        manipulateMonsterST: "Stealth Monster Manipulation",
+        possessDisarm: "Occupation Disarmed",
+        unShipKill: "Hostile Ship Destroyed by UN Forces",
+        shipWreck: "Ship Wrecked by Storm",
       };
+      if (e.eventKey === "expoAward" && e.amount !== undefined) {
+        const man = e.amount >= 1000 ? Math.floor(e.amount / 100) : e.amount;
+        const popLabel = man >= 100 ? `${man / 100}M` : `${man * 10}K`;
+        return [
+          pBold(`${popLabel} Pop Milestone Expo Gift`),
+          " awarded to ",
+          pName(fmtIsland(e.island)),
+          ".",
+        ];
+      }
       const punishLabel = e.eventKey.startsWith("punish_")
         ? punishNames[Number(e.eventKey.slice(7))]
         : undefined;
@@ -1274,12 +1339,24 @@ export const en = {
       pName(fmtIsland(e.island)),
       ` executed ${e.count} land-clearing commands.`,
     ],
-    "qhako.resourceTrade": (e) => [
-      pName(fmtIsland(e.island)),
-      ` ${e.action === "sell" ? "sold" : e.action === "buy" ? "bought" : "sent"} ${e.amount} ${e.resource}`,
-      ...(e.target ? [" to ", pName(fmtIsland(e.target))] : []),
-      ".",
-    ],
+    "qhako.resourceTrade": (e) => {
+      const resLabel =
+        e.resource === "ore" ? "ore" : e.resource === "oil" ? "oil" : "weapons";
+      const amountUnit =
+        e.resource === "ore"
+          ? `${fmtNum(e.amount)} t`
+          : e.resource === "oil"
+            ? `${fmtNum(e.amount * 10000)} bbl`
+            : `${fmtNum(e.amount * 10000)} t`;
+      const actionWord =
+        e.action === "sell" ? "sold" : e.action === "buy" ? "bought" : "sent";
+      return [
+        pName(fmtIsland(e.island)),
+        ` ${actionWord} ${amountUnit} of ${resLabel}`,
+        ...(e.target ? [" to ", pName(fmtIsland(e.target))] : []),
+        ".",
+      ];
+    },
     "qhako.missileSummary": (e) => [
       missileActor(e.island),
       " fired ",
@@ -1293,7 +1370,12 @@ export const en = {
         built: "built",
         sold: "sold",
         dispatched: "dispatched",
+        appear: "encountered",
         appeared: "encountered",
+        returned: "recalled",
+        warped: "warped",
+        orderChanged: "updated orders for",
+        deathtrapSunk: "lost to a deathtrap",
       };
       return [
         pName(fmtIsland(e.island)),
@@ -1324,6 +1406,8 @@ export const en = {
         monsterHit: "hit an ocean monster",
         missileSplash: "ocean missile splashed",
         monsterAttack: "was raided by an ocean monster",
+        shieldHit: "hit an ocean shield",
+        playerHit: "hit a player island",
       };
       return [
         pName(fmtIsland(e.island)),
@@ -1334,8 +1418,13 @@ export const en = {
     "qhako.spaceEvent": (e) => {
       const spaceLabels: Record<string, string> = {
         solarWind: "Solar wind struck",
+        solarWindEnd: "Solar wind subsided",
+        solarWindAbort: "Space command aborted by solar wind",
         rebellion: "Space colony rebelled",
         spaceMonsterAttack: "Space monster raided Earth",
+        wideDamageSpace: "Space wide-area strike landed",
+        noSpacePrize: "Aborted (no Space Prize)",
+        satelliteFall: "Satellite fell from orbit",
       };
       const label = e.eventKey.startsWith("cmd_")
         ? `executed ${getCmdName(Number(e.eventKey.slice(4)))}`
@@ -1578,8 +1667,8 @@ export const en = {
         "You have unsaved development plans. Leave this page?",
       shortcutHeading: "Keyboard Shortcuts",
       shortcutLines: [
-        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing  -=Delete Row  .=Insert Row",
-        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim  P=Aid  Y=Prepare/Extra",
+        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing  -=Insert Row  .=Delete Row",
+        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim  P=Build Present  Y=Monster Lure",
         "K=Excavate  N=Farm  F=Factory  B=Missile Base",
         "D=Defense  M=PP Missile  A=Propaganda  Esc=Close",
       ],
@@ -1668,8 +1757,8 @@ export const en = {
         "You have unsaved development plans. Leave this page?",
       shortcutHeading: "Keyboard Shortcuts",
       shortcutLines: [
-        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing  -=Delete Row  .=Insert Row",
-        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim  P=Aid  Y=Prepare/Extra",
+        "0-9=Qty  Del=Delete  BS=Prev Del  Ins=Do Nothing  -=Insert Row  .=Delete Row",
+        "Z=Leveling  E=Prepare  S=Forest  U=Reclaim  P=Build Present  Y=Monster Lure",
         "K=Excavate  N=Farm  F=Factory  B=Missile Base",
         "D=Defense  M=PP Missile  A=Propaganda  Esc=Close",
       ],
@@ -1716,6 +1805,8 @@ export const en = {
       ],
       presentBuild: "Build",
       presentAid: "Gift",
+      presentBuildLabel: (name) => `Build ${name}`,
+      presentAidLabel: (name, count) => `Gift ${name} (${count})`,
       noPresents: "No presents in inventory.",
       ugFacilityNames: [
         "Underground City",
@@ -1736,6 +1827,10 @@ export const en = {
         `${cmdName} `,
         `(${x}, ${y})->(${tx}, ${ty})`,
       ],
+      formatSlotSpace: (spaceName, x, y, cmdName, particle = "で") => [
+        `${cmdName} ${particle === "へ" ? "to" : "at"} ${spaceName} `,
+        `(${x}, ${y})`,
+      ],
       undergroundHeading: "Underground Map (click to set Coord 1 & Coord 2)",
       petMonsterHeading: "Pet Monster Profile",
       petMonsterNameLabel: "Name",
@@ -1746,6 +1841,12 @@ export const en = {
         `${count} active offer(s) currently listed on the Resource Exchange.`,
       floatingNaviLabel: "Floating Navi",
       punishNames,
+    },
+    rankingPage: {
+      islandNameLabel: "Island",
+      pointsLabel: "Points",
+      monsterKillsLabel: "Kills",
+      monsterKillCountLabel: "Defeated",
     },
     helpPage: {
       title: "Hakoniwa Shoto (qhako) Help",
