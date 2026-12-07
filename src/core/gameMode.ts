@@ -172,6 +172,25 @@ function processTournamentTurn(
       if (tournament.logs.length > 50) {
         tournament.logs.length = 50;
       }
+      if (!tournament.matchRecords) tournament.matchRecords = [];
+      tournament.matchRecords.unshift({
+        turn: hako.islandTurn,
+        phase: tournament.phase,
+        winnerId: winner.id,
+        winnerName: winner.name,
+        loserId: loser.id,
+        loserName: loser.name,
+      });
+      if (tournament.matchRecords.length > 50) {
+        tournament.matchRecords.length = 50;
+      }
+      if (!tournament.loserMaps) tournament.loserMaps = {};
+      tournament.loserMaps[loser.id] = {
+        islandName: loser.name,
+        turn: hako.islandTurn,
+        phase: tournament.phase,
+        lands: loser.lands.map((col) => col.map((cell) => ({ ...cell }))),
+      };
     }
   }
 

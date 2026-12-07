@@ -993,6 +993,37 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         );
       })
       // ランキング5種 (/ranking)
+      .get("/tournament/fights", (c) => {
+        const t = hako.community.tournament;
+        return c.json(
+          {
+            phase: t.phase,
+            round: t.round,
+            pairs: t.pairs,
+            logs: t.logs,
+            matchRecords: t.matchRecords ?? [],
+            loserMapIds: Object.keys(t.loserMaps ?? {}).map((k) => Number(k)),
+          },
+          200,
+        );
+      })
+      .get("/tournament/fight-map/:id", (c) => {
+        const id = Number(c.req.param("id"));
+        const snap = hako.community.tournament.loserMaps?.[id];
+        if (!snap) {
+          return c.json({ error: "FIGHT_MAP_NOT_FOUND" }, 404);
+        }
+        return c.json(
+          {
+            islandId: id,
+            islandName: snap.islandName,
+            turn: snap.turn,
+            phase: snap.phase,
+            lands: snap.lands,
+          },
+          200,
+        );
+      })
       .get("/ranking", (c) => {
         const monsterKills = hako.islands.map((isl) => {
           const mask = parsePrize(isl.prize).monstersMask;

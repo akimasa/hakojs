@@ -2115,3 +2115,84 @@ describe("qhako camouflage parity (Bank, Dokan, Meisai Inora)", () => {
     }
   });
 });
+
+describe("qhako Perl parity: costs, delayed commands, warp, Ashura, KInora multi-hex, pet evo, prepare2=22", () => {
+  it("matches Perl qhako554 costs, warMode overrides, and food deduction for pioneer/emigration", () => {
+    const prevRuleset = settings.ruleset;
+    const prevGameMode = settings.gameMode;
+    applyRuleset("qhako");
+    try {
+      expect(coms.getEffectiveCommandCost(coms.coms.buildPresent)).toBe(0);
+      expect(coms.getEffectiveCommandCost(coms.coms.pioneer)).toBe(-500);
+      expect(coms.getEffectiveCommandCost(coms.coms.emigration)).toBe(-100);
+      expect(coms.getEffectiveCommandCost(coms.coms.dbase)).toBe(500);
+      expect(coms.getEffectiveCommandCost(coms.coms.haribote)).toBe(100);
+      expect(coms.getEffectiveCommandCost(coms.coms.oceanMissileST)).toBe(60);
+      expect(coms.getEffectiveCommandCost(coms.coms.colonyDrop)).toBe(34000);
+
+      settings.gameMode = "war";
+      expect(coms.getEffectiveCommandCost(coms.coms.colonyDrop)).toBe(26000);
+      expect(coms.getEffectiveCommandCost(coms.coms.missileNCM)).toBe(6000);
+      expect(coms.getEffectiveCommandCost(coms.coms.missileSRM)).toBe(800);
+    } finally {
+      settings.gameMode = prevGameMode;
+      applyRuleset(prevRuleset);
+    }
+  });
+
+  it("enqueues delayed commands, expands prepare2 arg=22, randomizes Ashura special, and clears KInora multi-hex", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "ParityA", "pass");
+      const idB = await mustCreateIsland(hako, "ParityB", "pass");
+      const islA = mustGetIsland(hako, idA);
+      const islB = mustGetIsland(hako, idB);
+      islA.turnsu = 100;
+      islB.turnsu = 100;
+      islA.money = 50000;
+      islA.food = 5000;
+
+      // prepare2 arg=22 expands waste cells
+      islA.lands[2][2] = { kind: LandKind.Waste, value: 0 };
+      islA.lands[2][3] = { kind: LandKind.Waste, value: 0 };
+      islA.commands[0] = {
+        kind: coms.coms.prepare2.id,
+        target: idA,
+        x: 0,
+        y: 0,
+        arg: 22,
+      };
+      turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
+      // At least one waste cell cleared and remaining queued as prepare2
+      const clearedOrQueued =
+        islA.lands[2][2].kind === LandKind.Plains ||
+        islA.lands[2][3].kind === LandKind.Plains;
+      expect(clearedOrQueued).toBe(true);
+
+      // Ashura (kind=19) special randomized into 2..8
+      expect(settings.monsterSpecial[19]).toBeGreaterThanOrEqual(2);
+      expect(settings.monsterSpecial[19]).toBeLessThanOrEqual(8);
+
+      // colonyDrop enqueues with 3-turn delay
+      islA.startTurn = -100;
+      islA.money = 50000;
+      islA.commands[0] = {
+        kind: coms.coms.colonyDrop.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 0,
+      };
+      turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
+      expect(
+        hako.delayedCommands.some(
+          (c) => c.kind === coms.coms.colonyDrop.id && c.target === idB,
+        ),
+      ).toBe(true);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});

@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import type { Land } from "../../core/Island";
+import { IslandMap } from "../components/IslandMap";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type IslandNameItem } from "../lib/api";
+import {
+  apiClient,
+  ensureSettings,
+  type IslandNameItem,
+  type SummarySettings,
+} from "../lib/api";
 
 interface RankingData {
   monsterKills: Array<{ id: number; name: string; count: number }>;
@@ -17,10 +24,38 @@ interface RankingData {
   shipSinks?: Record<number, number>;
 }
 
+interface TournamentMatchRecord {
+  turn: number;
+  phase: string;
+  winnerId: number;
+  winnerName: string;
+  loserId: number;
+  loserName: string;
+}
+
+interface TournamentFightData {
+  phase: string;
+  round: number;
+  logs: string[];
+  matchRecords: TournamentMatchRecord[];
+  loserMapIds: number[];
+}
+
+interface FightMapSnap {
+  islandId: number;
+  islandName: string;
+  turn: number;
+  phase: string;
+  lands: Land[][];
+}
+
 export function RankingPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
   const [data, setData] = useState<RankingData | null>(null);
+  const [fights, setFights] = useState<TournamentFightData | null>(null);
+  const [selectedMap, setSelectedMap] = useState<FightMapSnap | null>(null);
+  const [mapSettings, setMapSettings] = useState<SummarySettings | null>(null);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
 
   useEffect(() => {
@@ -34,6 +69,12 @@ export function RankingPage() {
       }
       if (namesRes.ok) {
         setIslands((await namesRes.json()) as IslandNameItem[]);
+      }
+      const s = await ensureSettings();
+      setMapSettings(s);
+      const fightsRes = await fetch("/api/tournament/fights");
+      if (fightsRes.ok) {
+        setFights((await fightsRes.json()) as TournamentFightData);
       }
     }
     void load();
@@ -203,6 +244,68 @@ export function RankingPage() {
               ))}
             </tbody>
           </table>
+        )}
+      </section>
+
+      <section>
+        <h2>
+          {isJa
+            ? "6. トーナメント対戦記録（FightView）"
+            : "6. Tournament Fight Log"}
+        </h2>
+        {!fights || fights.matchRecords.length === 0 ? (
+          <p>{locale.ui.noRecords}</p>
+        ) : (
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th>Turn</th>
+                  <th>{isJa ? "フェーズ" : "Phase"}</th>
+                  <th>{isJa ? "勝者" : "Winner"}</th>
+                  <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fights.matchRecords.map((m, idx) => (
+                  <tr key={`tf-${m.turn}-${m.loserId}-${idx}`}>
+                    <td>T{m.turn}</td>
+                    <td>{m.phase}</td>
+                    <td>{locale.format.islandName(m.winnerName)}</td>
+                    <td>
+                      {fights.loserMapIds.includes(m.loserId) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            fetch(`/api/tournament/fight-map/${m.loserId}`)
+                              .then((r) => (r.ok ? r.json() : null))
+                              .then((snap) => {
+                                if (snap) setSelectedMap(snap as FightMapSnap);
+                              })
+                              .catch(() => {});
+                          }}
+                        >
+                          {locale.format.islandName(m.loserName)}
+                        </button>
+                      ) : (
+                        locale.format.islandName(m.loserName)
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {selectedMap && mapSettings && (
+              <div style={{ marginTop: "1rem" }}>
+                <h3>
+                  {isJa
+                    ? `敗戦時マップ: ${selectedMap.islandName} (T${selectedMap.turn} / ${selectedMap.phase})`
+                    : `Defeat Map: ${selectedMap.islandName} (T${selectedMap.turn} / ${selectedMap.phase})`}
+                </h3>
+                <IslandMap lands={selectedMap.lands} settings={mapSettings} />
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>

@@ -99,12 +99,30 @@ export type TournamentPhase =
   | "final"
   | "finished";
 
+export interface TournamentMatchRecord {
+  turn: number;
+  phase: TournamentPhase;
+  winnerId: number;
+  winnerName: string;
+  loserId: number;
+  loserName: string;
+}
+
+export interface TournamentLoserMap {
+  islandName: string;
+  turn: number;
+  phase: TournamentPhase;
+  lands: Island.Land[][];
+}
+
 export interface TournamentState {
   phase: TournamentPhase;
   round: number;
   pairs: TournamentPair[];
   eliminatedIds: number[];
   logs: string[];
+  matchRecords?: TournamentMatchRecord[];
+  loserMaps?: Record<number, TournamentLoserMap>;
 }
 
 export interface WorldCommunityState {
@@ -130,6 +148,8 @@ export function createDefaultTournamentState(): TournamentState {
     pairs: [],
     eliminatedIds: [],
     logs: [],
+    matchRecords: [],
+    loserMaps: {},
   };
 }
 
