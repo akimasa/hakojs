@@ -15,7 +15,7 @@ import * as Island from "../Island";
 import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
-import settings, { isQhakoRuleset } from "../settings";
+import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
 import { advanceWeather } from "../weather";
 import { executeCommand, executeSingleCommand } from "./commands";
 import {
@@ -160,6 +160,9 @@ function processDelayedCommands(
     if (!island || (isQhakoRuleset() && island.predelete)) {
       continue;
     }
+    if (item.target > 0 && !getIsland(hako, item.target)) {
+      continue;
+    }
     executeSingleCommand(
       ctx,
       island,
@@ -219,16 +222,49 @@ function sortIslandsByPop(hako: Hakojima): void {
 
 export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   // 最終更新時間を flexTime 対応の有効更新間隔で更新
+  // Perl hako-turn.cgi:19-25: repeatTurn > 1 のときは最終バッチターンでのみ加算
   const effectiveUnitSec = getEffectiveUnitTime(
     options?.now ??
       (hako.islandLastTime > 0 ? hako.islandLastTime : Date.now()),
   );
-  hako.islandLastTime += effectiveUnitSec * 1000;
+  const repeatTurn = Math.trunc(settings.repeatTurn || 0);
+  if (repeatTurn > 1) {
+    if (hako.islandTurn % repeatTurn === repeatTurn - 1) {
+      hako.islandLastTime += effectiveUnitSec * 1000;
+    }
+  } else {
+    hako.islandLastTime += effectiveUnitSec * 1000;
+  }
 
   // ターン番号
   hako.islandTurn++;
 
   hako.logData.beginTurn();
+
+  // Perl hako-turn.cgi:45-62: 災害半減期 ($Hdishangen > 0 かつ百の位が偶数) の一時半減
+  const disHalving = isDisasterHalvingTurn(hako.islandTurn);
+  const savedDisRates = disHalving
+    ? {
+        disEarthquake: settings.disEarthquake,
+        disTsunami: settings.disTsunami,
+        disTyphoon: settings.disTyphoon,
+        disMeteo: settings.disMeteo,
+        disHugeMeteo: settings.disHugeMeteo,
+        disEruption: settings.disEruption,
+        disFire: settings.disFire,
+        disMonster: settings.disMonster,
+      }
+    : null;
+  if (disHalving) {
+    settings.disEarthquake /= 2;
+    settings.disTsunami /= 2;
+    settings.disTyphoon /= 2;
+    settings.disMeteo /= 2;
+    settings.disHugeMeteo /= 2;
+    settings.disEruption /= 2;
+    settings.disFire /= 2;
+    settings.disMonster /= 2;
+  }
 
   try {
     // 順番決めと座標配列を作る
@@ -250,30 +286,30 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     const qhakoMode = isQhakoRuleset();
     const randomFn = options?.random ?? defaultRandom;
 
-    // 収入、消費フェイズ
+    // 1. 収入、消費フェイズ (Perl hako-turn.cgi:73-82)
+    // 天候遷移は各島成長フェイズ (doEachHex) へ移動し1ターンずれを解消
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
+      estimateIsland(island);
+      // ターン開始前の人口をメモる (収入処理前)
+      islandMemo[island.id].oldPop = island.pop;
       if (qhakoMode && island.predelete) {
         continue;
       }
-      estimateIsland(island);
       if (qhakoMode && isBattleFieldIsland(island)) {
-        // Battle Field (ID 91..99) は収入・天候処理をスキップ（Perl L612 準拠）
+        // Battle Field (ID 91..99) は収入処理をスキップ（Perl L612 準拠）
       } else if (qhakoMode) {
-        advanceWeather(island, randomFn);
         applyQhakoIncome(island, randomFn);
         processUndergroundEconomy(ctx, island);
       } else {
         applyIncome(island);
       }
-      // ターン開始前の人口をメモる
-      islandMemo[island.id].oldPop = island.pop;
     }
 
-    // 遅延コマンドキューの消化
+    // 2. 遅延コマンドキューの消化 (Perl hako-turn.cgi:85)
     processDelayedCommands(ctx, hako, rpx, rpy);
 
-    // コマンド処理
+    // 3. 通常コマンド処理 (Perl hako-turn.cgi:88-96)
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && island.predelete) {
@@ -298,11 +334,21 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 成長および単ヘックス災害
+    // 4. 宇宙・海域の成長処理 (Perl hako-turn.cgi:104-105: doEachHex の直前)
+    if (qhakoMode) {
+      syncOceanMap(hako);
+      processSpaceTurn(ctx, hako, randomFn);
+      processOceanTurn(ctx, hako, randomFn);
+    }
+
+    // 5. 各島成長および単ヘックス災害（天候遷移含む: Perl hako-turn.cgi:107-110, 4620-4768）
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && island.predelete) {
         continue;
+      }
+      if (qhakoMode && !isBattleFieldIsland(island)) {
+        advanceWeather(island, randomFn);
       }
       processEachHex(ctx, island, rpx, rpy);
       if (qhakoMode) {
@@ -317,7 +363,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 島全体処理および死滅判定
+    // 6. 島全体処理および死滅判定 (Perl hako-turn.cgi:122-140)
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && island.predelete) {
@@ -358,18 +404,18 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // Perl (hako-turn.cgi:104-165) 準拠:
-    // 宇宙・海域・取引所・ペット怪獣を人口ソート・ターン杯判定の前に実行し、popspace を人口へ反映
+    // 7. 死滅島除外を取引所・海域同期・ランキングの前に実施 (Perl hako-turn.cgi:127-154)
+    hako.islands = hako.islands.filter(
+      (island) => islandMemo[island.id]?.dead !== 1,
+    );
+
     if (qhakoMode) {
       syncOceanMap(hako);
-      processOceanTurn(ctx, hako, randomFn);
-      processSpaceTurn(ctx, hako, randomFn);
       processPetMonsterBattles(ctx, hako, randomFn);
       processExchangeTurn(hako);
 
       const spacePopMap = computeSpacePopByIsland(hako);
       for (const island of hako.islands) {
-        if (islandMemo[island.id]?.dead === 1) continue;
         capAndConvertResources(island);
         const spacePop = spacePopMap.get(island.id) ?? 0;
         if (spacePop > 0) {
@@ -378,11 +424,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 人口順に安定ソートし、消滅した島を除外
+    // 8. 人口順に安定ソートして順位を付与
     sortIslandsByPop(hako);
-    hako.islands = hako.islands.filter(
-      (island) => islandMemo[island.id]?.dead !== 1,
-    );
     hako.islands.forEach((island, idx) => {
       island.zyuni = idx + 1;
     });
@@ -418,6 +461,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   } catch (err) {
     hako.logData.resetTurn();
     throw err;
+  } finally {
+    if (savedDisRates) {
+      Object.assign(settings, savedDisRates);
+    }
   }
 }
 

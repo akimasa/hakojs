@@ -9,7 +9,7 @@ import {
 } from "../hex";
 import * as Island from "../Island";
 import settings, { isQhakoRuleset } from "../settings";
-import { parseWeather } from "../weather";
+import { getWeatherTurnFlags, parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import {
   getQhakoEconomyMeta,
@@ -105,12 +105,15 @@ export function processEachHex(
 
   if (qhakoMode) {
     const ecoMeta = getQhakoEconomyMeta(island);
-    // 洪水・日照り補正 (Perl hako-turn.cgi:4842-4851)
-    if (whp >= 9) {
+    const wFlags = getWeatherTurnFlags(island);
+    // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
+    // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
+    if (wFlags?.floodTriggered) {
       addpop -= ctx.random(30) + 5;
       addpop2 -= ctx.random(15) + 4;
       pop3 -= ctx.random(10) + 4;
-    } else if (whp === 0) {
+    }
+    if (wFlags?.droughtTriggered) {
       addpop -= ctx.random(20) + 5;
       addpop2 -= 5;
       pop3 -= 5;
@@ -610,10 +613,8 @@ export function processEachHex(
         landKind === Island.lands.Factory;
 
     if (isFireTarget) {
-      let effDisFire =
-        qhakoMode && Math.floor(ctx.turn / 100) % 2 === 0
-          ? Math.floor(settings.disFire / 2)
-          : settings.disFire;
+      // 災害半減期 ($Hdishangen) は engine.ts の turnMain で settings.disFire に反映済み
+      let effDisFire = settings.disFire;
 
       // 天候倍率 (Perl L5682-5688): 乾燥2倍・雨半減・大雨&高保水1/4
       // random(1000) のまま閾値をスケーリングすることで均一分布互換と既存テスト互換を両立

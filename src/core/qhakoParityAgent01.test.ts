@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { createExchangeOffer } from "./community";
+import coms from "./coms";
 import { applyWarModeToNewIsland, processGameModeTurnEnd } from "./gameMode";
 import Hakojima from "./Hakojima";
 import {
@@ -18,6 +20,19 @@ import settings, {
   resetSettingsToDefaults,
 } from "./settings";
 import { resetWorld } from "./snapshot";
+import { checkAndAdvanceTurn, turnMain } from "./turn/engine";
+import { processEachHex } from "./turn/growth";
+import {
+  processQhakoDisastersAndEvents,
+  setIslandRefugeeAchive,
+} from "./turn/qhakoEvents";
+import {
+  advanceWeather,
+  parseWeather,
+  setWeatherTurnFlags,
+  WEATHER_HEAVY_RAIN,
+  WEATHER_SUNNY,
+} from "./weather";
 
 describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions, snapshot)", () => {
   afterEach(() => {
@@ -442,5 +457,319 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
       }
     }
     expect(oceanIslands).toBe(10);
+  });
+});
+
+describe("qhako 5.54 parity (agent-01 Group 1: turn phase order, repeatTurn, disHangen, crime/achive, flood/drought)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("advances weather in growth phase (not before commands), executes delayed commands only on due turn, and removes dead islands before exchange", async () => {
+    applyRuleset("qhako", { gameMode: "normal", attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "PhaseA",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "PhaseB",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    if (!islA || !islB) return;
+
+    // 現在の天気=晴れ(1), 明日=大雨(5) -> コマンド実行時は晴れ(1)のまま扱われ、ターン終了後に大雨(5)へ遷移する
+    islA.weather = 1514;
+    islA.money = 5000;
+    islA.food = 5000;
+    // 未来ターンの遅延命令は前倒し実行されない
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 3,
+      islandId: islA.id,
+      kind: coms.coms.colonyDrop.id,
+      target: islB.id,
+      x: 5,
+      y: 5,
+      arg: 0,
+    });
+
+    // islB の全町を消去して同ターン死滅させ、取引所出品が決済前に放棄扱いとなることを検証
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        if (islB.lands[x][y].kind === lands.Town) {
+          islB.lands[x][y] = { kind: lands.Plains, value: 0 };
+        }
+      }
+    }
+    islB.pop = 0;
+    islB.food = 1000;
+    createExchangeOffer(hako, islB.id, "food", 100, "money", 100, 1);
+
+    turnMain(hako, { random: (n) => (n === 10 ? 5 : Math.min(n - 1, 500)) });
+
+    // 未来の遅延命令はまだ残っている
+    expect(hako.delayedCommands).toHaveLength(1);
+    // 天候は成長フェイズで明日(5)へ遷移している
+    expect(parseWeather(islA.weather).today).toBe(WEATHER_HEAVY_RAIN);
+    // 死滅した islB は除外されている
+    expect(getIsland(hako, islB.id)).toBeUndefined();
+  });
+
+  it("increments islandLastTime only once per repeatTurn batch (Perl hako-turn.cgi:19-25)", async () => {
+    applyRuleset("qhako", {
+      unitTime: 100,
+      repeatTurn: 3,
+      flexTime: [],
+      lastTurn: 0,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 1;
+    hako.islandLastTime = 1_000_000;
+    const res = await createNewIsland(hako, {
+      name: "RepeatIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+
+    const advanced = checkAndAdvanceTurn(hako, 1_000_000 + 100_000, {
+      random: () => 500,
+    });
+    expect(advanced).toBe(true);
+    expect(hako.islandTurn).toBe(4);
+    // 3ターン進行しても islandLastTime の加算は 1 単位時間 (100_000ms) のみ
+    expect(hako.islandLastTime).toBe(1_100_000);
+  });
+
+  it("applies disHangen disaster halving only when disHangen > 0 on even 100-turn periods and restores settings", async () => {
+    applyRuleset("qhako", {
+      disHangen: 0,
+      disFire: 10,
+      disEarthquake: 10,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 10; // even 100T period
+    const res = await createNewIsland(hako, {
+      name: "HangenIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+    // 火災対象マスを1つ用意し、random(1000) が 7 を返すようにする
+    // disFire=10 なら 7 < 10 で発生、半減(5)なら 7 < 5 は不発
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl.lands[5][5] = { kind: lands.Factory, value: 50 };
+    isl.lands[0][0] = { kind: lands.Town, value: 100 };
+    isl.weather = 1124; // 曇り, whp=4 (天候倍率 1.0)
+    isl.money = 5000;
+    isl.food = 5000;
+
+    // disHangen=0: 半減されないため disFire=10 で random=7 が発火する
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 7 : Math.min(n - 1, 500)),
+    });
+    expect(isl.lands[5][5].kind).toBe(lands.Waste);
+
+    // disHangen=2: 偶数100T期 (turn=12) で半減され disFire=5 となるため random=7 は不発
+    settings.disHangen = 2;
+    isl.lands[5][5] = { kind: lands.Factory, value: 50 };
+    isl.weather = 1124;
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 7 : Math.min(n - 1, 500)),
+    });
+    expect(isl.lands[5][5].kind).toBe(lands.Factory);
+    // settings.disFire はターン後に元の 10 に復元されている
+    expect(settings.disFire).toBe(10);
+    expect(settings.disEarthquake).toBe(10);
+  });
+
+  it("multiplies $HdisCrime (=10) in crime formula and links refugee achive to unemployment/slumification", async () => {
+    applyRuleset("qhako", { disCrime: 10 });
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "CrimeIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl.lands[5][5] = { kind: lands.Town, value: 50 };
+    isl.pop = 500;
+    isl.farm = 50; // jobs = 650 -> 難民なしなら失業0
+    isl.police = 0;
+    isl.food = 1000;
+
+    // 難民 achive=100 を設定 -> unemployment = max(0, 500 - 650 + 3000) = 2850
+    // 犯罪閾値 = 10 * (500 + 0 + 2850) * 0.1 = 3350 (旧実装の10倍)
+    setIslandRefugeeAchive(isl, 100);
+    const events: string[] = [];
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const ctx = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: {
+        [isl.id]: {
+          bigmissile: 0,
+          propaganda: 0,
+          dead: 0,
+          oldPop: 500,
+          prepare2: 0,
+          monstersend: 0,
+          afMissile: 0,
+          prepareCount: 0,
+          weatherAbortRemaining: 10,
+          afEmigra: 0,
+          foilHexes: new Set<string>(),
+        },
+      },
+      getIsland: (id: number) => getIsland(hako, id),
+      // crimeDenom=100000 に対して 1000 を返す -> 旧式(335)では不発、新式(3350)で発火
+      // slum判定 random(1000) に対して 10 を返す -> (2850*1000)/100000 = 28.5 なのでスラム化発火
+      random: (n: number) => (n === 100000 ? 1000 : n === 1000 ? 10 : n - 1),
+      logEvent: (ev: { kind: string; eventKey?: string }) => {
+        if (ev.kind === "qhako.event" && ev.eventKey) {
+          events.push(ev.eventKey);
+        }
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+
+    expect(events).toContain("crime");
+    expect(isl.lands[5][5].kind).toBe(lands.Slum);
+  });
+
+  it("applies flood/drought population penalty via triggered flags (not inverted whp) and clamps invalid weather >= 6 to Sunny(1)", () => {
+    applyRuleset("qhako");
+    // 不正桁 (>=6) は 1 (晴れ) にクランプ
+    const parsedInvalid = parseWeather(1784);
+    expect(parsedInvalid.dayAfter).toBe(1);
+    expect(parsedInvalid.tomorrow).toBe(WEATHER_SUNNY);
+    expect(parsedInvalid.today).toBe(WEATHER_SUNNY);
+    expect(parsedInvalid.whp).toBe(4);
+
+    const hako = new Hakojima();
+    // 洪水時は人口が減少し、非洪水 (whp=9 だが floodTriggered=false) では減少しない
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const createGrid = () =>
+      Array.from({ length: settings.islandSize }, () =>
+        Array.from({ length: settings.islandSize }, () => ({
+          kind: lands.Sea,
+          value: 0,
+        })),
+      );
+
+    // Case A: 洪水確定 (5559 -> advanceWeather -> whp=8, floodTriggered=true)
+    resetWorld(hako);
+    const gridA = createGrid();
+    gridA[5][5] = { kind: lands.Town, value: 80 };
+    const islandA = {
+      ...hako.islands[0],
+      id: 1,
+      name: "FloodA",
+      lands: gridA,
+      area: 50,
+      pop: 80,
+      food: 500,
+      money: 500,
+      weather: 5559,
+      weatherHistory: [],
+      satellites: [0, 0, 0, 0, 0],
+      hospital: 0,
+      orderFlags: 0,
+      commands: [],
+    } as unknown as Parameters<typeof advanceWeather>[0];
+    advanceWeather(islandA, (n) => (n === 10 ? 1 : 0));
+    expect(parseWeather(islandA.weather).whp).toBe(8);
+    const ctxA = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: {
+        1: {
+          bigmissile: 0,
+          propaganda: 0,
+          dead: 0,
+          oldPop: 80,
+          prepare2: 0,
+          monstersend: 0,
+          afMissile: 0,
+          prepareCount: 0,
+          weatherAbortRemaining: 10,
+          afEmigra: 0,
+          foilHexes: new Set<string>(),
+        },
+      },
+      getIsland: () => undefined,
+      // random(30)=15 -> addpop = 10 - (15+5) = -10 -> 人口減少 (火災は random(1000)=999 で回避)
+      random: (n: number) => (n === 1000 ? 999 : n === 30 ? 15 : 0),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processEachHex(ctxA, islandA, rpx, rpy);
+    expect(islandA.lands[5][5].value).toBeLessThan(80);
+
+    // Case B: 非洪水だが whp=9 (floodTriggered=false) -> 人口は減少せず増加する
+    const gridB = createGrid();
+    gridB[5][5] = { kind: lands.Town, value: 80 };
+    const islandB = {
+      ...islandA,
+      id: 2,
+      name: "NoFloodB",
+      lands: gridB,
+      weather: 1119,
+    } as unknown as Parameters<typeof advanceWeather>[0];
+    setWeatherTurnFlags(islandB, {
+      prevToday: 1,
+      prevWhp: 9,
+      floodTriggered: false,
+      droughtTriggered: false,
+      rainForestGrowth: false,
+      teruteruReserve: 0,
+    });
+    const ctxB = {
+      ...ctxA,
+      islandMemo: { 2: { ...ctxA.islandMemo[1] } },
+      random: (n: number) => (n === 1000 ? 999 : n === 10 ? 5 : 0),
+    };
+    processEachHex(ctxB, islandB, rpx, rpy);
+    expect(islandB.lands[5][5].value).toBeGreaterThan(80);
   });
 });

@@ -14,7 +14,7 @@ import {
   stepHex,
 } from "../hex";
 import * as Island from "../Island";
-import settings from "../settings";
+import settings, { isDisasterHalvingTurn } from "../settings";
 import {
   consumeWeatherTurnFlags,
   evaluateIslandOpinions,
@@ -22,9 +22,36 @@ import {
   parseWeather,
 } from "../weather";
 import type { TurnContext } from "./context";
-import { capAndConvertResources } from "./economy";
+import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
 
 const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
+
+// 難民受け入れ数 achive の一時保持 (Perl hako-turn.cgi:3173, 4708-4709)
+const refugeeAchiveStore = new WeakMap<Island.Island, number>();
+
+export function setIslandRefugeeAchive(
+  island: Island.Island,
+  achive: number,
+): void {
+  if (settings.gameMode === "war" || achive <= 0) {
+    refugeeAchiveStore.delete(island);
+    return;
+  }
+  refugeeAchiveStore.set(island, achive);
+}
+
+export function consumeIslandRefugeeAchive(island: Island.Island): number {
+  const stored = refugeeAchiveStore.get(island) ?? 0;
+  refugeeAchiveStore.delete(island);
+  const prop = (island as Island.Island & { achive?: number }).achive ?? 0;
+  if (prop > 0) {
+    (island as Island.Island & { achive?: number }).achive = 0;
+  }
+  if (settings.gameMode === "war") {
+    return 0;
+  }
+  return Math.max(0, stored + prop);
+}
 
 function logQhakoEvent(
   ctx: TurnContext,
@@ -107,8 +134,11 @@ export function processQhakoDisastersAndEvents(
     logQhakoEvent(ctx, island, "drought", 0);
   }
 
+  // 災害半減期 ($Hdishangen) の係数 (Perl hako-turn.cgi:45-62)
+  const disHalf = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
+
   // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: pop>=3000, 病院0で町汚染＋31%連鎖）
-  const polRate = Math.min(24, Math.floor(island.pop * 0.001));
+  const polRate = Math.min(24, Math.floor(island.pop * 0.001 * disHalf));
   if (
     island.pop >= 3000 &&
     memo.propaganda !== 1 &&
@@ -181,7 +211,7 @@ export function processQhakoDisastersAndEvents(
       }
     }
   }
-  // Perl hako-turn.cgi:4708-4709: (farm + factory + port + mountain + tower) * 13
+  // Perl hako-turn.cgi:4708-4709: (farm + factory + port + mountain + tower) * 13 + achive * 30
   const jobs =
     (island.farm +
       island.factory +
@@ -189,13 +219,17 @@ export function processQhakoDisastersAndEvents(
       island.tower +
       island.port) *
     13;
-  const unemployment = Math.max(0, island.pop - jobs);
+  const achive = consumeIslandRefugeeAchive(island);
+  const unemployment = Math.max(0, island.pop - jobs + achive * 30);
   const crimeDenom = island.food < 0 ? 20000 : 100000;
+  const disCrime = settings.disCrime ?? 10;
+  const ecoMeta = getQhakoEconomyMeta(island);
+  const towerD = ecoMeta?.towerD ?? 0;
 
   if (
     island.police === 0 &&
     ctx.random(crimeDenom) <
-      Math.floor((island.pop + slumPop * 4 + unemployment) * 0.1)
+      disCrime * (island.pop + slumPop * 4 + unemployment) * 0.1
   ) {
     island.disasterCount++;
     logQhakoEvent(ctx, island, "crime");
@@ -205,13 +239,12 @@ export function processQhakoDisastersAndEvents(
     const px = rpx[i];
     const py = rpy[i];
     const cell = lands[px][py];
-    const slumRatePerMille =
-      unemployment > 0 ? Math.floor((unemployment * 1000) / crimeDenom) : 0;
+    const slumThreshold = unemployment + towerD;
     if (
       cell.kind === Island.lands.Town &&
       cell.value < 130 &&
-      slumRatePerMille > 0 &&
-      ctx.random(1000) < slumRatePerMille
+      slumThreshold > 0 &&
+      ctx.random(1000) < (slumThreshold * 1000) / crimeDenom
     ) {
       lands[px][py] = { kind: Island.lands.Slum, value: cell.value };
       island.disasterCount++;
@@ -313,7 +346,7 @@ export function processQhakoDisastersAndEvents(
           10,
           HEX_RANGE_1,
         );
-        if (adjOnsen > 0 && ctx.random(1000) < adjOnsen * 5) {
+        if (adjOnsen > 0 && ctx.random(1000) < adjOnsen * (4 * disHalf)) {
           // 隣接山の再噴火
           lands[px][py] = { kind: Island.lands.Mountain, value: 0 };
           for (let d = 1; d < 7; d++) {
@@ -354,7 +387,12 @@ export function processQhakoDisastersAndEvents(
       }
     }
   }
-  const disAkasio = winter ? 0 : (island.satellites[0] ?? 0) > 0 ? 15 : 30;
+  const baseAkasio = 30 * disHalf;
+  const disAkasio = winter
+    ? 0
+    : (island.satellites[0] ?? 0) > 0
+      ? Math.trunc(baseAkasio / 2)
+      : baseAkasio;
   if (
     disAkasio > 0 &&
     yousyoku > 0 &&

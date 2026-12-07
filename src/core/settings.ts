@@ -102,6 +102,7 @@ export interface Settings {
   disEruption: number; // 噴火
   disFire: number; // 火災
   disMaizo: number; // 埋蔵金
+  disCrime?: number; // 犯罪発生率 ($HdisCrime=10)
 
   // 地盤沈下
   disFallBorder: number; // 安全限界の広さ(Hex数)
@@ -291,6 +292,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     allyBbs: 0,
     allyDisp: 1,
     disHangen: 0,
+    disCrime: 10,
     guestPassword: "guest",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
@@ -521,6 +523,15 @@ export function getRuleset(): Ruleset {
 
 export function isQhakoRuleset(): boolean {
   return settings.ruleset === "qhako";
+}
+
+/** Perl init-game.cgi:259, hako-turn.cgi:45-62: disHangen > 0 かつ百の位が偶数のターンで災害半減期 */
+export function isDisasterHalvingTurn(turn: number): boolean {
+  return (
+    isQhakoRuleset() &&
+    settings.disHangen > 0 &&
+    Math.floor(turn / 100) % 2 === 0
+  );
 }
 
 export function getEffectiveBaseLevelUp(

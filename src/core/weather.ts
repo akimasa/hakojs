@@ -54,12 +54,20 @@ export function parseWeather(code: number): ParsedWeather {
   if (!Number.isFinite(lv) || lv < 0 || lv > 5559) {
     lv = 1114;
   }
-  const dayAfter = Math.min(5, Math.max(0, Math.floor(lv / 1000)));
-  const rem1 = lv - dayAfter * 1000;
-  const tomorrow = Math.min(5, Math.max(0, Math.floor(rem1 / 100)));
-  const rem2 = rem1 - tomorrow * 100;
-  const today = Math.min(5, Math.max(0, Math.floor(rem2 / 10)));
-  const whp = Math.min(9, Math.max(0, rem2 - today * 10));
+  const rawDayAfter = Math.floor(lv / 1000);
+  const rem1 = lv - rawDayAfter * 1000;
+  const rawTomorrow = Math.floor(rem1 / 100);
+  const rem2 = rem1 - rawTomorrow * 100;
+  const rawToday = Math.floor(rem2 / 10);
+  const rawWhp = rem2 - rawToday * 10;
+
+  // Perl hako-main.cgi:2226-2238: 各桁が 6 以上の不正値は 1 (晴れ) へクランプ
+  const dayAfter =
+    rawDayAfter >= 6 || rawDayAfter < 0 ? WEATHER_SUNNY : rawDayAfter;
+  const tomorrow =
+    rawTomorrow >= 6 || rawTomorrow < 0 ? WEATHER_SUNNY : rawTomorrow;
+  const today = rawToday >= 6 || rawToday < 0 ? WEATHER_SUNNY : rawToday;
+  const whp = Math.min(9, Math.max(0, rawWhp));
   return { today, tomorrow, dayAfter, whp };
 }
 
