@@ -1,0 +1,821 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  bidExchangeOffer,
+  createExchangeOffer,
+  MONSTER_RANKING_POINTS,
+  postCampBbs,
+  processExchangeTurn,
+  recordCampShareHistory,
+  recordMonsterKill,
+  recordPrizeMoney,
+  recordShipSink,
+  SHIP_RANKING_POINTS,
+  settleExchangeOffer,
+} from "../core/community";
+import coms from "../core/coms";
+import Hakojima from "../core/Hakojima";
+import { encodeMonsterValue } from "../core/hex";
+import { lands as LandKind } from "../core/Island";
+import { createNewIsland } from "../core/islandActions";
+import {
+  getCamouflagedIsland,
+  getIsland,
+  getIslandsCamouflagedSummary,
+} from "../core/queries";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../core/settings";
+import { syncOceanMap } from "../core/turn/submaps";
+import { createApp } from "./app";
+import { openNodeRepository } from "./db/node-driver";
+import type { GameRepository } from "./db/repository";
+
+async function mustCreateIsland(
+  hako: Hakojima,
+  name: string,
+  password = "pw",
+  ownerName = "",
+): Promise<number> {
+  const res = await createNewIsland(hako, {
+    name,
+    password,
+    password2: password,
+    ownerName,
+  });
+  if (!res.ok) {
+    throw new Error(`Expected createNewIsland(${name}) to succeed: ${res.err}`);
+  }
+  return res.id;
+}
+
+describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintenance, rankings, stats, profiles, lbbs, analyzer, queries", () => {
+  const repos: GameRepository[] = [];
+
+  function setupServer() {
+    const repo = openNodeRepository(":memory:");
+    repos.push(repo);
+    const hako = new Hakojima();
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+    return { app, hako, repo };
+  }
+
+  beforeEach(() => {
+    applyRuleset("qhako");
+  });
+
+  afterEach(() => {
+    resetSettingsToDefaults();
+    while (repos.length > 0) {
+      repos.pop()?.close();
+    }
+  });
+
+  it("1-1. blocks unauthenticated BBS secret leak via unverified foreignerId", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "Alpha", "pwA");
+    const idB = await mustCreateIsland(hako, "Beta", "pwB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) return;
+    islA.ally = 1;
+    islB.ally = 1;
+    repo.saveAll(hako);
+
+    // Beta posts a secret message on Alpha's BBS
+    const postSecret = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "foreigner",
+        postType: "secret",
+        name: "BetaOwner",
+        message: "SUPER_SECRET_ALPHA_BETA",
+        foreignerId: idB,
+        password: "pwB",
+      }),
+    });
+    expect(postSecret.status).toBe(200);
+
+    // Attacker posts as tourist while spoofing foreignerId: idB WITHOUT password
+    const spoofPost = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "tourist",
+        postType: "public",
+        name: "Attacker",
+        message: "Hello",
+        foreignerId: idB,
+      }),
+    });
+    expect(spoofPost.status).toBe(200);
+    const spoofJson = (await spoofPost.json()) as { bbs: string[] };
+    expect(spoofJson.bbs.join("\n")).not.toContain("SUPER_SECRET_ALPHA_BETA");
+    expect(spoofJson.bbs.join("\n")).toContain("- 極秘 -");
+  });
+
+  it("1-2 & 1-3. enforces camp HQ access control (ally<=0 & BF excluded, rich commands) and restricts camp switching", async () => {
+    const { app, hako } = setupServer();
+    const idUnaff = await mustCreateIsland(hako, "Unaff", "pwU");
+    const idA = await mustCreateIsland(hako, "AllyA", "pwA", "OwnerA");
+    const idB = await mustCreateIsland(hako, "AllyB", "pwB", "OwnerB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) return;
+
+    islA.ally = 2;
+    islB.ally = 2;
+    islA.lands[2][2] = { kind: LandKind.Base, value: 120 };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 3,
+      y: 4,
+      arg: 5,
+      tx: 6,
+      ty: 7,
+    };
+
+    // Unaffiliated viewer gets empty allies list
+    const unaffHq = await app.request("/api/camp/hq", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ islandId: idUnaff, password: "pwU" }),
+    });
+    expect(unaffHq.status).toBe(200);
+    const unaffJson = (await unaffHq.json()) as {
+      ally: number;
+      allies: unknown[];
+      bbs: unknown[];
+    };
+    expect(unaffJson.ally).toBe(0);
+    expect(unaffJson.allies).toEqual([]);
+    expect(unaffJson.bbs).toEqual([]);
+
+    // Add a Battle Field with same ally=2 -> must be excluded from HQ
+    const bfRes = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        name: "BF-One",
+        preset: 2,
+      }),
+    });
+    expect(bfRes.status).toBe(200);
+    const { id: bfId } = (await bfRes.json()) as { id: number };
+    const bf = getIsland(hako, bfId);
+    if (bf) bf.ally = 2;
+
+    // AllyA HQ sees AllyA and AllyB (not BF), with rich command metadata and missileK
+    const hqRes = await app.request("/api/camp/hq", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ islandId: idA, password: "pwA" }),
+    });
+    expect(hqRes.status).toBe(200);
+    const hqJson = (await hqRes.json()) as {
+      ally: number;
+      allies: Array<{
+        id: number;
+        ownerName: string;
+        missileK: number;
+        commands: Array<{
+          target: number;
+          targetName: string;
+          arg: number;
+          tx: number;
+          ty: number;
+        }>;
+      }>;
+    };
+    expect(hqJson.allies.map((a) => a.id)).toEqual([idA, idB]);
+    const allyA = hqJson.allies.find((a) => a.id === idA);
+    expect(allyA?.ownerName).toBe("OwnerA");
+    expect(allyA?.missileK).toBeGreaterThanOrEqual(4);
+    expect(allyA?.commands[0]).toMatchObject({
+      target: idB,
+      targetName: "AllyB",
+      arg: 5,
+      tx: 6,
+      ty: 7,
+    });
+
+    // Already affiliated AllyA cannot freely switch to camp 3 with own password
+    const switchFail = await app.request("/api/camp/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ islandId: idA, password: "pwA", ally: 3 }),
+    });
+    expect(switchFail.status).toBe(403);
+
+    // Master password CAN switch AllyA to camp 3
+    const switchAdmin = await app.request("/api/camp/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: idA,
+        password: settings.masterPassword,
+        ally: 3,
+      }),
+    });
+    expect(switchAdmin.status).toBe(200);
+    expect(getIsland(hako, idA)?.ally).toBe(3);
+  });
+
+  it("1-4. prevents secret log leak where targetId === islandId", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "TargetA", "pwA");
+    const idB = await mustCreateIsland(hako, "AttackerB", "pwB");
+
+    hako.logData.replaceLogs([
+      {
+        log: "B secret spy on A",
+        turn: hako.islandTurn,
+        id: idB,
+        targetId: idA,
+        secret: true,
+      },
+      {
+        log: "A own secret",
+        turn: hako.islandTurn,
+        id: idA,
+        targetId: 0,
+        secret: true,
+      },
+      {
+        log: "B public attack on A",
+        turn: hako.islandTurn,
+        id: idB,
+        targetId: idA,
+        secret: false,
+      },
+    ]);
+
+    const res = await app.request("/api/history/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ islandId: idA, password: "pwA" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { logs: Array<{ log: string }> };
+    const texts = body.logs.map((l) => l.log);
+    expect(texts).toContain("A own secret");
+    expect(texts).toContain("B public attack on A");
+    expect(texts).not.toContain("B secret spy on A");
+  });
+
+  it("1-5. prevents third-party settlement on /api/exchange/settle", async () => {
+    const { app, hako } = setupServer();
+    const idSeller = await mustCreateIsland(hako, "Seller", "pwS");
+    const idBidder = await mustCreateIsland(hako, "Bidder", "pwB");
+    const idOther = await mustCreateIsland(hako, "Intruder", "pwI");
+
+    const seller = getIsland(hako, idSeller);
+    const bidder = getIsland(hako, idBidder);
+    if (!seller || !bidder) return;
+    seller.ore = 200;
+    bidder.money = 1000;
+
+    const offer = createExchangeOffer(hako, idSeller, "ore", 50, "money", 100);
+    bidExchangeOffer(hako, offer.id, idBidder, 120);
+
+    // Unrelated third-party cannot settle
+    const thirdPartyRes = await app.request("/api/exchange/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offerId: offer.id,
+        islandId: idOther,
+        password: "pwI",
+      }),
+    });
+    expect(thirdPartyRes.status).toBe(403);
+    expect(hako.community.offers).toHaveLength(1);
+
+    // Seller or bidder CAN settle
+    const sellerRes = await app.request("/api/exchange/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offerId: offer.id,
+        islandId: idSeller,
+        password: "pwS",
+      }),
+    });
+    expect(sellerRes.status).toBe(200);
+    expect(hako.community.offers).toHaveLength(0);
+  });
+
+  it("1-6. fixes adminOnlyCreate for master/special password, maintenance status flags, and maintenanceLock master bypass", async () => {
+    const { app } = setupServer();
+
+    // Enable both maintenanceLock and adminOnlyCreate
+    const lockRes = await app.request("/api/maintenance/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        maintenanceLock: true,
+        adminOnlyCreate: true,
+      }),
+    });
+    expect(lockRes.status).toBe(200);
+
+    // /api/maintenance/status returns both flags
+    const statusRes = await app.request("/api/maintenance/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as {
+      maintenanceLock: boolean;
+      adminOnlyCreate: boolean;
+    };
+    expect(statusJson.maintenanceLock).toBe(true);
+    expect(statusJson.adminOnlyCreate).toBe(true);
+
+    // Regular request blocked during maintenanceLock, but X-Master-Password bypasses
+    const blocked = await app.request("/api/islands");
+    expect(blocked.status).toBe(503);
+
+    const bypassed = await app.request("/api/islands", {
+      headers: { "X-Master-Password": settings.masterPassword },
+    });
+    expect(bypassed.status).toBe(200);
+
+    // Turn off maintenanceLock, keep adminOnlyCreate=true
+    await app.request("/api/maintenance/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        maintenanceLock: false,
+        adminOnlyCreate: true,
+      }),
+    });
+
+    // Normal user blocked from creating island
+    const userCreate = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "BlockedIsl",
+        password: "userpw",
+        password2: "userpw",
+      }),
+    });
+    expect(userCreate.status).toBe(403);
+
+    // Admin with masterPassword CAN create island
+    const adminCreate = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "AdminCreatedIsl",
+        password: "userpw",
+        password2: "userpw",
+        masterPassword: settings.masterPassword,
+      }),
+    });
+    expect(adminCreate.status).toBe(200);
+  });
+
+  it("2. records camp share history as population % and keeps 50 campBbs entries per ally", async () => {
+    const { hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "Camp1", "pw1");
+    const idB = await mustCreateIsland(hako, "Camp2", "pw2");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) return;
+    islA.ally = 1;
+    islB.ally = 2;
+    islA.pop = 3000;
+    islB.pop = 1000;
+    islA.area = 50;
+    islB.area = 100;
+
+    recordCampShareHistory(hako);
+    const last = hako.community.campShareHistory.at(-1);
+    expect(last?.shares[1]).toBe(75);
+    expect(last?.shares[2]).toBe(25);
+
+    // Camp 1 posts 55 times, Camp 2 posts 10 times -> Camp 1 keeps 50, Camp 2 keeps all 10
+    for (let i = 0; i < 55; i++) {
+      postCampBbs(hako, 1, "A", `msg-${i}`);
+    }
+    for (let i = 0; i < 10; i++) {
+      postCampBbs(hako, 2, "B", `bmsg-${i}`);
+    }
+    expect(hako.community.campBbs.filter((b) => b.ally === 1)).toHaveLength(50);
+    expect(hako.community.campBbs.filter((b) => b.ally === 2)).toHaveLength(10);
+  });
+
+  it("3. implements exchange auto-settle on next turn, unlimited competing bids, bidder abandonment reset, both-defaulted sanction, and NPC guilds", async () => {
+    const { hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "ExA", "pwA");
+    const idB = await mustCreateIsland(hako, "ExB", "pwB");
+    const idC = await mustCreateIsland(hako, "ExC", "pwC");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const islC = getIsland(hako, idC);
+    if (!islA || !islB || !islC) return;
+
+    islA.ore = 200;
+    islB.money = 1000;
+    islC.money = 1000;
+
+    // Unlimited competing bids across B and C
+    const offer = createExchangeOffer(hako, idA, "ore", 50, "money", 100);
+    expect(offer.expireTurn).toBe(hako.islandTurn + 12);
+    expect(bidExchangeOffer(hako, offer.id, idB, 100).ok).toBe(true);
+    expect(bidExchangeOffer(hako, offer.id, idC, 120).ok).toBe(true);
+    expect(bidExchangeOffer(hako, offer.id, idB, 140).ok).toBe(true);
+    expect(bidExchangeOffer(hako, offer.id, idC, 160).ok).toBe(true);
+    expect(offer.bidStage).toBe(4);
+
+    // Next turn auto-settles even before expireTurn
+    hako.islandTurn++;
+    processExchangeTurn(hako, () => 99); // suppress NPC spawn for deterministic check
+    expect(islA.ore).toBe(150);
+    expect(islC.ore).toBe(50);
+    expect(islC.money).toBe(840);
+    expect(hako.community.offers).toHaveLength(0);
+
+    // Bidder abandonment resets bid instead of deleting player offer
+    const offerAbandon = createExchangeOffer(hako, idA, "ore", 10, "money", 50);
+    bidExchangeOffer(hako, offerAbandon.id, idB, 50);
+    hako.islands = hako.islands.filter((i) => i.id !== idB);
+    const abandonRes = settleExchangeOffer(hako, offerAbandon.id);
+    expect(abandonRes).toEqual({ ok: false, reason: "BIDDER_ABANDONED" });
+    expect(hako.community.offers).toHaveLength(1);
+    expect(offerAbandon.bidderId).toBe(0);
+
+    // Both-defaulted sanctions BOTH seller and buyer
+    islA.oil = 0;
+    islC.money = 10;
+    const offerBoth = createExchangeOffer(hako, idA, "oil", 100, "money", 500);
+    bidExchangeOffer(hako, offerBoth.id, idC, 500);
+    const aDisBefore = islA.disasterCount;
+    const cDisBefore = islC.disasterCount;
+    const bothRes = settleExchangeOffer(hako, offerBoth.id);
+    expect(bothRes).toEqual({ ok: false, reason: "BOTH_DEFAULTED" });
+    expect(islA.disasterCount).toBe(aDisBefore + 1);
+    expect(islC.disasterCount).toBe(cDisBefore + 1);
+
+    // NPC guilds spawn independently (random=0 < all thresholds -> all 4 spawn) with 1-turn expiry
+    hako.community.offers = [];
+    processExchangeTurn(hako, () => 0);
+    expect(hako.community.offers).toHaveLength(4);
+    expect(
+      hako.community.offers.every((o) => o.expireTurn === hako.islandTurn + 1),
+    ).toBe(true);
+    // Next turn without bids expires all 4 NPC offers
+    hako.islandTurn++;
+    processExchangeTurn(hako, () => 99);
+    expect(hako.community.offers).toHaveLength(0);
+  });
+
+  it("4. persists maintenance settings, syncs ocean/history on force-delete, validates edit-land, and creates BF presets", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "EditTarget", "pwA");
+    syncOceanMap(hako);
+    repo.saveAll(hako);
+
+    // Settings persistence
+    const setRes = await app.request("/api/maintenance/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        unitTime: 1234,
+        lastTurn: 777,
+      }),
+    });
+    expect(setRes.status).toBe(200);
+
+    // Simulate reload into fresh Hakojima + createApp
+    resetSettingsToDefaults();
+    const reloaded = new Hakojima();
+    repo.loadInto(reloaded);
+    createApp(reloaded, repo);
+    expect(settings.unitTime).toBe(1234);
+    expect(settings.lastTurn).toBe(777);
+
+    // edit-land rejects invalid kind
+    const badLand = await app.request("/api/maintenance/edit-land", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandId: idA,
+        x: 3,
+        y: 3,
+        kind: 999,
+        value: 0,
+      }),
+    });
+    expect(badLand.status).toBe(400);
+
+    // edit-land clears kind2/value2 and recalculates estimateIsland
+    const islA = getIsland(hako, idA);
+    if (!islA) return;
+    islA.lands[3][3] = {
+      kind: LandKind.Pirate,
+      value: 10,
+      kind2: LandKind.Oil,
+      value2: 5,
+    };
+    const popBefore = islA.pop;
+    const goodLand = await app.request("/api/maintenance/edit-land", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandId: idA,
+        x: 3,
+        y: 3,
+        kind: LandKind.Town,
+        value: 200,
+      }),
+    });
+    expect(goodLand.status).toBe(200);
+    expect(islA.lands[3][3].kind2).toBeUndefined();
+    expect(islA.lands[3][3].value2).toBeUndefined();
+    expect(islA.pop).toBeGreaterThan(popBefore);
+
+    // BF creation with preset 4 (town lv200), bfPassword, ownerName, ocean sync, discovery log
+    const bfRes = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        name: "BF-Town",
+        preset: 4,
+        bfPassword: "bfpw",
+        ownerName: "ArenaMaster",
+      }),
+    });
+    expect(bfRes.status).toBe(200);
+    const { id: bfId } = (await bfRes.json()) as { id: number };
+    const bf = getIsland(hako, bfId);
+    expect(bf?.ownerName).toBe("ArenaMaster");
+    expect(bf?.pop).toBeGreaterThan(1000);
+    expect(bf?.password.length).toBeGreaterThan(0);
+    const bfOnOcean = hako.oceanMap.grid.some((col) =>
+      col.some((c) => c.kind === LandKind.OceanPlayer && c.value === bfId),
+    );
+    expect(bfOnOcean).toBe(true);
+
+    // force-delete removes island from oceanMap and pushes history log
+    const histBefore = hako.history.length;
+    const delRes = await app.request("/api/maintenance/force-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandId: idA,
+      }),
+    });
+    expect(delRes.status).toBe(200);
+    expect(getIsland(hako, idA)).toBeUndefined();
+    const stillOnOcean = hako.oceanMap.grid.some((col) =>
+      col.some((c) => c.kind === LandKind.OceanPlayer && c.value === idA),
+    );
+    expect(stillOnOcean).toBe(false);
+    expect(hako.history.length).toBe(histBefore + 1);
+  });
+
+  it("5. verifies space topIds, rankings, worldStatsHistory, profiles, lbbs masking/turn, analyzer, and queries", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "HighPopLowSpace", "pwA");
+    const idB = await mustCreateIsland(hako, "LowPopHighSpace", "pwB");
+    const idDead = await mustCreateIsland(hako, "Abandoned", "pwD");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) return;
+
+    islA.pop = 50000;
+    islB.pop = 100;
+    islA.vprizes = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    islA.rankPoint = 999;
+    islB.vprizes = [2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    islB.rankPoint = 10;
+
+    // Give B high space asset score
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceBase,
+      value: 10,
+      nation: idB,
+    };
+    hako.spaceMap.grid[2][3] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      nation: idB,
+    };
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      nation: idA,
+    };
+
+    const spaceRes = await app.request("/api/space");
+    const spaceJson = (await spaceRes.json()) as { topIds: number[] };
+    expect(spaceJson.topIds[0]).toBe(idB);
+    expect(spaceJson.topIds[1]).toBe(idA);
+
+    // Rankings: weighted monsters, ships, prize money, abandoned excluded, vprizes sorted by total
+    recordMonsterKill(hako, idA, idA, 31); // own kill kind 31 -> 40pt
+    recordMonsterKill(hako, idB, idA, 31); // ext kill kind 31 -> 20pt
+    recordShipSink(hako, idA, 0, false); // ship kill pirate -> 6pt
+    recordShipSink(hako, idB, 0, true); // missile kill pirate -> 3pt
+    recordShipSink(hako, idDead, 6, false); // abandoned island -> must be excluded
+    recordPrizeMoney(hako, idA, "monster", 500);
+    recordPrizeMoney(hako, idA, "trump", 300);
+    recordPrizeMoney(hako, idDead, "treasure", 9999);
+    hako.islands = hako.islands.filter((i) => i.id !== idDead);
+
+    const rankRes = await app.request("/api/ranking");
+    const rankJson = (await rankRes.json()) as {
+      monsterKills: Array<{
+        id: number;
+        points: number;
+        own: number[];
+        ext: number[];
+      }>;
+      vprizes: Array<{ id: number; total: number }>;
+      shipSinks: Record<number, number>;
+      shipSinkRanking: Array<{ id: number; points: number }>;
+      prizeMoney: Record<number, number>;
+      prizeMoneyRanking: Array<{
+        id: number;
+        total: number;
+        breakdown: Record<string, number>;
+      }>;
+    };
+    expect(rankJson.monsterKills[0]?.id).toBe(idA);
+    expect(rankJson.monsterKills[0]?.points).toBe(MONSTER_RANKING_POINTS[31]);
+    expect(rankJson.monsterKills[1]?.points).toBe(
+      MONSTER_RANKING_POINTS[31] * 0.5,
+    );
+    expect(rankJson.vprizes[0]?.id).toBe(idB); // sorted by total (5 > 1), not rankPoint!
+    expect(rankJson.shipSinks[idDead]).toBeUndefined();
+    expect(rankJson.shipSinkRanking[0]?.points).toBe(SHIP_RANKING_POINTS[0]);
+    expect(rankJson.shipSinkRanking[1]?.points).toBe(
+      SHIP_RANKING_POINTS[0] * 0.5,
+    );
+    expect(rankJson.prizeMoney[idDead]).toBeUndefined();
+    expect(rankJson.prizeMoneyRanking[0]?.total).toBe(800);
+    expect(rankJson.prizeMoneyRanking[0]?.breakdown.monster).toBe(500);
+    expect(rankJson.prizeMoneyRanking[0]?.breakdown.trump).toBe(300);
+
+    // worldStatsHistory in /api/stats
+    hako.islandTurn = 20;
+    recordCampShareHistory(hako);
+    hako.islandTurn = 25;
+    const statsRes = await app.request("/api/stats");
+    const statsJson = (await statsRes.json()) as {
+      worldStatsHistory: Array<{ turn: number; totalPop: number }>;
+    };
+    expect(statsJson.worldStatsHistory.some((s) => s.turn === 20)).toBe(true);
+    expect(statsJson.worldStatsHistory.some((s) => s.turn === 25)).toBe(true);
+
+    // Profiles: lastModify descending sort & owner fetch of hidden profile
+    await app.request(`/api/profiles/${idA}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwA",
+        bio: "first",
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: false,
+      }),
+    });
+    hako.community.profiles[idA].lastModify = 1000;
+    await app.request(`/api/profiles/${idB}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwB",
+        bio: "hidden-bio",
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: true,
+      }),
+    });
+    const ownHidden = await app.request(`/api/profiles/${idB}/get`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pwB" }),
+    });
+    expect(ownHidden.status).toBe(200);
+    const ownHiddenJson = (await ownHidden.json()) as {
+      profile: { bio: string; hideProfile: boolean };
+    };
+    expect(ownHiddenJson.profile.bio).toBe("hidden-bio");
+    expect(ownHiddenJson.profile.hideProfile).toBe(true);
+
+    // Cross-BBS: unauthorized secret post is retained masked as "- 極秘 -", ocean/space turn parsed accurately
+    hako.islandTurn = 50;
+    islA.bbs.unshift("1<Beta,2<0>50：Beta>TOP_SECRET_CROSS");
+    hako.oceanMap.bbs.unshift("0>5：OldSailor>Old ocean post");
+    hako.spaceMap.bbs.unshift("0>48：NewAstro>Recent space post");
+    const lbbsRes = await app.request("/api/lbbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(lbbsRes.status).toBe(200);
+    const lbbsJson = (await lbbsRes.json()) as {
+      entries: Array<{
+        source: string;
+        turn: number;
+        isRecent: boolean;
+        secret: boolean;
+        masked?: boolean;
+        raw: string;
+      }>;
+    };
+    const secretEntry = lbbsJson.entries.find(
+      (e) => e.source === islA.name && e.secret,
+    );
+    expect(secretEntry).toBeDefined();
+    expect(secretEntry?.masked).toBe(true);
+    expect(secretEntry?.raw).toContain("- 極秘 -");
+    expect(secretEntry?.raw).not.toContain("TOP_SECRET_CROSS");
+    const oceanEntry = lbbsJson.entries.find((e) => e.source === "Ocean");
+    expect(oceanEntry?.turn).toBe(5);
+    expect(oceanEntry?.isRecent).toBe(false);
+    const spaceEntry = lbbsJson.entries.find((e) => e.source === "Space");
+    expect(spaceEntry?.turn).toBe(48);
+    expect(spaceEntry?.isRecent).toBe(true);
+
+    // Analyzer: records byDate/byIp/byUa/byReferer/byIsland & returns 403 on wrong password
+    await app.request(`/api/island/${idA}`, {
+      headers: {
+        "x-forwarded-for": "203.0.113.10",
+        "user-agent": "TestBrowser/1.0",
+        referer: "https://example.com/top",
+      },
+    });
+    const badAnalyzer = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "wrong-password" }),
+    });
+    expect(badAnalyzer.status).toBe(403);
+    const okAnalyzer = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(okAnalyzer.status).toBe(200);
+    const analyzerJson = (await okAnalyzer.json()) as {
+      byDate: Record<string, number>;
+      byIp: Record<string, number>;
+      byUa: Record<string, number>;
+      byReferer: Record<string, number>;
+      byIsland: Record<number, number>;
+    };
+    expect(Object.keys(analyzerJson.byDate).length).toBeGreaterThan(0);
+    expect(analyzerJson.byIp["203.0.113.10"]).toBeGreaterThanOrEqual(1);
+    expect(analyzerJson.byUa["TestBrowser/1.0"]).toBeGreaterThanOrEqual(1);
+    expect(
+      analyzerJson.byReferer["https://example.com/top"],
+    ).toBeGreaterThanOrEqual(1);
+    expect(analyzerJson.byIsland[idA]).toBeGreaterThanOrEqual(1);
+
+    // Queries: weather fog does NOT fog entire island (only local fog monster does)
+    islA.weather = 1134; // WEATHER_FOG
+    islA.lands[5][5] = { kind: LandKind.Town, value: 100 };
+    islA.lands[10][10] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(22, 5), // fog monster if special===8, else check non-fogged tile
+    };
+    const cam = getCamouflagedIsland(hako, idA);
+    expect(cam?.lands[5][5].kind).toBe(LandKind.Town);
+    expect(cam?.lands[5][5].fog).toBeUndefined();
+
+    // Summary includes oceanX/oceanY/tower/winP/loseP/possess/spacePop/prevRank/turnsu
+    syncOceanMap(hako);
+    const summaries = getIslandsCamouflagedSummary(hako);
+    const sumA = summaries.find((s) => s.id === idA);
+    expect(sumA).toBeDefined();
+    expect(typeof sumA?.oceanX).toBe("number");
+    expect(sumA?.oceanX).toBeGreaterThanOrEqual(0);
+    expect(typeof sumA?.oceanY).toBe("number");
+    expect(typeof sumA?.tower).toBe("number");
+    expect(typeof sumA?.winP).toBe("number");
+    expect(typeof sumA?.loseP).toBe("number");
+    expect(typeof sumA?.possess).toBe("number");
+    expect(typeof sumA?.spacePop).toBe("number");
+    expect(typeof sumA?.prevRank).toBe("number");
+    expect(typeof sumA?.turnsu).toBe("number");
+  });
+});

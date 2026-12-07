@@ -14,6 +14,18 @@ import * as lib from "./lib";
 import settings, { isQhakoRuleset } from "./settings";
 import { getSeasonMonth, parseWeather, WEATHER_FOG } from "./weather";
 
+export interface ExtendedIslandSummary extends Island.IslandSummary {
+  oceanX: number;
+  oceanY: number;
+  tower: number;
+  winP: number;
+  loseP: number;
+  possess: number;
+  spacePop: number;
+  prevRank: number;
+  turnsu: number;
+}
+
 export function getIsland(
   hako: Hakojima,
   id: number,
@@ -64,6 +76,7 @@ export function getPublicProfile(hako: Hakojima, islandId: number) {
     customCss: sanitizeCustomCss(p.customCss),
     useBgImage: p.useBgImage ?? false,
     hideProfile: p.hideProfile,
+    lastModify: p.lastModify ?? 0,
   };
 }
 
@@ -97,7 +110,8 @@ export function getCamouflagedIsland(
     return undefined;
   }
   const island = hako.islands[idx];
-  const fog =
+  // 天候濃霧による島全体 fog=true は撤廃し、局所濃霧（霧怪獣・霧防衛）のみをマップに適用
+  const weatherFog =
     isQhakoRuleset() && parseWeather(island.weather).today === WEATHER_FOG;
   const viewerIsland =
     options?.viewerIslandId !== undefined
@@ -112,7 +126,7 @@ export function getCamouflagedIsland(
   const metrics = computeIslandMetrics(island, hako.spaceMap);
   const camouflagedLands = camouflageLands(island.lands, {
     viewerIslandId: options?.viewerIslandId,
-    fog,
+    fog: false,
   });
   const hasFogTile = camouflagedLands.some((col) =>
     col.some((cell) => cell.fog),
@@ -137,7 +151,7 @@ export function getCamouflagedIsland(
     ownerName: island.ownerName,
     ally: island.ally,
     evil: island.evil,
-    fogActive: fog || hasFogTile,
+    fogActive: weatherFog || hasFogTile,
     militaryPower: metrics.militaryPower,
     shipCount: metrics.shipCount,
     spacePop: metrics.spacePop,
@@ -175,11 +189,24 @@ export function getCamouflagedIsland(
 
 export function getIslandsCamouflagedSummary(
   hako: Hakojima,
-): Island.IslandSummary[] {
+): ExtendedIslandSummary[] {
   const tournament = hako.community.tournament;
+  const oceanCoords = new Map<number, { x: number; y: number }>();
+  if (hako.oceanMap?.grid) {
+    for (let x = 0; x < hako.oceanMap.size; x++) {
+      for (let y = 0; y < hako.oceanMap.size; y++) {
+        const cell = hako.oceanMap.grid[x]?.[y];
+        if (cell && cell.kind === Island.lands.OceanPlayer && cell.value > 0) {
+          oceanCoords.set(cell.value, { x, y });
+        }
+      }
+    }
+  }
+
   return hako.islands.map((island, idx) => {
     let monsterCount = 0;
     let warExp = 0;
+    let occupiedCells = 0;
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = island.lands[x]?.[y];
@@ -195,6 +222,13 @@ export function getIslandsCamouflagedSummary(
         ) {
           warExp += cell.value;
         }
+        if (
+          cell.nation !== undefined &&
+          cell.nation > 0 &&
+          cell.nation !== island.id
+        ) {
+          occupiedCells++;
+        }
       }
     }
     const pair = tournament.pairs.find(
@@ -208,9 +242,22 @@ export function getIslandsCamouflagedSummary(
     const opponent =
       opponentId !== undefined ? getIsland(hako, opponentId) : undefined;
     const metrics = computeIslandMetrics(island, hako.spaceMap);
+    const oceanPos = oceanCoords.get(island.id);
+    const ext = island as unknown as {
+      winP?: number;
+      loseP?: number;
+      possess?: number;
+    };
 
     return {
       rank: idx + 1,
+      prevRank: island.zyuni > 0 ? island.zyuni : idx + 1,
+      turnsu: island.turnsu,
+      oceanX: oceanPos ? oceanPos.x : -1,
+      oceanY: oceanPos ? oceanPos.y : -1,
+      winP: typeof ext.winP === "number" ? ext.winP : 0,
+      loseP: typeof ext.loseP === "number" ? ext.loseP : 0,
+      possess: typeof ext.possess === "number" ? ext.possess : occupiedCells,
       name: island.name,
       id: island.id,
       prize: island.prize,

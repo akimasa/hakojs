@@ -18,7 +18,7 @@ export interface ExchangeOffer {
   sellAmount: number;
   wantResource: ResourceKey;
   wantAmount: number;
-  bidStage: number; // 0: 初期, 1: 1次競り, 2: 最終競り
+  bidStage: number; // 累積入札回数
   bidderId: number;
   bidAmount: number;
   expireTurn: number;
@@ -39,6 +39,7 @@ export interface OwnerProfile {
   customBg: string;
   customCss: string;
   hideProfile: boolean;
+  lastModify?: number;
   address?: string;
   age?: string;
   sex?: "male" | "female" | "other" | "";
@@ -49,6 +50,37 @@ export interface OwnerProfile {
   photo?: string;
   bestWebsites?: string[];
   useBgImage?: boolean;
+}
+
+export interface PersistedGameSettings {
+  unitTime?: number;
+  lastTurn?: number;
+  repeatTurn?: number;
+  gameMode?:
+    | "normal"
+    | "war"
+    | "survival"
+    | "tournament"
+    | "tournament_monster";
+  possessThreshold?: number;
+  debug?: number;
+  topLogTurn?: number;
+  logMax?: number;
+}
+
+export interface WorldStatsSnapshot {
+  turn: number;
+  totalPop: number;
+  totalMoney: number;
+  totalArea: number;
+  totalBank: number;
+  totalMissileA: number;
+  totalFarm: number;
+  totalTower: number;
+  totalIndustry: number;
+  totalYousyoku: number;
+  totalForest: number;
+  islandCount: number;
 }
 
 export function sanitizeSafeUrl(raw: string): string {
@@ -77,17 +109,76 @@ export function sanitizeCustomCss(raw: string): string {
     .replace(/-moz-binding\s*:[^;]*;?/gi, "");
 }
 
+// Perl ranking.cgi:83 怪獣37種の撃退ポイント重み
+export const MONSTER_RANKING_POINTS: readonly number[] = [
+  5, 3, 3, 4, 4, 4, 5, 7, 6, 6, 9, 5, 12, 16, 18, 6, 4, 10, 15, 10, 14, 13, 5,
+  12, 5, 5, 10, 2, 4, 4, 14, 40, 30, 15, 17, 16, 20,
+];
+
+// Perl ranking.cgi:89 艦船16種の撃沈ポイント重み
+export const SHIP_RANKING_POINTS: readonly number[] = [
+  6, 3, 6, 3, 10, 10, 11, 5, 2, 3, 4, 10, 4, 5, 4, 4,
+];
+
+// Perl ranking.cgi:532-537 賞金6カテゴリ
+export const PRIZE_MONEY_CATEGORIES = [
+  "monster",
+  "treasure",
+  "onsen",
+  "treasureShip",
+  "balloon",
+  "trump",
+] as const;
+
+export type PrizeMoneyCategory = (typeof PRIZE_MONEY_CATEGORIES)[number];
+
+export interface MonsterKillBreakdown {
+  own: Record<number, number>;
+  ext: Record<number, number>;
+}
+
+export interface ShipSinkBreakdown {
+  ship: Record<number, number>;
+  missile: Record<number, number>;
+}
+
 export interface RankingStats {
   monsterKills: Record<number, number>;
   prizeMoney: Record<number, number>;
   shipSinks: Record<number, number>;
   maxPop: Record<number, { name: string; pop: number; turn: number }>;
+  monsterKillDetails?: Record<number, MonsterKillBreakdown>;
+  shipSinkDetails?: Record<number, ShipSinkBreakdown>;
+  prizeMoneyDetails?: Record<
+    number,
+    Partial<Record<PrizeMoneyCategory, number>>
+  >;
+}
+
+export interface AccessLogMeta {
+  ip?: string;
+  userAgent?: string;
+  referer?: string;
+  islandId?: number;
 }
 
 export interface AccessLogStats {
   total: number;
   byCategory: Record<string, number>;
-  recent: Array<{ path: string; category: string; at: number }>;
+  byDate?: Record<string, number>;
+  byIp?: Record<string, number>;
+  byUa?: Record<string, number>;
+  byReferer?: Record<string, number>;
+  byIsland?: Record<number, number>;
+  recent: Array<{
+    path: string;
+    category: string;
+    at: number;
+    ip?: string;
+    userAgent?: string;
+    referer?: string;
+    islandId?: number;
+  }>;
 }
 
 export interface TournamentPair {
@@ -138,6 +229,8 @@ export interface WorldCommunityState {
   offers: ExchangeOffer[];
   campBbs: CampBbsEntry[];
   campShareHistory: Array<{ turn: number; shares: Record<number, number> }>;
+  worldStatsHistory?: WorldStatsSnapshot[];
+  settingsOverrides?: PersistedGameSettings;
   profiles: Record<number, OwnerProfile>;
   rankings: RankingStats;
   accessStats: AccessLogStats;
@@ -167,16 +260,26 @@ export function createDefaultCommunityState(): WorldCommunityState {
     offers: [],
     campBbs: [],
     campShareHistory: [],
+    worldStatsHistory: [],
+    settingsOverrides: {},
     profiles: {},
     rankings: {
       monsterKills: {},
       prizeMoney: {},
       shipSinks: {},
       maxPop: {},
+      monsterKillDetails: {},
+      shipSinkDetails: {},
+      prizeMoneyDetails: {},
     },
     accessStats: {
       total: 0,
       byCategory: {},
+      byDate: {},
+      byIp: {},
+      byUa: {},
+      byReferer: {},
+      byIsland: {},
       recent: [],
     },
     gameEnded: false,
@@ -184,6 +287,22 @@ export function createDefaultCommunityState(): WorldCommunityState {
     gameWinnerName: "",
     tournament: createDefaultTournamentState(),
   };
+}
+
+export function applyPersistedGameSettings(hako: Hakojima): void {
+  const overrides = hako.community.settingsOverrides;
+  if (!overrides) return;
+  if (overrides.unitTime !== undefined) settings.unitTime = overrides.unitTime;
+  if (overrides.lastTurn !== undefined) settings.lastTurn = overrides.lastTurn;
+  if (overrides.repeatTurn !== undefined)
+    settings.repeatTurn = overrides.repeatTurn;
+  if (overrides.gameMode !== undefined) settings.gameMode = overrides.gameMode;
+  if (overrides.possessThreshold !== undefined)
+    settings.possessThreshold = overrides.possessThreshold;
+  if (overrides.debug !== undefined) settings.debug = overrides.debug;
+  if (overrides.topLogTurn !== undefined)
+    settings.topLogTurn = overrides.topLogTurn;
+  if (overrides.logMax !== undefined) settings.logMax = overrides.logMax;
 }
 
 export function classifyAccessPath(reqPath: string): string {
@@ -229,15 +348,159 @@ export function classifyAccessPath(reqPath: string): string {
   return "other";
 }
 
-export function recordAccessStat(hako: Hakojima, reqPath: string): void {
+function incrementCappedRecord(
+  record: Record<string, number>,
+  key: string,
+  maxKeys = 200,
+): void {
+  if (key in record || Object.keys(record).length < maxKeys) {
+    record[key] = (record[key] ?? 0) + 1;
+  }
+}
+
+export function recordAccessStat(
+  hako: Hakojima,
+  reqPath: string,
+  meta?: AccessLogMeta,
+): void {
   const stats = hako.community.accessStats;
   const category = classifyAccessPath(reqPath);
+  const now = Date.now();
   stats.total++;
   stats.byCategory[category] = (stats.byCategory[category] ?? 0) + 1;
-  stats.recent.unshift({ path: reqPath, category, at: Date.now() });
+
+  if (!stats.byDate) stats.byDate = {};
+  const dateKey = new Date(now).toISOString().slice(0, 10);
+  incrementCappedRecord(stats.byDate, dateKey, 90);
+
+  if (meta?.ip) {
+    if (!stats.byIp) stats.byIp = {};
+    incrementCappedRecord(stats.byIp, meta.ip.slice(0, 64), 200);
+  }
+  if (meta?.userAgent) {
+    if (!stats.byUa) stats.byUa = {};
+    incrementCappedRecord(stats.byUa, meta.userAgent.slice(0, 80), 200);
+  }
+  if (meta?.referer) {
+    if (!stats.byReferer) stats.byReferer = {};
+    incrementCappedRecord(stats.byReferer, meta.referer.slice(0, 120), 200);
+  }
+
+  let islandId = meta?.islandId;
+  if (islandId === undefined) {
+    const match = reqPath.match(/^\/api\/island\/([0-9]+)(?:\/|$)/);
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        islandId = parsed;
+      }
+    }
+  }
+  if (islandId !== undefined && islandId > 0) {
+    if (!stats.byIsland) stats.byIsland = {};
+    stats.byIsland[islandId] = (stats.byIsland[islandId] ?? 0) + 1;
+  }
+
+  stats.recent.unshift({
+    path: reqPath,
+    category,
+    at: now,
+    ...(meta?.ip ? { ip: meta.ip.slice(0, 64) } : {}),
+    ...(meta?.userAgent ? { userAgent: meta.userAgent.slice(0, 80) } : {}),
+    ...(meta?.referer ? { referer: meta.referer.slice(0, 120) } : {}),
+    ...(islandId !== undefined && islandId > 0 ? { islandId } : {}),
+  });
   if (stats.recent.length > 50) {
     stats.recent = stats.recent.slice(0, 50);
   }
+}
+
+export function postCampBbs(
+  hako: Hakojima,
+  ally: number,
+  author: string,
+  message: string,
+): CampBbsEntry[] {
+  const entry: CampBbsEntry = {
+    ally,
+    turn: hako.islandTurn,
+    author: author.slice(0, 32),
+    message: message.slice(0, 200),
+  };
+  const sameAlly = [
+    entry,
+    ...hako.community.campBbs.filter((b) => b.ally === ally),
+  ].slice(0, 50);
+  const otherAllies = hako.community.campBbs.filter((b) => b.ally !== ally);
+  hako.community.campBbs = [...sameAlly, ...otherAllies];
+  return sameAlly;
+}
+
+export function recordMonsterKill(
+  hako: Hakojima,
+  killerId: number,
+  targetIslandId: number,
+  monsterKind: number,
+): void {
+  const kind = Math.max(
+    0,
+    Math.min(MONSTER_RANKING_POINTS.length - 1, Math.trunc(monsterKind)),
+  );
+  const rankings = hako.community.rankings;
+  if (!rankings.monsterKillDetails) rankings.monsterKillDetails = {};
+  const entry = rankings.monsterKillDetails[killerId] ?? { own: {}, ext: {} };
+  const isExternal = killerId !== targetIslandId;
+  if (isExternal) {
+    entry.ext[kind] = (entry.ext[kind] ?? 0) + 1;
+  } else {
+    entry.own[kind] = (entry.own[kind] ?? 0) + 1;
+  }
+  rankings.monsterKillDetails[killerId] = entry;
+  const pts = MONSTER_RANKING_POINTS[kind] * (isExternal ? 0.5 : 1);
+  rankings.monsterKills[killerId] =
+    (rankings.monsterKills[killerId] ?? 0) + pts;
+}
+
+export function recordShipSink(
+  hako: Hakojima,
+  attackerId: number,
+  shipIndex: number,
+  byMissile: boolean,
+): void {
+  const idx =
+    shipIndex >= 0 && shipIndex < SHIP_RANKING_POINTS.length
+      ? Math.trunc(shipIndex)
+      : 0;
+  const rankings = hako.community.rankings;
+  if (!rankings.shipSinkDetails) rankings.shipSinkDetails = {};
+  const entry = rankings.shipSinkDetails[attackerId] ?? {
+    ship: {},
+    missile: {},
+  };
+  if (byMissile) {
+    entry.missile[idx] = (entry.missile[idx] ?? 0) + 1;
+  } else {
+    entry.ship[idx] = (entry.ship[idx] ?? 0) + 1;
+  }
+  rankings.shipSinkDetails[attackerId] = entry;
+  const pts = SHIP_RANKING_POINTS[idx] * (byMissile ? 0.5 : 1);
+  rankings.shipSinks[attackerId] = (rankings.shipSinks[attackerId] ?? 0) + pts;
+}
+
+export function recordPrizeMoney(
+  hako: Hakojima,
+  islandId: number,
+  category: PrizeMoneyCategory,
+  amount: number,
+): void {
+  const val = Math.max(0, Math.trunc(amount));
+  if (val <= 0) return;
+  const rankings = hako.community.rankings;
+  if (!rankings.prizeMoneyDetails) rankings.prizeMoneyDetails = {};
+  const detail = rankings.prizeMoneyDetails[islandId] ?? {};
+  detail[category] = (detail[category] ?? 0) + val;
+  rankings.prizeMoneyDetails[islandId] = detail;
+  rankings.prizeMoney[islandId] = (rankings.prizeMoney[islandId] ?? 0) + val;
 }
 
 function getResourceCap(key: ResourceKey): number {
@@ -370,6 +633,7 @@ export function applyAdminPunish(
 }
 
 export const MAX_OFFERS_PER_ISLAND = 5;
+export const DEFAULT_EXCHANGE_DURATION_TURNS = 12;
 
 export function createExchangeOffer(
   hako: Hakojima,
@@ -378,7 +642,7 @@ export function createExchangeOffer(
   sellAmount: number,
   wantResource: ResourceKey,
   wantAmount: number,
-  durationTurns = 10,
+  durationTurns = DEFAULT_EXCHANGE_DURATION_TURNS,
 ): ExchangeOffer {
   if (sellResource === wantResource) {
     throw new Error("SAME_RESOURCE_EXCHANGE");
@@ -416,8 +680,11 @@ export function bidExchangeOffer(
   const offer = hako.community.offers.find((o) => o.id === offerId);
   if (!offer) return { ok: false, reason: "OFFER_NOT_FOUND" };
   if (offer.sellerId === bidderId) return { ok: false, reason: "SELF_BID" };
-  if (offer.bidStage >= 2) return { ok: false, reason: "MAX_BID_STAGE" };
-  const minNext = offer.bidStage === 0 ? offer.wantAmount : offer.bidAmount + 1;
+  // 他島同士の競り合い回数は無制限。同一島が連続で自らの最高入札を3回以上吊り上げる場合のみ抑止
+  if (offer.bidderId === bidderId && offer.bidStage >= 2) {
+    return { ok: false, reason: "MAX_BID_STAGE" };
+  }
+  const minNext = offer.bidderId <= 0 ? offer.wantAmount : offer.bidAmount + 1;
   if (bidAmount < minNext) {
     return { ok: false, reason: "BID_TOO_LOW" };
   }
@@ -452,11 +719,47 @@ export function settleExchangeOffer(
   }
 
   const seller =
-    offer.sellerId === 0
+    offer.sellerId <= 0
       ? null
       : hako.islands.find((i) => i.id === offer.sellerId);
   const bidder = hako.islands.find((i) => i.id === offer.bidderId);
-  if (!bidder || (offer.sellerId > 0 && !seller)) {
+
+  // 出品者放棄時は取引を無効化
+  if (offer.sellerId > 0 && !seller) {
+    hako.logData.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "exchangeSellerAbandoned",
+        island: `#${offer.sellerId}`,
+        amount: offer.id,
+      },
+      hako.islandTurn,
+      offer.sellerId,
+    );
+    hako.community.offers.splice(idx, 1);
+    return { ok: false, reason: "PARTICIPANT_MISSING" };
+  }
+
+  // 入札島放棄時：プレイヤー出品なら取引削除せず入札のみリセットして募集継続
+  if (!bidder) {
+    if (offer.sellerId > 0 && seller) {
+      offer.bidderId = 0;
+      offer.bidStage = 0;
+      offer.bidAmount = offer.wantAmount;
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "exchangeBidderAbandoned",
+          island: seller.name,
+          amount: offer.id,
+        },
+        hako.islandTurn,
+        seller.id,
+      );
+      return { ok: false, reason: "BIDDER_ABANDONED" };
+    }
     hako.community.offers.splice(idx, 1);
     return { ok: false, reason: "PARTICIPANT_MISSING" };
   }
@@ -494,18 +797,55 @@ export function settleExchangeOffer(
     }
   };
 
-  // 不履行判定と取引委員会制裁
-  if (seller && seller[offer.sellResource] < offer.sellAmount) {
-    applyAdminPunish(hako, seller, 0);
-    fireExchangePenaltyMissiles(seller);
+  // 不履行判定と取引委員会制裁（売り手・買い手双方不足時は双方へ制裁）
+  const sellerDefaulted = Boolean(
+    seller && seller[offer.sellResource] < offer.sellAmount,
+  );
+  const buyerDefaulted = bidder[offer.wantResource] < offer.bidAmount;
+
+  if (sellerDefaulted || buyerDefaulted) {
+    if (sellerDefaulted && seller) {
+      applyAdminPunish(hako, seller, 0);
+      fireExchangePenaltyMissiles(seller);
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "exchangeDefault",
+          island: seller.name,
+          amount: offer.id,
+        },
+        hako.islandTurn,
+        seller.id,
+        bidder.id,
+      );
+    }
+    if (buyerDefaulted) {
+      applyAdminPunish(hako, bidder, 0);
+      fireExchangePenaltyMissiles(bidder);
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "exchangeDefault",
+          island: bidder.name,
+          amount: offer.id,
+        },
+        hako.islandTurn,
+        bidder.id,
+        seller?.id ?? 0,
+      );
+    }
     hako.community.offers.splice(idx, 1);
-    return { ok: false, reason: "SELLER_DEFAULTED" };
-  }
-  if (bidder[offer.wantResource] < offer.bidAmount) {
-    applyAdminPunish(hako, bidder, 0);
-    fireExchangePenaltyMissiles(bidder);
-    hako.community.offers.splice(idx, 1);
-    return { ok: false, reason: "BUYER_DEFAULTED" };
+    return {
+      ok: false,
+      reason:
+        sellerDefaulted && buyerDefaulted
+          ? "BOTH_DEFAULTED"
+          : sellerDefaulted
+            ? "SELLER_DEFAULTED"
+            : "BUYER_DEFAULTED",
+    };
   }
 
   // 資源交換の履行
@@ -522,65 +862,167 @@ export function settleExchangeOffer(
     bidder[offer.sellResource] + offer.sellAmount,
   );
 
+  hako.logData.pushEvent(
+    {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "exchangeSettled",
+      island: `${seller ? seller.name : (offer.npc ?? "NPC")}→${bidder.name}`,
+      amount: offer.id,
+    },
+    hako.islandTurn,
+    seller?.id ?? 0,
+    bidder.id,
+  );
+
   hako.community.offers.splice(idx, 1);
   return { ok: true, reason: "SETTLED" };
 }
 
-const NPC_GUILDS = [
+interface NpcGuildSpec {
+  npc: string;
+  percent: number;
+  sellResource: ResourceKey;
+  wantResource: ResourceKey;
+  generate: (randInt: (n: number) => number) => {
+    sellAmount: number;
+    wantAmount: number;
+  };
+}
+
+// Perl exchange.cgi:52-57, 784-835 に準拠した4組合（独立確率・相場変動・1ターン有効）
+const NPC_GUILDS: readonly NpcGuildSpec[] = [
   {
-    npc: "農協組合",
-    sellResource: "food" as ResourceKey,
-    sellAmount: 500,
-    wantResource: "money" as ResourceKey,
-    wantAmount: 200,
+    npc: "農業組合",
+    percent: 80,
+    sellResource: "food",
+    wantResource: "money",
+    generate: (randInt) => {
+      const base = randInt(8) + 3; // 3..10
+      const sellAmount = base * 100; // 300..1000
+      const wantAmount = Math.max(
+        10,
+        Math.floor((base * (20 - randInt(9))) / 10) * 10,
+      );
+      return { sellAmount, wantAmount };
+    },
   },
   {
-    npc: "鉱山組合",
-    sellResource: "ore" as ResourceKey,
-    sellAmount: 100,
-    wantResource: "money" as ResourceKey,
-    wantAmount: 300,
+    npc: "鉱石組合",
+    percent: 60,
+    sellResource: "ore",
+    wantResource: "money",
+    generate: (randInt) => {
+      const base = randInt(91) + 10; // 10..100
+      const sellAmount = base * 10; // 100..1000
+      const wantAmount = Math.max(
+        10,
+        Math.floor((base * (19 - randInt(9))) / 10) * 10,
+      );
+      return { sellAmount, wantAmount };
+    },
   },
   {
-    npc: "石油組合",
-    sellResource: "oil" as ResourceKey,
-    sellAmount: 100,
-    wantResource: "money" as ResourceKey,
-    wantAmount: 350,
+    npc: "原油組合",
+    percent: 50,
+    sellResource: "oil",
+    wantResource: "money",
+    generate: (randInt) => {
+      const base = randInt(91) + 10; // 10..100
+      const sellAmount = base * 10; // 100..1000
+      const wantAmount = Math.max(
+        10,
+        Math.floor((base * (48 - randInt(23))) / 10) * 10,
+      );
+      return { sellAmount, wantAmount };
+    },
   },
   {
-    npc: "武器商人",
-    sellResource: "weapon" as ResourceKey,
-    sellAmount: 50,
-    wantResource: "money" as ResourceKey,
-    wantAmount: 400,
+    npc: "武器組合",
+    percent: 40,
+    sellResource: "weapon",
+    wantResource: "money",
+    generate: (randInt) => {
+      const base = randInt(36) + 5; // 5..40
+      const sellAmount = base * 10; // 50..400
+      const wantAmount = Math.max(10, base * (22 - randInt(12)) * 10);
+      return { sellAmount, wantAmount };
+    },
   },
 ];
 
-export function processExchangeTurn(hako: Hakojima): void {
+export function processExchangeTurn(
+  hako: Hakojima,
+  random: (n: number) => number = (n) => Math.floor(Math.random() * n),
+): void {
   const snapshotOffers = [...hako.community.offers];
   for (const offer of snapshotOffers) {
+    if (offer.bidderId > 0) {
+      // 入札がある出品は次ターン更新で自動成立
+      const res = settleExchangeOffer(hako, offer.id);
+      if (res.reason !== "BIDDER_ABANDONED") {
+        continue;
+      }
+    }
+
+    // 出品者放棄チェック
+    if (
+      offer.sellerId > 0 &&
+      !hako.islands.some((i) => i.id === offer.sellerId)
+    ) {
+      const idx = hako.community.offers.findIndex((o) => o.id === offer.id);
+      if (idx >= 0) {
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "exchangeSellerAbandoned",
+            island: `#${offer.sellerId}`,
+            amount: offer.id,
+          },
+          hako.islandTurn,
+          offer.sellerId,
+        );
+        hako.community.offers.splice(idx, 1);
+      }
+      continue;
+    }
+
+    // 未入札のまま有効期限切れ（プレイヤー12T / NPC 1T）で破棄
     if (offer.expireTurn <= hako.islandTurn) {
-      if (offer.bidderId > 0) {
-        settleExchangeOffer(hako, offer.id);
-      } else {
-        const idx = hako.community.offers.findIndex((o) => o.id === offer.id);
-        if (idx >= 0) hako.community.offers.splice(idx, 1);
+      const idx = hako.community.offers.findIndex((o) => o.id === offer.id);
+      if (idx >= 0) {
+        if (offer.sellerId > 0) {
+          const seller = hako.islands.find((i) => i.id === offer.sellerId);
+          hako.logData.pushEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "exchangeExpired",
+              island: seller?.name ?? `#${offer.sellerId}`,
+              amount: offer.id,
+            },
+            hako.islandTurn,
+            offer.sellerId,
+          );
+        }
+        hako.community.offers.splice(idx, 1);
       }
     }
   }
 
-  // NPC商人組合4種の定期出品（在庫が少ないとき）
-  if (hako.islandTurn % 5 === 1 && hako.community.offers.length < 4) {
-    const guild = NPC_GUILDS[hako.islandTurn % NPC_GUILDS.length];
+  // NPC組合4種を毎ターン独立確率・相場価格変動・1ターン有効で出品
+  for (const guild of NPC_GUILDS) {
+    if (random(100) >= guild.percent) continue;
+    const { sellAmount, wantAmount } = guild.generate(random);
     const offer = createExchangeOffer(
       hako,
       0,
       guild.sellResource,
-      guild.sellAmount,
+      sellAmount,
       guild.wantResource,
-      guild.wantAmount,
-      10,
+      wantAmount,
+      1,
     );
     offer.npc = guild.npc;
   }
@@ -600,10 +1042,98 @@ export function updateRankingsOnTurn(hako: Hakojima): void {
   }
 }
 
-export function recordCampShareHistory(hako: Hakojima): void {
-  const shares: Record<number, number> = {};
+export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
+  let totalPop = 0;
+  let totalMoney = 0;
+  let totalArea = 0;
+  let totalBank = 0;
+  let totalMissileA = 0;
+  let totalFarm = 0;
+  let totalTower = 0;
+  let totalIndustry = 0;
+  let totalYousyoku = 0;
+  let totalForest = 0;
+
   for (const isl of hako.islands) {
-    shares[isl.ally] = (shares[isl.ally] ?? 0) + isl.area;
+    totalPop += isl.pop;
+    totalMoney += isl.money;
+    totalArea += isl.area;
+    totalBank += isl.bank;
+    totalFarm += isl.farm;
+    totalTower += isl.tower;
+    totalIndustry += isl.factory + isl.port + isl.mountain;
+    totalYousyoku += isl.sfarm;
+    totalForest += isl.forest;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = isl.lands[x]?.[y];
+        if (!cell) continue;
+        if (
+          cell.kind === Island.lands.Base ||
+          cell.kind === Island.lands.Sbase
+        ) {
+          totalMissileA += cell.value;
+        } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
+          totalYousyoku += cell.value;
+        }
+      }
+    }
+  }
+
+  return {
+    turn: hako.islandTurn,
+    totalPop,
+    totalMoney,
+    totalArea,
+    totalBank,
+    totalMissileA,
+    totalFarm,
+    totalTower,
+    totalIndustry,
+    totalYousyoku,
+    totalForest,
+    islandCount: hako.islands.length,
+  };
+}
+
+export function recordWorldStatsHistory(hako: Hakojima): void {
+  if (!hako.community.worldStatsHistory) {
+    hako.community.worldStatsHistory = [];
+  }
+  const shouldRecord =
+    hako.islandTurn % 20 === 0 ||
+    (hako.community.worldStatsHistory.length === 0 && hako.islandTurn >= 1);
+  if (!shouldRecord) return;
+
+  const snap = computeWorldStatsSnapshot(hako);
+  const existingIdx = hako.community.worldStatsHistory.findIndex(
+    (s) => s.turn === snap.turn,
+  );
+  if (existingIdx >= 0) {
+    hako.community.worldStatsHistory[existingIdx] = snap;
+  } else {
+    hako.community.worldStatsHistory.push(snap);
+  }
+  if (hako.community.worldStatsHistory.length > 100) {
+    hako.community.worldStatsHistory = hako.community.worldStatsHistory.slice(
+      hako.community.worldStatsHistory.length - 100,
+    );
+  }
+}
+
+export function recordCampShareHistory(hako: Hakojima): void {
+  const popByAlly: Record<number, number> = {};
+  let totalPop = 0;
+  for (const isl of hako.islands) {
+    const pop = Math.max(0, isl.pop);
+    popByAlly[isl.ally] = (popByAlly[isl.ally] ?? 0) + pop;
+    totalPop += pop;
+  }
+  const shares: Record<number, number> = {};
+  for (const [allyKey, allyPop] of Object.entries(popByAlly)) {
+    const ally = Number(allyKey);
+    shares[ally] =
+      totalPop > 0 ? Math.round((allyPop / totalPop) * 1000) / 10 : 0;
   }
   hako.community.campShareHistory.push({ turn: hako.islandTurn, shares });
   if (hako.community.campShareHistory.length > 30) {
@@ -611,4 +1141,5 @@ export function recordCampShareHistory(hako: Hakojima): void {
       hako.community.campShareHistory.length - 30,
     );
   }
+  recordWorldStatsHistory(hako);
 }
