@@ -263,6 +263,20 @@ const adminBfSchema = z.object({
   name: z.string(),
 });
 
+const adminGameSettingsSchema = z.object({
+  password: z.string(),
+  unitTime: z.number().int().min(1).max(864000).optional(),
+  lastTurn: z.number().int().min(0).max(100000).optional(),
+  repeatTurn: z.number().int().min(1).max(100).optional(),
+  gameMode: z
+    .enum(["normal", "war", "survival", "tournament", "tournament_monster"])
+    .optional(),
+  possessThreshold: z.number().int().min(0).max(100).optional(),
+  debug: z.number().int().min(0).max(1).optional(),
+  topLogTurn: z.number().int().min(1).max(100).optional(),
+  logMax: z.number().int().min(1).max(100).optional(),
+});
+
 function apiErr(errCode: ErrorCode) {
   return { errCode, err: formatError(errCode) };
 }
@@ -726,6 +740,16 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               islandLastTime: hako.islandLastTime,
               islandCount: hako.islands.length,
               backups: repo.listBackups(),
+              gameSettings: {
+                unitTime: settings.unitTime,
+                lastTurn: settings.lastTurn,
+                repeatTurn: settings.repeatTurn,
+                gameMode: settings.gameMode,
+                possessThreshold: settings.possessThreshold,
+                debug: settings.debug,
+                topLogTurn: settings.topLogTurn,
+                logMax: settings.logMax,
+              },
             },
             200,
           );
@@ -1397,6 +1421,43 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         repo.saveAll(hako);
         return c.json({ ok: true, id: res.id }, 200);
       })
+      .post(
+        "/maintenance/settings",
+        zValidator("json", adminGameSettingsSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          if (body.unitTime !== undefined) settings.unitTime = body.unitTime;
+          if (body.lastTurn !== undefined) settings.lastTurn = body.lastTurn;
+          if (body.repeatTurn !== undefined)
+            settings.repeatTurn = body.repeatTurn;
+          if (body.gameMode !== undefined) settings.gameMode = body.gameMode;
+          if (body.possessThreshold !== undefined)
+            settings.possessThreshold = body.possessThreshold;
+          if (body.debug !== undefined) settings.debug = body.debug;
+          if (body.topLogTurn !== undefined)
+            settings.topLogTurn = body.topLogTurn;
+          if (body.logMax !== undefined) settings.logMax = body.logMax;
+          return c.json(
+            {
+              ok: true,
+              gameSettings: {
+                unitTime: settings.unitTime,
+                lastTurn: settings.lastTurn,
+                repeatTurn: settings.repeatTurn,
+                gameMode: settings.gameMode,
+                possessThreshold: settings.possessThreshold,
+                debug: settings.debug,
+                topLogTurn: settings.topLogTurn,
+                logMax: settings.logMax,
+              },
+            },
+            200,
+          );
+        },
+      )
       .post("/analyzer", zValidator("json", passwordSchema), async (c) => {
         const { password } = c.req.valid("json");
         if (!(await verifyMasterPassword(password))) {

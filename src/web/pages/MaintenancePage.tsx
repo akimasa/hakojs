@@ -33,6 +33,16 @@ export function MaintenancePage() {
   const [editOil, setEditOil] = useState("");
   const [editWeapon, setEditWeapon] = useState("");
   const [editAlly, setEditAlly] = useState("");
+  const [cfgUnitTime, setCfgUnitTime] = useState("21600");
+  const [cfgLastTurn, setCfgLastTurn] = useState("0");
+  const [cfgRepeatTurn, setCfgRepeatTurn] = useState("1");
+  const [cfgGameMode, setCfgGameMode] = useState<
+    "normal" | "war" | "survival" | "tournament" | "tournament_monster"
+  >("normal");
+  const [cfgPossess, setCfgPossess] = useState("70");
+  const [cfgDebug, setCfgDebug] = useState("0");
+  const [cfgTopLogTurn, setCfgTopLogTurn] = useState("12");
+  const [cfgLogMax, setCfgLogMax] = useState("12");
 
   async function refreshStatus(pw: string) {
     const res = await apiClient.api.maintenance.status.$post({
@@ -47,6 +57,16 @@ export function MaintenancePage() {
     const body = await res.json();
     setStatus(body);
     setEpochSecInput(String(Math.floor(body.islandLastTime / 1000)));
+    if (body.gameSettings) {
+      setCfgUnitTime(String(body.gameSettings.unitTime));
+      setCfgLastTurn(String(body.gameSettings.lastTurn));
+      setCfgRepeatTurn(String(body.gameSettings.repeatTurn));
+      setCfgGameMode(body.gameSettings.gameMode);
+      setCfgPossess(String(body.gameSettings.possessThreshold));
+      setCfgDebug(String(body.gameSettings.debug));
+      setCfgTopLogTurn(String(body.gameSettings.topLogTurn));
+      setCfgLogMax(String(body.gameSettings.logMax));
+    }
     setErrorMsg(null);
     const namesRes = await apiClient.api.islands.names.$get();
     if (namesRes.ok) {
@@ -695,6 +715,140 @@ export function MaintenancePage() {
                   }}
                 >
                   {isJa ? "島データ反映" : "Apply Data"}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-[var(--border-color)] pt-2">
+              <div className="font-semibold mb-1">
+                {isJa
+                  ? "ゲーム設定変更 (setupMode)"
+                  : "Game Settings (setupMode)"}
+              </div>
+              <div className="flex flex-wrap gap-2 items-center">
+                <label>
+                  {isJa ? "1ターン秒" : "Unit sec"}{" "}
+                  <input
+                    type="number"
+                    min={1}
+                    value={cfgUnitTime}
+                    onChange={(e) => setCfgUnitTime(e.target.value)}
+                    className="w-20"
+                  />
+                </label>
+                <label>
+                  {isJa ? "終了ターン" : "Last turn"}{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    value={cfgLastTurn}
+                    onChange={(e) => setCfgLastTurn(e.target.value)}
+                    className="w-20"
+                  />
+                </label>
+                <label>
+                  {isJa ? "連続進行" : "Repeat"}{" "}
+                  <input
+                    type="number"
+                    min={1}
+                    value={cfgRepeatTurn}
+                    onChange={(e) => setCfgRepeatTurn(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
+                  {isJa ? "モード" : "Mode"}{" "}
+                  <select
+                    value={cfgGameMode}
+                    onChange={(e) =>
+                      setCfgGameMode(
+                        e.target.value as
+                          | "normal"
+                          | "war"
+                          | "survival"
+                          | "tournament"
+                          | "tournament_monster",
+                      )
+                    }
+                  >
+                    <option value="normal">normal</option>
+                    <option value="war">war</option>
+                    <option value="survival">survival</option>
+                    <option value="tournament">tournament</option>
+                    <option value="tournament_monster">
+                      tournament_monster
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  {isJa ? "占有勝敗%" : "Possess%"}{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={cfgPossess}
+                    onChange={(e) => setCfgPossess(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
+                  {isJa ? "デバッグ" : "Debug"}{" "}
+                  <select
+                    value={cfgDebug}
+                    onChange={(e) => setCfgDebug(e.target.value)}
+                  >
+                    <option value="0">0 (OFF)</option>
+                    <option value="1">1 (ON)</option>
+                  </select>
+                </label>
+                <label>
+                  {isJa ? "ログ表示/保持" : "Log turns"}{" "}
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={cfgTopLogTurn}
+                    onChange={(e) => setCfgTopLogTurn(e.target.value)}
+                    className="w-14"
+                  />
+                  /
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={cfgLogMax}
+                    onChange={(e) => setCfgLogMax(e.target.value)}
+                    className="w-14"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    const res = await apiClient.api.maintenance.settings.$post({
+                      json: {
+                        password,
+                        unitTime: Number(cfgUnitTime),
+                        lastTurn: Number(cfgLastTurn),
+                        repeatTurn: Number(cfgRepeatTurn),
+                        gameMode: cfgGameMode,
+                        possessThreshold: Number(cfgPossess),
+                        debug: Number(cfgDebug),
+                        topLogTurn: Number(cfgTopLogTurn),
+                        logMax: Number(cfgLogMax),
+                      },
+                    });
+                    setMessage(
+                      res.ok
+                        ? isJa
+                          ? "ゲーム設定を更新しました。"
+                          : "Game settings updated."
+                        : "Settings update failed",
+                    );
+                  }}
+                >
+                  {isJa ? "設定反映" : "Apply Settings"}
                 </button>
               </div>
             </div>
