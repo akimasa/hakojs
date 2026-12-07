@@ -1244,3 +1244,224 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     }
   });
 });
+
+import {
+  applyTournamentInitialPetMonster,
+  createTournamentInitialPetMonster,
+  executePetMonsterCommand,
+  getTournamentGuardianMonsterOptions,
+  MONSTER_CUP_PRESENT_SLOT,
+  type PetMonsterExt,
+  processPetMonsterBattles,
+} from "./turn/monsterBattle";
+
+describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tournament", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("consumes turn for monsEgg/monsTrain/monsFeed and enforces esa check on monsTrain", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PetTurnA");
+    const isl = getIsland(hako, id);
+    isl.money = 10000;
+    const { ctx } = makeTestCtx(hako, 10, () => 0);
+
+    // 1) 怪獣エッグ購入: ターン消費 (return 1)
+    const rEgg = executePetMonsterCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.monsEgg.id, target: id, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    expect(rEgg).toBe(1);
+    expect(isl.petMonster).not.toBeNull();
+
+    // 2) 模擬訓練: 餌なし (esa=0) なら中止 (return 0, 資金非消費)
+    isl.esa = 0;
+    const moneyBeforeNoEsa = isl.money;
+    const rTrainNoEsa = executePetMonsterCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.monsTrain.id, target: id, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rTrainNoEsa).toBe(0);
+    expect(isl.money).toBe(moneyBeforeNoEsa);
+
+    // 3) 模擬訓練: 餌あり (esa=2) なら実行・餌消費・ターン消費 (return 1)
+    isl.esa = 2;
+    const rTrainWithEsa = executePetMonsterCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.monsTrain.id, target: id, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rTrainWithEsa).toBe(1);
+    expect(isl.esa).toBe(0);
+    expect(isl.money).toBe(moneyBeforeNoEsa - 500);
+  });
+
+  it("sets opponent targetId on monsEnsei, allows defender retreat, blocks monsSell in battle, and auto-returns when opponent vanishes", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "BtlA");
+    const idB = await mustCreateIsland(hako, "BtlB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    islA.money = 10000;
+    islB.money = 10000;
+
+    const { ctx } = makeTestCtx(hako, 20, () => 0);
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEgg.id, target: idA, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    executePetMonsterCommand(
+      ctx,
+      islB,
+      { kind: coms.coms.monsEgg.id, target: idB, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+
+    // 1) A -> B へ遠征: A.away=true, A.targetId=idB, B.targetId=idA (B.away=false)
+    const rEnsei = executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEnsei.id, target: idB, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rEnsei).toBe(0);
+    expect(islA.petMonster?.away).toBe(true);
+    expect(islA.petMonster?.targetId).toBe(idB);
+    expect(islB.petMonster?.away).toBe(false);
+    expect(islB.petMonster?.targetId).toBe(idA);
+
+    // 2) 遠征中(A)・防衛中(B)ともに売却は中止されること
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsSell.id, target: idA, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    executePetMonsterCommand(
+      ctx,
+      islB,
+      { kind: coms.coms.monsSell.id, target: idB, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    expect(islA.petMonster).not.toBeNull();
+    expect(islB.petMonster).not.toBeNull();
+
+    // 3) 防衛側(B)から撤退可能: B敗北・A勝利・両者帰還&HP全回復
+    if (islA.petMonster && islB.petMonster) {
+      islA.petMonster.hp = 5;
+      islB.petMonster.hp = 5;
+    }
+    const rRetreat = executePetMonsterCommand(
+      ctx,
+      islB,
+      { kind: coms.coms.monsTettai.id, target: idB, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    expect(rRetreat).toBe(0);
+    expect(islA.petMonster?.away).toBe(false);
+    expect(islA.petMonster?.targetId).toBeUndefined();
+    expect(islA.petMonster?.wins).toBe(1);
+    expect(islA.petMonster?.hp).toBe(islA.petMonster?.maxHp);
+    expect(islB.petMonster?.targetId).toBeUndefined();
+    expect((islB.petMonster as PetMonsterExt | null)?.loses).toBe(1);
+    expect(islB.petMonster?.hp).toBe(islB.petMonster?.maxHp);
+
+    // 4) 相手消滅時の自動帰還: AがBへ遠征後、Bが消滅 -> 戦闘処理でAが自動帰還&HP全回復
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEnsei.id, target: idB, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    if (islA.petMonster) {
+      islA.petMonster.hp = 3;
+    }
+    hako.islands = hako.islands.filter((i) => i.id !== idB);
+    processPetMonsterBattles(ctx, hako, () => 0);
+    expect(islA.petMonster?.away).toBe(false);
+    expect(islA.petMonster?.targetId).toBeUndefined();
+    expect(islA.petMonster?.hp).toBe(islA.petMonster?.maxHp);
+  });
+
+  it("requires 3+ wins for Monster Cup (awards presents[10] monument) and grants 500 refugees on Monster Tournament win", async () => {
+    applyRuleset("qhako", { gameMode: "tournament_monster" });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "CupTourA");
+    const idB = await mustCreateIsland(hako, "CupTourB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    // 1) TOURNAMENTMONS 選択肢と初期育成怪獣生成ヘルパー (hako-make.cgi:154-158)
+    const options = getTournamentGuardianMonsterOptions();
+    expect(options.length).toBeGreaterThan(10);
+    expect(options[0].id).toBe(1);
+
+    const preview = createTournamentInitialPetMonster("Test", 7);
+    expect(preview.kind).toBe(7);
+    expect(preview.hp).toBe(24);
+    expect(preview.maxHp).toBe(24);
+    expect(preview.atk).toBe(8);
+    expect(preview.def).toBe(0);
+    expect(preview.spd).toBe(0);
+    expect(preview.skl).toBe(4);
+
+    expect(applyTournamentInitialPetMonster(islA, 10)).toBe(true);
+    expect(applyTournamentInitialPetMonster(islB, 1)).toBe(true);
+    expect(islA.esa).toBe(1);
+    expect(islA.petMonster?.kind).toBe(10);
+
+    // 2) 怪獣トーナメント勝利時の難民500人ボーナス
+    for (let x = 2; x <= 6; x++) {
+      for (let y = 2; y <= 6; y++) {
+        islA.lands[x][y] = { kind: LandKind.Town, value: 10 };
+      }
+    }
+    const townPopBefore = islA.lands
+      .flat()
+      .reduce((acc, c) => (c.kind === LandKind.Town ? acc + c.value : acc), 0);
+    if (islA.petMonster && islB.petMonster) {
+      islA.petMonster.atk = 25;
+      islA.petMonster.away = true;
+      islA.petMonster.targetId = idB;
+      islB.petMonster.hp = 1;
+      islB.petMonster.targetId = idA;
+    }
+    const { ctx: ctxWin, events } = makeTestCtx(hako, 99, (n) =>
+      n > 0 ? n - 1 : 0,
+    );
+    processPetMonsterBattles(ctxWin, hako, (n) => (n > 0 ? n - 1 : 0));
+    const townPopAfter = islA.lands
+      .flat()
+      .reduce((acc, c) => (c.kind === LandKind.Town ? acc + c.value : acc), 0);
+    expect(townPopAfter).toBe(townPopBefore + 500);
+    expect(events.some((e) => e.kind === "missile.refugees")).toBe(true);
+
+    // 3) 怪獣杯 (turn=100): 2勝では表彰されない、3勝以上で怪獣記念碑 (presents[10]++) のみ授与
+    const petA = islA.petMonster as PetMonsterExt;
+    petA.winh = 2;
+    const moneyBeforeCup = islA.money;
+    const rankBeforeCup = islA.rankPoint;
+    const { ctx: ctxCup2 } = makeTestCtx(hako, 100, () => 0);
+    processPetMonsterBattles(ctxCup2, hako, () => 0);
+    expect(islA.presents[MONSTER_CUP_PRESENT_SLOT]).toBe(0);
+    expect(petA.winh).toBe(0);
+
+    petA.winh = 3;
+    const { ctx: ctxCup3 } = makeTestCtx(hako, 200, () => 0);
+    processPetMonsterBattles(ctxCup3, hako, () => 0);
+    expect(islA.presents[MONSTER_CUP_PRESENT_SLOT]).toBe(1);
+    expect(islA.money).toBe(moneyBeforeCup);
+    expect(islA.rankPoint).toBe(rankBeforeCup);
+    expect(petA.winh).toBe(0);
+  });
+});

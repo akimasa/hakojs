@@ -1,6 +1,6 @@
 import coms from "../coms";
 import type Hakojima from "../Hakojima";
-import type * as Island from "../Island";
+import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
 
@@ -40,12 +40,84 @@ export const MONSTER_BATTLE_SEI: readonly number[] = [
 
 export const MONS_BTL_MAX_HP = 40;
 export const MONS_BTL_MAX_PA = 30;
+// Perl hako-turn.cgi:117 怪獣杯は最低でも3勝以上 ($MonsBattleTurn = 2 -> winh > 2)
+export const MONSTER_CUP_MIN_WINS = 3;
+// Perl hako-turn.cgi:313 怪獣記念碑プレゼントスロット
+export const MONSTER_CUP_PRESENT_SLOT = 10;
 
 export type PetMonsterExt = Island.PetMonster & {
   skl?: number;
   winh?: number;
   loses?: number;
 };
+
+/**
+ * Perl hako-top.cgi:638-645 TOURNAMENTMONS 準拠: 守護怪獣選択肢一覧を返す
+ */
+export function getTournamentGuardianMonsterOptions(): Array<{
+  id: number;
+  name: string;
+}> {
+  const options: Array<{ id: number; name: string }> = [];
+  for (let i = 1; i < settings.monsterName.length; i++) {
+    options.push({
+      id: i,
+      name: settings.monsterName[i] ?? `怪獣${i}`,
+    });
+  }
+  return options;
+}
+
+/**
+ * Perl hako-make.cgi:154-158 準拠: 怪獣トーナメント ($Htournament == 2) 初期育成怪獣を生成
+ * (@tmonster = ($nextid,$HcurrentName,0,1,$HtournamentmonsId,24,24,8,0,0,4,0,0,0))
+ */
+export function createTournamentInitialPetMonster(
+  islandName: string,
+  monsterKind = 1,
+): PetMonsterExt {
+  const maxKind = Math.max(1, settings.monsterName.length - 1);
+  const validKind =
+    Number.isInteger(monsterKind) && monsterKind >= 1 && monsterKind <= maxKind
+      ? monsterKind
+      : 1;
+  return {
+    name: islandName,
+    imageUrl: "",
+    kind: validKind,
+    hp: 24,
+    maxHp: 24,
+    atk: 8,
+    def: 0,
+    spd: 0,
+    skl: 4,
+    exp: 0,
+    stage: MONSTER_BATTLE_CLS[validKind] ?? 0,
+    special: MONSTER_BATTLE_SP[validKind] ?? 0,
+    away: false,
+    wins: 0,
+    winh: 0,
+    loses: 0,
+  };
+}
+
+/**
+ * 怪獣トーナメント (gameMode === "tournament_monster") 開始時に島の初期育成怪獣と初期餌(esa=1)を設定する
+ */
+export function applyTournamentInitialPetMonster(
+  island: Island.Island,
+  monsterKind = 1,
+): boolean {
+  if (settings.gameMode !== "tournament_monster") {
+    return false;
+  }
+  island.petMonster = createTournamentInitialPetMonster(
+    island.name,
+    monsterKind,
+  );
+  island.esa = 1;
+  return true;
+}
 
 /**
  * Perl hako-turn.cgi:4495-4521 MonSeaCls 準拠
@@ -115,6 +187,87 @@ function calcSpSklTier(agi: number, skl: number, ran100: number): number {
   return 0;
 }
 
+/**
+ * Perl hako-turn.cgi:4195-4209, 6527-6541 準拠:
+ * 対戦相手島が消滅（または怪獣喪失）している場合、自島へ自動帰還しHP全回復する
+ */
+function returnPetIfOpponentMissing(
+  ctx: TurnContext,
+  pet: PetMonsterExt | null,
+): void {
+  if (!pet) return;
+  if (pet.targetId !== undefined && pet.targetId > 0) {
+    const opp = ctx.getIsland(pet.targetId);
+    if (!opp?.petMonster) {
+      pet.away = false;
+      pet.targetId = undefined;
+      pet.hp = pet.maxHp;
+    }
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:10037-10079 refugees 準拠: 怪獣トーナメント勝利時の難民500人ボーナスを振り分け
+ */
+function applyTournamentRefugees(
+  boatCount: number,
+  targetIsland: Island.Island,
+  random: (n: number) => number,
+): number {
+  const size = settings.islandSize;
+  const coords: Array<[number, number]> = [];
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      coords.push([x, y]);
+    }
+  }
+  for (let i = coords.length - 1; i > 0; i--) {
+    const j = random(i + 1);
+    const tmp = coords[i];
+    coords[i] = coords[j];
+    coords[j] = tmp;
+  }
+
+  let boat = boatCount;
+  let achive = 0;
+  const lands = targetIsland.lands;
+
+  for (const [bx, by] of coords) {
+    if (boat <= 0) break;
+    const cell = lands[bx][by];
+    if (cell.kind === Island.lands.Town || cell.kind === Island.lands.Slum) {
+      let lv = cell.value;
+      if (boat > 50) {
+        lv += 50;
+        boat -= 50;
+        achive += 50;
+      } else {
+        lv += boat;
+        achive += boat;
+        boat = 0;
+      }
+      if (lv > 200) {
+        boat += lv - 200;
+        achive -= lv - 200;
+        lv = 200;
+      }
+      cell.value = lv;
+    } else if (cell.kind === Island.lands.Plains) {
+      if (boat > 10) {
+        lands[bx][by] = { kind: Island.lands.Town, value: 5 };
+        boat -= 10;
+        achive += 5;
+      } else if (boat > 5) {
+        lands[bx][by] = { kind: Island.lands.Town, value: boat - 5 };
+        achive += boat - 5;
+        boat = 0;
+      }
+    }
+  }
+
+  return achive;
+}
+
 export function executePetMonsterCommand(
   ctx: TurnContext,
   island: Island.Island,
@@ -127,12 +280,30 @@ export function executePetMonsterCommand(
     return null;
   }
 
-  // 110: 怪獣エッグ購入（非消費: Perl 初期種族=いのら(1), HP=18+rand(8), 各ステ0..1）
+  const pet = island.petMonster as PetMonsterExt | null;
+  // Perl hako-turn.cgi:4195-4209: 相手消滅時は自動帰還
+  returnPetIfOpponentMissing(ctx, pet);
+
+  // 115: 怪獣餌譲渡（非消費: 怪獣の有無・戦闘状態に関係なく実行可能）
+  if (kind === Commands.monsEsaAid.id) {
+    const tIsland = ctx.getIsland(target);
+    const send = Math.min(island.monsterFeed, Math.max(1, arg) * 5);
+    if (!tIsland || (send <= 0 && island.esa <= 0)) return 0;
+    island.monsterFeed -= send;
+    tIsland.monsterFeed += send;
+    if (island.esa > 0 && tIsland.esa === 0) {
+      tIsland.esa = island.esa;
+      island.esa = 0;
+    }
+    return 0;
+  }
+
+  // 110: 怪獣エッグ購入（Perl hako-turn.cgi:4253-4271, 4485-4487: ターン消費 return 1）
   if (kind === Commands.monsEgg.id) {
     if (island.petMonster) return 0;
     island.money -= cost;
     const initHp = 18 + ctx.random(8);
-    const pet: PetMonsterExt = {
+    const newPet: PetMonsterExt = {
       name: `${island.name}怪獣`,
       imageUrl: "",
       kind: 1, // いのら
@@ -150,28 +321,54 @@ export function executePetMonsterCommand(
       winh: 0,
       loses: 0,
     };
-    island.petMonster = pet;
+    island.petMonster = newPet;
     ctx.logEvent(
       {
         v: 1,
         kind: "qhako.monsterBattle",
         island: island.name,
         eventKey: "hatched",
-        monsterName: pet.name,
+        monsterName: newPet.name,
       },
       island.id,
     );
+    return 1;
+  }
+
+  if (!pet) return 0;
+
+  // 114: 怪獣撤退（Perl hako-turn.cgi:4211-4215, 4374-4397: 防衛側からも撤退可能、非消費）
+  if (kind === Commands.monsTettai.id) {
+    const inBattle = pet.away || (pet.targetId ?? 0) !== 0;
+    if (!inBattle) return 0;
+    const tIsland = pet.targetId ? ctx.getIsland(pet.targetId) : undefined;
+    pet.away = false;
+    pet.targetId = undefined;
+    pet.hp = pet.maxHp;
+    pet.loses = (pet.loses ?? 0) + 1;
+    if (tIsland?.petMonster) {
+      const tPet = tIsland.petMonster as PetMonsterExt;
+      tPet.hp = tPet.maxHp;
+      tPet.away = false;
+      tPet.targetId = undefined;
+      tPet.wins++;
+      tPet.winh = (tPet.winh ?? 0) + 1;
+    }
     return 0;
   }
 
-  // 111: 怪獣模擬訓練（非消費: 合計30未満ならSTR/DEF/AGI/SKLいずれか+1）
+  // Perl hako-turn.cgi:4278-4285: 撤退以外のコマンドは遠征中・戦闘中（防衛中含む）なら中止
+  if (pet.away || (pet.targetId ?? 0) !== 0) {
+    return 0;
+  }
+
+  // 111: 怪獣模擬訓練（Perl hako-turn.cgi:4453-4473, 4485-4487: 餌必須・ターン消費 return 1）
   if (kind === Commands.monsTrain.id) {
-    const pet = island.petMonster as PetMonsterExt | null;
-    if (!pet || pet.away) return 0;
-    island.money -= cost;
-    if (island.esa > 0) {
-      island.esa = 0;
+    if (island.esa <= 0) {
+      return 0;
     }
+    island.money -= cost;
+    island.esa = 0;
     if (getStatSum(pet) < MONS_BTL_MAX_PA) {
       const er = ctx.random(10);
       if (er < 3) {
@@ -185,13 +382,11 @@ export function executePetMonsterCommand(
       }
     }
     pet.exp += 10;
-    return 0;
+    return 1;
   }
 
   // 112: 怪獣に餌を食べさせる（ターン消費: 野生怪獣討伐の餌 esa で MonSeaCls 進化）
   if (kind === Commands.monsFeed.id) {
-    const pet = island.petMonster as PetMonsterExt | null;
-    if (!pet || pet.away) return 0;
     const esaKind = island.esa;
     if (esaKind <= 0) {
       // 餌が無いので中止（Perl hako-turn.cgi:4290-4293）
@@ -263,75 +458,38 @@ export function executePetMonsterCommand(
     return 1;
   }
 
-  // 113: 怪獣遠征（非消費）
+  // 113: 怪獣遠征（Perl hako-turn.cgi:4352-4373: 非消費・相手側にも targetId を設定）
   if (kind === Commands.monsEnsei.id) {
-    if (!island.petMonster) return 0;
-    island.money -= cost;
-    island.petMonster.away = true;
-    const tIsland = target !== island.id ? ctx.getIsland(target) : undefined;
-    if (tIsland?.petMonster && !tIsland.petMonster.away) {
-      island.petMonster.targetId = tIsland.id;
-    } else {
-      island.petMonster.targetId = undefined;
-    }
-    return 0;
-  }
-
-  // 114: 怪獣撤退（非消費: HP全回復して帰還、相手勝利扱い）
-  if (kind === Commands.monsTettai.id) {
-    const pet = island.petMonster as PetMonsterExt | null;
-    if (!pet?.away) return 0;
-    const tIsland = pet.targetId ? ctx.getIsland(pet.targetId) : undefined;
-    pet.away = false;
-    pet.targetId = undefined;
-    pet.hp = pet.maxHp;
-    pet.loses = (pet.loses ?? 0) + 1;
-    if (tIsland?.petMonster) {
-      const tPet = tIsland.petMonster as PetMonsterExt;
-      tPet.hp = tPet.maxHp;
-      tPet.away = false;
-      tPet.targetId = undefined;
-      tPet.wins++;
-      tPet.winh = (tPet.winh ?? 0) + 1;
-    }
-    return 0;
-  }
-
-  // 115: 怪獣餌譲渡（非消費）
-  if (kind === Commands.monsEsaAid.id) {
+    if (target === island.id) return 0;
     const tIsland = ctx.getIsland(target);
-    const send = Math.min(island.monsterFeed, Math.max(1, arg) * 5);
-    if (!tIsland || (send <= 0 && island.esa <= 0)) return 0;
-    island.monsterFeed -= send;
-    tIsland.monsterFeed += send;
-    if (island.esa > 0 && tIsland.esa === 0) {
-      tIsland.esa = island.esa;
-      island.esa = 0;
+    if (
+      !tIsland?.petMonster ||
+      tIsland.petMonster.away ||
+      (tIsland.petMonster.targetId ?? 0) !== 0
+    ) {
+      return 0;
     }
+    island.money -= cost;
+    pet.away = true;
+    pet.targetId = tIsland.id;
+    tIsland.petMonster.targetId = island.id;
     return 0;
   }
 
   // 116: 怪獣譲渡（非消費）
   if (kind === Commands.monsAid.id) {
     const tIsland = ctx.getIsland(target);
-    if (
-      !tIsland ||
-      !island.petMonster ||
-      island.petMonster.away ||
-      island.petMonster.targetId ||
-      tIsland.petMonster
-    ) {
+    if (!tIsland || tIsland.petMonster) {
       return 0;
     }
-    tIsland.petMonster = island.petMonster;
+    tIsland.petMonster = pet;
     island.petMonster = null;
     return 0;
   }
 
-  // 117: 怪獣売却（非消費: Perl (wins + 1) * 1000）
+  // 117: 怪獣売却（Perl hako-turn.cgi:4435-4453: 非消費・遠征/戦闘中は上で弾かれる）
   if (kind === Commands.monsSell.id) {
-    if (!island.petMonster) return 0;
-    const price = (island.petMonster.wins + 1) * 1000;
+    const price = (pet.wins + 1) * 1000;
     island.money = Math.min(settings.maxMoney, island.money + price);
     island.petMonster = null;
     return 0;
@@ -371,6 +529,11 @@ export function processPetMonsterBattles(
   hako: Hakojima,
   random: (n: number) => number,
 ): void {
+  // Perl hako-turn.cgi:6527-6541: 対戦相手消滅時は戦闘前に自動帰還
+  for (const isl of hako.islands) {
+    returnPetIfOpponentMissing(ctx, isl.petMonster as PetMonsterExt | null);
+  }
+
   const paired = new Set<number>();
   const matchPairs: Array<[Island.Island, Island.Island]> = [];
 
@@ -394,7 +557,7 @@ export function processPetMonsterBattles(
     }
   }
 
-  // 2. 残りの遠征中怪獣同士を自動マッチング
+  // 2. 残りの遠征中怪獣同士を自動マッチング（targetId未指定の互換ケース）
   const freeFighters = hako.islands.filter(
     (i) =>
       !paired.has(i.id) &&
@@ -553,6 +716,7 @@ export function processPetMonsterBattles(
 
     if (battleEnd > 0) {
       const aWon = battleEnd === 1;
+      const winnerIsl = aWon ? islA : islB;
       if (aWon) {
         // 敗者のジバクレイ転生 (sp === 3, 1/3)
         if (spB === 3 && random(3) === 0) {
@@ -598,6 +762,22 @@ export function processPetMonsterBattles(
         );
       }
 
+      // Perl hako-turn.cgi:6797-6802, 6814-6819: 怪獣トーナメント勝利時の難民500人ボーナス
+      if (settings.gameMode === "tournament_monster") {
+        const achive = applyTournamentRefugees(500, winnerIsl, random);
+        if (achive > 0) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "missile.refugees",
+              island: winnerIsl.name,
+              amount: achive,
+            },
+            winnerIsl.id,
+          );
+        }
+      }
+
       // 勝者・敗者ともに MonsterSei 成長 & 帰還HP全回復
       growAfterBattle(mA, mIdA, aWon, random);
       growAfterBattle(mB, mIdB, !aWon, random);
@@ -611,11 +791,12 @@ export function processPetMonsterBattles(
     }
   }
 
-  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯表彰: 期間勝利数(winh)トップを表彰してリセット
+  // Perl hako-turn.cgi:116-118, 310-316, 6876-6882:
+  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯表彰: 3勝以上(winh > 2)のトップへ怪獣記念碑(presents[10]++)を授与
   const cupUnit = settings.turnPrizeUnit || 100;
   if (ctx.turn % cupUnit === 0) {
     let champion: Island.Island | null = null;
-    let bestWinh = 0;
+    let bestWinh = MONSTER_CUP_MIN_WINS - 1; // 2 (3勝以上で更新)
     for (const isl of hako.islands) {
       const pet = isl.petMonster as PetMonsterExt | null;
       if (!pet) continue;
@@ -626,8 +807,8 @@ export function processPetMonsterBattles(
       }
     }
     if (champion?.petMonster) {
-      champion.money = Math.min(settings.maxMoney, champion.money + 5000);
-      champion.rankPoint += 30;
+      champion.presents[MONSTER_CUP_PRESENT_SLOT] =
+        (champion.presents[MONSTER_CUP_PRESENT_SLOT] ?? 0) + 1;
       ctx.logEvent(
         {
           v: 1,
