@@ -1,5 +1,5 @@
 import type Hakojima from "../Hakojima";
-import { HEX_RANGE_4, inBounds, stepHex } from "../hex";
+import { countAround, HEX_RANGE_4, inBounds, stepHex } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import {
@@ -89,7 +89,10 @@ export function processQhakoDisastersAndEvents(
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
-      if (lands[px][py].kind === Island.lands.Plains) {
+      if (
+        lands[px][py].kind === Island.lands.Plains &&
+        countAround(lands, px, py, Island.lands.Hospital, 19) === 0
+      ) {
         lands[px][py] = { kind: Island.lands.Osen, value: 0 };
         island.disasterCount++;
         logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);

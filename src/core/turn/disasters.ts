@@ -446,85 +446,92 @@ export function processIslandDisastersAndPrizes(
     }
   }
 
-  // 10. 噴火判定
+  // 10. 噴火判定（qhako: 周囲2hexに学校があれば抑止）
   if (ctx.random(1000) < settings.disEruption) {
     const x = ctx.random(settings.islandSize);
     const y = ctx.random(settings.islandSize);
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "disaster.eruptionStart",
-        island: name,
-        point: [x, y],
-      },
-      id,
-    );
-    lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
+    if (
+      isQhakoRuleset() &&
+      countAround(lands, x, y, Island.lands.School, 19) > 0
+    ) {
+      // 学校により噴火抑止
+    } else {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.eruptionStart",
+          island: name,
+          point: [x, y],
+        },
+        id,
+      );
+      lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
 
-    for (let i = 1; i < 7; i++) {
-      const { sx, sy } = stepHex(x, y, i);
-      if (!inBounds(sx, sy)) {
-        continue;
-      }
-      const nKind = lands[sx][sy].kind;
-      const nLv = lands[sx][sy].value;
-      const point: [number, number] = [sx, sy];
-
-      if (
-        nKind === Island.lands.Sea ||
-        nKind === Island.lands.Oil ||
-        nKind === Island.lands.Sbase
-      ) {
-        // 海の場合
-        if (nLv === 1) {
-          // 浅瀬
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.eruptionLand",
-              island: name,
-              point,
-              landKind: nKind,
-              landValue: nLv,
-            },
-            id,
-          );
-        } else {
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.eruptionShallow",
-              island: name,
-              point,
-              landKind: nKind,
-              landValue: nLv,
-            },
-            id,
-          );
-          lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+      for (let i = 1; i < 7; i++) {
+        const { sx, sy } = stepHex(x, y, i);
+        if (!inBounds(sx, sy)) {
           continue;
         }
-      } else if (
-        nKind === Island.lands.Mountain ||
-        nKind === Island.lands.Monster ||
-        nKind === Island.lands.Waste
-      ) {
-        continue;
-      } else {
-        // それ以外の場合
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "disaster.eruptionDamage",
-            island: name,
-            point,
-            landKind: nKind,
-            landValue: nLv,
-          },
-          id,
-        );
+        const nKind = lands[sx][sy].kind;
+        const nLv = lands[sx][sy].value;
+        const point: [number, number] = [sx, sy];
+
+        if (
+          nKind === Island.lands.Sea ||
+          nKind === Island.lands.Oil ||
+          nKind === Island.lands.Sbase
+        ) {
+          // 海の場合
+          if (nLv === 1) {
+            // 浅瀬
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.eruptionLand",
+                island: name,
+                point,
+                landKind: nKind,
+                landValue: nLv,
+              },
+              id,
+            );
+          } else {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.eruptionShallow",
+                island: name,
+                point,
+                landKind: nKind,
+                landValue: nLv,
+              },
+              id,
+            );
+            lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+            continue;
+          }
+        } else if (
+          nKind === Island.lands.Mountain ||
+          nKind === Island.lands.Monster ||
+          nKind === Island.lands.Waste
+        ) {
+          continue;
+        } else {
+          // それ以外の場合
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.eruptionDamage",
+              island: name,
+              point,
+              landKind: nKind,
+              landValue: nLv,
+            },
+            id,
+          );
+        }
+        lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
       }
-      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
     }
   }
 

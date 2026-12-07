@@ -608,9 +608,17 @@ export function camouflageLands(
       if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
         cell.value = 0;
       }
-      if (cell.kind === Island.lands.Base) {
-        // 観光者の場合は森のふり
+      if (
+        cell.kind === Island.lands.Base ||
+        (isQhakoRuleset() &&
+          (cell.kind === Island.lands.Bank ||
+            cell.kind === Island.lands.Dokan ||
+            (cell.kind === Island.lands.Monster &&
+              monsterSpec(cell.value).kind === 26)))
+      ) {
+        // 観光者の場合は森のふり（qhako: 銀行・土管・迷彩いのらも森擬態）
         cell.kind = Island.lands.Forest;
+        cell.value = 0;
       }
       if (cell.kind === Island.lands.Forest) {
         // 観光者の場合は木の本数隠す

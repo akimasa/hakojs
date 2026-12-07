@@ -2085,3 +2085,31 @@ describe("qhako pet monster battle specials (0..10)", () => {
     }
   });
 });
+
+describe("qhako camouflage parity (Bank, Dokan, Meisai Inora)", () => {
+  it("disguises Bank, Dokan, and Meisai Inora (kind=26) as Forest for visitors", () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const grid = makeEmptyLands();
+      grid[1][1] = { kind: LandKind.Bank, value: 10 };
+      grid[2][2] = { kind: LandKind.Dokan, value: 0 };
+      grid[3][3] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(26, 3),
+      };
+      grid[4][4] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(1, 2),
+      };
+
+      const hidden = camouflageLands(grid);
+      expect(hidden[1][1]).toEqual({ kind: LandKind.Forest, value: 0 });
+      expect(hidden[2][2]).toEqual({ kind: LandKind.Forest, value: 0 });
+      expect(hidden[3][3]).toEqual({ kind: LandKind.Forest, value: 0 });
+      expect(hidden[4][4].kind).toBe(LandKind.Monster);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});
