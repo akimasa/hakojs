@@ -16,6 +16,16 @@ export interface NewIslandArg {
   ownerName?: string;
 }
 
+export type BattleFieldPreset = 1 | 2 | 3 | 4;
+
+export interface CreateBattleFieldOptions {
+  /** 1: 中心島, 2: 全面海, 3: 平地だらけ, 4: 都市Lv200だらけ */
+  preset?: BattleFieldPreset;
+  password?: string;
+  ownerName?: string;
+  random?: (i: number) => number;
+}
+
 export interface ChangeIslandArg {
   id: number;
   name: string;
@@ -158,10 +168,12 @@ export function canViewBbsEntry(
   ) {
     return true;
   }
+  // Perl hako-map.cgi:3015: $Hallybbs が有効かつ無所属以外の同陣営認証観光なら極秘通信を閲覧可能
   if (
-    entry.postType === "ally_secret" &&
+    settings.allyBbs &&
     targetAlly > 0 &&
-    viewer?.viewerAlly === targetAlly
+    viewer?.viewerAlly === targetAlly &&
+    (entry.postType === "secret" || entry.postType === "ally_secret")
   ) {
     return true;
   }
@@ -203,6 +215,11 @@ function isForbiddenIslandName(name: string): boolean {
     : FORBIDDEN_NAME_REGEX_CLASSIC.test(name);
 }
 
+function countNonBattleFieldIslands(hako: Hakojima): number {
+  return hako.islands.filter((isl) => !isl.isBattleField && isl.id <= 90)
+    .length;
+}
+
 export function allocateIslandId(
   hako: Hakojima,
   isBattleField = false,
@@ -232,14 +249,56 @@ function defaultRandom(i: number): number {
   return Math.floor(Math.random() * i);
 }
 
+function makeBattleFieldLand(
+  preset: BattleFieldPreset,
+  random: (i: number) => number,
+): Island.Land[][] {
+  if (preset === 1) {
+    return makeNewLand(random);
+  }
+  const size = settings.islandSize;
+  const lands: Island.Land[][] = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => ({
+      kind: Island.lands.Sea,
+      value: 0,
+    })),
+  );
+  if (preset === 2) {
+    // 2: 全面海 (Perl hako-make.cgi:291-293)
+    return lands;
+  }
+
+  // 3: 平地だらけ / 4: 都市Lv200だらけ (Perl hako-make.cgi:294-352)
+  const center = Math.floor(size / 2) - 1;
+  const fillKind = preset === 4 ? Island.lands.Town : Island.lands.Plains;
+  const fillValue = preset === 4 ? 200 : 0;
+  for (let y = 1; y < size - 1; y++) {
+    const st = Math.max(1, Math.abs(y - center) - 1);
+    const en = Math.min(size - 1, size - Math.abs(y - center) + 1);
+    for (let x = st; x < en; x++) {
+      lands[x][y] = { kind: fillKind, value: fillValue };
+    }
+  }
+  for (let count = 0; count < 5; count++) {
+    const rx = Math.max(0, Math.min(size - 1, random(6) + center - 1));
+    const ry = Math.max(0, Math.min(size - 1, random(6) + center - 1));
+    if (random(2)) {
+      lands[rx][ry] = { kind: Island.lands.Forest, value: 5 };
+    } else {
+      lands[rx][ry] = { kind: Island.lands.Sea, value: 1 };
+    }
+  }
+  return lands;
+}
+
 // 島の新規作成
 export async function createNewIsland(
   hako: Hakojima,
   arg: NewIslandArg,
   random: (i: number) => number = defaultRandom,
 ): Promise<CreateIslandResult> {
-  // 島がいっぱいでないかチェック
-  if (hako.islands.length >= settings.maxIsland) {
+  // 島がいっぱいでないかチェック (Battle Field は除外: Perl hako-make.cgi:16)
+  if (countNonBattleFieldIslands(hako) >= settings.maxIsland) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   // 名前があるかチェック
@@ -266,7 +325,7 @@ export async function createNewIsland(
   }
 
   const encodedPassword = await lib.encodepass(arg.password);
-  if (hako.islands.length >= settings.maxIsland) {
+  if (countNonBattleFieldIslands(hako) >= settings.maxIsland) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   for (const i of hako.islands) {
@@ -278,6 +337,11 @@ export async function createNewIsland(
   const allocatedId = allocateIslandId(hako);
   if (allocatedId === null) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
+  }
+
+  // ID 再利用時は旧プロフィールを削除 (Perl hako-make.cgi:99)
+  if (isQhakoRuleset() && hako.community?.profiles) {
+    delete hako.community.profiles[allocatedId];
   }
 
   // 新しい島を作成し、地形と各種の値を設定
@@ -293,11 +357,29 @@ export async function createNewIsland(
   island.absent = settings.giveupTurn - 3;
   island.comment = "";
   island.password = encodedPassword;
-  island.money = settings.initialMoney;
-  island.food = settings.initialFood;
   island.startTurn = hako.islandTurn;
   island.turnsu = 0;
-  island.evil = isQhakoRuleset() ? 1 : 0;
+  if (isQhakoRuleset()) {
+    // Perl hako-make.cgi:130-152, 253-257
+    island.money = Math.min(
+      settings.maxMoney,
+      settings.initialMoney + hako.islandTurn * 3,
+    );
+    island.food = settings.initialFood;
+    island.ore = 30;
+    island.oil = 30;
+    island.weapon = 10;
+    island.orderFlags = 128;
+    island.evil =
+      settings.gameMode === "tournament" ||
+      settings.gameMode === "tournament_monster"
+        ? 200
+        : 1;
+  } else {
+    island.money = settings.initialMoney;
+    island.food = settings.initialFood;
+    island.evil = 0;
+  }
   applyWarModeToNewIsland(island);
   // 初期掲示板を作成
   island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
@@ -331,26 +413,55 @@ export async function createNewIsland(
 export function createBattleField(
   hako: Hakojima,
   name: string,
-  random: (i: number) => number = defaultRandom,
+  optionsOrRandom:
+    | CreateBattleFieldOptions
+    | ((i: number) => number) = defaultRandom,
 ): CreateIslandResult {
+  const options: CreateBattleFieldOptions =
+    typeof optionsOrRandom === "function"
+      ? { random: optionsOrRandom }
+      : optionsOrRandom;
+  const random = options.random ?? defaultRandom;
+  const preset: BattleFieldPreset = options.preset ?? 1;
+
   const allocatedId = allocateIslandId(hako, true);
   if (allocatedId === null) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
+  if (isQhakoRuleset() && hako.community?.profiles) {
+    delete hako.community.profiles[allocatedId];
+  }
+
   const island = new Island.Island();
-  island.lands = makeNewLand(random);
+  island.lands = makeBattleFieldLand(preset, random);
   island.name = name;
+  if (options.ownerName !== undefined) {
+    island.ownerName = options.ownerName.trim().slice(0, 40);
+  }
   island.id = allocatedId;
   island.score = 0;
   island.prize = "0,0,";
   island.absent = 0;
   island.comment = "(Battle Field)";
-  island.password = "";
-  island.money = settings.initialMoney;
-  island.food = settings.initialFood;
+  island.password = options.password ?? "";
   island.startTurn = hako.islandTurn;
   island.evil = 200;
   island.isBattleField = true;
+  if (isQhakoRuleset()) {
+    island.money = Math.min(
+      settings.maxMoney,
+      settings.initialMoney + hako.islandTurn * 3,
+    );
+    island.food = settings.initialFood;
+    island.ore = 30;
+    island.oil = 30;
+    island.weapon = 10;
+    island.orderFlags = 128;
+    applyWarModeToNewIsland(island);
+  } else {
+    island.money = settings.initialMoney;
+    island.food = settings.initialFood;
+  }
   island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
   for (let i = 0; i < settings.commandMax; i++) {
     island.commands[i] = {
@@ -363,6 +474,14 @@ export function createBattleField(
   }
   hako.islands.push(island);
   estimateIsland(island);
+  if (isQhakoRuleset()) {
+    syncOceanMap(hako);
+  }
+  pushHistoryEvent(hako, {
+    v: 1,
+    kind: "history.discover",
+    island: name,
+  });
   return { ok: true, id: island.id };
 }
 
@@ -485,6 +604,11 @@ export async function postIslandBbs(
     return actionErr("BBS_EMPTY");
   }
 
+  // 匿名発言が禁止されている場合は拒否 ($HlbbsAuth && !$HlbbsAnon)
+  if (postType === "anon" && settings.lbbsAuth && !settings.lbbsAnon) {
+    return actionErr("PASSWORD_INVALID");
+  }
+
   let ownerFlag = 0;
   let speaker = "";
   const inputPass = arg.password ?? "";
@@ -530,7 +654,7 @@ export async function postIslandBbs(
       return actionErr("PASSWORD_INVALID");
     }
   } else {
-    // tourist モードでも管理人/GUEST/他島認証/匿名をサポート
+    // tourist モード: $HlbbsAuth 有効時は認証（管理人/GUEST/他島認証）または許可された匿名発言を必須化
     if (postType === "anon") {
       speaker = "匿名";
     } else if (isMaster) {
@@ -553,6 +677,8 @@ export async function postIslandBbs(
       }
       const safeForeignName = fIsland.name.replace(/[<>]/g, "");
       speaker = `${safeForeignName},${fIsland.id}`;
+    } else if (settings.lbbsAuth) {
+      return actionErr("PASSWORD_INVALID");
     }
   }
 

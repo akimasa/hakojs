@@ -5,22 +5,99 @@ import Hakojima, {
   type HakojimaSnapshotInput,
 } from "./Hakojima";
 import Log from "./Log";
-import settings from "./settings";
+import { lands } from "./lands";
+import settings, { isQhakoRuleset } from "./settings";
+
+const OCEAN_AX = [0, 1, 1, 1, 0, -1, 0];
+const OCEAN_AY = [0, -1, 0, 1, 1, 0, -1];
+
+function countAroundOceanSea(
+  grid: Hakojima["oceanMap"]["grid"],
+  size: number,
+  x: number,
+  y: number,
+): number {
+  if (grid[x]?.[y]?.kind !== lands.Sea) {
+    return 0;
+  }
+  let count = 0;
+  for (let i = 1; i < 7; i++) {
+    let sx = x + OCEAN_AX[i];
+    const sy = y + OCEAN_AY[i];
+    if (sy % 2 === 0 && y % 2 !== 0) {
+      sx--;
+    }
+    if (sx >= 0 && sx < size && sy >= 0 && sy < size) {
+      if (grid[sx][sy].kind === lands.Sea) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+function populateOceanUninhabitedIslands(
+  oceanMap: Hakojima["oceanMap"],
+  count: number,
+  random: () => number,
+): void {
+  const size = oceanMap.size;
+  if (size <= 2 || count <= 0) {
+    return;
+  }
+  const innerSpan = size - 2;
+  const maxAttempts = size * size * 8;
+  let placed = 0;
+  let attempts = 0;
+
+  while (placed < count && attempts < maxAttempts) {
+    attempts++;
+    const x = Math.floor(random() * innerSpan) + 1;
+    const y = Math.floor(random() * innerSpan) + 1;
+    if (countAroundOceanSea(oceanMap.grid, size, x, y) >= 6) {
+      oceanMap.grid[x][y] = { kind: lands.OceanIsland, value: 0 };
+      placed++;
+    }
+  }
+
+  // 高密度設定で周囲6海確保が困難な場合のみ、内側の空き海マスへフォールバック配置
+  if (placed < count) {
+    for (let y = 1; y < size - 1 && placed < count; y++) {
+      for (let x = 1; x < size - 1 && placed < count; x++) {
+        if (oceanMap.grid[x][y].kind === lands.Sea) {
+          oceanMap.grid[x][y] = { kind: lands.OceanIsland, value: 0 };
+          placed++;
+        }
+      }
+    }
+  }
+}
 
 export function alignedTimestamp(now = Date.now()): number {
   const unitMs = settings.unitTime * 1000;
   return now - (now % unitMs);
 }
 
-export function resetWorld(hako: Hakojima, now = Date.now()): void {
+export function resetWorld(
+  hako: Hakojima,
+  now = Date.now(),
+  random: () => number = Math.random,
+): void {
+  const isTournament =
+    isQhakoRuleset() &&
+    (settings.gameMode === "tournament" ||
+      settings.gameMode === "tournament_monster");
   hako.nextId = 1; // 次に割り当てるID
   hako.islandLastTime = alignedTimestamp(now); // 開始時間
-  hako.islandTurn = 1; // ターン数1
+  hako.islandTurn = isTournament ? 2 : 1; // トーナメント時はターン2開始 (Perl hako-mente.cgi:141-145)
   hako.islands = []; // 島の数0
   hako.logData = new Log();
   hako.history = [];
   hako.delayedCommands = [];
   hako.oceanMap = createSubmap(12);
+  if (isQhakoRuleset()) {
+    populateOceanUninhabitedIslands(hako.oceanMap, settings.maxIsland, random);
+  }
   hako.spaceMap = createSubmap(16);
   hako.community = createDefaultCommunityState();
 }

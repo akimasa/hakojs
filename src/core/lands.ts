@@ -1,3 +1,8 @@
+import settings, {
+  getEffectiveBaseLevelUp,
+  getEffectiveSBaseLevelUp,
+} from "./settings";
+
 // 地形番号
 export enum lands {
   Sea = 0, // 海（value >= 10 で養殖場、value == 1 で浅瀬）
@@ -87,16 +92,29 @@ export enum lands {
 
 /**
  * 経験値から基地レベルを算出する。
- * Compute base or submerged base level from accumulated experience points.
+ * Compute base, space base, pipe (Dokan), or submerged base level from accumulated experience points.
  */
 export function expToLevel(
   kind: lands,
   exp: number,
-  baseLevelUp: number[],
-  sBaseLevelUp: number[],
+  baseLevelUp?: number[],
+  sBaseLevelUp?: number[],
 ): number {
-  // ミサイル基地 / 海底基地に応じた経験値テーブルを選択
-  const table = kind === lands.Base ? baseLevelUp : sBaseLevelUp;
+  if (kind === lands.Dokan) {
+    return exp % 100;
+  }
+  const isWarMode = settings.ruleset === "qhako" && settings.gameMode === "war";
+  const effectiveBase = isWarMode
+    ? getEffectiveBaseLevelUp()
+    : (baseLevelUp ?? getEffectiveBaseLevelUp());
+  const effectiveSBase = isWarMode
+    ? getEffectiveSBaseLevelUp()
+    : (sBaseLevelUp ?? getEffectiveSBaseLevelUp());
+  // ミサイル基地 / 宇宙ミサイル基地 / 海底基地に応じた経験値テーブルを選択
+  const table =
+    kind === lands.Base || kind === lands.SpaceBase
+      ? effectiveBase
+      : effectiveSBase;
   for (let i = table.length + 1; i > 1; i--) {
     if (exp >= table[i - 2]) {
       return i;

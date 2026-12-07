@@ -32,7 +32,8 @@ export interface Settings {
   lastTurn: number; // 終了ターン上限 (0で無制限)
   repeatTurn: number; // 1回の更新で進めるターン数
   gameMode: GameMode; // ゲームモード
-  survivalInterval: number; // 簡易サバイバル沈没間隔ターン
+  survivalStartTurn: number; // 簡易サバイバル開始ターン ($Hsstartturn)
+  survivalInterval: number; // 簡易サバイバル沈没間隔ターン ($Hsurvivalturn)
   survivalPrize: number; // 簡易サバイバル優勝賞金
   maxIsland: number; // 島の最大数
   topLogTurn: number; // トップページに表示するログのターン数
@@ -40,6 +41,12 @@ export interface Settings {
   historyMax: number; // 発見ログ保持行数
   useLbbs: number; // ローカル掲示板を使用するかどうか（0:使用しない、1:使用する）
   lbbsMax: number; // ローカル掲示板行数
+  lbbsAuth: number; // ローカル掲示板のパスワード認証 (0:無, 1:有) ($HlbbsAuth)
+  lbbsAnon: number; // ローカル掲示板の匿名発言許可 (0:禁止, 1:許可) ($HlbbsAnon)
+  allyFlg: number; // 陣営機能 (0:無効, 1:有効) ($Hallyflg)
+  allyBbs: number; // 同陣営内極秘通信の認証観光閲覧 (0:無効, 1:有効) ($Hallybbs)
+  allyDisp: number; // 同陣営内命令・戦力の作戦本部参照 (0:無効, 1:有効) ($HallyDisp)
+  disHangen: number; // 災害半減期 (0:しない, 1:する, 2:する+TOP表示) ($Hdishangen)
   backupTurn: number; // バックアップを何ターンおきに取るか
   backupTimes: number; // バックアップを何回分残すか
   giveupTurn: number; // 放棄コマンド自動入力ターン数
@@ -48,6 +55,11 @@ export interface Settings {
   /** 他人から資金を見えなくするか（0: 見えない / 1: 見える / 2: 100の位で四捨五入） */
   hideMoneyMode: number;
   debug: number; // デバッグモード（1だと「ターンを進める」ボタンが使用できる）
+
+  // 遅延コマンドの遅延ターン数 ($HcomcolonyTurn / $HcomSSendMonsterTurn / $HcomSendMonsterTurn)
+  colonyDelayTurns: number; // コロニー落し遅延ターン数
+  sSendMonsterDelayTurns: number; // S怪獣派遣遅延ターン数
+  sendMonsterDelayTurns: number; // 怪獣派遣遅延ターン数
 
   // 資金、食料などの設定値と単位
   initialMoney: number; // 初期資金
@@ -59,9 +71,9 @@ export interface Settings {
   maxWeapon: number; // 最大兵器
   aidMinPop: number; // 援助可能最低人口（0なら制限なし）
   attackRestrictTurn: number; // 発見から攻撃系制限ターン数（0なら制限なし）
-  initialArea: number; // 初期面積（0ならclassic固定生成）
+  initialArea: number; // 初期面積（0ならランダム/classic固定生成）
   initialBase: number; // 初期ミサイル基地数
-  possessThreshold: number; // 占有率勝敗閾値（%、0なら無効）
+  possessThreshold: number; // 占有率勝敗閾値（マス数基準、0なら無効）
   unProtectionTurns: number; // 国連保護ターン数（0なら無効）
   disableBuyCommand?: boolean; // 資源購入コマンドを禁止するか ($Hbuycommand)
   unitMoney: string; // お金の単位
@@ -99,8 +111,11 @@ export interface Settings {
   disMonsBorder1: number; // 人口基準1(怪獣レベル1)
   disMonsBorder2: number; // 人口基準2(怪獣レベル2)
   disMonsBorder3: number; // 人口基準3(怪獣レベル3)
+  disMonsBorder4: number; // 人口基準4(怪獣レベル4)
+  disMonsBorder5: number; // 人口基準5(怪獣レベル5)
   disMonster: number; // 単位面積あたりの出現率(0.01%単位)
   monsterLevel: number[]; // 各基準において出てくる怪獣の番号の最大値
+  monsterLevels: number[][]; // 各基準において出てくる怪獣IDホワイトリスト (@HmonsterL1..L5)
   monsterName: string[]; // 怪獣の名前（0は人造）
   monsterBHP: number[]; // 最低体力
   monsterDHP: number[]; // 体力の幅
@@ -111,6 +126,11 @@ export interface Settings {
    * 2: 足がとても速い（最大何歩あるくか不明）
    * 3: 奇数ターンは硬化
    * 4: 偶数ターンは硬化
+   * 5: 常に硬化だが25%で当たる
+   * 6: 命令処理より先に移動(0-1歩)
+   * 7: 命令処理より先に移動(最大何歩あるくか不明)
+   * 8: 周囲1ヘクスに霧を出す
+   * 9: 回復する（毎ターンMAX）
    */
   monsterSpecial: number[];
   monsterExp: number[]; // 経験値
@@ -148,6 +168,12 @@ export interface Settings {
   landHaribote: number; // ハリボテ
 }
 
+// 戦争モード用基地経験値テーブル (Perl init-game.cgi:243-248)
+export const WAR_BASE_LEVEL_UP: readonly number[] = [
+  10, 30, 50, 70, 100, 150, 200, 250,
+];
+export const WAR_SBASE_LEVEL_UP: readonly number[] = [20, 60, 120, 200, 250];
+
 export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
   classic: {
     commandMax: 20,
@@ -155,6 +181,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     maxExpPoint: 200,
     baseLevelUp: [20, 60, 120, 200],
     sBaseLevelUp: [50, 200],
+    initialMoney: 100,
     maxMoney: 9999,
     maxFood: 9999,
     maxOre: 99999,
@@ -164,10 +191,34 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     attackRestrictTurn: 0,
     initialArea: 0,
     initialBase: 1,
+    costChangeName: 500,
+    oilMoney: 1000,
     possessThreshold: 0,
     unProtectionTurns: 0,
+    survivalStartTurn: 0,
+    survivalInterval: 10,
+    colonyDelayTurns: 2,
+    sSendMonsterDelayTurns: 2,
+    sendMonsterDelayTurns: 1,
+    lbbsAuth: 0,
+    lbbsAnon: 1,
+    allyFlg: 0,
+    allyBbs: 0,
+    allyDisp: 0,
+    disHangen: 0,
     guestPassword: "guest",
+    disMonsBorder1: 1000,
+    disMonsBorder2: 2500,
+    disMonsBorder3: 4000,
+    disMonsBorder4: 6000,
+    disMonsBorder5: 8000,
+    disMonster: 3,
     monsterLevel: [2, 5, 7],
+    monsterLevels: [
+      [0, 1, 2],
+      [0, 1, 2, 3, 4, 5],
+      [0, 1, 2, 3, 4, 5, 6, 7],
+    ],
     monsterName: [
       "メカいのら",
       "いのら",
@@ -196,26 +247,65 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     monsterImage2: ["", "", "monster4.gif", "", "", "", "monster4.gif", ""],
     monumentName: ["モノリス", "平和記念碑", "戦いの碑"],
     monumentImage: ["monument0.gif", "monument1.gif", "monument2.gif"],
+    prize: [
+      "ターン杯",
+      "繁栄賞",
+      "超繁栄賞",
+      "究極繁栄賞",
+      "平和賞",
+      "超平和賞",
+      "究極平和賞",
+      "災難賞",
+      "超災難賞",
+      "究極災難賞",
+    ],
   },
   qhako: {
     commandMax: 30,
     islandSize: 16,
-    maxExpPoint: 255,
+    maxExpPoint: 250,
     baseLevelUp: [20, 60, 120, 200, 250],
     sBaseLevelUp: [50, 200, 250],
+    initialMoney: 2000,
     maxMoney: 99999,
     maxFood: 99999,
-    maxOre: 99999,
-    maxOil: 99999,
-    maxWeapon: 99999,
+    maxOre: 9999,
+    maxOil: 9999,
+    maxWeapon: 9999,
     aidMinPop: 1000,
     attackRestrictTurn: 10,
-    initialArea: 45,
-    initialBase: 1,
-    possessThreshold: 70,
+    initialArea: 0,
+    initialBase: 3,
+    costChangeName: 0,
+    oilMoney: 400,
+    possessThreshold: 0,
     unProtectionTurns: 50,
+    survivalStartTurn: 100,
+    survivalInterval: 6,
+    colonyDelayTurns: 2,
+    sSendMonsterDelayTurns: 2,
+    sendMonsterDelayTurns: 1,
+    lbbsAuth: 1,
+    lbbsAnon: 0,
+    allyFlg: 0,
+    allyBbs: 0,
+    allyDisp: 1,
+    disHangen: 0,
     guestPassword: "guest",
+    disMonsBorder1: 1000,
+    disMonsBorder2: 2500,
+    disMonsBorder3: 4000,
+    disMonsBorder4: 6000,
+    disMonsBorder5: 8000,
+    disMonster: 2.6,
     monsterLevel: [7, 14, 21, 28, 35],
+    monsterLevels: [
+      [1, 2],
+      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4, 5, 6, 7],
+      [1, 3, 4, 5, 6, 7, 8, 9, 10, 24, 26],
+      [3, 4, 5, 6, 7, 8, 9, 10, 19, 24, 26, 27],
+    ],
     monsterName: [
       "メカいのら",
       "いのら",
@@ -393,6 +483,20 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
       "monument4.gif",
       "monument4.gif",
     ],
+    prize: [
+      "ターン杯",
+      "繁栄賞",
+      "超繁栄賞",
+      "究極繁栄賞",
+      "平和賞",
+      "超平和賞",
+      "究極平和賞",
+      "災難賞",
+      "超災難賞",
+      "究極災難賞",
+      "宇宙賞",
+      "究想いのら賞",
+    ],
   },
 };
 
@@ -401,8 +505,8 @@ const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
   ? rawPartial.ruleset
   : "classic";
 const defaultSettings: Settings = {
-  ...structuredClone(RULESET_PRESETS[initialRuleset]),
   ...structuredClone(rawPartial),
+  ...structuredClone(RULESET_PRESETS[initialRuleset]),
   ruleset: initialRuleset,
 } as Settings;
 const settings: Settings = structuredClone(defaultSettings);
@@ -417,6 +521,54 @@ export function getRuleset(): Ruleset {
 
 export function isQhakoRuleset(): boolean {
   return settings.ruleset === "qhako";
+}
+
+export function getEffectiveBaseLevelUp(
+  currentSettings: Pick<
+    Settings,
+    "ruleset" | "gameMode" | "baseLevelUp"
+  > = settings,
+): number[] {
+  if (
+    currentSettings.ruleset === "qhako" &&
+    currentSettings.gameMode === "war"
+  ) {
+    return [...WAR_BASE_LEVEL_UP];
+  }
+  return currentSettings.baseLevelUp;
+}
+
+export function getEffectiveSBaseLevelUp(
+  currentSettings: Pick<
+    Settings,
+    "ruleset" | "gameMode" | "sBaseLevelUp"
+  > = settings,
+): number[] {
+  if (
+    currentSettings.ruleset === "qhako" &&
+    currentSettings.gameMode === "war"
+  ) {
+    return [...WAR_SBASE_LEVEL_UP];
+  }
+  return currentSettings.sBaseLevelUp;
+}
+
+export function getMaxBaseLevel(
+  currentSettings: Pick<
+    Settings,
+    "ruleset" | "gameMode" | "baseLevelUp"
+  > = settings,
+): number {
+  return getEffectiveBaseLevelUp(currentSettings).length + 1;
+}
+
+export function getMaxSBaseLevel(
+  currentSettings: Pick<
+    Settings,
+    "ruleset" | "gameMode" | "sBaseLevelUp"
+  > = settings,
+): number {
+  return getEffectiveSBaseLevelUp(currentSettings).length + 1;
 }
 
 export function resetSettingsToDefaults(): void {

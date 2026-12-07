@@ -1,7 +1,14 @@
 import type { TournamentPhase } from "./community";
 import type Hakojima from "./Hakojima";
-import * as Island from "./Island";
+import type * as Island from "./Island";
 import settings from "./settings";
+
+// 簡易トーナメント Perl qhako 5.54 デフォルト定数 (hako-init.cgi:131-148)
+export const TOURNAMENT_QUALIFYING_MAX = 16;
+export const TOURNAMENT_QUALIFYING_TURN = 48;
+export const TOURNAMENT_DEVELOP_TURNS = 8;
+export const TOURNAMENT_FIGHT_TURNS = 6;
+export const TOURNAMENT_FINAL_TURNS = 12;
 
 /**
  * flexTime を考慮した有効なターン更新間隔（秒）を返す。
@@ -55,123 +62,240 @@ export function isAntiNukeDisabled(): boolean {
 }
 
 /**
- * 新規島作成時に戦争モード（資金食料2倍・基地Lv9/海底基地Lv6相当）を適用する。
+ * 新規島作成時に戦争モード（Perl hako-make.cgi:253-257 準拠: 資金のみ2倍、orderFlags=0）を適用する。
  */
 export function applyWarModeToNewIsland(island: Island.Island): void {
   if (settings.gameMode !== "war") {
     return;
   }
   island.money = Math.min(settings.maxMoney, island.money * 2);
-  island.food = Math.min(settings.maxFood, island.food * 2);
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = island.lands[x][y];
-      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-        cell.value = settings.maxExpPoint;
-      }
-    }
+  island.orderFlags = 0;
+}
+
+function getNextRoundLabel(
+  round: number,
+  remainingBeforeMatch: number,
+): string {
+  if (remainingBeforeMatch <= 2) {
+    return "優勝！！";
+  }
+  if (remainingBeforeMatch <= 4) {
+    return "決勝戦進出！";
+  }
+  if (remainingBeforeMatch <= 8) {
+    return "準決勝進出！";
+  }
+  return `${round + 1}回戦進出！`;
+}
+
+function pushTournamentLog(logs: string[], entry: string): void {
+  logs.unshift(entry);
+  if (logs.length > 50) {
+    logs.length = 50;
   }
 }
 
-function calcTournamentPower(
-  island: Island.Island,
-  withMonster: boolean,
-): number {
-  let monsterBonus = 0;
-  if (withMonster) {
-    for (let x = 0; x < settings.islandSize; x++) {
-      for (let y = 0; y < settings.islandSize; y++) {
-        const k = island.lands[x][y].kind;
-        if (k === Island.lands.Monster || k === Island.lands.KInora) {
-          monsterBonus += 500;
-        }
-      }
-    }
-    if (island.petMonster && !island.petMonster.away) {
-      monsterBonus += island.petMonster.hp * 10 + island.petMonster.wins * 100;
-    }
-  }
+function getDevelopEndTurn(round: number): number {
   return (
-    island.pop +
-    island.weapon * 2 +
-    island.area * 5 +
-    island.rankPoint * 10 +
-    monsterBonus
+    TOURNAMENT_QUALIFYING_TURN +
+    round * TOURNAMENT_DEVELOP_TURNS +
+    Math.max(0, round - 1) * TOURNAMENT_FIGHT_TURNS
   );
 }
 
-const TOURNAMENT_ORDER: TournamentPhase[] = [
-  "qualifying",
-  "develop",
-  "battle",
-  "repechage",
-  "final",
-  "finished",
-];
+function getBattleEndTurn(round: number, phase: TournamentPhase): number {
+  const developEnd = getDevelopEndTurn(round);
+  return (
+    developEnd +
+    (phase === "final" ? TOURNAMENT_FINAL_TURNS : TOURNAMENT_FIGHT_TURNS)
+  );
+}
 
-function processTournamentTurn(
-  hako: Hakojima,
-  random: (n: number) => number,
-): void {
-  const withMonster = settings.gameMode === "tournament_monster";
+function processTournamentTurn(hako: Hakojima): void {
   const tournament = hako.community.tournament;
   if (tournament.phase === "finished") {
     return;
   }
   if (tournament.phase === "idle") {
     tournament.phase = "qualifying";
-    tournament.round = 1;
+    tournament.round = 0;
   }
 
-  const active = hako.islands.filter(
-    (isl) =>
-      !isl.isBattleField &&
-      !isl.predelete &&
-      !tournament.eliminatedIds.includes(isl.id),
-  );
+  const getActiveSurvivors = (): Island.Island[] =>
+    hako.islands
+      .filter(
+        (isl) =>
+          !isl.isBattleField && !tournament.eliminatedIds.includes(isl.id),
+      )
+      .sort((a, b) => b.pop - a.pop);
 
-  // ペア未編成なら編成
-  if (tournament.pairs.length === 0 && active.length >= 2) {
-    for (let i = 0; i + 1 < active.length; i += 2) {
-      tournament.pairs.push({
-        islandAId: active[i].id,
-        islandBId: active[i + 1].id,
-      });
+  if (tournament.phase === "qualifying") {
+    if (hako.islandTurn < TOURNAMENT_QUALIFYING_TURN) {
+      return;
     }
-  }
-
-  // 5ターンごとにフェーズ進行・対戦処理
-  if (hako.islandTurn % 5 !== 0) {
+    const ranked = getActiveSurvivors();
+    // 上位16島を通過させ、残りを予選落ちとする (Perl hako-turn.cgi:441-448)
+    for (let i = TOURNAMENT_QUALIFYING_MAX; i < ranked.length; i++) {
+      const loser = ranked[i];
+      tournament.eliminatedIds.push(loser.id);
+      pushTournamentLog(
+        tournament.logs,
+        `T${hako.islandTurn} [qualifying] ${loser.name} 予選落ち (人口:${loser.pop})`,
+      );
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "tournament_lose_out",
+          island: loser.name,
+        },
+        hako.islandTurn,
+        loser.id,
+      );
+    }
+    tournament.phase = "develop";
+    tournament.round = 1;
+    tournament.pairs = [];
     return;
   }
 
-  if (
-    tournament.phase === "battle" ||
-    tournament.phase === "repechage" ||
-    tournament.phase === "final"
-  ) {
+  if (tournament.phase === "develop") {
+    const developEnd = getDevelopEndTurn(Math.max(1, tournament.round));
+    if (hako.islandTurn < developEnd) {
+      return;
+    }
+    const survivors = getActiveSurvivors();
+    if (survivors.length <= 1) {
+      const champ = survivors[0] ?? hako.islands[0];
+      tournament.phase = "finished";
+      if (champ) {
+        hako.community.gameEnded = true;
+        hako.community.gameWinnerId = champ.id;
+        hako.community.gameWinnerName = champ.name;
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "tournament_win",
+            island: champ.name,
+          },
+          hako.islandTurn,
+          champ.id,
+        );
+      }
+      return;
+    }
+
+    // 1位 vs 最下位ペアリング、奇数時は中央島が不戦勝（predelete=true で凍結）
+    // (Perl hako-turn.cgi:450-461)
+    tournament.pairs = [];
+    let l = 0;
+    let r = survivors.length - 1;
+    for (; l <= r; l++, r--) {
+      if (l === r) {
+        const byeIsland = survivors[r];
+        byeIsland.predelete = true;
+        tournament.pairs.push({
+          islandAId: byeIsland.id,
+          islandBId: -1,
+        });
+      } else {
+        tournament.pairs.push({
+          islandAId: survivors[l].id,
+          islandBId: survivors[r].id,
+        });
+      }
+    }
+
+    tournament.phase = survivors.length <= 2 ? "final" : "battle";
+    return;
+  }
+
+  if (tournament.phase === "battle" || tournament.phase === "final") {
+    const battleEnd = getBattleEndTurn(
+      Math.max(1, tournament.round),
+      tournament.phase,
+    );
+    if (hako.islandTurn < battleEnd) {
+      return;
+    }
+
+    const activeBeforeMatch = getActiveSurvivors();
+    const remainingBeforeMatch = activeBeforeMatch.length;
+    const roundLabel = getNextRoundLabel(
+      tournament.round,
+      remainingBeforeMatch,
+    );
+    let winCount = 0;
+    const roundLosers: Island.Island[] = [];
+
     for (const pair of tournament.pairs) {
       if (pair.winnerId !== undefined) continue;
       const a = hako.islands.find((i) => i.id === pair.islandAId);
-      const b = hako.islands.find((i) => i.id === pair.islandBId);
-      if (!a || !b) {
-        pair.winnerId = a?.id ?? b?.id;
+      const b =
+        pair.islandBId > 0
+          ? hako.islands.find((i) => i.id === pair.islandBId)
+          : undefined;
+
+      // 不戦勝 (islandBId === -1)
+      if (pair.islandBId === -1 && a) {
+        a.predelete = false;
+        pair.winnerId = a.id;
+        winCount++;
+        pushTournamentLog(
+          tournament.logs,
+          `T${hako.islandTurn} [${tournament.phase}] ${a.name} 不戦勝 -> ${roundLabel}`,
+        );
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "tournament_advance",
+            island: a.name,
+          },
+          hako.islandTurn,
+          a.id,
+        );
         continue;
       }
-      const scoreA = calcTournamentPower(a, withMonster) + random(200);
-      const scoreB = calcTournamentPower(b, withMonster) + random(200);
-      const winner = scoreA >= scoreB ? a : b;
-      const loser = scoreA >= scoreB ? b : a;
+
+      if (!a || !b) {
+        const survivor = a ?? b;
+        if (survivor) {
+          survivor.predelete = false;
+          pair.winnerId = survivor.id;
+          winCount++;
+          pushTournamentLog(
+            tournament.logs,
+            `T${hako.islandTurn} [${tournament.phase}] ${survivor.name} 勝利(相手沈没) -> ${roundLabel}`,
+          );
+        }
+        continue;
+      }
+
+      // 実人口比較による勝敗判定 (Perl hako-turn.cgi:371)
+      const winner = a.pop >= b.pop ? a : b;
+      const loser = a.pop >= b.pop ? b : a;
       pair.winnerId = winner.id;
+      winCount++;
       winner.rankPoint += 20;
-      if (tournament.phase !== "repechage") {
-        tournament.eliminatedIds.push(loser.id);
-      }
-      const entry = `T${hako.islandTurn} [${tournament.phase}] ${winner.name} vs ${loser.name} -> ${winner.name}`;
-      tournament.logs.unshift(entry);
-      if (tournament.logs.length > 50) {
-        tournament.logs.length = 50;
-      }
+      roundLosers.push(loser);
+
+      pushTournamentLog(
+        tournament.logs,
+        `T${hako.islandTurn} [${tournament.phase}] ${winner.name}(${winner.pop}) vs ${loser.name}(${loser.pop}) -> ${winner.name} ${roundLabel}`,
+      );
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "tournament_advance",
+          island: winner.name,
+        },
+        hako.islandTurn,
+        winner.id,
+      );
+
       if (!tournament.matchRecords) tournament.matchRecords = [];
       tournament.matchRecords.unshift({
         turn: hako.islandTurn,
@@ -192,49 +316,56 @@ function processTournamentTurn(
         lands: loser.lands.map((col) => col.map((cell) => ({ ...cell }))),
       };
     }
-  }
 
-  const idx = TOURNAMENT_ORDER.indexOf(tournament.phase);
-  const nextPhase =
-    idx >= 0 && idx + 1 < TOURNAMENT_ORDER.length
-      ? TOURNAMENT_ORDER[idx + 1]
-      : "finished";
-  tournament.phase = nextPhase;
-  tournament.round++;
-
-  if (nextPhase === "finished") {
-    const survivors = hako.islands.filter(
-      (isl) => !isl.isBattleField && !tournament.eliminatedIds.includes(isl.id),
-    );
-    const champ = survivors[0] ?? hako.islands[0];
-    if (champ) {
-      hako.community.gameEnded = true;
-      hako.community.gameWinnerId = champ.id;
-      hako.community.gameWinnerName = champ.name;
-      hako.logData.pushEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "tournament_win",
-          island: champ.name,
-        },
-        hako.islandTurn,
-        champ.id,
-      );
+    // 敗者復活: 決勝以外で勝者数が奇数のとき、敗者の中で最大人口の島を復活
+    // (Perl hako-turn.cgi:401-418)
+    let consolationIsland: Island.Island | undefined;
+    if (
+      tournament.phase !== "final" &&
+      winCount % 2 === 1 &&
+      roundLosers.length > 0
+    ) {
+      consolationIsland = [...roundLosers].sort((x, y) => y.pop - x.pop)[0];
+      if (consolationIsland) {
+        pushTournamentLog(
+          tournament.logs,
+          `T${hako.islandTurn} [${tournament.phase}] ${consolationIsland.name} 敗者復活！`,
+        );
+      }
     }
-  } else if (nextPhase === "battle" || nextPhase === "final") {
-    const survivors = hako.islands.filter(
-      (isl) =>
-        !isl.isBattleField &&
-        !isl.predelete &&
-        !tournament.eliminatedIds.includes(isl.id),
-    );
-    tournament.pairs = [];
-    for (let i = 0; i + 1 < survivors.length; i += 2) {
-      tournament.pairs.push({
-        islandAId: survivors[i].id,
-        islandBId: survivors[i + 1].id,
-      });
+
+    for (const loser of roundLosers) {
+      if (consolationIsland && loser.id === consolationIsland.id) {
+        continue;
+      }
+      if (!tournament.eliminatedIds.includes(loser.id)) {
+        tournament.eliminatedIds.push(loser.id);
+      }
+    }
+
+    const remaining = getActiveSurvivors();
+    if (tournament.phase === "final" || remaining.length <= 1) {
+      tournament.phase = "finished";
+      const champ = remaining[0] ?? activeBeforeMatch[0];
+      if (champ) {
+        hako.community.gameEnded = true;
+        hako.community.gameWinnerId = champ.id;
+        hako.community.gameWinnerName = champ.name;
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "tournament_win",
+            island: champ.name,
+          },
+          hako.islandTurn,
+          champ.id,
+        );
+      }
+    } else {
+      tournament.phase = "develop";
+      tournament.round++;
+      tournament.pairs = [];
     }
   }
 }
@@ -244,14 +375,20 @@ function processTournamentTurn(
  */
 export function processGameModeTurnEnd(
   hako: Hakojima,
-  random: (n: number) => number,
+  _random: (n: number) => number,
 ): void {
   if (settings.gameMode === "survival") {
     const candidates = hako.islands.filter(
       (isl) => !isl.isBattleField && !isl.predelete,
     );
-    const interval = Math.max(1, settings.survivalInterval || 10);
-    if (candidates.length >= 2 && hako.islandTurn % interval === 0) {
+    const startTurn = Math.max(0, settings.survivalStartTurn ?? 100);
+    const interval = Math.max(1, settings.survivalInterval || 6);
+    const shouldEliminate =
+      startTurn > 0
+        ? hako.islandTurn > startTurn &&
+          (hako.islandTurn - startTurn) % interval === 0
+        : hako.islandTurn % interval === 0;
+    if (candidates.length >= 2 && shouldEliminate) {
       const lowest = candidates[candidates.length - 1];
       hako.islands = hako.islands.filter((isl) => isl.id !== lowest.id);
       hako.logData.pushEvent(
@@ -269,10 +406,10 @@ export function processGameModeTurnEnd(
       );
       if (remaining.length === 1) {
         const winner = remaining[0];
-        winner.money = Math.min(
-          settings.maxMoney,
-          winner.money + (settings.survivalPrize || 20000),
-        );
+        const prize = settings.survivalPrize ?? 0;
+        if (prize > 0) {
+          winner.money = Math.min(settings.maxMoney, winner.money + prize);
+        }
         hako.community.gameEnded = true;
         hako.community.gameWinnerId = winner.id;
         hako.community.gameWinnerName = winner.name;
@@ -282,7 +419,7 @@ export function processGameModeTurnEnd(
             kind: "qhako.event",
             eventKey: "survival_win",
             island: winner.name,
-            amount: settings.survivalPrize || 20000,
+            amount: prize,
           },
           hako.islandTurn,
           winner.id,
@@ -293,7 +430,7 @@ export function processGameModeTurnEnd(
     settings.gameMode === "tournament" ||
     settings.gameMode === "tournament_monster"
   ) {
-    processTournamentTurn(hako, random);
+    processTournamentTurn(hako);
   }
 
   if (
