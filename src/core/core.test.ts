@@ -1953,3 +1953,84 @@ describe("qhako terrain defenses & gimmicks parity", () => {
     }
   });
 });
+
+describe("qhako ships, satellites, and underground parity", () => {
+  it("attacks adjacent monsters with MonsShip, executes satControl with EN, and converts ore to oil underground", async () => {
+    const prevRuleset = settings.ruleset;
+    applyRuleset("qhako");
+    try {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, "FleetTest", "pass");
+      const island = mustGetIsland(hako, id);
+      island.turnsu = 100;
+      island.money = 5000;
+      island.food = 50000;
+      island.ore = 20;
+      island.oil = 0;
+      island.weather = 4445;
+
+      // 怪獣船(MonsShip)の隣に HP=1 の怪獣を配置
+      island.lands[3][3] = {
+        kind: LandKind.MonsShip,
+        value: encodeShipValue(0, 5, island.id),
+        kind2: LandKind.Sea,
+        value2: 0,
+      };
+      island.lands[3][2] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(1, 1),
+      };
+
+      // 地下合成石油工場 (kind=8)
+      island.underground.push({
+        x: 5,
+        y: 5,
+        grid: [
+          [
+            { kind: 8, value: 10 },
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+          ],
+          [
+            { kind: 0, value: 0 },
+            { kind: 1, value: 0 },
+            { kind: 0, value: 0 },
+          ],
+          [
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+          ],
+        ],
+      });
+
+      // 気象衛星設置 + satControl(arg=0)
+      island.satellites[0] = 1;
+      hako.spaceMap.grid[2][2] = {
+        kind: LandKind.SpaceSatellite,
+        value: 0,
+        value2: 100,
+        nation: island.id,
+      };
+      island.commands[0] = {
+        kind: coms.coms.satControl.id,
+        target: island.id,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+
+      turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
+
+      // 怪獣船が隣接怪獣を撃破したこと
+      expect(island.lands[3][2].kind).toBe(LandKind.Waste);
+      // 地下合成石油工場が鉱石10を消費して原油10を生産したこと
+      expect(island.ore).toBeLessThanOrEqual(15);
+      expect(island.oil).toBeGreaterThanOrEqual(10);
+      // 気象衛星 satControl により EN が消費(100-10+5回復=95)されたこと
+      expect(hako.spaceMap.grid[2][2].value2).toBe(95);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
+});

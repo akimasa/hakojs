@@ -1,25 +1,97 @@
 import coms from "../coms";
-import { encodeShipValue, inBounds, shipSpec, stepHex } from "../hex";
+import {
+  encodeMonsterValue,
+  encodeShipValue,
+  inBounds,
+  isSeaKind,
+  monsterSpec,
+  shipSpec,
+  stepHex,
+} from "../hex";
 import * as Island from "../Island";
+import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import type { TurnContext } from "./context";
 
-const SHIP_KIND_BY_ARG: readonly Island.lands[] = [
-  Island.lands.FishSShip, // 0
-  Island.lands.FishMShip, // 1
-  Island.lands.FishLShip, // 2
-  Island.lands.MonsShip, // 3
-  Island.lands.AegisShip, // 4
-  Island.lands.ProbeShip, // 5
-  Island.lands.Pirate, // 6
-  Island.lands.Titanic, // 7
-  Island.lands.TreasureS, // 8
-  Island.lands.BalloonS, // 9
-  Island.lands.GhostShip, // 10
-  Island.lands.WingDragon, // 11
-  Island.lands.IceFloe, // 12
-  Island.lands.CoupleRock, // 13
+interface ShipMeta {
+  kind: Island.lands;
+  hp: number;
+  sellPrice: number;
+  playerBuildable: boolean;
+}
+
+const SHIP_SPECS: readonly ShipMeta[] = [
+  {
+    kind: Island.lands.FishSShip,
+    hp: 2,
+    sellPrice: 200,
+    playerBuildable: true,
+  }, // 0
+  {
+    kind: Island.lands.FishMShip,
+    hp: 3,
+    sellPrice: 400,
+    playerBuildable: true,
+  }, // 1
+  {
+    kind: Island.lands.FishLShip,
+    hp: 4,
+    sellPrice: 800,
+    playerBuildable: true,
+  }, // 2
+  {
+    kind: Island.lands.MonsShip,
+    hp: 5,
+    sellPrice: 1200,
+    playerBuildable: true,
+  }, // 3
+  {
+    kind: Island.lands.AegisShip,
+    hp: 5,
+    sellPrice: 1500,
+    playerBuildable: true,
+  }, // 4
+  {
+    kind: Island.lands.ProbeShip,
+    hp: 3,
+    sellPrice: 600,
+    playerBuildable: true,
+  }, // 5
+  { kind: Island.lands.Pirate, hp: 4, sellPrice: 700, playerBuildable: false }, // 6
+  { kind: Island.lands.Titanic, hp: 4, sellPrice: 1000, playerBuildable: true }, // 7
+  {
+    kind: Island.lands.TreasureS,
+    hp: 3,
+    sellPrice: 900,
+    playerBuildable: true,
+  }, // 8
+  { kind: Island.lands.BalloonS, hp: 2, sellPrice: 500, playerBuildable: true }, // 9
+  {
+    kind: Island.lands.GhostShip,
+    hp: 4,
+    sellPrice: 800,
+    playerBuildable: false,
+  }, // 10
+  {
+    kind: Island.lands.WingDragon,
+    hp: 6,
+    sellPrice: 1200,
+    playerBuildable: false,
+  }, // 11
+  { kind: Island.lands.IceFloe, hp: 3, sellPrice: 300, playerBuildable: false }, // 12
+  {
+    kind: Island.lands.CoupleRock,
+    hp: 5,
+    sellPrice: 500,
+    playerBuildable: false,
+  }, // 13
 ];
+
+const BUILDABLE_SHIPS = SHIP_SPECS.filter((s) => s.playerBuildable);
+
+function getShipMeta(kind: Island.lands): ShipMeta | undefined {
+  return SHIP_SPECS.find((s) => s.kind === kind);
+}
 
 function isShipKind(kind: Island.lands): boolean {
   return kind >= 101 && kind <= 116;
@@ -49,10 +121,13 @@ export function executeShipCommand(
       });
       return 0;
     }
-    const shipLand = SHIP_KIND_BY_ARG[arg % SHIP_KIND_BY_ARG.length];
+    const rawMeta = SHIP_SPECS[arg % SHIP_SPECS.length];
+    const meta = rawMeta.playerBuildable
+      ? rawMeta
+      : BUILDABLE_SHIPS[arg % BUILDABLE_SHIPS.length];
     island.lands[x][y] = {
-      kind: shipLand,
-      value: encodeShipValue(1, 3, island.id),
+      kind: meta.kind,
+      value: encodeShipValue(1, meta.hp, island.id),
       kind2: cell.kind,
       value2: cell.value,
     };
@@ -63,7 +138,7 @@ export function executeShipCommand(
         kind: "qhako.shipEvent",
         island: island.name,
         eventKey: "built",
-        shipKind: shipLand,
+        shipKind: meta.kind,
         point: [x, y],
       },
       island.id,
@@ -98,11 +173,12 @@ export function executeShipCommand(
     const spec = shipSpec(cell.value);
     if (spec.ownerId !== island.id) return 0;
     const soldKind = cell.kind;
+    const sellPrice = getShipMeta(soldKind)?.sellPrice ?? 500;
     island.lands[x][y] = {
       kind: cell.kind2 ?? Island.lands.Sea,
       value: cell.value2 ?? 0,
     };
-    island.money = Math.min(settings.maxMoney, island.money + 500);
+    island.money = Math.min(settings.maxMoney, island.money + sellPrice);
     ctx.logEvent(
       {
         v: 1,
@@ -140,7 +216,7 @@ export function processQhakoShips(
     const shipKind = cell.kind;
     const spec = shipSpec(cell.value);
 
-    // 各艦種アクション
+    // 各艦種アクション（全14種対応）
     if (shipKind === Island.lands.FishSShip) {
       island.food += 20;
     } else if (shipKind === Island.lands.FishMShip) {
@@ -151,6 +227,10 @@ export function processQhakoShips(
       island.money += 100;
     } else if (shipKind === Island.lands.TreasureS) {
       island.money += 300;
+    } else if (shipKind === Island.lands.BalloonS) {
+      island.money = Math.min(settings.maxMoney, island.money + 30);
+    } else if (shipKind === Island.lands.CoupleRock) {
+      island.money = Math.min(settings.maxMoney, island.money + 20);
     } else if (shipKind === Island.lands.ProbeShip && ctx.random(20) === 0) {
       if ((cell.kind2 ?? Island.lands.Sea) === Island.lands.Sea) {
         cell.kind2 = Island.lands.Oil;
@@ -159,13 +239,69 @@ export function processQhakoShips(
     } else if (shipKind === Island.lands.Pirate && spec.ownerId !== island.id) {
       const loot = Math.min(island.money, 100);
       island.money -= loot;
+    } else if (
+      shipKind === Island.lands.GhostShip &&
+      spec.ownerId !== island.id
+    ) {
+      island.money = Math.max(0, island.money - 50);
+      island.food = Math.max(0, island.food - 50);
+    } else if (shipKind === Island.lands.MonsShip) {
+      // 怪獣船: 周囲1hexの怪獣を自動攻撃
+      for (let d = 1; d <= 6; d++) {
+        const pt = stepHex(x, y, d);
+        if (!inBounds(pt.sx, pt.sy)) continue;
+        const target = lands[pt.sx][pt.sy];
+        if (target.kind === Island.lands.Monster) {
+          const mSpec = monsterSpec(target.value);
+          if (mSpec.hp <= 1) {
+            lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+            let parsed = parsePrize(island.prize);
+            parsed = addMonsterPrize(parsed, mSpec.kind);
+            island.prize = formatPrize(parsed);
+          } else {
+            lands[pt.sx][pt.sy].value = encodeMonsterValue(
+              mSpec.kind,
+              mSpec.hp - 1,
+            );
+          }
+          break;
+        }
+      }
+    } else if (shipKind === Island.lands.WingDragon && ctx.random(4) === 0) {
+      // ウイングドラゴン: 隣接陸地を荒地化
+      const pt = stepHex(x, y, ctx.random(6) + 1);
+      if (inBounds(pt.sx, pt.sy)) {
+        const adj = lands[pt.sx][pt.sy];
+        if (
+          !isSeaKind(adj.kind) &&
+          adj.kind !== Island.lands.Mountain &&
+          adj.kind !== Island.lands.Hugecity
+        ) {
+          lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+        }
+      }
+    } else if (shipKind === Island.lands.IceFloe && ctx.random(5) === 0) {
+      // 流氷: 隣接する漁船や農場に被害
+      const pt = stepHex(x, y, ctx.random(6) + 1);
+      if (inBounds(pt.sx, pt.sy)) {
+        const adj = lands[pt.sx][pt.sy];
+        if (
+          adj.kind === Island.lands.Farm ||
+          adj.kind === Island.lands.FishSShip
+        ) {
+          lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+        }
+      }
     }
 
-    // 移動（指令 0 = 停泊、それ以外は周囲の海へ移動し裏地形を退避・復元）
+    // 移動（指令 0 = 停泊、1..6 = 指定方向移動優先、7以上 = ランダム巡回）
     if (spec.order > 0 && shipKind !== Island.lands.CoupleRock) {
-      const dir = ctx.random(6) + 1;
-      const pt = stepHex(x, y, dir);
-      if (inBounds(pt.sx, pt.sy)) {
+      const preferredDir =
+        spec.order >= 1 && spec.order <= 6 ? spec.order : ctx.random(6) + 1;
+      const tryDirs = [preferredDir, ctx.random(6) + 1];
+      for (const dir of tryDirs) {
+        const pt = stepHex(x, y, dir);
+        if (!inBounds(pt.sx, pt.sy)) continue;
         const dest = lands[pt.sx][pt.sy];
         if (dest.kind === Island.lands.Sea || dest.kind === Island.lands.Oil) {
           const restoredKind = cell.kind2 ?? Island.lands.Sea;
@@ -181,6 +317,7 @@ export function processQhakoShips(
             value: restoredVal,
           };
           moved.add(`${pt.sx},${pt.sy}`);
+          break;
         }
       }
     }

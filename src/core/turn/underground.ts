@@ -120,8 +120,13 @@ export function processUndergroundEconomy(
             island.money + cell.value * 3,
           );
         } else if (cell.kind === 8) {
-          // 地下合成石油工場
-          island.oil = Math.min(settings.maxOil, island.oil + 5);
+          // 地下合成石油工場（Perl準拠: 鉱石10消費で原油10生産、鉱石不足時は少量生産）
+          if (island.ore >= 10) {
+            island.ore -= 10;
+            island.oil = Math.min(settings.maxOil, island.oil + 10);
+          } else {
+            island.oil = Math.min(settings.maxOil, island.oil + 2);
+          }
         }
 
         // 食料不足時の地下施設崩壊

@@ -3,6 +3,7 @@ import type Hakojima from "../Hakojima";
 import { encodeMonsterValue, inBounds, stepHex } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
+import { encodeWeather, parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 
 /**
@@ -219,15 +220,78 @@ export function executeSpaceCommand(
     space.grid[x][y] = {
       kind: Island.lands.SpaceSatellite,
       value: satIdx,
+      value2: 100, // 衛星EN (初期100)
       nation: island.id,
     };
   } else if (kind === Commands.spaceTransport.id) {
     island.money = Math.min(settings.maxMoney, island.money + 300);
   } else if (kind === Commands.satControl.id) {
-    island.spaceDissatisfaction = Math.max(
-      0,
-      island.spaceDissatisfaction - (10 + (arg % 20)),
-    );
+    const satType = arg % 5;
+    // 対象衛星セルを探して EN 消費
+    let satCell: Island.Land | null = null;
+    for (let sx = 0; sx < space.size && !satCell; sx++) {
+      for (let sy = 0; sy < space.size && !satCell; sy++) {
+        const c = space.grid[sx][sy];
+        if (
+          c.kind === Island.lands.SpaceSatellite &&
+          c.nation === island.id &&
+          c.value === satType
+        ) {
+          satCell = c;
+        }
+      }
+    }
+    const curEn = satCell?.value2 ?? 100;
+    if (satType === 0 && (island.satellites[0] ?? 0) > 0 && curEn >= 10) {
+      // 気象衛星: 天候を晴れ方向へ制御
+      const w = parseWeather(island.weather);
+      island.weather = encodeWeather(
+        Math.max(0, w.dayAfter - 1),
+        Math.max(0, w.tomorrow - 1),
+        Math.max(0, w.today - 1),
+        Math.max(0, w.whp - 1),
+      );
+      if (satCell) satCell.value2 = curEn - 10;
+    } else if (
+      satType === 1 &&
+      (island.satellites[1] ?? 0) > 0 &&
+      curEn >= 10
+    ) {
+      // 観測衛星: 偵察・情報収集ボーナス
+      island.money = Math.min(settings.maxMoney, island.money + 100);
+      if (satCell) satCell.value2 = curEn - 10;
+    } else if (
+      satType === 3 &&
+      (island.satellites[3] ?? 0) > 0 &&
+      curEn >= 20
+    ) {
+      // 軍事衛星: 宇宙マップ上の指定座標へ軌道レーザー攻撃
+      const targetCell = space.grid[x][y];
+      if (
+        targetCell.kind !== Island.lands.Sea &&
+        targetCell.kind !== Island.lands.SpaceEarth &&
+        targetCell.nation !== island.id
+      ) {
+        space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+      if (satCell) satCell.value2 = curEn - 20;
+    } else if (
+      satType === 4 &&
+      (island.satellites[4] ?? 0) > 0 &&
+      curEn >= 10
+    ) {
+      // 防衛衛星: 宇宙不満度を大きく軽減
+      island.spaceDissatisfaction = Math.max(
+        0,
+        island.spaceDissatisfaction - 25,
+      );
+      if (satCell) satCell.value2 = curEn - 10;
+    } else {
+      island.spaceDissatisfaction = Math.max(
+        0,
+        island.spaceDissatisfaction - (10 + (arg % 20)),
+      );
+    }
   } else if (kind === Commands.spaceFood.id) {
     const foodUse = Math.min(island.food, Math.max(100, (arg || 1) * 100));
     island.food = Math.max(0, island.food - foodUse);
@@ -373,8 +437,24 @@ export function processSpaceTurn(
     space.solarWindTurn = ctx.turn + 20 + random(25);
   }
 
-  // 人工衛星維持費 & 宇宙不満度による独立蜂起 & 宇宙災害
+  // 衛星EN自動回復 (+5/T、上限100)
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const c = space.grid[x][y];
+      if (c.kind === Island.lands.SpaceSatellite) {
+        c.value2 = Math.min(100, (c.value2 ?? 100) + 5);
+      }
+    }
+  }
+
+  // 人工衛星維持費 & 気象衛星緩和 & 宇宙不満度による独立蜂起 & 宇宙災害
   for (const island of hako.islands) {
+    if ((island.satellites[0] ?? 0) > 0) {
+      const w = parseWeather(island.weather);
+      if (w.today >= 5) {
+        island.weather = encodeWeather(w.dayAfter, w.tomorrow, 4, w.whp);
+      }
+    }
     const satCount = island.satellites.reduce((a, b) => a + b, 0);
     if (satCount > 0) {
       island.money = Math.max(0, island.money - satCount * 20);
