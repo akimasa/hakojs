@@ -18,6 +18,7 @@ import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import { parseWeather, WEATHER_FOG, WEATHER_HEAVY_RAIN } from "../weather";
 import type { TurnContext } from "./context";
+import { clearKInoraMultiHex } from "./qhakoMonsters";
 
 function isQhakoMissileId(kind: number): boolean {
   return kind >= 50 && kind <= 59;
@@ -203,6 +204,7 @@ function applyMissileImpact(
       if (isKinora) {
         parsed = addMonsterPrize(parsed, 36);
         parsed.flags |= 1 << 11; // bit 11: 究想いのら賞
+        clearKInoraMultiHex(defender);
       }
       attacker.prize = formatPrize(parsed);
       if (!stealth) {

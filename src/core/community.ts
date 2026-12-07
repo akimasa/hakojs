@@ -379,14 +379,49 @@ export function settleExchangeOffer(
     return { ok: false, reason: "PARTICIPANT_MISSING" };
   }
 
+  const fireExchangePenaltyMissiles = (targetIsland: Island.Island) => {
+    const size = settings.islandSize;
+    let hits = 0;
+    for (let x = 0; x < size && hits < 3; x++) {
+      for (let y = 0; y < size && hits < 3; y++) {
+        const cell = targetIsland.lands[x][y];
+        if (
+          cell.kind === Island.lands.Town ||
+          cell.kind === Island.lands.Farm ||
+          cell.kind === Island.lands.Factory ||
+          cell.kind === Island.lands.Base ||
+          cell.kind === Island.lands.Tower
+        ) {
+          targetIsland.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          hits++;
+        }
+      }
+    }
+    if (hits > 0) {
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "exchangePenaltyMissile",
+          island: targetIsland.name,
+          amount: hits,
+        },
+        hako.islandTurn,
+        targetIsland.id,
+      );
+    }
+  };
+
   // 不履行判定と取引委員会制裁
   if (seller && seller[offer.sellResource] < offer.sellAmount) {
     applyAdminPunish(hako, seller, 0);
+    fireExchangePenaltyMissiles(seller);
     hako.community.offers.splice(idx, 1);
     return { ok: false, reason: "SELLER_DEFAULTED" };
   }
   if (bidder[offer.wantResource] < offer.bidAmount) {
     applyAdminPunish(hako, bidder, 0);
+    fireExchangePenaltyMissiles(bidder);
     hako.community.offers.splice(idx, 1);
     return { ok: false, reason: "BUYER_DEFAULTED" };
   }

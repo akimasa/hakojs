@@ -16,6 +16,7 @@ import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
 import type { TurnContext } from "./context";
+import { clearKInoraMultiHex } from "./qhakoMonsters";
 
 type MissileEventPayload = Extract<
   LogEvent,
@@ -469,7 +470,8 @@ export function executeMissileCommand(
             addBaseExp(island, bx, by, 100);
             tIsland.money = Math.min(settings.maxMoney, tIsland.money + 10000);
             const parsed = parsePrize(island.prize);
-            parsed.flags |= 2048; // bit11: 究想いのら賞
+            parsed.flags |= 2048;
+            clearKInoraMultiHex(tIsland); // bit11: 究想いのら賞
             island.prize = formatPrize(parsed);
             logMissileResult({
               v: 1,

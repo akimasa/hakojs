@@ -47,18 +47,58 @@ export function executePetMonsterCommand(
     return 1;
   }
 
+  const tryEvolvePet = () => {
+    const pet = island.petMonster;
+    if (!pet || pet.stage >= 3) return;
+    const expThresholds = [30, 80, 150];
+    const feedThresholds = [20, 50, 90];
+    const needExp = expThresholds[pet.stage] ?? 999;
+    const needFeed = feedThresholds[pet.stage] ?? 999;
+    if (pet.exp < needExp && island.monsterFeed < needFeed) return;
+
+    if (pet.stage >= 1 && ctx.random(5) === 0) {
+      pet.exp = Math.max(0, pet.exp - 10);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "monsEvoFail",
+          island: island.name,
+          amount: pet.stage,
+        },
+        island.id,
+      );
+      return;
+    }
+    pet.stage++;
+    pet.maxHp = Math.min(60, pet.maxHp + 10);
+    pet.hp = pet.maxHp;
+    pet.atk = Math.min(40, pet.atk + 3);
+    pet.def = Math.min(40, pet.def + 2);
+    pet.spd = Math.min(40, pet.spd + 2);
+    if (pet.special === 0) {
+      pet.special = (ctx.random(10) + 1) % 11;
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "monsEvo",
+        island: island.name,
+        amount: pet.stage,
+      },
+      island.id,
+    );
+  };
+
   if (kind === Commands.monsTrain.id) {
     if (!island.petMonster || island.petMonster.away) return 0;
     island.money -= cost;
     island.petMonster.exp += 10;
-    island.petMonster.atk = Math.min(30, island.petMonster.atk + 1);
-    island.petMonster.def = Math.min(30, island.petMonster.def + 1);
-    island.petMonster.spd = Math.min(30, island.petMonster.spd + 1);
-    if (island.petMonster.exp >= 50 && island.petMonster.stage < 2) {
-      island.petMonster.stage++;
-      island.petMonster.maxHp = Math.min(40, island.petMonster.maxHp + 10);
-      island.petMonster.hp = island.petMonster.maxHp;
-    }
+    island.petMonster.atk = Math.min(40, island.petMonster.atk + 1);
+    island.petMonster.def = Math.min(40, island.petMonster.def + 1);
+    island.petMonster.spd = Math.min(40, island.petMonster.spd + 1);
+    tryEvolvePet();
     return 1;
   }
 
@@ -70,6 +110,7 @@ export function executePetMonsterCommand(
       island.petMonster.maxHp,
       island.petMonster.hp + 10,
     );
+    tryEvolvePet();
     return 0;
   }
 

@@ -246,7 +246,8 @@ export function processQhakoShips(
       island.money = Math.max(0, island.money - 50);
       island.food = Math.max(0, island.food - 50);
     } else if (shipKind === Island.lands.MonsShip) {
-      // 怪獣船: 周囲1hexの怪獣を自動攻撃
+      // 怪獣船(海獣掃討艇): 周囲1hexの怪獣を自動攻撃、なければ悪島へ自動SPP発射($HcomSpecialSPP準拠)
+      let attackedMonster = false;
       for (let d = 1; d <= 6; d++) {
         const pt = stepHex(x, y, d);
         if (!inBounds(pt.sx, pt.sy)) continue;
@@ -264,7 +265,41 @@ export function processQhakoShips(
               mSpec.hp - 1,
             );
           }
+          attackedMonster = true;
           break;
+        }
+      }
+      if (
+        !attackedMonster &&
+        island.evil > 0 &&
+        island.turnsu + island.evil >= settings.unProtectionTurns
+      ) {
+        const evilTargets = (ctx.getAllIslands?.() ?? []).filter(
+          (isl) =>
+            isl.evil > 0 && isl.turnsu + isl.evil >= settings.unProtectionTurns,
+        );
+        const targetIsl =
+          evilTargets.find((isl) => isl.id !== island.id) ?? island;
+        const tx = ctx.random(settings.islandSize);
+        const ty = ctx.random(settings.islandSize);
+        const tCell = targetIsl.lands[tx][ty];
+        if (
+          !isSeaKind(tCell.kind) &&
+          tCell.kind !== Island.lands.Mountain &&
+          tCell.kind !== Island.lands.Hugecity
+        ) {
+          targetIsl.lands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "specialSpp",
+              island: island.name,
+              point: [tx, ty],
+            },
+            island.id,
+            targetIsl.id,
+          );
         }
       }
     } else if (shipKind === Island.lands.WingDragon && ctx.random(4) === 0) {

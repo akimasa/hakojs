@@ -154,6 +154,51 @@ function selfDestructMonster(
  * 36種怪獣の5段階出現制御、Perl原本準拠の特殊能力(1..9)・個体固有行動、
  * 国連保護成敗、デストラップ、究想いのら(BF自然出現・周囲踏み荒らし・ジャンプ)処理。
  */
+export function spawnKInoraMultiHex(
+  island: Island.Island,
+  cx: number,
+  cy: number,
+  limit: number,
+  hp: number,
+): void {
+  const lands = island.lands;
+  if (!inBounds(cx, cy)) return;
+  const centerOrig = lands[cx][cy].kind;
+  lands[cx][cy] = {
+    kind: Island.lands.KInora,
+    value: encodeBigMonsterValue(limit, hp, centerOrig, 0),
+  };
+  // 周囲最大3マスを究想いのらの体パーツ(part=1..3)として占有
+  let part = 1;
+  for (let d = 1; d <= 6 && part <= 3; d++) {
+    const pt = stepHex(cx, cy, d);
+    if (!inBounds(pt.sx, pt.sy)) continue;
+    const cell = lands[pt.sx][pt.sy];
+    if (
+      !isSeaKind(cell.kind) &&
+      cell.kind !== Island.lands.Mountain &&
+      cell.kind !== Island.lands.Hugecity
+    ) {
+      lands[pt.sx][pt.sy] = {
+        kind: Island.lands.KInora,
+        value: encodeBigMonsterValue(limit, hp, cell.kind, part),
+      };
+      part++;
+    }
+  }
+}
+
+export function clearKInoraMultiHex(island: Island.Island): void {
+  const size = settings.islandSize;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      if (island.lands[x][y].kind === Island.lands.KInora) {
+        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      }
+    }
+  }
+}
+
 export function processQhakoMonsters(
   ctx: TurnContext,
   hako: Hakojima,
@@ -163,6 +208,10 @@ export function processQhakoMonsters(
 ): void {
   const lands = island.lands;
   const totalPoints = settings.islandSize * settings.islandSize;
+  // アシュラ(kind=19)の特殊能力を毎ターン 2..8 でランダム化（Perl hako-turn.cgi L44 準拠）
+  if (settings.monsterSpecial.length > 19) {
+    settings.monsterSpecial[19] = ctx.random(7) + 2;
+  }
   const underUnProtection =
     settings.unProtectionTurns > 0 &&
     island.turnsu + island.evil < settings.unProtectionTurns;
@@ -220,10 +269,7 @@ export function processQhakoMonsters(
       const py = rpy[i];
       const cell = lands[px][py];
       if (!isSeaKind(cell.kind) && cell.kind !== Island.lands.Mountain) {
-        lands[px][py] = {
-          kind: Island.lands.KInora,
-          value: encodeBigMonsterValue(5, 20, cell.kind, 0),
-        };
+        spawnKInoraMultiHex(island, px, py, 5, 20);
         break;
       }
     }
@@ -382,6 +428,7 @@ export function processQhakoMonsters(
     runMonsterCell(rpx[i], rpy[i], true);
   }
   // パス2: 通常怪獣および究想いのら
+  let kinoraTicked = false;
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
@@ -389,12 +436,14 @@ export function processQhakoMonsters(
     if (cell.kind === Island.lands.Monster) {
       runMonsterCell(x, y, false);
     } else if (cell.kind === Island.lands.KInora) {
-      // 究想いのら: 周囲踏み荒らし、制限時間減少、0 到達で他島ジャンプ
+      if (kinoraTicked) continue;
       const bSpec = bigMonsterSpec(cell.value);
       if (bSpec.hp <= 0) {
-        lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        clearKInoraMultiHex(island);
+        kinoraTicked = true;
         continue;
       }
+      kinoraTicked = true;
       // 周囲1〜2マスを踏み荒らす
       for (let t = 0; t < 2; t++) {
         const pt = stepHex(x, y, ctx.random(6) + 1);
@@ -414,11 +463,8 @@ export function processQhakoMonsters(
         const others = hako.islands.filter((isl) => isl.id !== island.id);
         const nextIsland =
           others[ctx.random(others.length)] ?? hako.islands[0] ?? island;
-        lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-        nextIsland.lands[x][y] = {
-          kind: Island.lands.KInora,
-          value: encodeBigMonsterValue(5, bSpec.hp, 0, 0),
-        };
+        clearKInoraMultiHex(island);
+        spawnKInoraMultiHex(nextIsland, x, y, 5, bSpec.hp);
       } else {
         lands[x][y].value = encodeBigMonsterValue(
           Math.max(1, bSpec.limit - 1),
