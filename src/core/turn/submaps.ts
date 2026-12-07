@@ -281,12 +281,15 @@ export function executeOceanCommand(
   }
 
   let remaining = command.arg > 0 ? command.arg : 10000;
+  // Perl hako-turn.cgi:4034-4043: NM=19, SPP=8, PP=7
   const err =
     kind === Commands.oceanMissileNM.id
       ? 19
       : kind === Commands.oceanMissileST.id
         ? 8
-        : 1;
+        : kind === Commands.oceanMissilePP.id
+          ? 7
+          : 1;
 
   // Perl hako-turn.cgi:4045-4049: 戦争モードではコスト500未満のミサイルは資金の代わりに兵器消費
   const useWeapon = settings.gameMode === "war" && cost < 500;
@@ -309,7 +312,12 @@ export function executeOceanCommand(
         island.money -= unitCost;
       }
 
-      let r = err > 1 ? ctx.random(err) : 0;
+      const aimCell = ocean.grid[x]?.[y];
+      const isLegacyUnencodedMonster =
+        kind === Commands.oceanMissilePP.id &&
+        aimCell?.kind === Island.lands.OceanMonster &&
+        aimCell.value < 100;
+      let r = err > 1 && !isLegacyUnencodedMonster ? ctx.random(err) : 0;
       if (kind === Commands.oceanMissileST.id && r === 7) {
         r = 0;
       }
@@ -355,24 +363,13 @@ export function executeOceanCommand(
             OCEAN_LOG_ID,
           );
         } else {
-          // シールド0: 1%で巨大ミサイル、99%で相手島へ隕石被害
+          // Perl hako-turn.cgi:4103-4109: シールド0は1%で巨大ミサイル、99%で相手島の隕石カウント Meteo += 5
           if (ctx.random(100) === 0) {
             const tMemo = ctx.islandMemo[targetIsl.id];
             if (tMemo) tMemo.bigmissile++;
           } else {
-            for (let m = 0; m < 5; m++) {
-              const mx = ctx.random(settings.islandSize);
-              const my = ctx.random(settings.islandSize);
-              if (targetIsl.lands[mx]?.[my]) {
-                const tk = targetIsl.lands[mx][my].kind;
-                if (tk !== Island.lands.Sea && tk !== Island.lands.Mountain) {
-                  targetIsl.lands[mx][my] = {
-                    kind: Island.lands.Waste,
-                    value: 0,
-                  };
-                }
-              }
-            }
+            const targetExt = targetIsl as Island.Island & { meteo?: number };
+            targetExt.meteo = (targetExt.meteo ?? 0) + 5;
           }
           ctx.logEvent(
             {
@@ -386,6 +383,19 @@ export function executeOceanCommand(
             OCEAN_LOG_ID,
           );
         }
+      } else if (cell.kind === Island.lands.OceanIsland) {
+        // Perl hako-turn.cgi:4114-4115: 無人島($HlandOcean)は空中爆破（消去しない）
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.oceanEvent",
+            island: island.name,
+            eventKey: "missileSplash",
+            point: [tx, ty],
+          },
+          island.id,
+          OCEAN_LOG_ID,
+        );
       } else if (cell.kind === Island.lands.OceanMonster) {
         // Perl hako-turn.cgi:4116-4155: 海域怪獣（賞金2倍・経験値・餌・怪獣賞）
         const encoded = cell.value >= 100;
@@ -435,6 +445,13 @@ export function executeOceanCommand(
           );
         }
       } else {
+        // Perl hako-turn.cgi:4156-4161: その他地形（艦船等）を海(Sea)へ消去
+        ocean.grid[tx][ty] = {
+          kind: Island.lands.Sea,
+          value: 0,
+          value2: 0,
+          nation: 0,
+        };
         ctx.logEvent(
           {
             v: 1,

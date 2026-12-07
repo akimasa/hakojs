@@ -56,6 +56,11 @@ import {
   spaceEstimate,
   spaceHex,
 } from "./turn/submaps";
+import {
+  executeUndergroundCommand,
+  processUndergroundEconomy,
+  restoreSeaBackingTerrain,
+} from "./turn/underground";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -861,5 +866,306 @@ describe("Agent-05: Group 1 - Space map Perl parity (submaps.ts)", () => {
       .filter((c) => c.kind === LandKind.OceanMonster).length;
     expect(oceanMons).toBe(1);
     void isl;
+  });
+});
+
+describe("Agent-05: Group 2 - Ocean & Underground/Dokan Perl parity (submaps.ts & underground.ts)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("applies Ocean PP err=7, shield-0 Meteo+=5 without instant waste, preserves OceanIsland, and clears other ocean tiles", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "OceanA");
+    const idB = await mustCreateIsland(hako, "OceanB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.money = 50000;
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    islB.turnsu = 100;
+    islB.evil = 100;
+
+    // 1. シールド0の他島へ海域ミサイル命中 -> 99%で Meteo += 5 (即時5マス荒地化はしない)
+    hako.oceanMap.grid[3][3] = {
+      kind: LandKind.OceanPlayer,
+      value: idB,
+      value2: 0,
+    };
+    const wasteBefore = islB.lands
+      .flat()
+      .filter((c) => c.kind === LandKind.Waste).length;
+    const ctxHit = makeSubmapCtx(hako, (n) => (n === 100 ? 50 : 0));
+    const res1 = executeOceanCommand(
+      ctxHit,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 1 },
+      50,
+    );
+    expect(res1).toBe(1);
+    expect((islB as typeof islB & { meteo?: number }).meteo).toBe(5);
+    const wasteAfter = islB.lands
+      .flat()
+      .filter((c) => c.kind === LandKind.Waste).length;
+    expect(wasteAfter).toBe(wasteBefore);
+
+    // 2. 海域PPミサイル誤差 err=7 (random(7)=1 -> 隣接ヘクスへ着弾)
+    const adj = stepHex(5, 5, 1);
+    hako.oceanMap.grid[adj.sx][adj.sy] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(0, 3, idB),
+    };
+    const ctxErr = makeSubmapCtx(hako, (n) => (n === 7 ? 1 : 0));
+    const res2 = executeOceanCommand(
+      ctxErr,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 5, y: 5, arg: 1 },
+      50,
+    );
+    expect(res2).toBe(1);
+    // その他地形（艦船）は海(Sea)へ消去される
+    expect(hako.oceanMap.grid[adj.sx][adj.sy].kind).toBe(LandKind.Sea);
+
+    // 3. 無人島 (OceanIsland=71) は空中爆破扱いとなり消去されない
+    hako.oceanMap.grid[6][6] = { kind: LandKind.OceanIsland, value: 0 };
+    const res3 = executeOceanCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 6, y: 6, arg: 1 },
+      50,
+    );
+    expect(res3).toBe(1);
+    expect(hako.oceanMap.grid[6][6].kind).toBe(LandKind.OceanIsland);
+  });
+
+  it("restores Sea backing terrain (kind2/value2), enforces ugBuild facility initial values & 3x oil cost, and prevents Dokan firing count inflation", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "UgParity");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 10000;
+    isl.food = 5000;
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+
+    // 1. 海地形の裏地形 (kind2/value2) 自動復帰
+    isl.lands[2][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sbase,
+      value2: 40,
+    };
+    restoreSeaBackingTerrain(isl);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Sbase);
+    expect(isl.lands[2][2].value).toBe(40);
+    expect(isl.lands[2][2].kind2).toBe(LandKind.Sea);
+    expect(isl.lands[2][2].value2).toBe(0);
+
+    const ctx = makeSubmapCtx(hako, () => 0);
+
+    // 2. 土管建設 + 地下施設建設（施設別初期値・arg>=4は合成石油で3倍コスト2400億）
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.dokan.id, target: id, x: 4, y: 4, arg: 0 },
+        coms.coms.dokan.cost,
+      ),
+    ).toBe(1);
+
+    // arg=0 -> 地下都市 value=1
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.ugBuild.id,
+          target: id,
+          x: 4,
+          y: 4,
+          arg: 0,
+          tx: 0,
+          ty: 1,
+        },
+        800,
+      ),
+    ).toBe(1);
+    expect(isl.underground[0].grid[0][1]).toEqual({ kind: 4, value: 1 });
+
+    // arg=2 -> 地下工場 value=30
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.ugBuild.id,
+          target: id,
+          x: 4,
+          y: 4,
+          arg: 2,
+          tx: 0,
+          ty: 2,
+        },
+        800,
+      ),
+    ).toBe(1);
+    expect(isl.underground[0].grid[0][2]).toEqual({ kind: 6, value: 30 });
+
+    // arg=3 -> 地下基地 value=0 & 地上土管 value++
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.ugBuild.id,
+          target: id,
+          x: 4,
+          y: 4,
+          arg: 3,
+          tx: 2,
+          ty: 1,
+        },
+        800,
+      ),
+    ).toBe(1);
+    expect(isl.underground[0].grid[2][1]).toEqual({ kind: 7, value: 0 });
+    expect(isl.lands[4][4].value).toBe(1);
+
+    // arg=5 (旧arg%5周回なら地下都市だった) -> Perl準拠で合成石油工場(kind=8, value=30, コスト3倍=2400)
+    const moneyBeforeOil = isl.money;
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.ugBuild.id,
+          target: id,
+          x: 4,
+          y: 4,
+          arg: 5,
+          tx: 2,
+          ty: 2,
+        },
+        800,
+      ),
+    ).toBe(1);
+    expect(isl.underground[0].grid[2][2]).toEqual({ kind: 8, value: 30 });
+    expect(isl.money).toBe(moneyBeforeOil - 2400);
+
+    // 資金不足 (< 2400) の合成石油工場は拒否される
+    isl.money = 2000;
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.ugBuild.id,
+          target: id,
+          x: 4,
+          y: 4,
+          arg: 4,
+          tx: 2,
+          ty: 2,
+        },
+        800,
+      ),
+    ).toBe(0);
+
+    // 地下基地を他施設で上書きすると地上土管 value--
+    isl.money = 5000;
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        {
+          kind: coms.coms.ugBuild.id,
+          target: id,
+          x: 4,
+          y: 4,
+          arg: 1,
+          tx: 2,
+          ty: 1,
+        },
+        800,
+      ),
+    ).toBe(1);
+    expect(isl.lands[4][4].value).toBe(0);
+
+    // 3. 土管の毎ターン値リセット (int(value / 100)) で発射数が累積膨張しない
+    executeUndergroundCommand(
+      ctx,
+      isl,
+      {
+        kind: coms.coms.ugBuild.id,
+        target: id,
+        x: 4,
+        y: 4,
+        arg: 3,
+        tx: 2,
+        ty: 1,
+      },
+      800,
+    );
+    processUndergroundEconomy(ctx, isl, { strictPerl: true });
+    processUndergroundEconomy(ctx, isl, { strictPerl: true });
+    processUndergroundEconomy(ctx, isl, { strictPerl: true });
+    // 地下基地1基なので3ターン経過後も value=1 のまま（3に膨張しない）
+    expect(isl.lands[4][4].value).toBe(1);
+  });
+
+  it("auto-logs Forest on dokan build, clears underground coords on Dokan loss, and reuses destroyed slots", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DokanReuse");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    const ctx = makeSubmapCtx(hako, () => 0);
+
+    // 1. 森マスの自動伐採 (+treeValue * lv) 後に土管建設
+    isl.lands[1][1] = { kind: LandKind.Forest, value: 20 };
+    const moneyBeforeForest = isl.money;
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.dokan.id, target: id, x: 1, y: 1, arg: 0 },
+        500,
+      ),
+    ).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(LandKind.Dokan);
+    expect(isl.money).toBe(moneyBeforeForest + settings.treeValue * 20 - 500);
+
+    // 残り4スロットを埋めて満杯 (5スロット) にする
+    for (let i = 2; i <= 5; i++) {
+      isl.lands[1][i] = { kind: LandKind.Plains, value: 0 };
+      expect(
+        executeUndergroundCommand(
+          ctx,
+          isl,
+          { kind: coms.coms.dokan.id, target: id, x: 1, y: i, arg: 0 },
+          500,
+        ),
+      ).toBe(1);
+    }
+    expect(isl.underground).toHaveLength(5);
+
+    // 2. スロット2 (1,3) の地上土管が喪失 -> processUndergroundEconomy で座標 (-1, -1) クリア
+    isl.lands[1][3] = { kind: LandKind.Waste, value: 0 };
+    processUndergroundEconomy(ctx, isl, { strictPerl: true });
+    expect(isl.underground[2].x).toBe(-1);
+    expect(isl.underground[2].y).toBe(-1);
+
+    // 3. 新規座標 (2,2) への土管建設で消滅スロットを再利用可能
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.dokan.id, target: id, x: 2, y: 2, arg: 0 },
+        500,
+      ),
+    ).toBe(1);
+    expect(isl.underground).toHaveLength(5);
+    expect(isl.underground[2].x).toBe(2);
+    expect(isl.underground[2].y).toBe(2);
   });
 });

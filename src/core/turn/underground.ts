@@ -46,6 +46,45 @@ function isStandardPerlLayout(slot: Island.UndergroundSlot): boolean {
   return slot.grid[1]?.[0]?.kind === 1;
 }
 
+function hasActiveDokanAt(
+  island: Island.Island,
+  x: number,
+  y: number,
+): boolean {
+  if (!inBounds(x, y)) return false;
+  const cell = island.lands[x]?.[y];
+  if (!cell) return false;
+  return cell.kind === Island.lands.Dokan || cell.kind2 === Island.lands.Dokan;
+}
+
+/**
+ * Perl hako-turn.cgi:9622-9630 準拠:
+ * 海地形 (Sea) の裏地形 (kind2 / value2) が海以外または非0なら自動復帰する。
+ */
+export function restoreSeaBackingTerrain(island: Island.Island): void {
+  const size = settings.islandSize;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      if (cell.kind === Island.lands.Sea) {
+        const kind2 = cell.kind2 ?? Island.lands.Sea;
+        const value2 = cell.value2 ?? 0;
+        // hakojs では海底都市(Sea+kind2=Town)・海底農場(Sea+kind2=Farm)を裏地形スロットで保持しているため除外
+        if (kind2 === Island.lands.Town || kind2 === Island.lands.Farm) {
+          continue;
+        }
+        if (kind2 !== Island.lands.Sea || value2 !== 0) {
+          cell.kind = kind2;
+          cell.value = value2;
+          cell.kind2 = Island.lands.Sea;
+          cell.value2 = 0;
+        }
+      }
+    }
+  }
+}
+
 export function executeUndergroundCommand(
   ctx: TurnContext,
   island: Island.Island,
@@ -59,8 +98,30 @@ export function executeUndergroundCommand(
 
   if (kind === Commands.dokan.id) {
     if (!inBounds(x, y)) return 0;
+
+    // Perl hako-turn.cgi:1214-1221: 森は前処理で自動伐採
+    if (island.lands[x][y].kind === Island.lands.Forest) {
+      const lv = island.lands[x][y].value;
+      island.money = Math.min(
+        settings.maxMoney,
+        island.money + settings.treeValue * lv,
+      );
+      ctx.logData.logLandSuc({
+        id: island.id,
+        name: island.name,
+        comId: Commands.selltree.id,
+        point: [x, y],
+        turn: ctx.turn,
+      });
+      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+    }
+
     const cell = island.lands[x][y];
-    if (cell.kind !== Island.lands.Plains && cell.kind !== Island.lands.Town) {
+    if (
+      cell.kind !== Island.lands.Plains &&
+      cell.kind !== Island.lands.Town &&
+      cell.kind !== Island.lands.Dokan
+    ) {
       ctx.logData.logLandFail({
         id: island.id,
         name: island.name,
@@ -72,14 +133,29 @@ export function executeUndergroundCommand(
       });
       return 0;
     }
-    if (island.underground.some((s) => s.x === x && s.y === y)) {
+
+    // Perl hako-turn.cgi:1335-1346: 同一座標重複拒否＆消滅スロット再利用
+    let reuseIdx = -1;
+    for (let i = 0; i < island.underground.length; i++) {
+      const s = island.underground[i];
+      if (s.x === x && s.y === y) {
+        return 0;
+      }
+      if (!hasActiveDokanAt(island, s.x, s.y)) {
+        reuseIdx = i;
+      }
+    }
+
+    const newSlot = createUndergroundSlot(x, y);
+    if (reuseIdx !== -1) {
+      island.underground[reuseIdx] = newSlot;
+    } else if (island.underground.length < MAX_UG_SLOTS) {
+      island.underground.push(newSlot);
+    } else {
       return 0;
     }
-    if (island.underground.length >= MAX_UG_SLOTS) {
-      return 0;
-    }
+
     island.lands[x][y] = { kind: Island.lands.Dokan, value: 0 };
-    island.underground.push(createUndergroundSlot(x, y));
     island.money -= cost;
     ctx.logData.logLandSuc({
       id: island.id,
@@ -105,11 +181,32 @@ export function executeUndergroundCommand(
     const uy = ty % UG_GRID_SIZE;
     if (!isBuildableUndergroundCell(slot.grid[ux][uy])) return 0; // 空間(0)・出口(1)・梯子(2)には建設不可
 
-    // 地下5施設: 4=地下都市, 5=地下農場, 6=地下工場, 7=地下基地, 8=地下合成石油
-    const facilityKinds = [4, 5, 6, 7, 8] as const;
-    const ugKind = facilityKinds[arg % facilityKinds.length];
-    slot.grid[ux][uy] = { kind: ugKind, value: 10 };
-    island.money -= cost;
+    // Perl hako-turn.cgi:2040-2068: arg % 5 周回なし・施設別初期値・土管 value 増減・地下合成石油コスト3倍(2400億)
+    const isOilFacility = arg >= 4;
+    const actualCost = isOilFacility ? cost * 3 : cost;
+    if (isOilFacility && island.money < actualCost) {
+      return 0;
+    }
+
+    const dokanCell = island.lands[slot.x][slot.y];
+    if (slot.grid[ux][uy].kind === 7 && dokanCell.value > 0) {
+      dokanCell.value--;
+    }
+
+    if (arg <= 0) {
+      slot.grid[ux][uy] = { kind: 4, value: 1 }; // 地下都市
+    } else if (arg === 1) {
+      slot.grid[ux][uy] = { kind: 5, value: 10 }; // 地下農場
+    } else if (arg === 2) {
+      slot.grid[ux][uy] = { kind: 6, value: 30 }; // 地下工場
+    } else if (arg === 3) {
+      slot.grid[ux][uy] = { kind: 7, value: 0 }; // 地下ミサイル基地
+      dokanCell.value++;
+    } else {
+      slot.grid[ux][uy] = { kind: 8, value: 30 }; // 地下合成石油工場
+    }
+
+    island.money -= actualCost;
     ctx.logData.logLandSuc({
       id: island.id,
       name: island.name,
@@ -125,8 +222,10 @@ export function executeUndergroundCommand(
 }
 
 /**
- * Perl (hako-turn.cgi:9834-9864) 準拠:
- * - 地上出口 (slot.x, slot.y) が Dokan でないスロットをスキップ
+ * Perl (hako-turn.cgi:9622-9630, 9689-9693, 9834-9864) 準拠:
+ * - 海地形 (Sea) の裏地形 (kind2/value2) を自動復帰
+ * - 地上土管 (Dokan) の value を毎ターン int(value / 100) にリセットし発射数累積膨張を防止
+ * - 地上出口 (slot.x, slot.y) が Dokan でないスロットは地下座標を (-1, -1) クリアしてスキップ
  * - 地下都市(kind=4): 食料>0で +random(10) (上限100)、食料<=0で -random(20) 減少し 0以下で空き枠(3)崩壊
  * - 地下基地(kind=7): 地上土管の経験値/発射枠 value++
  * - 地下合成石油(kind=8): economy.ts と二重稼働しないよう整理
@@ -136,6 +235,20 @@ export function processUndergroundEconomy(
   island: Island.Island,
   options?: UndergroundOptions,
 ): void {
+  // Perl L9622-9630: 海地形の裏地形自動復帰
+  restoreSeaBackingTerrain(island);
+
+  // Perl L9689-9693: 土管の毎ターン値リセット (int($value / 100))
+  const size = settings.islandSize;
+  for (let lx = 0; lx < size; lx++) {
+    for (let ly = 0; ly < size; ly++) {
+      const c = island.lands[lx]?.[ly];
+      if (c && c.kind === Island.lands.Dokan) {
+        c.value = Math.trunc(c.value / 100);
+      }
+    }
+  }
+
   if (island.underground.length === 0) return;
 
   const strictPerl = Boolean(options?.strictPerl);
@@ -147,9 +260,13 @@ export function processUndergroundEconomy(
       inBounds(slot.x, slot.y) &&
       island.lands[slot.x]?.[slot.y]?.kind === Island.lands.Dokan;
 
-    // Perl準拠: 地上出口が Dokan でないスロットをスキップ
+    // Perl準拠: 地上出口が Dokan でないスロットは座標クリアしてスキップ
     // （既存テストの非標準モック配置のみ strictPerl=false で互換維持）
     if (!hasDokanExit && (strictPerl || isStandardPerlLayout(slot))) {
+      if (!hasActiveDokanAt(island, slot.x, slot.y)) {
+        slot.x = -1;
+        slot.y = -1;
+      }
       continue;
     }
 
