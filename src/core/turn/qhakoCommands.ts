@@ -1,5 +1,5 @@
 import coms from "../coms";
-import { countAround, inBounds, isSeaKind } from "../hex";
+import { countAround, inBounds, isSeaKind, seaAround } from "../hex";
 import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
@@ -89,8 +89,9 @@ export function executeQhakoCommand(
     island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
     island.area++;
     deductCommandCost(island, cost);
+    ctx.islandMemo[id].prepare2 += 4;
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
-    return 1;
+    return 0;
   }
 
   if (kind === Commands.destroy2.id) {
@@ -115,13 +116,67 @@ export function executeQhakoCommand(
     }
     island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
     deductCommandCost(island, cost);
+    ctx.islandMemo[id].prepare2 += 4;
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
-    return 1;
+    return 0;
   }
 
   if (kind === Commands.search.id) {
-    deductCommandCost(island, cost);
-    if (landKind === Island.lands.Sea && lv === 0 && ctx.random(100) < 25) {
+    const units = Math.max(1, Math.min(10, arg || 1));
+    const maxAffordable = cost > 0 ? Math.floor(island.money / cost) : units;
+    const p = Math.max(1, Math.min(units, maxAffordable));
+    const budget = p * cost;
+    island.money = Math.max(0, island.money - budget);
+    ctx.islandMemo[id].prepare2 += p;
+    if (
+      landKind === Island.lands.Plains ||
+      landKind === Island.lands.Town ||
+      (landKind === Island.lands.Waste && lv <= 1)
+    ) {
+      const q = ctx.random(1000);
+      if (q < 3 * p) {
+        island.lands[x][y] = { kind: Island.lands.Seisei, value: 30 };
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else if (q < 17 * p) {
+        island.lands[x][y] = { kind: Island.lands.Seisei, value: 10 };
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else if (q < 50 * p) {
+        island.lands[x][y] = { kind: Island.lands.Seisei, value: 5 };
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else if (q < 70 * p) {
+        island.lands[x][y] = { kind: Island.lands.Mountain, value: 201 };
+        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      } else if (q < 120 * p) {
+        const found = 300 + ctx.random(701) * p;
+        island.money = Math.min(settings.maxMoney, island.money + found);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.maizo",
+            island: name,
+            comId: kind,
+            amount: found,
+          },
+          id,
+        );
+      } else {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.oilNotFound",
+            island: name,
+            comId: kind,
+            point,
+            budget,
+          },
+          id,
+        );
+      }
+    } else if (
+      landKind === Island.lands.Sea &&
+      lv === 0 &&
+      ctx.random(100) < 25
+    ) {
       island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
       ctx.logEvent(
         {
@@ -130,20 +185,7 @@ export function executeQhakoCommand(
           island: name,
           comId: kind,
           point,
-          budget: cost,
-        },
-        id,
-      );
-    } else if (ctx.random(100) < 35) {
-      const found = 300 + ctx.random(701);
-      island.money += found;
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "command.maizo",
-          island: name,
-          comId: kind,
-          amount: found,
+          budget,
         },
         id,
       );
@@ -155,7 +197,7 @@ export function executeQhakoCommand(
           island: name,
           comId: kind,
           point,
-          budget: cost,
+          budget,
         },
         id,
       );
@@ -164,7 +206,7 @@ export function executeQhakoCommand(
   }
 
   if (kind === Commands.pioneer.id) {
-    if (landKind !== Island.lands.Plains && landKind !== Island.lands.Waste) {
+    if (landKind !== Island.lands.Plains) {
       ctx.logData.logLandFail({
         id,
         name,
@@ -176,7 +218,7 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Town, value: 20 };
+    island.lands[x][y] = { kind: Island.lands.Town, value: 1 };
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
@@ -505,12 +547,116 @@ export function executeQhakoCommand(
   }
 
   if (kind === Commands.deathtrap.id) {
-    if (landKind !== Island.lands.Sea && !isBuildableGround(landKind)) {
+    if (landKind === Island.lands.Sea) {
+      island.lands[x][y] = { kind: Island.lands.Oil, value: 6 };
+    } else if (landKind === Island.lands.Deathtrap) {
+      island.lands[x][y].value = Math.min(3, Math.max(1, lv) + 1);
+    } else if (isBuildableGround(landKind)) {
+      island.lands[x][y] = { kind: Island.lands.Deathtrap, value: 1 };
+    } else {
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Deathtrap, value: 0 };
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    return 1;
+  }
+
+  if (kind === Commands.bank.id) {
+    if (landKind !== Island.lands.Bank && !isBuildableGround(landKind)) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    const units = Math.max(1, arg || 1);
+    const maxUnits = cost > 0 ? Math.floor(island.money / cost) : units;
+    const p = Math.max(1, Math.min(units, maxUnits));
+    const totalCost = p * cost;
+    island.money = Math.max(0, island.money - totalCost);
+    if (landKind === Island.lands.Bank) {
+      island.lands[x][y].value = Math.min(200, lv + p);
+    } else {
+      island.lands[x][y] = { kind: Island.lands.Bank, value: Math.min(200, p) };
+    }
+    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    return 1;
+  }
+
+  if (kind === Commands.port.id) {
+    if (landKind !== Island.lands.Port && !isBuildableGround(landKind)) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    if (seaAround(island.lands, x, y, 7) === 0) {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
+      return 0;
+    }
+    if (landKind === Island.lands.Port) {
+      island.lands[x][y].value = Math.min(200, lv + 20);
+    } else {
+      island.lands[x][y] = { kind: Island.lands.Port, value: 40 };
+    }
+    deductCommandCost(island, cost);
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    if (arg > 1) {
+      island.commands.unshift({
+        kind,
+        target,
+        x,
+        y,
+        arg: arg - 1,
+        tx: command.tx,
+        ty: command.ty,
+      });
+      if (island.commands.length > settings.commandMax) {
+        island.commands.length = settings.commandMax;
+      }
+    }
+    return 1;
+  }
+
+  if (kind === Commands.myhome.id) {
+    if (landKind === Island.lands.Myhome) {
+      island.lands[x][y].value = Math.min(12, lv + 3);
+    } else {
+      let hasMyhome = false;
+      for (let mx = 0; mx < settings.islandSize && !hasMyhome; mx++) {
+        for (let my = 0; my < settings.islandSize; my++) {
+          if (island.lands[mx][my].kind === Island.lands.Myhome) {
+            hasMyhome = true;
+            break;
+          }
+        }
+      }
+      if (hasMyhome || !isBuildableGround(landKind)) {
+        return 0;
+      }
+      island.lands[x][y] = { kind: Island.lands.Myhome, value: 0 };
+    }
+    deductCommandCost(island, cost);
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
 
@@ -521,12 +667,6 @@ export function executeQhakoCommand(
       { land: Island.lands; initVal: number; stepVal?: number; maxVal?: number }
     >
   > = {
-    [Commands.bank.id]: {
-      land: Island.lands.Bank,
-      initVal: 10,
-      stepVal: 10,
-      maxVal: 200,
-    },
     [Commands.tower.id]: {
       land: Island.lands.Tower,
       initVal: 20,
@@ -546,12 +686,13 @@ export function executeQhakoCommand(
       maxVal: 20,
     },
     [Commands.windmill.id]: { land: Island.lands.Windmill, initVal: 0 },
-    [Commands.port.id]: { land: Island.lands.Port, initVal: 0 },
     [Commands.police.id]: { land: Island.lands.Police, initVal: 0 },
     [Commands.hospital.id]: { land: Island.lands.Hospital, initVal: 0 },
-    [Commands.myhome.id]: { land: Island.lands.Myhome, initVal: 0 },
-    [Commands.flower.id]: { land: Island.lands.Flower, initVal: 0 },
-    [Commands.trump.id]: { land: Island.lands.Trump, initVal: arg % 15 },
+    [Commands.flower.id]: {
+      land: Island.lands.Flower,
+      initVal: ctx.random(13) + 1,
+    },
+    [Commands.trump.id]: { land: Island.lands.Trump, initVal: 0 },
   };
   const buildSpec = simpleBuilds[kind];
   if (buildSpec) {
@@ -579,6 +720,20 @@ export function executeQhakoCommand(
     }
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    if (kind === Commands.tower.id && arg > 1) {
+      island.commands.unshift({
+        kind,
+        target,
+        x,
+        y,
+        arg: arg - 1,
+        tx: command.tx,
+        ty: command.ty,
+      });
+      if (island.commands.length > settings.commandMax) {
+        island.commands.length = settings.commandMax;
+      }
+    }
     return 1;
   }
 
