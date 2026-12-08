@@ -393,6 +393,10 @@ interface IslandMetaJson {
   loseP?: number;
   winS?: number;
   possess?: number;
+  cmdTurn?: number;
+  cmdIp?: string;
+  cmdId?: number;
+  cmdtime?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -448,6 +452,10 @@ function serializeIslandMeta(island: Island): string {
   if (island.loseP) meta.loseP = island.loseP;
   if (island.winS) meta.winS = island.winS;
   if (island.possess) meta.possess = island.possess;
+  if (island.cmdTurn) meta.cmdTurn = island.cmdTurn;
+  if (island.cmdIp) meta.cmdIp = island.cmdIp;
+  if (island.cmdId) meta.cmdId = island.cmdId;
+  if (island.cmdtime) meta.cmdtime = island.cmdtime;
   return JSON.stringify(meta);
 }
 
@@ -511,6 +519,10 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.loseP === "number") island.loseP = meta.loseP;
     if (typeof meta.winS === "number") island.winS = meta.winS;
     if (typeof meta.possess === "number") island.possess = meta.possess;
+    if (typeof meta.cmdTurn === "number") island.cmdTurn = meta.cmdTurn;
+    if (typeof meta.cmdIp === "string") island.cmdIp = meta.cmdIp;
+    if (typeof meta.cmdId === "number") island.cmdId = meta.cmdId;
+    if (typeof meta.cmdtime === "number") island.cmdtime = meta.cmdtime;
   } catch {
     // ignore malformed meta
   }
@@ -867,9 +879,20 @@ export class GameRepository {
     });
   }
 
-  public saveCommands(islandId: number, commands: Command[]): void {
+  public saveCommands(
+    islandId: number,
+    commands: Command[],
+    island?: Island,
+  ): void {
     this.driver.transaction(() => {
       this.replaceIslandCommands(islandId, commands);
+      if (island) {
+        this.driver.run(
+          "UPDATE islands SET meta_json = ? WHERE id = ?",
+          serializeIslandMeta(island),
+          islandId,
+        );
+      }
     });
   }
 

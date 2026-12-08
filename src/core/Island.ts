@@ -139,6 +139,10 @@ export class Island {
   public possess: number; // 自島未占有マス数
   public oceanX?: number; // 海域マップ上の配置X座標 (Perl $island->{'x'})
   public oceanY?: number; // 海域マップ上の配置Y座標 (Perl $island->{'y'})
+  public cmdTurn: number; // 最終コマンド入力ターン (Perl $island->{'cmdTurn'})
+  public cmdIp: string; // 最終コマンド入力元IP (Perl $island->{'cmdIp'})
+  public cmdId: number; // 最終コマンド入力クッキーID (Perl $island->{'cmdId'})
+  public cmdtime: number; // 最終コマンド入力UNIX秒 (Perl $island->{'cmdtime'})
 
   constructor() {
     this.name = "";
@@ -205,6 +209,10 @@ export class Island {
     this.loseP = 0;
     this.winS = 0;
     this.possess = 0;
+    this.cmdTurn = 0;
+    this.cmdIp = "";
+    this.cmdId = 0;
+    this.cmdtime = 0;
   }
 }
 

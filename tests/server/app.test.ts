@@ -5,11 +5,12 @@ import { encodeShipValue } from "../../src/core/hex";
 import { lands as LandKind } from "../../src/core/Island";
 import { createNewIsland } from "../../src/core/islandActions";
 import * as lib from "../../src/core/lib";
-import { getIsland } from "../../src/core/queries";
+import { getCamouflagedIsland, getIsland } from "../../src/core/queries";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../src/core/settings";
+import { loadSnapshot, serializeSnapshot } from "../../src/core/snapshot";
 import { turnMain } from "../../src/core/turn/engine";
 import { formatHistoryText, formatLogText, getLocale } from "../../src/i18n";
 import { createApp } from "../../src/server/app";
@@ -1219,6 +1220,102 @@ describe("Hono API routes", () => {
     } finally {
       applyRuleset(prevRuleset);
     }
+  });
+
+  it("records, persists, restores, and returns cmdTurn/cmdIp/cmdId/cmdtime on command update", async () => {
+    const { app, hako, repo } = setupServer();
+    hako.islandTurn = 42;
+    const id = await mustCreateIsland(hako, "CmdMetaIsland", "secret");
+    repo.saveAll(hako);
+
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const updateRes = await app.request(`/api/island/${id}/command/update`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+        cookie: `hako-main.cgiOWNISLANDID=(${id})`,
+      },
+      body: JSON.stringify({
+        password: "secret",
+        commands: [
+          {
+            kind: coms.coms.prepare.id,
+            target: id,
+            x: 3,
+            y: 4,
+            arg: 1,
+          },
+        ],
+      }),
+    });
+    const afterSec = Math.floor(Date.now() / 1000);
+    expect(updateRes.status).toBe(200);
+    const updateBody = (await updateRes.json()) as {
+      ok: boolean;
+      cmdTurn: number;
+      cmdIp: string;
+      cmdId: number;
+      cmdtime: number;
+    };
+    expect(updateBody.ok).toBe(true);
+    expect(updateBody.cmdTurn).toBe(42);
+    expect(updateBody.cmdIp).toBe("203.0.113.7");
+    expect(updateBody.cmdId).toBe(id);
+    expect(updateBody.cmdtime).toBeGreaterThanOrEqual(beforeSec);
+    expect(updateBody.cmdtime).toBeLessThanOrEqual(afterSec);
+
+    // Owner API returns cmdTurn/cmdIp/cmdId/cmdtime
+    const ownerRes = await app.request(`/api/island/${id}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "secret" }),
+    });
+    expect(ownerRes.status).toBe(200);
+    const ownerBody = (await ownerRes.json()) as {
+      island: {
+        cmdTurn: number;
+        cmdIp: string;
+        cmdId: number;
+        cmdtime: number;
+      };
+    };
+    expect(ownerBody.island.cmdTurn).toBe(42);
+    expect(ownerBody.island.cmdIp).toBe("203.0.113.7");
+    expect(ownerBody.island.cmdId).toBe(id);
+    expect(ownerBody.island.cmdtime).toBe(updateBody.cmdtime);
+
+    // Camouflaged query exposes cmd metadata only to privileged viewers
+    const ownerView = getCamouflagedIsland(hako, id, { viewerIslandId: id });
+    expect(ownerView?.cmdTurn).toBe(42);
+    expect(ownerView?.cmdIp).toBe("203.0.113.7");
+    expect(ownerView?.cmdId).toBe(id);
+    expect(ownerView?.cmdtime).toBe(updateBody.cmdtime);
+
+    const touristView = getCamouflagedIsland(hako, id);
+    expect(touristView?.cmdTurn).toBeUndefined();
+    expect(touristView?.cmdIp).toBeUndefined();
+    expect(touristView?.cmdId).toBeUndefined();
+    expect(touristView?.cmdtime).toBeUndefined();
+
+    // DB persistence check
+    const restoredFromDb = new Hakojima();
+    repo.loadInto(restoredFromDb);
+    const dbIsland = getIsland(restoredFromDb, id);
+    expect(dbIsland?.cmdTurn).toBe(42);
+    expect(dbIsland?.cmdIp).toBe("203.0.113.7");
+    expect(dbIsland?.cmdId).toBe(id);
+    expect(dbIsland?.cmdtime).toBe(updateBody.cmdtime);
+
+    // Snapshot round-trip check
+    const snapJson = serializeSnapshot(hako);
+    const restoredFromSnap = new Hakojima();
+    loadSnapshot(restoredFromSnap, snapJson);
+    const snapIsland = getIsland(restoredFromSnap, id);
+    expect(snapIsland?.cmdTurn).toBe(42);
+    expect(snapIsland?.cmdIp).toBe("203.0.113.7");
+    expect(snapIsland?.cmdId).toBe(id);
+    expect(snapIsland?.cmdtime).toBe(updateBody.cmdtime);
   });
 });
 

@@ -373,6 +373,38 @@ function apiErr(errCode: ErrorCode) {
   return { errCode, err: formatError(errCode) };
 }
 
+function extractClientIp(c: {
+  req: { header: (name: string) => string | undefined };
+}): string {
+  const forwardedFor = c.req.header("x-forwarded-for");
+  return (
+    c.req.header("cf-connecting-ip") ??
+    (forwardedFor ? forwardedFor.split(",")[0]?.trim() : undefined) ??
+    c.req.header("x-real-ip") ??
+    ""
+  );
+}
+
+function extractCookieDefaultId(c: {
+  req: {
+    header: (name: string) => string | undefined;
+    query: (name: string) => string | undefined;
+  };
+}): number {
+  const cookieHeader = c.req.header("cookie") ?? "";
+  const cookieMatch =
+    cookieHeader.match(/OWNISLANDID=\((\d+)\)/) ??
+    cookieHeader.match(/OWNISLANDID=(\d+)/);
+  const raw =
+    cookieMatch?.[1] ??
+    c.req.header("x-owner-island-id") ??
+    c.req.header("x-default-island-id") ??
+    c.req.query("defaultId");
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw, 10);
+  return !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
+}
+
 function toOwnerIsland(hako: Hakojima, island: Island, rank: number) {
   const { password: _password, ...safeIsland } = island;
   const lands = camouflageLands(island.lands, {
@@ -1643,8 +1675,21 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               });
             }
             island.commands = normalized;
-            repo.saveCommands(id, normalized);
-            return c.json({ ok: true }, 200);
+            island.cmdTurn = hako.islandTurn;
+            island.cmdIp = extractClientIp(c);
+            island.cmdId = extractCookieDefaultId(c);
+            island.cmdtime = Math.floor(Date.now() / 1000);
+            repo.saveCommands(id, normalized, island);
+            return c.json(
+              {
+                ok: true,
+                cmdTurn: island.cmdTurn,
+                cmdIp: island.cmdIp,
+                cmdId: island.cmdId,
+                cmdtime: island.cmdtime,
+              },
+              200,
+            );
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }

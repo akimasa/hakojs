@@ -48,6 +48,10 @@ export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
   zyuni: number;
   missileK?: number;
   missileA?: number;
+  cmdTurn?: number;
+  cmdIp?: string;
+  cmdId?: number;
+  cmdtime?: number;
 }
 
 function computeRawMissileK(island: Island.Island, hako?: Hakojima): number {
@@ -296,6 +300,10 @@ export function getCamouflagedIsland(
     zyuni: island.zyuni,
     missileK: canSeeSecretMilitary ? rawMissileK : undefined,
     missileA: canSeeSecretMilitary ? rawMissileA : undefined,
+    cmdTurn: isPrivilegedViewer ? island.cmdTurn : undefined,
+    cmdIp: isPrivilegedViewer ? island.cmdIp : undefined,
+    cmdId: isPrivilegedViewer ? island.cmdId : undefined,
+    cmdtime: isPrivilegedViewer ? island.cmdtime : undefined,
   };
 }
 

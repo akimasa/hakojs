@@ -216,6 +216,10 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       loseP: raw.loseP ?? 0,
       winS: raw.winS ?? 0,
       possess: raw.possess ?? 0,
+      cmdTurn: raw.cmdTurn ?? 0,
+      cmdIp: raw.cmdIp ?? "",
+      cmdId: raw.cmdId ?? 0,
+      cmdtime: raw.cmdtime ?? 0,
     };
   });
 
