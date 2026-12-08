@@ -361,9 +361,24 @@ export async function createNewIsland(
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
 
-  // ID 再利用時は旧プロフィールを削除 (Perl hako-make.cgi:99)
+  // ID 再利用時は旧プロフィール・旧ランキング記録を削除 (Perl hako-make.cgi:99, ranking.cgi:215,241,289,323,359)
   if (isQhakoRuleset() && hako.community?.profiles) {
     delete hako.community.profiles[allocatedId];
+  }
+  if (hako.community?.rankings) {
+    const rankings = hako.community.rankings;
+    delete rankings.monsterKills[allocatedId];
+    if (rankings.monsterKillDetails) {
+      delete rankings.monsterKillDetails[allocatedId];
+    }
+    delete rankings.prizeMoney[allocatedId];
+    if (rankings.prizeMoneyDetails) {
+      delete rankings.prizeMoneyDetails[allocatedId];
+    }
+    delete rankings.shipSinks[allocatedId];
+    if (rankings.shipSinkDetails) {
+      delete rankings.shipSinkDetails[allocatedId];
+    }
   }
 
   // 新しい島を作成し、地形と各種の値を設定

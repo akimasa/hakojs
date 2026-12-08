@@ -3329,3 +3329,80 @@ describe("camouflageLands undersea city/farm preservation (w4_07)", () => {
     expect(visitorView[8][9].value2).toBeUndefined();
   });
 });
+
+describe("qhako parity w7_01: clear reused island ID ranking records on createNewIsland", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("clears all 6 ranking fields for the reused island ID while preserving other islands", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+
+    const res1 = await createNewIsland(hako, {
+      name: "OldIsland",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res1.ok).toBe(true);
+    if (!res1.ok) return;
+    const oldId = res1.id;
+
+    const resOther = await createNewIsland(hako, {
+      name: "OtherIsland",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resOther.ok).toBe(true);
+    if (!resOther.ok) return;
+    const otherId = resOther.id;
+
+    // 旧島と他島の両方に全ランキングデータを登録
+    const r = hako.community.rankings;
+    r.monsterKillDetails ??= {};
+    r.prizeMoneyDetails ??= {};
+    r.shipSinkDetails ??= {};
+
+    r.monsterKills[oldId] = 15;
+    r.monsterKillDetails[oldId] = { own: { 0: 2 }, ext: { 1: 1 } };
+    r.prizeMoney[oldId] = 5000;
+    r.prizeMoneyDetails[oldId] = { monster: 5000 };
+    r.shipSinks[oldId] = 20;
+    r.shipSinkDetails[oldId] = { ship: { 0: 1 }, missile: { 1: 2 } };
+
+    r.monsterKills[otherId] = 30;
+    r.monsterKillDetails[otherId] = { own: { 0: 3 }, ext: {} };
+    r.prizeMoney[otherId] = 9000;
+    r.prizeMoneyDetails[otherId] = { treasure: 9000 };
+    r.shipSinks[otherId] = 12;
+    r.shipSinkDetails[otherId] = { ship: { 2: 1 }, missile: {} };
+
+    // 旧島を削除して ID が再利用されるようにする
+    hako.islands = hako.islands.filter((isl) => isl.id !== oldId);
+
+    const resNew = await createNewIsland(hako, {
+      name: "RebornIsland",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resNew.ok).toBe(true);
+    if (!resNew.ok) return;
+    expect(resNew.id).toBe(oldId);
+
+    // 再利用 ID の全6ランキングエントリがクリアされている
+    expect(r.monsterKills[oldId]).toBeUndefined();
+    expect(r.monsterKillDetails?.[oldId]).toBeUndefined();
+    expect(r.prizeMoney[oldId]).toBeUndefined();
+    expect(r.prizeMoneyDetails?.[oldId]).toBeUndefined();
+    expect(r.shipSinks[oldId]).toBeUndefined();
+    expect(r.shipSinkDetails?.[oldId]).toBeUndefined();
+
+    // 他島のランキングデータは保持されている
+    expect(r.monsterKills[otherId]).toBe(30);
+    expect(r.monsterKillDetails?.[otherId]?.own[0]).toBe(3);
+    expect(r.prizeMoney[otherId]).toBe(9000);
+    expect(r.prizeMoneyDetails?.[otherId]?.treasure).toBe(9000);
+    expect(r.shipSinks[otherId]).toBe(12);
+    expect(r.shipSinkDetails?.[otherId]?.ship[2]).toBe(1);
+  });
+});
