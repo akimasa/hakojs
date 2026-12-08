@@ -1108,10 +1108,11 @@ export function executeSpaceCommand(
               nation: 0,
             };
           } else {
+            // Perl hako-turn.cgi:3713-3717: 完成済み宇宙ユニット(>= 10)被弾時は value=20, nation=0 とし value2(不満度 dis) を保持
             space.grid[tx][ty] = {
               kind: Island.lands.SpaceUnit,
               value: 20,
-              value2: 0,
+              value2: dest.value2 ?? 0,
               nation: 0,
             };
           }

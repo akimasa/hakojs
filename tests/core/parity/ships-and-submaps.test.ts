@@ -4454,3 +4454,109 @@ describe("qhako parity w2_09: space missile inner loop resource check uses stric
     expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.Sea);
   });
 });
+
+describe("qhako parity w2_09: space missile preserves value2 (dis) on completed SpaceUnit (>= 10) (Perl hako-turn.cgi:3706-3717)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("preserves value2 when hitting SpaceUnit with value >= 10 while clearing value2 for incomplete SpaceUnit (< 10)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SpaceUnitDisA");
+    const idB = await mustCreateIsland(hako, "SpaceUnitDisB");
+    const islA = mustGetIsland(hako, idA);
+    islA.money = 50000;
+    grantSpacePrize(islA);
+
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceBase,
+      value: 100,
+      value2: 0,
+      nation: idA,
+    };
+
+    const hitRand = (n: number) => (n === 2 ? 1 : 0);
+
+    // 1) 完成済み SpaceUnit (value === 10, value2 === 45) に命中 -> value=20, nation=0, value2=45 を保持
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 45,
+      nation: idB,
+    };
+    const resCompleted = executeSpaceCommand(
+      makeSubmapCtx(hako, hitRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 1,
+      },
+      coms.coms.spaceMissilePP.cost,
+    );
+    expect(resCompleted).toBe(1);
+    expect(hako.spaceMap.grid[4][4]).toEqual({
+      kind: LandKind.SpaceUnit,
+      value: 20,
+      value2: 45,
+      nation: 0,
+    });
+
+    // 2) 破壊済み SpaceUnit (value === 20, value2 === 60) への再命中 -> value2=60 を保持
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 20,
+      value2: 60,
+      nation: 0,
+    };
+    const resDamaged = executeSpaceCommand(
+      makeSubmapCtx(hako, hitRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 1,
+      },
+      coms.coms.spaceMissilePP.cost,
+    );
+    expect(resDamaged).toBe(1);
+    expect(hako.spaceMap.grid[4][4]).toEqual({
+      kind: LandKind.SpaceUnit,
+      value: 20,
+      value2: 60,
+      nation: 0,
+    });
+
+    // 3) 未完成 SpaceUnit (value < 10, value2 === 45) に命中 -> Sea 化し value2=0 にクリア
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 1,
+      value2: 45,
+      nation: idB,
+    };
+    const resIncomplete = executeSpaceCommand(
+      makeSubmapCtx(hako, hitRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 1,
+      },
+      coms.coms.spaceMissilePP.cost,
+    );
+    expect(resIncomplete).toBe(1);
+    expect(hako.spaceMap.grid[4][4]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      value2: 0,
+      nation: 0,
+    });
+  });
+});
