@@ -746,24 +746,37 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       body: JSON.stringify({ password: "pw" }),
     });
 
-    // Unauthenticated GET /api/analyzer returns public stats only
+    // Unauthenticated GET /api/analyzer returns public stats only (byDate/byHour/byHost/byUa)
     const pubRes = await app.request("/api/analyzer");
     expect(pubRes.status).toBe(200);
     const pubJson = (await pubRes.json()) as {
       authenticated: boolean;
+      refererHide: boolean;
       byDate: Record<string, number>;
       byDay: Record<string, number>;
+      byHour: Record<string, number>;
       byHost: Record<string, number>;
+      byUa: Record<string, number>;
       byIp: Record<string, number>;
+      byIsland: Record<string, number>;
+      byReferer: Record<string, number>;
       recent: unknown[];
     };
     expect(pubJson.authenticated).toBe(false);
+    expect(pubJson.refererHide).toBe(true);
     expect(Object.keys(pubJson.byDate).length).toBeGreaterThan(0);
     expect(pubJson.byDay).toEqual(pubJson.byDate);
+    expect(Object.keys(pubJson.byHour).length).toBeGreaterThan(0);
+    expect(
+      Object.values(pubJson.byHour).reduce((a, b) => a + b, 0),
+    ).toBeGreaterThanOrEqual(1);
     expect(pubJson.byHost["*.example.ne.jp"]).toBeGreaterThanOrEqual(1);
     expect(pubJson.byHost["server.hako.example"]).toBeUndefined();
     expect(pubJson.byHost["proxy.hako.example"]).toBeUndefined();
+    expect(pubJson.byUa["ParityAgent/1.0"]).toBeGreaterThanOrEqual(1);
     expect(pubJson.byIp).toEqual({});
+    expect(pubJson.byIsland).toEqual({});
+    expect(pubJson.byReferer).toEqual({});
     expect(pubJson.recent).toEqual([]);
 
     // Authenticated POST /api/analyzer returns full stats with ua & host
@@ -787,6 +800,87 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const reloaded = new Hakojima();
     repo.loadInto(reloaded);
     expect(reloaded.community.accessStats.total).toBeGreaterThanOrEqual(1);
+  });
+
+  it("8b. GET /api/analyzer exposes byDate/byHour/byHost/byUa and hides byIp/byIsland/byReferer/recent even when refererHide=false", async () => {
+    const prevTopAxes = settings.topAxes;
+    const prevRefererHide = settings.refererHide;
+    settings.topAxes = 2;
+    settings.refererHide = false;
+    try {
+      const { app } = setupServer();
+      await app.request("/api/islands", {
+        headers: {
+          "x-remote-host": "host1.tokyo.ocn.ne.jp",
+          "x-forwarded-for": "203.0.113.55",
+          "user-agent": "PublicViewAgent/2.0",
+          referer: "https://ref.example.org/entry",
+          "x-default-island-id": "1",
+        },
+      });
+
+      const pubRes = await app.request("/api/analyzer");
+      expect(pubRes.status).toBe(200);
+      const pubJson = (await pubRes.json()) as {
+        authenticated: boolean;
+        refererHide: boolean;
+        byDate: Record<string, number>;
+        byHour: Record<string, number>;
+        byHost: Record<string, number>;
+        byUa: Record<string, number>;
+        byIp: Record<string, number>;
+        byIsland: Record<string, number>;
+        byReferer: Record<string, number>;
+        recent: unknown[];
+      };
+      expect(pubJson.authenticated).toBe(false);
+      expect(pubJson.refererHide).toBe(true);
+      expect(Object.keys(pubJson.byDate).length).toBeGreaterThan(0);
+      expect(Object.keys(pubJson.byHour).length).toBeGreaterThan(0);
+      expect(pubJson.byHost["*.ocn.ne.jp"]).toBeGreaterThanOrEqual(1);
+      expect(pubJson.byUa["PublicViewAgent/2.0"]).toBeGreaterThanOrEqual(1);
+      expect(pubJson.byIp).toEqual({});
+      expect(pubJson.byIsland).toEqual({});
+      expect(pubJson.byReferer).toEqual({});
+      expect(pubJson.recent).toEqual([]);
+
+      // Invalid password on POST /api/analyzer still returns 403
+      const badRes = await app.request("/api/analyzer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "invalid-master-password" }),
+      });
+      expect(badRes.status).toBe(403);
+
+      // Valid master password reveals sensitive categories
+      const authRes = await app.request("/api/analyzer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: settings.masterPassword }),
+      });
+      expect(authRes.status).toBe(200);
+      const authJson = (await authRes.json()) as {
+        authenticated: boolean;
+        refererHide: boolean;
+        byHour: Record<string, number>;
+        byIp: Record<string, number>;
+        byIsland: Record<string, number>;
+        byReferer: Record<string, number>;
+        recent: unknown[];
+      };
+      expect(authJson.authenticated).toBe(true);
+      expect(authJson.refererHide).toBe(false);
+      expect(Object.keys(authJson.byHour).length).toBeGreaterThan(0);
+      expect(authJson.byIp["203.0.113.55"]).toBeGreaterThanOrEqual(1);
+      expect(authJson.byIsland["1"]).toBeGreaterThanOrEqual(1);
+      expect(
+        authJson.byReferer["https://ref.example.org/entry"],
+      ).toBeGreaterThanOrEqual(1);
+      expect(authJson.recent.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      settings.topAxes = prevTopAxes;
+      settings.refererHide = prevRefererHide;
+    }
   });
 
   it("9. access log records client remote host or falls back to client IP, ignoring HTTP Host/X-Forwarded-Host", async () => {

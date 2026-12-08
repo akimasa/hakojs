@@ -624,6 +624,33 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(derived.dailyTotal).toBe(100);
       expect(derived.hourTotal).toBe(100);
     });
+
+    it("derives public categories (byDate/byHour/byHost/byUa) from unauthenticated response without sensitive rows", () => {
+      const derived = buildDerivedAnalyzerStats({
+        total: 3,
+        byCategory: { login: 3 },
+        byDate: { "2026-12-08": 3 },
+        byHour: { "09": 1, "14": 2 },
+        byHost: { "*.ocn.ne.jp": 3 },
+        byUa: { "PublicAgent/1.0": 3 },
+        byIp: {},
+        byIsland: {},
+        byReferer: {},
+        recent: [],
+        authenticated: false,
+        refererHide: true,
+      });
+
+      expect(derived.dailyEntries).toEqual([["2026-12-08", 3]]);
+      expect(derived.byHour[9]).toBe(1);
+      expect(derived.byHour[14]).toBe(2);
+      expect(derived.topHosts.rows).toEqual([["*.ocn.ne.jp", 3]]);
+      expect(derived.topUas.rows).toEqual([["PublicAgent/1.0", 3]]);
+      expect(derived.topIps.rows).toEqual([]);
+      expect(derived.topIslands.rows).toEqual([]);
+      expect(derived.topReferers.rows).toEqual([]);
+      expect(derived.topPaths).toEqual([]);
+    });
   });
 
   describe("MaintenancePage", () => {

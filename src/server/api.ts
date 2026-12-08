@@ -493,6 +493,7 @@ function formatAnalyzerResponse(
 ) {
   const stats = rawStats as ExtendedAccessLogStats;
   const byDate = stats.byDate ?? {};
+  const byHour = stats.byHour ?? {};
   const byHost = stats.byHost ?? {};
   const byUa = stats.byUa ?? {};
   // Perl analyzer.cgi:40, 98: 未認証時は強制非表示、認証時も $referer_hide 既定で非表示
@@ -503,6 +504,7 @@ function formatAnalyzerResponse(
       byCategory: stats.byCategory,
       byDate,
       byDay: byDate,
+      byHour,
       byUa,
       byHost,
       byIp: {},
@@ -517,6 +519,7 @@ function formatAnalyzerResponse(
     ...stats,
     byDate,
     byDay: byDate,
+    byHour,
     byHost,
     byReferer: refererHide ? {} : (stats.byReferer ?? {}),
     recent: stats.recent.map((entry) => {

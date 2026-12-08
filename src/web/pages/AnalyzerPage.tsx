@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient } from "../lib/api";
@@ -27,6 +27,7 @@ export interface AnalyzerStats {
   byIp?: Record<string, number>;
   byUa?: Record<string, number>;
   byIsland?: Record<string, number>;
+  authenticated?: boolean;
   refererHide?: boolean;
 }
 
@@ -205,6 +206,25 @@ export function AnalyzerPage() {
     [stats],
   );
 
+  // Perl analyzer.cgi:98, 313-322: 未認証でも公開カテゴリ（日別・時間帯・ホスト・UA）を初期表示
+  useEffect(() => {
+    if (sweepUrl) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiClient.api.analyzer.$get();
+        if (res.ok && !cancelled) {
+          setStats((await res.json()) as AnalyzerStats);
+        }
+      } catch {
+        // ignore initial public fetch failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sweepUrl]);
+
   // Perl analyzer.cgi:93-127: Referrer-Sweeper (?url=...)
   if (sweepUrl) {
     const valid = isSafeHttpUrl(sweepUrl);
@@ -246,6 +266,19 @@ export function AnalyzerPage() {
   async function handleFetch(e: FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
+    if (!password) {
+      const res = await apiClient.api.analyzer.$get();
+      if (res.ok) {
+        setStats((await res.json()) as AnalyzerStats);
+      } else {
+        setErrorMsg(
+          isJa
+            ? "アクセス解析の取得に失敗しました。"
+            : "Failed to load access analytics.",
+        );
+      }
+      return;
+    }
     const res = await apiClient.api.analyzer.$post({ json: { password } });
     if (res.ok) {
       setStats((await res.json()) as AnalyzerStats);
@@ -256,7 +289,6 @@ export function AnalyzerPage() {
       } catch {
         // ignore JSON parse errors
       }
-      setStats(null);
       setErrorMsg(
         resolveApiError(
           errBody,
@@ -279,7 +311,8 @@ export function AnalyzerPage() {
       )
     : 0;
 
-  const refererHide = stats?.refererHide ?? true;
+  const isAuthenticated = stats?.authenticated !== false;
+  const refererHide = !isAuthenticated || (stats?.refererHide ?? true);
 
   const extraSections: Array<{
     key: string;
@@ -309,13 +342,17 @@ export function AnalyzerPage() {
           rows: derived.topHosts.rows,
           total: derived.topHosts.total,
         },
-        {
-          key: "ip",
-          title: isJa ? "IP別集計" : "By IP",
-          label: "IP",
-          rows: derived.topIps.rows,
-          total: derived.topIps.total,
-        },
+        ...(isAuthenticated
+          ? [
+              {
+                key: "ip",
+                title: isJa ? "IP別集計" : "By IP",
+                label: "IP",
+                rows: derived.topIps.rows,
+                total: derived.topIps.total,
+              },
+            ]
+          : []),
         {
           key: "ua",
           title: isJa ? "ユーザーエージェント別集計" : "By User Agent",
@@ -323,13 +360,17 @@ export function AnalyzerPage() {
           rows: derived.topUas.rows,
           total: derived.topUas.total,
         },
-        {
-          key: "island",
-          title: isJa ? "島ID別集計" : "By Island",
-          label: isJa ? "島" : "Island",
-          rows: derived.topIslands.rows,
-          total: derived.topIslands.total,
-        },
+        ...(isAuthenticated
+          ? [
+              {
+                key: "island",
+                title: isJa ? "島ID別集計" : "By Island",
+                label: isJa ? "島" : "Island",
+                rows: derived.topIslands.rows,
+                total: derived.topIslands.total,
+              },
+            ]
+          : []),
       ]
     : [];
 
@@ -353,6 +394,13 @@ export function AnalyzerPage() {
           <p>
             {isJa ? "総アクセス数" : "Total Requests"}: {stats.total}
           </p>
+          {!isAuthenticated && (
+            <p className="text-xs opacity-80">
+              {isJa
+                ? "未認証モード（公開カテゴリのみ表示中）：管理パスワードを入力するとIP・島ID・リファラ・直近アクセス履歴を表示できます。"
+                : "Public mode (public categories only): enter the master password to view IP, Island ID, Referer, and recent access logs."}
+            </p>
+          )}
 
           <div>
             <h2>{isJa ? "カテゴリ別集計" : "By Category"}</h2>
@@ -448,7 +496,7 @@ export function AnalyzerPage() {
             </table>
           </div>
 
-          {derived.topPaths.length > 0 && (
+          {isAuthenticated && derived.topPaths.length > 0 && (
             <div>
               <h2>{isJa ? "パス別集計" : "By Path"}</h2>
               <table>
@@ -510,7 +558,7 @@ export function AnalyzerPage() {
             );
           })}
 
-          {stats.recent.length > 0 && (
+          {isAuthenticated && stats.recent.length > 0 && (
             <div>
               <h2>
                 {isJa
