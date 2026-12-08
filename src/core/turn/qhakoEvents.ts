@@ -693,7 +693,7 @@ export function processQhakoDisastersAndEvents(
       island.pop >= settings.disMonsBorder1
     ) {
       const r = ctx.random(20000);
-      if (r === 0 && settings.disMonster > 0) {
+      if (r === 0 && !(isSurvivalMode(ctx.hako) && settings.disMonster === 0)) {
         const bhp = settings.monsterBHP[16] ?? 3;
         const dhp = settings.monsterDHP[16] ?? 2;
         lands[px][py] = {

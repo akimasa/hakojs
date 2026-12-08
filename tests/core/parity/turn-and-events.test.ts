@@ -3835,3 +3835,86 @@ describe("qhako 5.54 parity (onsen dry-up growth.oilDry log)", () => {
     );
   });
 });
+
+describe("qhako 5.54 parity (Landfill Inora natural spawn suppression)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("suppresses natural Landfill Inora (kind=16) only when survival mode and disMonster===0 (Perl hako-turn.cgi:5648-5657)", async () => {
+    const runCheck = async (
+      gameMode: "normal" | "survival",
+      disMonster: number,
+    ) => {
+      applyRuleset("qhako", { gameMode, disMonster });
+      const hako = new Hakojima();
+      const created = await createNewIsland(hako, {
+        name: `Landfill_${gameMode}_${disMonster}`,
+        password: "pw",
+        password2: "pw",
+      });
+      if (!created.ok) throw new Error("createNewIsland failed");
+      const id = created.id;
+      const isl = getIsland(hako, id);
+      expect(isl).toBeDefined();
+      if (!isl) return { kind: lands.Sea, appearedKinds: [] as number[] };
+
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+        }
+      }
+      isl.lands[3][3] = { kind: lands.Sea, value: 0 };
+      isl.pop = Math.max(settings.disMonsBorder1, 1000);
+      isl.food = 100000;
+      isl.money = 10000;
+      isl.weather = 1111;
+
+      const rpx: number[] = [];
+      const rpy: number[] = [];
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          rpx.push(x);
+          rpy.push(y);
+        }
+      }
+
+      const appearedKinds: number[] = [];
+      const ctx: TurnContext = {
+        hako,
+        turn: 10,
+        logData: hako.logData,
+        islandMemo: { [isl.id]: createIslandMemo() },
+        getIsland: (gid: number) => getIsland(hako, gid),
+        // 埋め立ていのら判定 (random(20000)) は 0、他のランダム災害・イベントは不発側を返す
+        random: (n: number) => (n === 20000 ? 0 : n > 1 ? n - 1 : 0),
+        logEvent: (ev) => {
+          if (ev.kind === "disaster.monsterAppear") {
+            appearedKinds.push(ev.monsterKind);
+          }
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+
+      processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+      return { kind: isl.lands[3][3].kind, appearedKinds };
+    };
+
+    // 通常モードでは disMonster === 0 でも埋め立ていのら (kind=16) が出現する
+    const normalZero = await runCheck("normal", 0);
+    expect(normalZero.kind).toBe(lands.Monster);
+    expect(normalZero.appearedKinds).toContain(16);
+
+    // サバイバルモードかつ disMonster === 0 では出現しない（海風船にもフォールバックしない）
+    const survivalZero = await runCheck("survival", 0);
+    expect(survivalZero.kind).toBe(lands.Sea);
+    expect(survivalZero.appearedKinds).not.toContain(16);
+
+    // サバイバルモードでも disMonster > 0 なら出現する
+    const survivalPositive = await runCheck("survival", 5);
+    expect(survivalPositive.kind).toBe(lands.Monster);
+    expect(survivalPositive.appearedKinds).toContain(16);
+  });
+});
