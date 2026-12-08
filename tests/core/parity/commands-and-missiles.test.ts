@@ -5527,3 +5527,58 @@ describe("qhako 5.54 parity (w5_07: deathtrap / myhome logLandFail on invalid te
     expect(landFailLogsAfter).toHaveLength(3);
   });
 });
+
+describe("qhako 5.54 parity (monument arg=3 pre-check threshold 9999)", () => {
+  it("cancels monument arg=3 with noMoney at 9998 and succeeds with 2500 cost deduction at 9999 (Perl hako-turn.cgi:945-950, 1497-1499)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonThresh");
+    const isl = mustGetIsland(hako, id);
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[1][1] = { kind: LandKind.Town, value: 100 };
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.food = 10000;
+    isl.weather = 1114;
+
+    // 資金 9998: 事前チェック閾値 9999 未満のため資金不足で中止
+    isl.money = 9998;
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 3,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Plains, value: 0 });
+    const noMoneyLogs = hako.logData
+      .getLog()
+      .filter(
+        (entry) =>
+          entry.log.includes('"command.cancel.noMoney"') &&
+          entry.log.includes(`"comId":${coms.coms.monument.id}`),
+      );
+    expect(noMoneyLogs.length).toBe(1);
+
+    // 資金 9999: 事前チェックを通過し、廉価記念碑 (lv=3) 建造 & 実消費は 2500 億
+    isl.money = 9999;
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 3,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Monument, value: 3 });
+    // 町の収入等が加算されるため 9999 - 2500 = 7499 付近（9999 消費なら 0 付近）になることを検証
+    expect(isl.money).toBeGreaterThanOrEqual(7499);
+    expect(isl.money).toBeLessThan(9999);
+  });
+});

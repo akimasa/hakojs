@@ -486,23 +486,16 @@ export function executeSingleCommand(
 
   island.absent = 0;
 
-  // qhako モードの動的コスト調整（廉価記念碑・地上消防署半額・移民の資金消費）
+  // qhako モードの動的コスト調整（地上消防署半額）
+  // 廉価記念碑 (monument arg=3) は Perl hako-turn.cgi:945-950, 1497-1499 準拠で
+  // 事前コストチェックは 9999 ($HcomCost[$HcomMonument]) のまま行い、建造時のみ cost=2500 を消費する
   let checkCost = cost;
-  if (isQhakoRuleset()) {
-    if (
-      kind === Commands.monument.id &&
-      arg === 3 &&
-      (landKind !== Island.lands.Monument || lv === 3) &&
-      landKind !== Island.lands.Base
-    ) {
-      cost = 2500;
-      checkCost = 2500;
-    } else if (
-      kind === Commands.fireStation.id &&
-      landKind !== Island.lands.Sea
-    ) {
-      checkCost = Math.floor(cost / 2);
-    }
+  if (
+    isQhakoRuleset() &&
+    kind === Commands.fireStation.id &&
+    landKind !== Island.lands.Sea
+  ) {
+    checkCost = Math.floor(cost / 2);
   }
 
   // コストチェック（遅延実行時は登録時に控除済み）
