@@ -2899,3 +2899,141 @@ describe("qhako 5.54 parity (spaceOccupy SpaceSatellite dissatisfaction vs fuel)
     expect(getSpaceDis(hako.spaceMap.grid[adj.sx][adj.sy])).toBe(10);
   });
 });
+
+describe("SpaceDefence interception center at aim coordinates (w2_09)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("checks SpaceDefence around aim (x, y) rather than impact (tx, ty)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SpDefAtk");
+    const idB = await mustCreateIsland(hako, "SpDefDef");
+    const islA = mustGetIsland(hako, idA);
+    islA.money = 50000;
+    islA.prize = formatPrize({
+      turns: [],
+      flags: 512,
+      monsters: 0,
+      monstersMask: 0n,
+    });
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    // 盤面をクリア（SpaceBase のみ残す）
+    for (let cx = 0; cx < hako.spaceMap.size; cx++) {
+      for (let cy = 0; cy < hako.spaceMap.size; cy++) {
+        hako.spaceMap.grid[cx][cy] = {
+          kind: LandKind.Sea,
+          value: 0,
+          value2: 0,
+          nation: 0,
+        };
+      }
+    }
+    hako.spaceMap.grid[0][0] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      value2: 0,
+      nation: idA,
+    };
+
+    // 照準 (5, 5)、random(7)=1 -> 着弾点 impact = stepHex(5, 5, 1)
+    const aimX = 5;
+    const aimY = 5;
+    const impact = stepHex(aimX, aimY, 1);
+
+    // 照準の2hex圏内かつ着弾点から3hex離れた座標を探す
+    const aimRange2 = new Set<string>();
+    for (let d = 1; d < 19; d++) {
+      const p = stepHex(aimX, aimY, d);
+      aimRange2.add(`${p.sx},${p.sy}`);
+    }
+    const impactRange2 = new Set<string>();
+    for (let d = 0; d < 19; d++) {
+      const p = stepHex(impact.sx, impact.sy, d);
+      impactRange2.add(`${p.sx},${p.sy}`);
+    }
+    let onlyNearAim: [number, number] | null = null;
+    let onlyNearImpact: [number, number] | null = null;
+    for (let cx = 1; cx < hako.spaceMap.size - 1; cx++) {
+      for (let cy = 1; cy < hako.spaceMap.size - 1; cy++) {
+        const key = `${cx},${cy}`;
+        if (cx === aimX && cy === aimY) continue;
+        if (cx === impact.sx && cy === impact.sy) continue;
+        if (!onlyNearAim && aimRange2.has(key) && !impactRange2.has(key)) {
+          onlyNearAim = [cx, cy];
+        }
+        if (!onlyNearImpact && !aimRange2.has(key) && impactRange2.has(key)) {
+          onlyNearImpact = [cx, cy];
+        }
+      }
+    }
+    if (!onlyNearAim || !onlyNearImpact) {
+      throw new Error("Could not find asymmetric test coordinates");
+    }
+
+    const missileRand = (n: number) => {
+      if (n === 2) return 1; // 50% miss 回避
+      if (n === 7) return 1; // stepHex(aim, 1) = impact へ着弾
+      return 0;
+    };
+
+    // Case A: 防衛施設が照準2hex圏内（着弾点からは3hex外） -> 照準起点のため迎撃される
+    hako.spaceMap.grid[impact.sx][impact.sy] = {
+      kind: LandKind.SpaceUnit,
+      value: 0,
+      value2: 0,
+      nation: idB,
+    };
+    hako.spaceMap.grid[onlyNearAim[0]][onlyNearAim[1]] = {
+      kind: LandKind.SpaceDefence,
+      value: 0,
+      value2: 0,
+      nation: idB,
+    };
+    const resA = executeSpaceCommand(
+      makeSubmapCtx(hako, missileRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: aimX,
+        y: aimY,
+        arg: 1,
+      },
+      coms.coms.spaceMissilePP.cost,
+    );
+    expect(resA).toBe(1);
+    expect(hako.spaceMap.grid[impact.sx][impact.sy].kind).toBe(
+      LandKind.SpaceUnit,
+    );
+
+    // Case B: 防衛施設を着弾点2hex圏内（照準からは3hex外）へ移動 -> 照準起点のため迎撃されず破壊される
+    hako.spaceMap.grid[onlyNearAim[0]][onlyNearAim[1]] = {
+      kind: LandKind.Sea,
+      value: 0,
+      value2: 0,
+      nation: 0,
+    };
+    hako.spaceMap.grid[onlyNearImpact[0]][onlyNearImpact[1]] = {
+      kind: LandKind.SpaceDefence,
+      value: 0,
+      value2: 0,
+      nation: idB,
+    };
+    const resB = executeSpaceCommand(
+      makeSubmapCtx(hako, missileRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: aimX,
+        y: aimY,
+        arg: 1,
+      },
+      coms.coms.spaceMissilePP.cost,
+    );
+    expect(resB).toBe(1);
+    expect(hako.spaceMap.grid[impact.sx][impact.sy].kind).toBe(LandKind.Sea);
+  });
+});

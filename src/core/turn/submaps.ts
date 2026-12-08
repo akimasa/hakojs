@@ -1030,13 +1030,14 @@ export function executeSpaceCommand(
         }
 
         // Perl hako-turn.cgi:3677-3704: 周囲2hex 宇宙防衛施設による迎撃（MGM・防衛直撃を除く）
+        // Perl L3683-3694: 着弾点 (tx, ty) ではなく照準座標 (x, y) を起点に周囲2hexを探索
         if (
           kind !== Commands.spaceMissileMGM.id &&
           dest.kind !== Island.lands.SpaceDefence
         ) {
           let intercepted = false;
           for (let d = 1; d < HEX_RANGE_2; d++) {
-            const dp = stepHex(tx, ty, d);
+            const dp = stepHex(x, y, d);
             if (!inSubmapBounds(space.size, dp.sx, dp.sy)) continue;
             const dc = space.grid[dp.sx][dp.sy];
             if (
