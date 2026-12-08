@@ -259,8 +259,6 @@ function warpMonsterToTarget(
   destVal: number,
   mKind: number,
   mHp: number,
-  x: number,
-  y: number,
   rpx: number[],
   rpy: number[],
 ): boolean {
@@ -297,16 +295,6 @@ function warpMonsterToTarget(
       }
       // Perl hako-turn.cgi:10844-10845, 10869: 最初の装置周囲に適合マスが無ければ即転送失敗
       if (wx < 0) {
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "warpMonsterMiss",
-            island: island.name,
-            point: [x, y],
-          },
-          island.id,
-        );
         return false;
       }
       break;
@@ -600,8 +588,6 @@ function moveMonsterStep(
       destLv,
       curKind,
       curHp,
-      x,
-      y,
       rpx,
       rpy,
     );
@@ -609,6 +595,16 @@ function moveMonsterStep(
       lands[sx][sy] = { kind: Island.lands.Warp, value: destLv };
       return null;
     }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "warpMonsterMiss",
+        island: island.name,
+        point: [sx, sy],
+      },
+      island.id,
+    );
     return { nx: sx, ny: sy, hp: curHp, kind: curKind };
   } else if (curKind === 17 && ctx.random(5) === 0) {
     // タイムボカン(17): 1/5 で広域自爆 (Perl L10397-10399)

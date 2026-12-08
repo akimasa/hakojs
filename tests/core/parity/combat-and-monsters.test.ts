@@ -5131,3 +5131,96 @@ describe("qhako 5.54 parity (グラテネスいのら食料消費 0 クランプ
     expect(isl.food).toBe(-500);
   });
 });
+
+describe("qhako 5.54 parity (怪獣転移失敗時の warpMonsterMiss ログ出力と転移装置座標 w4_03)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs warpMonsterMiss with warp device coords [sx, sy] on missing target, UN protection, and no available landing hex (Perl hako-turn.cgi:10389-10396)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 30 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpMissSrc");
+    const idB = await mustCreateIsland(hako, "WarpMissDst");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    islA.turnsu = 100;
+    islA.evil = 10;
+
+    const size = settings.islandSize;
+    const resetBoards = () => {
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          islB.lands[x][y] = { kind: LandKind.Mountain, value: 0 };
+        }
+      }
+    };
+
+    const { rpx, rpy } = makePoints();
+    const warpPt = stepHex(4, 4, 2);
+
+    type MissLog = {
+      kind: string;
+      eventKey?: string;
+      island?: string;
+      point?: [number, number];
+    };
+
+    const runCase = (targetId: number, turn: number) => {
+      islA.lands[4][4] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(1, 3),
+      };
+      islA.lands[warpPt.sx][warpPt.sy] = {
+        kind: LandKind.Warp,
+        value: targetId,
+      };
+      (islA as typeof islA & { manipulate?: number }).manipulate = 2;
+
+      const logs: MissLog[] = [];
+      const { ctx } = makeTestCtx(hako, turn, () => 0);
+      ctx.logEvent = (event) => {
+        logs.push(event as MissLog);
+      };
+      processQhakoMonsters(ctx, hako, islA, rpx, rpy);
+      return logs.filter(
+        (e) => e.kind === "qhako.event" && e.eventKey === "warpMonsterMiss",
+      );
+    };
+
+    // 1) 相手島不在
+    resetBoards();
+    const missingLogs = runCase(9999, 30);
+    expect(missingLogs).toHaveLength(1);
+    expect(missingLogs[0]).toMatchObject({
+      island: islA.name,
+      point: [warpPt.sx, warpPt.sy],
+    });
+
+    // 2) 相手島が国連保護中 (turnsu + evil < unProtectionTurns)
+    resetBoards();
+    islB.turnsu = 10;
+    islB.evil = 5;
+    const unProtectedLogs = runCase(idB, 31);
+    expect(unProtectedLogs).toHaveLength(1);
+    expect(unProtectedLogs[0]).toMatchObject({
+      island: islA.name,
+      point: [warpPt.sx, warpPt.sy],
+    });
+
+    // 3) 転移先装置の周囲に空きマスなし（周囲すべて Mountain）
+    resetBoards();
+    islB.turnsu = 100;
+    islB.evil = 10;
+    islB.lands[6][6] = { kind: LandKind.Warp, value: idA };
+    const noSpaceLogs = runCase(idB, 32);
+    expect(noSpaceLogs).toHaveLength(1);
+    expect(noSpaceLogs[0]).toMatchObject({
+      island: islA.name,
+      point: [warpPt.sx, warpPt.sy],
+    });
+  });
+});
