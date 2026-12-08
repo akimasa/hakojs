@@ -115,6 +115,7 @@ function createTurnContext(
   };
 
   return {
+    hako,
     get turn() {
       return hako.islandTurn;
     },

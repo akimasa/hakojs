@@ -1,5 +1,6 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import type { PrizeMoneyCategory } from "../community";
+import type Hakojima from "../Hakojima";
 import type * as Island from "../Island";
 import type Log from "../Log";
 import type { LogMode } from "../Log";
@@ -25,6 +26,7 @@ export interface IslandMemo {
 }
 
 export interface TurnContext {
+  readonly hako?: Hakojima;
   readonly turn: number;
   readonly warMode?: boolean;
   readonly logData: Log;

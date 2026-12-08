@@ -1,5 +1,9 @@
 import coms from "../coms";
 import {
+  isTournamentCommandForbidden,
+  resolveTournamentCommandTarget,
+} from "../gameMode";
+import {
   countAround,
   encodeMonsterValue,
   getSeaCheckType,
@@ -342,9 +346,15 @@ export function executeSingleCommand(
 ): number {
   const Commands = coms.coms;
 
-  // 各要素の取り出しと座標クランプ (Perl hako-turn.cgi:867-880 準拠)
+  // 各要素の取り出しとトーナメント制御・座標クランプ (Perl hako-turn.cgi:779-788, 822-831, 867-880 準拠)
   const kind = command.kind;
-  const target = command.target;
+  const target =
+    !isDelayed && ctx.hako
+      ? resolveTournamentCommandTarget(ctx.hako, island, command.target)
+      : command.target;
+  if (!isDelayed && isTournamentCommandForbidden(kind, ctx.hako)) {
+    return 0;
+  }
   const isOceanCoordCmd =
     kind === Commands.oceanMissileNM.id ||
     kind === Commands.oceanMissilePP.id ||
@@ -367,6 +377,7 @@ export function executeSingleCommand(
     command.ty !== undefined ? clampCoord(command.ty) : command.ty;
   const clampedCommand: Island.Command = {
     ...command,
+    target,
     x,
     y,
     tx: clampedTx,

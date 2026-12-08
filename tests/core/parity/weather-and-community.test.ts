@@ -1493,6 +1493,100 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     expect(islB.petMonster.targetId).toBe(islA.id);
   });
 
+  it("enforces tournament target override and forbidden commands inside doCommand via turnMain (Perl hako-turn.cgi:779-788, 822-831)", async () => {
+    applyRuleset("qhako", {
+      gameMode: "tournament_monster",
+      giveupTurn: 999,
+      aidMinPop: 0,
+    });
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "TExecA",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "TExecB",
+      password: "p",
+      password2: "p",
+    });
+    const rC = await createNewIsland(hako, {
+      name: "TExecC",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok && rC.ok).toBe(true);
+    if (!rA.ok || !rB.ok || !rC.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    const islC = getIsland(hako, rC.id);
+    if (!islA || !islB || !islC) return;
+
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.pairs = [
+      { islandAId: islA.id, islandBId: islB.id },
+    ];
+
+    // 1. 怪獣トーナメント禁止コマンド (monsEgg) は return 0 でスキップされ、同一ターンに後続コマンド(整地)が実行される
+    islA.money = 5000;
+    islA.petMonster = null;
+    islA.lands[2][2] = { kind: Island.lands.Waste, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.monsEgg.id,
+      target: islA.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.prepare.id,
+      target: islA.id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(islA.petMonster).toBeNull();
+    expect(islA.lands[2][2].kind).toBe(Island.lands.Plains);
+
+    // 2. 対戦相手強制置換: A -> C への資金援助は対戦相手 B に置換される
+    //    対戦相手なしの C -> A への資金援助は自島 C へ置換され A には届かない
+    islA.money = 5000;
+    islB.money = 1000;
+    islC.money = 5000;
+    const moneyBeforeA = islA.money;
+    const moneyBeforeB = islB.money;
+    const moneyBeforeC = islC.money;
+    islA.commands[0] = {
+      kind: coms.coms.money.id,
+      target: islC.id,
+      x: 0,
+      y: 0,
+      arg: 5, // 500億円
+    };
+    islB.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    islC.commands[0] = {
+      kind: coms.coms.money.id,
+      target: islA.id,
+      x: 0,
+      y: 0,
+      arg: 5,
+    };
+    turnMain(hako, { random: safeRandom });
+    // B は A からの援助(500)を受け取っている（収入・資金繰り分以上に増加）
+    expect(islB.money - moneyBeforeB).toBeGreaterThanOrEqual(500);
+    // C は A からの援助を受け取らず、A も C からの援助を受け取らない
+    expect(islC.money - moneyBeforeC).toBeLessThan(500);
+    expect(islA.money - moneyBeforeA).toBeLessThan(0);
+  });
+
   it("handles tournament elimination removal, history, FightView records, opponent sunk log, and avoids duplicate final logs", async () => {
     applyRuleset("qhako", { gameMode: "tournament", maxIsland: 20 });
     const hako = new Hakojima();
