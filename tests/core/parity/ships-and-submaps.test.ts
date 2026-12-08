@@ -5409,3 +5409,114 @@ describe("qhako 5.54 parity (pirate/iceberg sink preserves kind2/value2 L47)", (
     });
   });
 });
+
+describe("qhako 5.54 parity (warpShipToTarget failure emits warpMonsterMiss L48)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs warpMonsterMiss with warp device coords [sx, sy] when warpShipToTarget fails (Perl hako-turn.cgi:10704-10720)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 30 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ShipWarpMissSrc");
+    const idB = await mustCreateIsland(hako, "ShipWarpMissDst");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    islA.turnsu = 100;
+    islA.evil = 10;
+
+    const size = settings.islandSize;
+    const warpPt = stepHex(4, 4, 1);
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    type MissLog = {
+      kind: string;
+      eventKey?: string;
+      island?: string;
+      point?: [number, number];
+    };
+
+    const runCase = (targetId: number) => {
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          // 周囲は山で塞ぎ、方向1 (warpPt) のみ転移装置にする
+          islA.lands[x][y] = { kind: LandKind.Mountain, value: 0 };
+        }
+      }
+      islA.lands[4][4] = {
+        kind: LandKind.FishSShip,
+        value: encodeShipValue(1, 1, idA),
+        kind2: LandKind.Sea,
+        value2: 1,
+      };
+      islA.lands[warpPt.sx][warpPt.sy] = {
+        kind: LandKind.Warp,
+        value: targetId,
+      };
+
+      const logs: MissLog[] = [];
+      const ctx: TurnContext = {
+        ...makeSubmapCtx(hako, () => 0),
+        logEvent: (event) => {
+          logs.push(event as MissLog);
+        },
+      };
+
+      processQhakoShips(ctx, islA, rpx, rpy);
+
+      // 元マスは裏地形(Sea lv=1)に復元され、転移装置自体は残る
+      expect(islA.lands[4][4]).toEqual({ kind: LandKind.Sea, value: 1 });
+      expect(islA.lands[warpPt.sx][warpPt.sy]).toEqual({
+        kind: LandKind.Warp,
+        value: targetId,
+      });
+
+      return logs.filter(
+        (e) => e.kind === "qhako.event" && e.eventKey === "warpMonsterMiss",
+      );
+    };
+
+    // 1) 相手島不在
+    const missingLogs = runCase(9999);
+    expect(missingLogs).toHaveLength(1);
+    expect(missingLogs[0]).toMatchObject({
+      island: islA.name,
+      point: [warpPt.sx, warpPt.sy],
+    });
+
+    // 2) 相手島が国連保護中
+    islB.turnsu = 10;
+    islB.evil = 5;
+    const unProtectedLogs = runCase(idB);
+    expect(unProtectedLogs).toHaveLength(1);
+    expect(unProtectedLogs[0]).toMatchObject({
+      island: islA.name,
+      point: [warpPt.sx, warpPt.sy],
+    });
+
+    // 3) 相手島の転移装置周囲に海マスなし
+    islB.turnsu = 100;
+    islB.evil = 10;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        islB.lands[x][y] = { kind: LandKind.Mountain, value: 0 };
+      }
+    }
+    islB.lands[5][5] = { kind: LandKind.WarpR, value: 1 };
+    const blockedLogs = runCase(idB);
+    expect(blockedLogs).toHaveLength(1);
+    expect(blockedLogs[0]).toMatchObject({
+      island: islA.name,
+      point: [warpPt.sx, warpPt.sy],
+    });
+  });
+});

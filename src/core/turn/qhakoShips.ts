@@ -1291,7 +1291,27 @@ function runShipActionStep(
 
   // 8. 移動先転移装置 (Perl hako-turn.cgi:10704-10720)
   if (destKind === Island.lands.Warp) {
-    warpShipToTarget(ctx, island, destVal, shipKind, cell.value, rpx, rpy);
+    const warped = warpShipToTarget(
+      ctx,
+      island,
+      destVal,
+      shipKind,
+      cell.value,
+      rpx,
+      rpy,
+    );
+    if (!warped) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "warpMonsterMiss",
+          island: island.name,
+          point: [sx, sy],
+        },
+        island.id,
+      );
+    }
     restoreUnderTerrain(lands, x, y);
     return null;
   }
