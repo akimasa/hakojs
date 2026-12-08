@@ -447,15 +447,45 @@ describe("agent-09 qhako frontend parity", () => {
   });
 });
 
-describe("Haribote Meisai Inora (monsterKind=26) disguise", () => {
-  it("renders Haribote with Meisai Inora value as Wasteland", () => {
-    const meta = getLandMeta(
+describe("Owner Haribote vs Meisai Inora (monsterKind=26) tooltip", () => {
+  it("distinguishes owner Haribote (value=0 and kind=26) from Defence, Wasteland, and Monster kind=26", () => {
+    const hariboteDefenceJa = getLandMeta(
+      { kind: Lands.Haribote, value: 0 },
+      mockSettings,
+      ja,
+    );
+    const defenceJa = getLandMeta(
+      { kind: Lands.Defence, value: 0 },
+      mockSettings,
+      ja,
+    );
+    expect(hariboteDefenceJa.alt).toBe("ハリボテ");
+    expect(hariboteDefenceJa.alt).not.toBe(defenceJa.alt);
+
+    const hariboteMeisaiJa = getLandMeta(
       { kind: Lands.Haribote, value: 2605 },
       mockSettings,
       ja,
     );
-    expect(meta.alt).toBe("荒地");
-    expect(meta.symbol).toBe(ja.lands.symbol(Lands.Waste, 0));
+    expect(hariboteMeisaiJa.alt).toBe("怪獣迷彩いのら(体力5)");
+    expect(hariboteMeisaiJa.alt).not.toBe("荒地");
+    expect(hariboteMeisaiJa.symbol).toBe(ja.lands.symbol(Lands.Haribote, 2605));
+
+    const hariboteMeisaiEn = getLandMeta(
+      { kind: Lands.Haribote, value: 2605 },
+      mockSettings,
+      en,
+    );
+    expect(hariboteMeisaiEn.alt).toBe("Monster Camo Inora (HP 5)");
+    expect(hariboteMeisaiEn.alt).not.toBe("Wasteland");
+
+    const monsterMeisaiJa = getLandMeta(
+      { kind: Lands.Monster, value: 2605 },
+      mockSettings,
+      ja,
+    );
+    expect(monsterMeisaiJa.alt).toBe("荒地");
+    expect(monsterMeisaiJa.symbol).toBe(ja.lands.symbol(Lands.Waste, 0));
   });
 });
 
