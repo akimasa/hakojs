@@ -1958,7 +1958,7 @@ export function executeQhakoMissileUnified(
                 settings.maxMoney,
                 tIsland.money + bonus,
               );
-              ctx.addPrizeMoney?.(id, bonus);
+              ctx.addPrizeMoney?.(id, bonus, "balloon");
             } else if (p < 30) {
               tIsland.food = Math.min(settings.maxFood, tIsland.food + 10000);
             } else if (p < 45) {
@@ -2112,14 +2112,14 @@ export function executeQhakoMissileUnified(
         ) {
           if (tNumber < 6) {
             island.money = Math.min(settings.maxMoney, island.money + 10000);
-            ctx.addPrizeMoney?.(id, 10000);
+            ctx.addPrizeMoney?.(id, 10000, "trump");
           } else if (tNumber < 10) {
             island.money = Math.min(settings.maxMoney, island.money + 5000);
-            ctx.addPrizeMoney?.(id, 5000);
+            ctx.addPrizeMoney?.(id, 5000, "trump");
             (island as Island.Island & { event2?: number }).event2 = 1;
           } else if (tNumber < 13) {
             island.money = Math.min(settings.maxMoney, island.money + 4000);
-            ctx.addPrizeMoney?.(id, 4000);
+            ctx.addPrizeMoney?.(id, 4000, "trump");
             island.presents[4] = (island.presents[4] ?? 0) + 1;
             island.presents[5] = (island.presents[5] ?? 0) + 1;
             island.presents[8] = (island.presents[8] ?? 0) + 1;

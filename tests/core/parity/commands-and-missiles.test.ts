@@ -4192,6 +4192,109 @@ describe("qhako 5.54 parity (TreasureS sink prizeMoney category treasureShip)", 
     expect(hako.community.rankings.prizeMoney[idA]).toBe(5000);
     expect(hako.community.rankings.prizeMoney[idB]).toBe(5000);
   });
+
+  it("records BalloonS money bonus under balloon category in prizeMoneyDetails (Perl hako-turn.cgi:2926, ranking.cgi:567)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "BalloonShooter");
+    const idB = await mustCreateIsland(hako, "BalloonTarget");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    for (const isl of [islA, islB]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    islB.lands[5][5] = {
+      kind: LandKind.BalloonS,
+      value: encodeShipValue(1, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, {
+      random: (n) => {
+        if (n === 7) return 0; // direct hit
+        if (n === 100) return 10; // p < 20 (money bonus)
+        if (n === 10000) return 3456; // bonus = 3456
+        return safeRandom(n);
+      },
+    });
+
+    const detailsA = hako.community.rankings.prizeMoneyDetails?.[idA];
+    expect(detailsA?.balloon).toBe(3456);
+    expect(detailsA?.monster ?? 0).toBe(0);
+    expect(hako.community.rankings.prizeMoney[idA]).toBe(3456);
+  });
+
+  it("records Trump pair rewards (10000/5000/4000) under trump category in prizeMoneyDetails (Perl hako-turn.cgi:3062, ranking.cgi:572)", async () => {
+    for (const { card, expected } of [
+      { card: 3, expected: 10000 },
+      { card: 7, expected: 5000 },
+      { card: 11, expected: 4000 },
+    ]) {
+      applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "TrumpShooter");
+      const idB = await mustCreateIsland(hako, "TrumpTarget");
+      const islA = mustGetIsland(hako, idA);
+      const islB = mustGetIsland(hako, idB);
+      for (const isl of [islA, islB]) {
+        isl.money = 50000;
+        isl.food = 50000;
+        isl.weapon = 500;
+        isl.turnsu = 100;
+        isl.evil = 100;
+        isl.weather = 1114;
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          }
+        }
+        isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+      }
+      islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+      islB.lands[5][5] = { kind: LandKind.Trump, value: 0 };
+      islB.lands[5][6] = { kind: LandKind.Trump, value: card };
+      islA.commands[0] = {
+        kind: coms.coms.missilePP.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 1,
+      };
+      const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+      turnMain(hako, {
+        random: (n) => {
+          if (n === 7) return 0; // direct hit
+          if (n === 14) return card - 1; // tNumber === card -> matches pair
+          return safeRandom(n);
+        },
+      });
+
+      const detailsA = hako.community.rankings.prizeMoneyDetails?.[idA];
+      expect(detailsA?.trump).toBe(expected);
+      expect(detailsA?.monster ?? 0).toBe(0);
+      expect(hako.community.rankings.prizeMoney[idA]).toBe(expected);
+    }
+  });
 });
 
 describe("qhako parity: logOmit2 (0/1/2) seichi log consolidation", () => {
