@@ -315,6 +315,7 @@ export type LogEvent =
       landKind: number;
       landValue: number;
       amount: number;
+      unit?: "money" | "oil";
     }
   | {
       v: 1;

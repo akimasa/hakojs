@@ -883,15 +883,26 @@ export const en = {
       " ",
       pDis("self-destructed!!"),
     ],
-    "growth.oilIncome": (e) => [
-      "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
-      " at ",
-      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
-      " yielded ",
-      pBold(fmtMoney(e.amount)),
-      " in revenue.",
-    ],
+    "growth.oilIncome": (e) =>
+      e.unit === "oil"
+        ? [
+            "The ",
+            pBold(getLandName(e.landKind, e.landValue)),
+            " on ",
+            pName(fmtIsland(e.island)),
+            " yielded ",
+            pBold(`${fmtNum(e.amount * 10000)} bbl`),
+            " in revenue.",
+          ]
+        : [
+            "The ",
+            pBold(getLandName(e.landKind, e.landValue)),
+            " at ",
+            pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+            " yielded ",
+            pBold(fmtMoney(e.amount)),
+            " in revenue.",
+          ],
     "growth.oilDry": (e) => [
       "The ",
       pBold(getLandName(e.landKind, e.landValue)),

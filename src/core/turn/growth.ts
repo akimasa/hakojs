@@ -525,6 +525,20 @@ export function processEachHex(
     }
   }
 
+  // Perl hako-turn.cgi:4712: 油田の残数カウンタ（最後の1油田で一括加算・1行ログ出力）
+  let oilFieldCount = 0;
+  if (qhakoMode) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = island.lands[x]?.[y];
+        if (cell && cell.kind === Island.lands.Oil && cell.value === 0) {
+          oilFieldCount++;
+        }
+      }
+    }
+  }
+  let oilFlag = oilFieldCount;
+
   // ループ
   const totalPoints = settings.islandSize * settings.islandSize;
   for (let i = 0; i < totalPoints; i++) {
@@ -955,20 +969,68 @@ export function processEachHex(
       }
       island.money -= 5;
     } else if (landKind === Island.lands.Oil && (!qhakoMode || lv === 0)) {
-      // 海底油田（qhako: order & 2048 で資金2倍、OFF で原油産出）
-      const oilProducesMoney =
-        !qhakoMode || (island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0;
-      const oilMoneyAmount =
-        qhakoMode && oilProducesMoney
-          ? settings.oilMoney * 2
-          : settings.oilMoney;
-      if (oilProducesMoney) {
+      if (qhakoMode) {
+        // 海底油田 (Perl hako-turn.cgi:5273-5297):
+        // 1) 先に枯渇判定を行い、枯渇時は logOilEnd 後に海化
+        if (ctx.random(1000) < settings.oilRatio) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "growth.oilDry",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+          island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        }
+        // 2) 最後の1油田でのみ全油田分の収益を一括加算し1行だけ公開ログ出力
+        oilFlag--;
+        if (oilFlag > 0) {
+          continue;
+        }
+        if ((island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0) {
+          const totalMoney = oilFieldCount * settings.oilMoney * 2;
+          island.money += totalMoney;
+          ctx.addPrizeMoney?.(id, totalMoney, "onsen");
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "growth.oilIncome",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+              amount: totalMoney,
+            },
+            id,
+          );
+        } else {
+          const totalOil = oilFieldCount * settings.oilMoney;
+          island.oil += totalOil;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "growth.oilIncome",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+              amount: totalOil,
+              unit: "oil",
+            },
+            id,
+          );
+        }
+      } else {
+        // classic: 各油田ごとに資金加算＋枯渇判定
         island.money = Math.min(
           settings.maxMoney,
-          island.money + oilMoneyAmount,
+          island.money + settings.oilMoney,
         );
-        ctx.addPrizeMoney?.(id, oilMoneyAmount, "onsen");
-        // 資金収益時のみ growth.oilIncome（「億円の収益」）を出力 (Perl L5290 / Ch13)
+        ctx.addPrizeMoney?.(id, settings.oilMoney, "onsen");
         ctx.logEvent(
           {
             v: 1,
@@ -977,29 +1039,24 @@ export function processEachHex(
             point: [x, y],
             landKind,
             landValue: lv,
-            amount: oilMoneyAmount,
+            amount: settings.oilMoney,
           },
           id,
         );
-      } else {
-        // 原油産出モード時は growth.oilIncome を誤出力しない (Perl hako-turn.cgi:5292-5293: oilMoney=400)
-        island.oil += settings.oilMoney;
-      }
-      // 枯渇判定
-      if (ctx.random(1000) < settings.oilRatio) {
-        // 枯渇
-        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "growth.oilDry",
-            island: name,
-            point: [x, y],
-            landKind,
-            landValue: lv,
-          },
-          id,
-        );
+        if (ctx.random(1000) < settings.oilRatio) {
+          island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "growth.oilDry",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+        }
       }
     } else if (landKind === Island.lands.Monster && !qhakoMode) {
       // 怪獣 (classic)

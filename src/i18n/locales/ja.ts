@@ -882,14 +882,24 @@ export const ja = {
       "の",
       pDis("自爆装置作動！！"),
     ],
-    "growth.oilIncome": (e) => [
-      pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
-      "の",
-      pBold(getLandName(e.landKind, e.landValue)),
-      "から、",
-      pBold(fmtMoney(e.amount)),
-      "の収益が上がりました。",
-    ],
+    "growth.oilIncome": (e) =>
+      e.unit === "oil"
+        ? [
+            pName(fmtIsland(e.island)),
+            "の",
+            pBold(getLandName(e.landKind, e.landValue)),
+            "から、",
+            pBold(`${e.amount}万バレル`),
+            "の収益が上がりました。",
+          ]
+        : [
+            pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
+            "の",
+            pBold(getLandName(e.landKind, e.landValue)),
+            "から、",
+            pBold(fmtMoney(e.amount)),
+            "の収益が上がりました。",
+          ],
     "growth.oilDry": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "の",

@@ -41,7 +41,7 @@ import {
 import { queueFireAutoRecoverCommands } from "../../../src/core/turn/qhakoCommands";
 import { processQhakoDisastersAndEvents } from "../../../src/core/turn/qhakoEvents";
 import { processUndergroundEconomy } from "../../../src/core/turn/underground";
-import { parseLogEvent } from "../../../src/i18n";
+import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
 
 function makeEmptyLands(): Island.Land[][] {
   return Array.from({ length: settings.islandSize }, () =>
@@ -365,7 +365,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(islDeg.lands[6][6]).toEqual({ kind: LandKind.Town, value: 190 });
     });
 
-    it("handles facility upkeep/collapse, S-Fire 1% evolution, MAX Tower<->Tcity, and suppresses oilIncome log in crude oil mode", async () => {
+    it("handles facility upkeep/collapse, S-Fire 1% evolution, MAX Tower<->Tcity, and logs crude oil unit in oilIncome", async () => {
       const hako = new Hakojima();
       const isl = await createCleanIsland(hako, "UpkeepIsl");
       isl.money = 0; // 資金不足
@@ -408,22 +408,30 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(isl2.lands[1][1].value).toBe(10); // S消防署
       expect(isl2.lands[2][2].kind).toBe(LandKind.Tcity);
       expect(isl2.oil).toBe(400);
-      // 原油産出モードで growth.oilIncome が誤出力されないこと
-      expect(
-        hako.logData
-          .getLog()
-          .some((l) => parseLogEvent(l.log)?.kind === "growth.oilIncome"),
-      ).toBe(false);
+      // 原油産出モードでも unit: "oil" で growth.oilIncome が公開ログ出力されること (Perl L5295-5296)
+      const crudeOilLogs = hako.logData
+        .getLog()
+        .map((l) => parseLogEvent(l.log))
+        .filter((e) => e?.kind === "growth.oilIncome");
+      expect(crudeOilLogs).toHaveLength(1);
+      if (crudeOilLogs[0]?.kind === "growth.oilIncome") {
+        expect(crudeOilLogs[0].unit).toBe("oil");
+        expect(crudeOilLogs[0].amount).toBe(400);
+      }
 
-      // 資金モードでは growth.oilIncome が出力されること
+      // 資金モードでは unit 未指定(資金)の growth.oilIncome が出力されること
       isl2.orderFlags = ORDER_FLAG_OIL_MONEY;
       hako.logData.beginTurn();
       processEachHex(ctx2, isl2, rpx, rpy);
       hako.logData.flushTurn();
+      const moneyOilLogs = hako.logData
+        .getLog()
+        .map((l) => parseLogEvent(l.log))
+        .filter((e) => e?.kind === "growth.oilIncome");
       expect(
-        hako.logData
-          .getLog()
-          .some((l) => parseLogEvent(l.log)?.kind === "growth.oilIncome"),
+        moneyOilLogs.some(
+          (e) => e?.kind === "growth.oilIncome" && e.unit !== "oil",
+        ),
       ).toBe(true);
     });
 
@@ -1498,5 +1506,93 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     const ctx = makeMockCtx(hako, islExpo, () => 999);
     processQhakoDisastersAndEvents(ctx, islExpo, rpx, rpy);
     expect(islExpo.money).toBe(140);
+  });
+
+  it("runs oilfield depletion before income, aggregates total yield into a single log on the last oilfield, and logs crude oil unit (Perl hako-turn.cgi:5273-5297)", async () => {
+    const hako = new Hakojima();
+    const { rpx, rpy } = makeAllPointArrays();
+
+    // 1) 原油モード: 油田3基中1基目が枯渇しても枯渇ログが先に出力され、最後の1基で 3*400=1200 万バレルを一括加算・1行ログ出力
+    const islCrude = await createCleanIsland(hako, "OilCrudeIsl");
+    islCrude.orderFlags = 0; // 原油モード
+    islCrude.oil = 0;
+    islCrude.lands[1][1] = { kind: LandKind.Oil, value: 0 };
+    islCrude.lands[2][2] = { kind: LandKind.Oil, value: 0 };
+    islCrude.lands[3][3] = { kind: LandKind.Oil, value: 0 };
+
+    let oilDryRollCount = 0;
+    hako.logData.beginTurn();
+    const ctxCrude = makeMockCtx(hako, islCrude, (n) => {
+      if (n === 1000) {
+        oilDryRollCount++;
+        return oilDryRollCount === 1 ? 0 : 999; // 1基目のみ枯渇
+      }
+      return n > 0 ? n - 1 : 0;
+    });
+    processEachHex(ctxCrude, islCrude, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(islCrude.oil).toBe(3 * settings.oilMoney);
+    expect(islCrude.lands[1][1]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(islCrude.lands[2][2]).toEqual({ kind: LandKind.Oil, value: 0 });
+    expect(islCrude.lands[3][3]).toEqual({ kind: LandKind.Oil, value: 0 });
+
+    const crudeLogs = hako.logData.getLog().map((l) => l.log);
+    const crudeEvents = crudeLogs.map((raw) => parseLogEvent(raw));
+    const dryIdx = crudeEvents.findIndex((e) => e?.kind === "growth.oilDry");
+    const incIndices = crudeEvents
+      .map((e, idx) => (e?.kind === "growth.oilIncome" ? idx : -1))
+      .filter((idx) => idx >= 0);
+    expect(dryIdx).toBeGreaterThanOrEqual(0);
+    expect(incIndices).toHaveLength(1);
+    // 枯渇ログ (oilDry) が収入ログ (oilIncome) より先に出力されていること
+    expect(dryIdx).toBeLessThan(incIndices[0]);
+
+    const incEv = crudeEvents[incIndices[0]];
+    expect(incEv?.kind).toBe("growth.oilIncome");
+    if (incEv?.kind === "growth.oilIncome") {
+      expect(incEv.unit).toBe("oil");
+      expect(incEv.amount).toBe(1200);
+    }
+    const jaCrudeText = formatLogText(
+      crudeLogs[incIndices[0]],
+      getLocale("ja"),
+    );
+    const enCrudeText = formatLogText(
+      crudeLogs[incIndices[0]],
+      getLocale("en"),
+    );
+    expect(jaCrudeText).toContain(
+      "の海底油田から、1200万バレルの収益が上がりました。",
+    );
+    expect(enCrudeText).toContain("12,000,000 bbl");
+
+    // 2) 資金モード (order & 2048): 油田3基で 3*400*2=2400 億円を一括加算・1行ログ出力
+    const islMoney = await createCleanIsland(hako, "OilMoneyIsl");
+    islMoney.orderFlags = ORDER_FLAG_OIL_MONEY;
+    islMoney.money = 100;
+    islMoney.lands[1][1] = { kind: LandKind.Oil, value: 0 };
+    islMoney.lands[2][2] = { kind: LandKind.Oil, value: 0 };
+    islMoney.lands[3][3] = { kind: LandKind.Oil, value: 0 };
+
+    const hakoMoney = new Hakojima();
+    hakoMoney.islands.push(islMoney);
+    hakoMoney.logData.beginTurn();
+    const ctxMoney = makeMockCtx(hakoMoney, islMoney, (n) =>
+      n > 0 ? n - 1 : 0,
+    );
+    processEachHex(ctxMoney, islMoney, rpx, rpy);
+    hakoMoney.logData.flushTurn();
+
+    expect(islMoney.money).toBe(100 + 3 * settings.oilMoney * 2);
+    const moneyIncEvents = hakoMoney.logData
+      .getLog()
+      .map((l) => parseLogEvent(l.log))
+      .filter((e) => e?.kind === "growth.oilIncome");
+    expect(moneyIncEvents).toHaveLength(1);
+    if (moneyIncEvents[0]?.kind === "growth.oilIncome") {
+      expect(moneyIncEvents[0].unit).toBeUndefined();
+      expect(moneyIncEvents[0].amount).toBe(2400);
+    }
   });
 });
