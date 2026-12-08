@@ -831,9 +831,9 @@ export function executeQhakoMissileUnified(
     island.evil += 30;
   }
   if (
-    settings.unProtectionTurns > 0 &&
-    (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-      tIsland.evil === 0)
+    (settings.unProtectionTurns > 0 &&
+      tIsland.turnsu + tIsland.evil < settings.unProtectionTurns) ||
+    tIsland.evil === 0
   ) {
     ctx.logEvent(
       {
@@ -1154,9 +1154,9 @@ export function executeQhakoMissileUnified(
           island.evil += 30;
         }
         if (
-          settings.unProtectionTurns > 0 &&
-          (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-            tIsland.evil === 0)
+          (settings.unProtectionTurns > 0 &&
+            tIsland.turnsu + tIsland.evil < settings.unProtectionTurns) ||
+          tIsland.evil === 0
         ) {
           ctx.logEvent(
             {

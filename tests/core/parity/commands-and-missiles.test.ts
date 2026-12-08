@@ -2925,6 +2925,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     islA.weapon = 100;
     islA.weather = 1114;
     islB.weather = 1114;
+    islB.evil = 10;
 
     // 1) 通常ミサイルで艦船撃沈 -> 裏地形(浅瀬 Sea(1))復帰ではなく Sea(0) + nation=idA
     islB.lands[5][5] = {
@@ -3073,6 +3074,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     wIslA.weapon = 100;
     wIslA.weather = 1114;
     wIslB.weather = 1114;
+    wIslB.evil = 10;
     wIslA.commands[0] = {
       kind: coms.coms.missilePP.id,
       target: wIdB,
@@ -3125,6 +3127,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     rIslA.weapon = 100;
     rIslA.weather = 1114;
     rIslB.weather = 1114;
+    rIslB.evil = 10;
     rIslA.commands[0] = {
       kind: coms.coms.missilePP.id,
       target: rIdB,
@@ -3804,5 +3807,116 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
       expect(islA.commands[1].kind).toBe(tc.cmdKind);
       expect(islA.commands[1].arg).toBe(2);
     }
+  });
+
+  it("enforces UN protection for target evil===0 even when unProtectionTurns===0 on both initial and chained missile fire (Perl hako-turn.cgi:2200,2359)", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "UnZeroAtk");
+    const idB = await mustCreateIsland(hako, "UnZeroDef");
+    const idC = await mustCreateIsland(hako, "UnZeroNorm");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    const islC = mustGetIsland(hako, idC);
+
+    hako.islandTurn = 50;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islC.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islA.lands[1][1] = { kind: LandKind.Base, value: 250 };
+    islA.lands[1][2] = { kind: LandKind.Base, value: 250 };
+    islB.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islB.lands[5][5] = { kind: LandKind.Town, value: 80 };
+    islC.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islC.lands[5][5] = { kind: LandKind.Town, value: 80 };
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 100;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.weather = 1114;
+
+    // islB: turnsu=100 だが evil=0 -> unProtectionTurns===0 でも国連保護対象
+    islB.money = 10000;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 0;
+    islB.weather = 1114;
+
+    // islC: evil=100 -> 攻撃可能
+    islC.money = 10000;
+    islC.food = 10000;
+    islC.turnsu = 100;
+    islC.evil = 100;
+    islC.weather = 1114;
+
+    const exactHit = (n: number) => (n === 7 || n === 19 ? 0 : safeRandom(n));
+
+    // 1) 初回発射で evil===0 の islB を狙うと unProtected で中止 (return 0)
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: exactHit });
+    expect(islB.lands[5][5].kind).toBe(LandKind.Town);
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes('"unProtected"')),
+    ).toBe(true);
+
+    // 2) 連続発射の2コマンド目で evil===0 の islB を狙うと unProtected で中断 (return 1)
+    islA.weather = 1114;
+    islB.weather = 1114;
+    islC.weather = 1114;
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idC,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[2] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    const prevUnCount = hako.logData
+      .getLog()
+      .filter((l) => l.log.includes('"unProtected"')).length;
+    turnMain(hako, { random: exactHit });
+    expect(islC.lands[5][5].kind).not.toBe(LandKind.Town);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Town);
+    const nextUnCount = hako.logData
+      .getLog()
+      .filter((l) => l.log.includes('"unProtected"')).length;
+    expect(nextUnCount).toBeGreaterThan(prevUnCount);
   });
 });
