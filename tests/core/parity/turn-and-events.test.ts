@@ -3466,3 +3466,105 @@ describe("qhako 5.54 parity (floating-point pollution rate without Math.floor)",
     ).toBe(true);
   });
 });
+
+describe("qhako 5.54 parity (bankBailout coordinate masking & i18n labels)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("masks real coordinates as (?, ?) in public bankBailout log, records real coords in secret log, and formats ja/en without raw key (Perl hako-turn.cgi:5246-5248)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const created = await createNewIsland(hako, {
+      name: "BailoutIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(created.ok).toBe(true);
+    const id = created.ok ? created.id : 0;
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("island not found");
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl.lands[4][7] = { kind: lands.Bank, value: 40 };
+    isl.money = 1000;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    hako.logData.beginTurn();
+    const ctx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (iid) => getIsland(hako, iid),
+      random: (n) => (n === 1000 ? 0 : n - 1),
+      logEvent: (event, eid, targetId = 0, mode = "public") => {
+        hako.logData.pushEvent(event, 10, eid, targetId, mode);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(isl.lands[4][7]).toEqual({ kind: lands.Bank, value: 20 });
+
+    const allLogs = hako.logData.getLog();
+    const publicBailout = allLogs.find(
+      (l) => !l.secret && l.log.includes('"bankBailout"'),
+    );
+    const secretBailout = allLogs.find(
+      (l) => l.secret && l.log.includes('"bankBailout"'),
+    );
+    expect(publicBailout).toBeDefined();
+    expect(secretBailout).toBeDefined();
+
+    // 公開ログには実座標が含まれず point="hidden"
+    expect(publicBailout?.log).not.toContain("[4,7]");
+    const pubEv = parseLogEvent(publicBailout?.log ?? "");
+    expect(pubEv?.kind === "qhako.event" && pubEv.point).toBe("hidden");
+
+    // 機密ログには実座標 [4, 7] が含まれる
+    const secEv = parseLogEvent(secretBailout?.log ?? "");
+    expect(secEv?.kind === "qhako.event" && secEv.point).toEqual([4, 7]);
+
+    // 日英フォーマッタで生キー "bankBailout" が出ず、公開は (?, ?)、機密は (4, 7) を表示
+    const ja = getLocale("ja");
+    const en = getLocale("en");
+    const pubJa = formatLogText(publicBailout?.log ?? "", ja);
+    const pubEn = formatLogText(publicBailout?.log ?? "", en);
+    const secJa = formatLogText(secretBailout?.log ?? "", ja);
+    const secEn = formatLogText(secretBailout?.log ?? "", en);
+
+    expect(pubJa).toContain("銀行公的資金注入");
+    expect(pubJa).toContain("(?, ?)");
+    expect(pubJa).not.toContain("(4, 7)");
+    expect(pubJa).not.toContain("bankBailout");
+
+    expect(pubEn).toContain("Bank Bailout");
+    expect(pubEn).toContain("(?, ?)");
+    expect(pubEn).not.toContain("(4, 7)");
+    expect(pubEn).not.toContain("bankBailout");
+
+    expect(secJa).toContain("銀行公的資金注入");
+    expect(secJa).toContain("(4, 7)");
+    expect(secJa).not.toContain("bankBailout");
+
+    expect(secEn).toContain("Bank Bailout");
+    expect(secEn).toContain("(4, 7)");
+    expect(secEn).not.toContain("bankBailout");
+  });
+});

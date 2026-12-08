@@ -1224,6 +1224,7 @@ export const en = {
         giftFound: "Gift Discovered",
         pollutionChain: "Pollution Spread",
         bankruptcy: "Bank Bankruptcy",
+        bankBailout: "Bank Bailout",
         portClosed: "Port Closure",
         onsenEvent: "Hot Spring Shift",
         emigration: "Emigration",
@@ -1354,7 +1355,8 @@ export const en = {
           e.eventKey === "megaDegenerate" ||
           e.eventKey === "hugeCityMerge" ||
           e.eventKey === "tcityUpgrade" ||
-          e.eventKey === "tcityDowngrade") &&
+          e.eventKey === "tcityDowngrade" ||
+          e.eventKey === "bankBailout") &&
         e.point !== undefined
           ? [" at ", pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
           : [];

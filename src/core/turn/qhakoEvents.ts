@@ -116,7 +116,7 @@ function logQhakoEvent(
   island: Island.Island,
   eventKey: string,
   amount?: number,
-  point?: [number, number],
+  point?: [number, number] | "hidden",
 ): void {
   ctx.logEvent(
     {
@@ -462,13 +462,21 @@ export function processQhakoDisastersAndEvents(
     if (cell.kind === Island.lands.Bank) {
       if (cell.value >= 30 && ctx.random(1000) === 0) {
         // 規模30以上は公的資金注入により規模半減で倒産回避（このターンは銀行収入なし）
+        // Perl hako-turn.cgi:5246-5249: 公開ログは座標秘匿 (?, ?)、機密ログのみ実座標 (x, y)
         cell.value = Math.trunc(cell.value / 2);
-        logQhakoEvent(ctx, island, "bankBailout", cell.value, [px, py]);
-        ctx.logData.pushSecret(
-          `倒産しそうになったのは(${px}, ${py})地点の銀行です。`,
-          ctx.turn,
+        logQhakoEvent(ctx, island, "bankBailout", cell.value, "hidden");
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "bankBailout",
+            island: island.name,
+            amount: cell.value,
+            point: [px, py],
+          },
           island.id,
           0,
+          "secret",
         );
       } else if (cell.value < 30 && ctx.random(1000) === 0) {
         // 規模30未満は倒産して荒地化（このターンは銀行収入なし）

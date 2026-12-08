@@ -1204,6 +1204,7 @@ export const ja = {
         giftFound: "プレゼント発見",
         pollutionChain: "公害連鎖",
         bankruptcy: "銀行倒産",
+        bankBailout: "銀行公的資金注入",
         portClosed: "港閉鎖",
         onsenEvent: "温泉異変",
         emigration: "移民送り出し",
@@ -1334,7 +1335,8 @@ export const ja = {
           e.eventKey === "megaDegenerate" ||
           e.eventKey === "hugeCityMerge" ||
           e.eventKey === "tcityUpgrade" ||
-          e.eventKey === "tcityDowngrade") &&
+          e.eventKey === "tcityDowngrade" ||
+          e.eventKey === "bankBailout") &&
         e.point !== undefined
           ? [pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
           : [];
