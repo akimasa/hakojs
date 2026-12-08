@@ -47,6 +47,7 @@ import {
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
+  buildIslandWelcomeTitleParts,
   getPetGrowthLabel,
   resolveViewerCustomBg,
   sanitizePetImageUrl,
@@ -223,6 +224,33 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     expect(htmlArg3).toContain("衛星操作");
     expect(htmlArg3).toContain("(3)");
     expect(htmlArg3).not.toContain("(軍事衛星)");
+  });
+
+  it("appends (Battle Field) to IslandPage welcome heading for Battle Field islands (Perl hako-map.cgi:193-196)", () => {
+    const renderText = (
+      parts: ReturnType<typeof ja.ui.islandPage.welcomeTitle>,
+    ) => parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
+
+    const normalParts = buildIslandWelcomeTitleParts(
+      ja.ui.islandPage.welcomeTitle(ja.format.islandName("通常島")),
+      { id: 1, isBattleField: false },
+    );
+    expect(renderText(normalParts)).toBe("「通常島島」へようこそ！！");
+    expect(renderText(normalParts)).not.toContain("(Battle Field)");
+
+    const bfByIdParts = buildIslandWelcomeTitleParts(
+      ja.ui.islandPage.welcomeTitle(ja.format.islandName("BF1")),
+      { id: 91 },
+    );
+    expect(renderText(bfByIdParts)).toBe(
+      "「BF1島」へようこそ！！(Battle Field)",
+    );
+
+    const bfByFlagParts = buildIslandWelcomeTitleParts(
+      en.ui.islandPage.welcomeTitle(en.format.islandName("BF2")),
+      { id: 5, isBattleField: true },
+    );
+    expect(renderText(bfByFlagParts)).toContain("(Battle Field)");
   });
 
   it("renders Battle Field simplified header and notice in IslandHeader", () => {

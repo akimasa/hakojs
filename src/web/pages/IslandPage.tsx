@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { sanitizePetImageUrl } from "../../core/community";
+import type { LogPart } from "../../i18n";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
@@ -110,6 +111,21 @@ export function resolvePetMonsterImageUrl(
  * Perl hako-map.cgi:3182, 3228: 育成怪獣の餌表示解決。
  * island.esa（怪獣種別ID -> 怪獣名、0 は「無」）を参照する。
  */
+/**
+ * Perl hako-map.cgi:193-196, 1951-1959:
+ * Battle Field (id > 90 / isBattleField) 閲覧時の見出しに (Battle Field) を付与する。
+ */
+export function buildIslandWelcomeTitleParts(
+  welcomeParts: LogPart[],
+  island: { id?: number; isBattleField?: boolean },
+): LogPart[] {
+  const isBattleField =
+    Boolean(island.isBattleField) ||
+    (island.id !== undefined && island.id > 90);
+  if (!isBattleField) return welcomeParts;
+  return [...welcomeParts, "(Battle Field)"];
+}
+
 export function resolvePetFeedLabel(
   pet: Pick<ExtendedPetMonster, "feedName" | "esaName" | "esa" | "feed">,
   islandEsa: number | undefined,
@@ -339,7 +355,12 @@ export function IslandPage() {
     >
       {customCss && <style>{customCss}</style>}
       <div className="big center mb-2">
-        {renderLogParts(locale.ui.islandPage.welcomeTitle(formattedIslandName))}
+        {renderLogParts(
+          buildIslandWelcomeTitleParts(
+            locale.ui.islandPage.welcomeTitle(formattedIslandName),
+            data.island,
+          ),
+        )}
       </div>
       {islandNames.length > 0 && (
         <form onSubmit={handleJumpSubmit} className="center mb-2">
