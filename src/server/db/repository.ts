@@ -425,7 +425,7 @@ function serializeIslandMeta(island: Island): string {
   if (island.hospital) meta.hospital = island.hospital;
   if (island.windmill) meta.windmill = island.windmill;
   if (island.school) meta.school = island.school;
-  if (island.weather !== 1114) meta.weather = island.weather;
+  if (island.weather !== 14) meta.weather = island.weather;
   if (island.weatherHistory.length > 0)
     meta.weatherHistory = island.weatherHistory;
   if (island.presents.some((v) => v !== 0)) meta.presents = island.presents;

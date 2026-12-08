@@ -574,6 +574,8 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     }
     islB.lands[4][4] = { kind: LandKind.Town, value: 20 };
     islB.food = 10000;
+    islA.weather = 1114;
+    islB.weather = 1114;
 
     // 1回目移民(非消費) -> 同一ターンに2回目移民(afEmigraで次ターン持ち越し)
     islA.commands[0] = {

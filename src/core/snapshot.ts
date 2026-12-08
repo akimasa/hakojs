@@ -188,7 +188,7 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       hospital: raw.hospital ?? 0,
       windmill: raw.windmill ?? 0,
       school: raw.school ?? 0,
-      weather: raw.weather ?? 1114,
+      weather: raw.weather ?? 14,
       weatherHistory: Array.isArray(raw.weatherHistory)
         ? raw.weatherHistory
         : [],

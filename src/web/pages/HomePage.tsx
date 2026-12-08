@@ -768,7 +768,7 @@ export function HomePage() {
         allyEnabled && (island.ally ?? 0) > 0
           ? (CAMP_MARKS[island.ally ?? 0] ?? "")
           : "";
-      const weatherInfo = parseWeather(island.weather ?? 1114);
+      const weatherInfo = parseWeather(island.weather ?? 14);
       const weatherText =
         locale.ui.header.weatherNames[weatherInfo.today] ?? "";
 

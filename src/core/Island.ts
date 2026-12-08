@@ -185,7 +185,7 @@ export class Island {
     this.hospital = 0;
     this.windmill = 0;
     this.school = 0;
-    this.weather = 1114;
+    this.weather = 14;
     this.weatherHistory = [];
     this.presents = Array(14).fill(0);
     this.vprizes = Array(14).fill(0);

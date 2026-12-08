@@ -116,7 +116,7 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
   const CAMP_NAMES_EN = ["None", "Alliance", "Coalition", "Empire"] as const;
 
   if (settings?.ruleset === "qhako") {
-    const w = parseWeather(island.weather ?? 1114);
+    const w = parseWeather(island.weather ?? 14);
     const wNames = locale.ui.header.weatherNames;
     const weatherText = `${wNames[w.today] ?? "?"} (${w.whp})`;
     const forecastText = `${wNames[w.tomorrow] ?? "?"} → ${wNames[w.dayAfter] ?? "?"}`;

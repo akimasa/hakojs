@@ -3808,4 +3808,30 @@ describe("qhako Wave 4 parity: independent gameModeFlags across snapshot/missile
       );
     expect(popAfter).toBeGreaterThan(popBefore);
   });
+
+  it("initializes new island and BattleField weather to Perl-compatible 14 (0014: clear/clear/sunny, whp=4)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "InitWeatherIsland",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const island = getIsland(hako, res.id);
+    expect(island?.weather).toBe(14);
+    expect(parseWeather(island?.weather ?? -1)).toEqual({
+      dayAfter: 0,
+      tomorrow: 0,
+      today: 1,
+      whp: 4,
+    });
+
+    const bfRes = createBattleField(hako, "InitWeatherBF");
+    expect(bfRes.ok).toBe(true);
+    if (!bfRes.ok) return;
+    const bf = getIsland(hako, bfRes.id);
+    expect(bf?.weather).toBe(14);
+  });
 });
