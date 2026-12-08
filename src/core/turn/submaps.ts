@@ -471,12 +471,7 @@ export function executeOceanCommand(
         island.money -= unitCost;
       }
 
-      const aimCell = ocean.grid[x]?.[y];
-      const isLegacyUnencodedMonster =
-        kind === Commands.oceanMissilePP.id &&
-        aimCell?.kind === Island.lands.OceanMonster &&
-        aimCell.value < 100;
-      let r = err > 1 && !isLegacyUnencodedMonster ? ctx.random(err) : 0;
+      let r = err > 1 ? ctx.random(err) : 0;
       if (kind === Commands.oceanMissileST.id && r === 7) {
         r = 0;
       }
@@ -556,12 +551,9 @@ export function executeOceanCommand(
           OCEAN_LOG_ID,
         );
       } else if (cell.kind === Island.lands.OceanMonster) {
-        // Perl hako-turn.cgi:4116-4155: 海域怪獣（賞金2倍・経験値・餌・怪獣賞）
-        const encoded = cell.value >= 100;
-        const mKind = encoded ? Math.floor(cell.value / 100) : 9;
-        const curHp = encoded ? cell.value % 100 : cell.value;
-        const dmg = kind === Commands.oceanMissilePP.id && !encoded ? 3 : 1;
-        const nextHp = curHp - dmg;
+        // Perl hako-turn.cgi:4116-4155: 海域怪獣（monsterSpec デコード・ダメージ1固定・賞金2倍・経験値・餌・怪獣賞）
+        const { kind: mKind, hp: curHp } = monsterSpec(cell.value);
+        const nextHp = curHp - 1;
         if (nextHp <= 0) {
           ocean.grid[tx][ty] = { kind: Island.lands.Sea, value: 0 };
           const expGain = settings.monsterExp[mKind] ?? 10;
@@ -603,9 +595,7 @@ export function executeOceanCommand(
             OCEAN_LOG_ID,
           );
         } else {
-          ocean.grid[tx][ty].value = encoded
-            ? encodeMonsterValue(mKind, nextHp)
-            : nextHp;
+          ocean.grid[tx][ty].value = encodeMonsterValue(mKind, nextHp);
           ctx.logEvent(
             {
               v: 1,

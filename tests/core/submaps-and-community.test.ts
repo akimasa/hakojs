@@ -14,6 +14,7 @@ import {
   isGameEnded,
 } from "../../src/core/gameMode";
 import Hakojima from "../../src/core/Hakojima";
+import { encodeMonsterValue } from "../../src/core/hex";
 import { lands as LandKind } from "../../src/core/lands";
 import { formatPrize } from "../../src/core/prize";
 import { getCamouflagedIsland, getIsland } from "../../src/core/queries";
@@ -111,8 +112,11 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     );
     expect(hasPlayerInOcean).toBe(true);
 
-    // 海域怪獣を配置して海域ミサイル(141)で撃破
-    hako.oceanMap.grid[0][0] = { kind: LandKind.OceanMonster, value: 3 };
+    // 海域怪獣を配置して海域ミサイル(141)で撃破 (Perl準拠: encodeMonsterValue + err=7 中心着弾 + ダメージ1)
+    hako.oceanMap.grid[0][0] = {
+      kind: LandKind.OceanMonster,
+      value: encodeMonsterValue(9, 1),
+    };
     isl.commands[0] = {
       kind: coms.coms.oceanMissilePP.id,
       target: id,
@@ -120,7 +124,9 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
       y: 0,
       arg: 1,
     };
-    turnMain(hako, { random: safeRandom });
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : safeRandom(n)),
+    });
     expect(hako.oceanMap.grid[0][0].kind).toBe(LandKind.Sea);
 
     // 宇宙都市(121) & 気象衛星(128)打上げ (Perl準拠: 宇宙賞・完成ユニット・宇宙工場前提)

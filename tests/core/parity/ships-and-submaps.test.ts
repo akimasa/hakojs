@@ -3089,3 +3089,80 @@ describe("spaceLaunch overwriting SpaceSatellite (w2_09)", () => {
     });
   });
 });
+
+describe("qhako parity w2_10: Ocean PP missile removes legacy value<100 branch", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("always uses err=7 scatter, monsterSpec decoding, and 1 damage even when OceanMonster value < 100 (Perl hako-turn.cgi:4038-4153)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "OceanPpLegacyIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 10000;
+    isl.turnsu = 50;
+    isl.evil = 50;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[1][1] = { kind: LandKind.Base, value: 200 }; // Lv5 基地
+
+    // value < 100 の怪獣 (kind=0, HP=3 -> encodeMonsterValue(0, 3) === 3)
+    hako.oceanMap.grid[4][4] = {
+      kind: LandKind.OceanMonster,
+      value: encodeMonsterValue(0, 3),
+    };
+
+    // 1) err=7 誤差着弾が value < 100 でも無効化されず、r=1 なら (4,4) を外すこと
+    const ctxMiss: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: (n) => (n === 7 ? 1 : 0),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+      oceanMap: hako.oceanMap,
+    };
+    const resMiss = executeOceanCommand(
+      ctxMiss,
+      isl,
+      { kind: coms.coms.oceanMissilePP.id, target: id, x: 4, y: 4, arg: 1 },
+      coms.coms.oceanMissilePP.cost,
+    );
+    expect(resMiss).toBe(1);
+    expect(hako.oceanMap.grid[4][4].kind).toBe(LandKind.OceanMonster);
+    expect(hako.oceanMap.grid[4][4].value).toBe(3);
+
+    // 2) r=0 で中心着弾してもダメージは 1 固定（旧3ダメージで即死しない）
+    const ctxHit: TurnContext = {
+      ...ctxMiss,
+      random: () => 0,
+    };
+    executeOceanCommand(
+      ctxHit,
+      isl,
+      { kind: coms.coms.oceanMissilePP.id, target: id, x: 4, y: 4, arg: 1 },
+      coms.coms.oceanMissilePP.cost,
+    );
+    expect(hako.oceanMap.grid[4][4].kind).toBe(LandKind.OceanMonster);
+    expect(hako.oceanMap.grid[4][4].value).toBe(2);
+
+    // 3) 残り2発で撃破時、種別は monsterSpec 通り kind=0（旧レガシー種別9誤判定にならない）
+    isl.esa = -1;
+    executeOceanCommand(
+      ctxHit,
+      isl,
+      { kind: coms.coms.oceanMissilePP.id, target: id, x: 4, y: 4, arg: 2 },
+      coms.coms.oceanMissilePP.cost,
+    );
+    expect(hako.oceanMap.grid[4][4].kind).toBe(LandKind.Sea);
+    expect(isl.esa).toBe(0);
+  });
+});
