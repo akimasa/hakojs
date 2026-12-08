@@ -2,7 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import { SHIP_RANKING_POINTS } from "../../src/core/community";
+import {
+  recordAccessStat,
+  SHIP_RANKING_POINTS,
+} from "../../src/core/community";
+import { Hakojima } from "../../src/core/Hakojima";
 import { lands as Lands } from "../../src/core/lands";
 import {
   resolveSubmapBbsVisibility,
@@ -597,12 +601,12 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
     });
 
-    it("uses total requests as denominator, counts empty values as none, and does not truncate at Top 10", () => {
-      const byHost: Record<string, number> = {};
+    it("uses per-category recorded sum as denominator, maps empty keys to none without adding dropped keys, and does not truncate at Top 10", () => {
+      const byHost: Record<string, number> = { "": 5 };
       for (let i = 1; i <= 12; i++) {
         byHost[`host${i}.example.net`] = i;
       }
-      // 合計 1+2+...+12 = 78、全アクセス 100 -> 残り 22 が none として補完される
+      // 記録合計 5 + (1+2+...+12) = 83、total = 100 (残り17件は上限ドロップ想定) -> none に17は誤加算されない
       const derived = buildDerivedAnalyzerStats({
         total: 100,
         byCategory: { api: 100 },
@@ -614,15 +618,66 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         })),
       });
 
-      // Top 10 で打ち切られず全13件 (12ホスト + none) が降順で返る
+      // Top 10 で打ち切られず全13件 (12ホスト + 明示的空キーnone) が降順で返る
       expect(derived.topHosts.rows).toHaveLength(13);
-      expect(derived.topHosts.total).toBe(100);
-      expect(derived.topHosts.rows[0]).toEqual(["none", 22]);
-      expect(derived.topHosts.rows[1]).toEqual(["host12.example.net", 12]);
+      expect(derived.topHosts.total).toBe(83);
+      expect(derived.topHosts.rows[0]).toEqual(["host12.example.net", 12]);
+      expect(derived.topHosts.rows.find(([k]) => k === "none")).toEqual([
+        "none",
+        5,
+      ]);
       expect(derived.topPaths).toHaveLength(12);
-      expect(derived.recentTotal).toBe(100);
-      expect(derived.dailyTotal).toBe(100);
-      expect(derived.hourTotal).toBe(100);
+      expect(derived.recentTotal).toBe(12);
+      expect(derived.dailyTotal).toBe(12);
+      expect(derived.hourTotal).toBe(12);
+    });
+
+    it("uses recent.length as topPaths denominator when total > 500 and never misattributes >200-key drops to none", () => {
+      const hako = new Hakojima();
+      const baseMs = Date.UTC(2026, 11, 8, 1, 0, 0);
+      // 550件記録: 最初の5件は未記録ホスト("none")、残り545件は220種類のユニークホスト (>200キー上限)
+      for (let i = 0; i < 550; i++) {
+        const host = i < 5 ? undefined : `h${(i - 5) % 220}.example.net`;
+        recordAccessStat(
+          hako,
+          `/api/island/${(i % 5) + 1}/login`,
+          {
+            method: "POST",
+            host,
+            ip: `198.51.100.${(i % 250) + 1}`,
+            userAgent: `Agent/${i % 10}`,
+          },
+          baseMs + i * 1000,
+        );
+      }
+
+      const stats = hako.community.accessStats;
+      expect(stats.total).toBe(550);
+      expect(stats.recent).toHaveLength(500);
+      expect(Object.keys(stats.byHost ?? {}).length).toBe(200);
+
+      const derived = buildDerivedAnalyzerStats(stats);
+
+      // topPaths の分母は stats.total (550) ではなく recent.length (500) であり割合合計が 100% になる
+      expect(derived.recentTotal).toBe(500);
+      const pathSum = derived.topPaths.reduce((acc, [, cnt]) => acc + cnt, 0);
+      expect(pathSum).toBe(derived.recentTotal);
+
+      // 200キー上限でドロップされたホスト件数は "none" に誤加算されず、実際の未記録5件のみ
+      const hostNone = derived.topHosts.rows.find(([k]) => k === "none");
+      expect(hostNone).toEqual(["none", 5]);
+      const hostSum = derived.topHosts.rows.reduce(
+        (acc, [, cnt]) => acc + cnt,
+        0,
+      );
+      expect(hostSum).toBeLessThan(stats.total);
+      expect(derived.topHosts.total).toBe(hostSum);
+
+      // 未記録IPが0件の状態で200キー上限を超過しても "none" エントリは生成されない
+      expect(derived.topIps.rows.find(([k]) => k === "none")).toBeUndefined();
+      const ipSum = derived.topIps.rows.reduce((acc, [, cnt]) => acc + cnt, 0);
+      expect(ipSum).toBeLessThan(stats.total);
+      expect(derived.topIps.total).toBe(ipSum);
     });
 
     it("derives public categories (byDate/byHour/byHost/byUa) from unauthenticated response without sensitive rows", () => {

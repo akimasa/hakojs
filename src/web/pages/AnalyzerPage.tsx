@@ -134,19 +134,18 @@ export function buildDerivedAnalyzerStats(stats: AnalyzerStats) {
     ? Object.entries(dailySource).sort((a, b) => b[0].localeCompare(a[0]))
     : [...byDayMap.entries()].sort((a, b) => b[0].localeCompare(a[0]));
 
-  // Perl analyzer.cgi:249, 264: 全カテゴリで全アクセス件数 $all を分母にする
-  const allTotal = Math.max(
-    1,
-    stats.total > 0 ? stats.total : stats.recent.length,
-  );
-  const recentTotal = allTotal;
-  const hourTotal = allTotal;
-  const dailyTotal = allTotal;
+  // Perl analyzer.cgi:176-269: 各カテゴリの実記録合計を分母にし、割合合計が100%になるよう算出する
+  const recentTotal = Math.max(1, stats.recent.length);
+  const hourSum = byHour.reduce((acc, v) => acc + v, 0);
+  const hourTotal = Math.max(1, hourSum);
+  const dailySum = dailyEntries.reduce((acc, [, v]) => acc + v, 0);
+  const dailyTotal = Math.max(1, dailySum);
   const maxHour = Math.max(1, ...byHour);
   const maxDay = Math.max(1, ...dailyEntries.map(([, v]) => v));
   const topPaths = [...byPath.entries()].sort((a, b) => b[1] - a[1]);
 
-  // Perl analyzer.cgi:259-266: 空値は 'none' として計上し、Top 10 打ち切りせず全件降順表示
+  // Perl analyzer.cgi:259-266: 空値は 'none' として計上し、Top 10 打ち切りせず全件降順表示。
+  // 200キー上限超過ドロップ分は 'none' に合算せず、当該カテゴリの実際の記録合計を分母とする。
   const toSortedTop = (
     apiRec: Record<string, number> | undefined,
     fallback: Map<string, number>,
@@ -157,20 +156,15 @@ export function buildDerivedAnalyzerStats(stats: AnalyzerStats) {
         const key = k === "" ? "none" : k;
         map.set(key, (map.get(key) ?? 0) + v);
       }
-      if (stats.total > 0) {
-        const sum = [...map.values()].reduce((acc, v) => acc + v, 0);
-        if (sum < stats.total) {
-          map.set("none", (map.get("none") ?? 0) + (stats.total - sum));
-        }
-      }
     } else {
       for (const [k, v] of fallback.entries()) {
         map.set(k, v);
       }
     }
+    const sum = [...map.values()].reduce((acc, v) => acc + v, 0);
     return {
       rows: [...map.entries()].sort((a, b) => b[1] - a[1]),
-      total: allTotal,
+      total: Math.max(1, sum),
     };
   };
 
