@@ -1,13 +1,19 @@
 import type Hakojima from "./Hakojima";
 import {
+  bigMonsterSpec,
   chkAroundEX,
   countAround,
+  encodeBigMonsterValue,
   encodeMonsterValue,
+  encodeShipValue,
   expToLevel,
   HEX_RANGE_2,
   inBounds,
   isSeaKind,
+  monsterSpec,
+  shipSpec,
   stepHex,
+  wideDamage,
 } from "./hex";
 import * as Island from "./Island";
 import { parsePrize } from "./prize";
@@ -1131,6 +1137,7 @@ export function deleteExchangeOffer(
 export function processExchangePenalties(
   hako: Hakojima,
   random: (n: number) => number = (n) => Math.floor(Math.random() * n),
+  ctx?: TurnContext,
 ): number {
   const { penaltySwitch, penaltyAttack } = getExchangeSettings(hako);
   const penalties = hako.community.offers.filter(
@@ -1145,97 +1152,274 @@ export function processExchangePenalties(
 
   let executed = 0;
   const size = settings.islandSize;
+  const randInt = (n: number): number =>
+    n > 0 ? Math.abs(Math.trunc(random(n))) % n : 0;
+
   for (const record of penalties) {
     const targetIsland = hako.islands.find((i) => i.id === record.bidderId);
     if (isIslandDeadForExchange(targetIsland) || !targetIsland) {
       continue;
     }
     const rawPenalty = Math.max(1, Math.trunc(record.bidAmount));
-    const mode =
-      penaltyAttack === 3 ? Math.abs(Math.trunc(random(3))) % 3 : penaltyAttack;
+    const mode = penaltyAttack === 3 ? randInt(3) : penaltyAttack;
 
     const innerSpan = Math.max(1, size - 2);
-    const pickInnerCoord = () =>
-      size > 2 ? (Math.abs(Math.trunc(random(innerSpan))) % innerSpan) + 1 : 0;
+    const pickInnerCoord = () => (size > 2 ? randInt(innerSpan) + 1 : 0);
     const sssBlocked =
       isSss1ActiveTurn(targetIsland, hako.islandTurn) ||
       isSss2ActiveTurn(targetIsland, hako.islandTurn);
 
     if (mode === 0) {
-      // 通常ミサイル: 最大16回 × 5発 = 80発 (Perl exchange.cgi:870-876 内側座標 1..size-2、防衛・イージス・SSS迎撃、山保護)
-      const shots = Math.min(16, rawPenalty) * 5;
+      // 通常ミサイル: 最大16回 × 5発 = 80発 (Perl exchange.cgi:409-420, 870-876: 内側座標 1..size-2、誤差2hex、正規着弾ルール)
+      const salvos = Math.min(16, rawPenalty);
       let hits = 0;
       if (!sssBlocked) {
-        for (let s = 0; s < shots; s++) {
-          const tx = pickInnerCoord();
-          const ty = pickInnerCoord();
-          // イージス艦迎撃 (ターン内共有プール・1/3 & 資金100消費)
-          const curAegis = getAegisPool(targetIsland, hako.islandTurn);
-          if (curAegis > 0) {
-            setAegisPool(targetIsland, hako.islandTurn, curAegis - 1);
+        const tLands = targetIsland.lands;
+        for (let salvo = 0; salvo < salvos; salvo++) {
+          const ax = pickInnerCoord();
+          const ay = pickInnerCoord();
+          for (let shot = 0; shot < 5; shot++) {
+            const errIdx = randInt(HEX_RANGE_2);
+            const landed = stepHex(ax, ay, errIdx);
+            const tx = landed.sx;
+            const ty = landed.sy;
+
+            // イージス艦迎撃 (ターン内共有プール・1/3 & 資金100消費)
+            const curAegis = getAegisPool(targetIsland, hako.islandTurn);
+            if (curAegis > 0) {
+              setAegisPool(targetIsland, hako.islandTurn, curAegis - 1);
+              if (randInt(3) === 0 && targetIsland.money > 100) {
+                targetIsland.money -= 100;
+                continue;
+              }
+            }
+
+            if (!inBounds(tx, ty)) continue;
+            const cell = tLands[tx]?.[ty];
+            if (!cell) continue;
+            const tL = cell.kind;
+            const tLv = cell.value;
+
+            // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定 (直撃降格・2hex圏迎撃)
             if (
-              Math.abs(Math.trunc(random(3))) % 3 === 0 &&
-              targetIsland.money > 100
+              tL === Island.lands.Defence ||
+              (tL === Island.lands.Oil && tLv === 5)
             ) {
-              targetIsland.money -= 100;
+              if (tL === Island.lands.Defence) {
+                if (tLv === 2) {
+                  cell.value = 0;
+                  continue;
+                }
+                if (tLv === 3) {
+                  cell.value = 2;
+                  continue;
+                }
+                if (tLv === 11) {
+                  cell.value = 10;
+                  continue;
+                }
+                if (tLv === 21) {
+                  cell.value = 20;
+                  continue;
+                }
+              }
+            } else if (
+              countAround(tLands, tx, ty, Island.lands.Defence, HEX_RANGE_2) >
+                0 ||
+              chkAroundEX(tLands, tx, ty, Island.lands.Oil, 5, HEX_RANGE_2)
+            ) {
               continue;
             }
-          }
-          const cell = targetIsland.lands[tx]?.[ty];
-          if (!cell) continue;
-          // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定
-          if (
-            cell.kind === Island.lands.Defence ||
-            (cell.kind === Island.lands.Oil && cell.value === 5)
-          ) {
-            if (cell.kind === Island.lands.Defence) {
-              if (cell.value === 2) {
-                cell.value = 0;
-                continue;
-              }
-              if (cell.value === 3) {
-                cell.value = 2;
-                continue;
-              }
-              if (cell.value === 11) {
-                cell.value = 10;
-                continue;
-              }
-              if (cell.value === 21) {
-                cell.value = 20;
-                continue;
-              }
+
+            // 転移装置は弾を逸らすため破壊しない
+            if (tL === Island.lands.Warp) {
+              continue;
             }
-          } else if (
-            countAround(
-              targetIsland.lands,
-              tx,
-              ty,
-              Island.lands.Defence,
-              HEX_RANGE_2,
-            ) > 0 ||
-            chkAroundEX(
-              targetIsland.lands,
-              tx,
-              ty,
-              Island.lands.Oil,
-              5,
-              HEX_RANGE_2,
-            )
-          ) {
-            continue;
-          }
-          if (
-            !isSeaKind(cell.kind, true) &&
-            cell.kind !== Island.lands.Waste &&
-            cell.kind !== Island.lands.Mountain &&
-            cell.kind !== Island.lands.Hugecity &&
-            cell.kind !== Island.lands.Monument &&
-            cell.kind !== Island.lands.SMonument &&
-            cell.kind !== Island.lands.Sbase &&
-            cell.kind !== Island.lands.Osen
-          ) {
-            targetIsland.lands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+
+            // 効果なし・保護地形 (Perl hako-turn.cgi:2608-2617 + 超巨大都市・富士山)
+            if (
+              (tL === Island.lands.Sea && tLv <= 1) ||
+              tL === Island.lands.Osen ||
+              tL === Island.lands.Monument ||
+              tL === Island.lands.SMonument ||
+              tL === Island.lands.Sbase ||
+              tL === Island.lands.Mountain ||
+              tL === Island.lands.Hugecity ||
+              tL === Island.lands.Fuji
+            ) {
+              continue;
+            }
+
+            if (tL === Island.lands.Waste && tLv <= 1) {
+              tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+              continue;
+            }
+
+            // 怪獣: 硬化判定・HPダメージ・撃退 (Perl hako-turn.cgi:2678-2785)
+            if (tL === Island.lands.Monster) {
+              const mSpec = monsterSpec(tLv);
+              const special = settings.monsterSpecial[mSpec.kind] ?? 0;
+              if (
+                (special === 3 && hako.islandTurn % 2 === 1) ||
+                (special === 4 && hako.islandTurn % 2 === 0) ||
+                (special === 5 && randInt(4) !== 0)
+              ) {
+                continue;
+              }
+              hits++;
+              if (mSpec.hp > 1) {
+                cell.value = tLv - 1;
+                continue;
+              }
+              const bounty = settings.monsterValue[mSpec.kind] ?? 0;
+              if (bounty > 0) {
+                targetIsland.money = Math.min(
+                  settings.maxMoney,
+                  targetIsland.money + bounty,
+                );
+              }
+              if (mSpec.kind === 31) {
+                tLands[tx][ty] = { kind: Island.lands.Monument, value: 9 };
+              } else {
+                tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+              }
+              continue;
+            }
+
+            // 究想いのら: 通常弾は破壊せずHP蓄積 (Perl hako-turn.cgi:3001-3023)
+            if (tL === Island.lands.KInora) {
+              const bSpec = bigMonsterSpec(tLv);
+              if (bSpec.hp < 100) {
+                cell.value = encodeBigMonsterValue(
+                  bSpec.limit,
+                  bSpec.hp + 1,
+                  bSpec.landKind,
+                  bSpec.pos,
+                );
+              }
+              hits++;
+              continue;
+            }
+
+            // マイホーム耐久: 増築段階(3刻み)を1段階減衰、段階0で破壊
+            if (tL === Island.lands.Myhome) {
+              hits++;
+              if (tLv >= 3) {
+                cell.value = tLv - 3;
+              } else {
+                tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+              }
+              continue;
+            }
+
+            // 施設耐久 (Perl hako-turn.cgi:2786-2849)
+            if (
+              tL === Island.lands.Town ||
+              tL === Island.lands.Tower ||
+              tL === Island.lands.Factory ||
+              tL === Island.lands.Port ||
+              tL === Island.lands.Farm ||
+              tL === Island.lands.Base
+            ) {
+              let nextVal = tLv;
+              let broken = false;
+              if (tL === Island.lands.Farm) {
+                nextVal -= 5;
+                if (nextVal < 10) broken = true;
+              } else if (tL === Island.lands.Base) {
+                nextVal -= 50;
+                if (nextVal < 0) broken = true;
+              } else if (tL === Island.lands.Port) {
+                nextVal -= 40;
+                if (nextVal < 40) broken = true;
+              } else if (tL === Island.lands.Town) {
+                const hasHospital =
+                  targetIsland.hospital > 0 ||
+                  countAround(
+                    tLands,
+                    tx,
+                    ty,
+                    Island.lands.Hospital,
+                    HEX_RANGE_2,
+                  ) > 0;
+                nextVal -= hasHospital ? 80 : 100;
+                if (nextVal < 1) broken = true;
+              } else {
+                // Factory / Tower
+                nextVal -= 10;
+                if (nextVal < 30) broken = true;
+              }
+              hits++;
+              if (!broken) {
+                cell.value = nextVal;
+              } else {
+                tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+              }
+              continue;
+            }
+
+            // 巨大地形の通常施設降格 (Perl hako-turn.cgi:2850-2887)
+            if (
+              tL === Island.lands.Megacity ||
+              tL === Island.lands.MegaFarm ||
+              tL === Island.lands.MegaFact ||
+              tL === Island.lands.Megatower
+            ) {
+              if (tL === Island.lands.MegaFact) {
+                tLands[tx][ty] = { kind: Island.lands.Factory, value: 90 };
+              } else if (tL === Island.lands.MegaFarm) {
+                tLands[tx][ty] = { kind: Island.lands.Farm, value: 50 };
+              } else if (tL === Island.lands.Megacity) {
+                tLands[tx][ty] = { kind: Island.lands.Town, value: 190 };
+              } else {
+                tLands[tx][ty] = { kind: Island.lands.Tower, value: 190 };
+              }
+              hits++;
+              continue;
+            }
+
+            // 艦船命中・HP減衰・撃沈 (Perl hako-turn.cgi:2888-3000)
+            if (tL >= 101 && tL <= 116) {
+              const sSpec = shipSpec(tLv);
+              hits++;
+              if (sSpec.hp > 1 && tL !== Island.lands.BalloonS) {
+                cell.value = encodeShipValue(
+                  sSpec.order,
+                  sSpec.hp - 1,
+                  sSpec.ownerId,
+                );
+              } else {
+                tLands[tx][ty] = { kind: Island.lands.Sea, value: 0 };
+              }
+              continue;
+            }
+
+            // トランプめくり
+            if (tL === Island.lands.Trump && tLv === 0) {
+              cell.value = randInt(14) + 1;
+              hits++;
+              continue;
+            }
+
+            // 海底油田・海底都市・海底防衛直撃 -> 深海
+            if (tL === Island.lands.Oil) {
+              tLands[tx][ty] = { kind: Island.lands.Sea, value: 0 };
+              hits++;
+              continue;
+            }
+
+            // 養殖場・防波堤 -> 浅瀬
+            if (
+              (tL === Island.lands.Sea && tLv >= 10) ||
+              (tL === Island.lands.Breakwater && tLv >= 1)
+            ) {
+              tLands[tx][ty] = { kind: Island.lands.Sea, value: 1 };
+              hits++;
+              continue;
+            }
+
+            // その他陸地は荒地(着弾跡 lv=1)
+            tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
             hits++;
           }
         }
@@ -1252,34 +1436,52 @@ export function processExchangePenalties(
         targetIsland.id,
       );
     } else if (mode === 1) {
-      // 人造怪獣: 最大16匹 (ランダム座標配置)
+      // 人造怪獣: 最大16匹 (Perl exchange.cgi:421-425: $island->{'monstersend'} += $penalty)
       const count = Math.min(16, rawPenalty);
-      const candidates: Array<{ x: number; y: number }> = [];
-      for (let x = 0; x < size; x++) {
-        for (let y = 0; y < size; y++) {
-          const cell = targetIsland.lands[x]?.[y];
-          if (
-            cell &&
-            !isSeaKind(cell.kind, true) &&
-            cell.kind !== Island.lands.Monster &&
-            cell.kind !== Island.lands.KInora &&
-            cell.kind !== Island.lands.Hugecity
-          ) {
-            candidates.push({ x, y });
+      const targetMemo = ctx?.islandMemo[targetIsland.id];
+      let amount = 0;
+      if (!sssBlocked) {
+        if (targetMemo) {
+          targetMemo.monstersend += count;
+          amount = count;
+        } else {
+          // 単体呼び出し時: SSS保護＋山・記念碑・富士山・マイホーム・究想いのら等の上書き保護に従い配置
+          const candidates: Array<{ x: number; y: number }> = [];
+          for (let x = 0; x < size; x++) {
+            for (let y = 0; y < size; y++) {
+              const cell = targetIsland.lands[x]?.[y];
+              if (
+                cell &&
+                !isSeaKind(cell.kind, true) &&
+                cell.kind !== Island.lands.Monster &&
+                cell.kind !== Island.lands.KInora &&
+                cell.kind !== Island.lands.Hugecity &&
+                cell.kind !== Island.lands.Mountain &&
+                cell.kind !== Island.lands.Monument &&
+                cell.kind !== Island.lands.SMonument &&
+                cell.kind !== Island.lands.Fuji &&
+                cell.kind !== Island.lands.Myhome &&
+                cell.kind !== Island.lands.Sbase &&
+                cell.kind !== Island.lands.Warp &&
+                cell.kind !== Island.lands.WarpR
+              ) {
+                candidates.push({ x, y });
+              }
+            }
+          }
+          const bhp = settings.monsterBHP[0] ?? 2;
+          const dhp = settings.monsterDHP[0] ?? 1;
+          while (amount < count && candidates.length > 0) {
+            const pickIdx = randInt(candidates.length);
+            const pos = candidates.splice(pickIdx, 1)[0];
+            if (!pos) break;
+            targetIsland.lands[pos.x][pos.y] = {
+              kind: Island.lands.Monster,
+              value: encodeMonsterValue(0, bhp + (dhp > 0 ? randInt(dhp) : 0)),
+            };
+            amount++;
           }
         }
-      }
-      let placed = 0;
-      while (placed < count && candidates.length > 0) {
-        const pickIdx =
-          Math.abs(Math.trunc(random(candidates.length))) % candidates.length;
-        const pos = candidates.splice(pickIdx, 1)[0];
-        if (!pos) break;
-        targetIsland.lands[pos.x][pos.y] = {
-          kind: Island.lands.Monster,
-          value: encodeMonsterValue(0, 2),
-        };
-        placed++;
       }
       hako.logData.pushEvent(
         {
@@ -1287,32 +1489,35 @@ export function processExchangePenalties(
           kind: "qhako.event",
           eventKey: "exchangePenaltyMonster",
           island: targetIsland.name,
-          amount: placed,
+          amount,
         },
         hako.islandTurn,
         targetIsland.id,
       );
     } else {
-      // 記念碑落とし: 最大8個
+      // 記念碑落とし: 最大8個 (Perl exchange.cgi:426-431: $island->{'bigmissile'} += $penalty -> wideDamage(..., 0))
       const count = Math.min(8, rawPenalty);
-      let hits = 0;
-      for (let m = 0; m < count && !sssBlocked; m++) {
-        const tx = pickInnerCoord();
-        const ty = pickInnerCoord();
-        for (let d = 0; d <= 6; d++) {
-          const pt = stepHex(tx, ty, d);
-          if (!inBounds(pt.sx, pt.sy)) continue;
-          const cell = targetIsland.lands[pt.sx]?.[pt.sy];
-          if (
-            cell &&
-            !isSeaKind(cell.kind, true) &&
-            cell.kind !== Island.lands.Hugecity
-          ) {
-            targetIsland.lands[pt.sx][pt.sy] = {
-              kind: Island.lands.Waste,
-              value: 0,
-            };
-            hits++;
+      const targetMemo = ctx?.islandMemo[targetIsland.id];
+      let amount = 0;
+      if (!sssBlocked) {
+        if (targetMemo) {
+          targetMemo.bigmissile += count;
+          amount = count;
+        } else {
+          for (let m = 0; m < count; m++) {
+            const tx = randInt(size);
+            const ty = randInt(size);
+            wideDamage({
+              id: targetIsland.id,
+              name: targetIsland.name,
+              lands: targetIsland.lands,
+              x: tx,
+              y: ty,
+              z: 0,
+              logEvent: (event, targetId) =>
+                hako.logData.pushEvent(event, hako.islandTurn, targetId),
+            });
+            amount++;
           }
         }
       }
@@ -1322,7 +1527,7 @@ export function processExchangePenalties(
           kind: "qhako.event",
           eventKey: "exchangePenaltyMonument",
           island: targetIsland.name,
-          amount: hits,
+          amount,
         },
         hako.islandTurn,
         targetIsland.id,

@@ -298,7 +298,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     // 0. 資源取引のペナルティ処理 (Perl hako-turn.cgi:41: 収入・コマンド・成長・災害の前)
     if (qhakoMode) {
-      processExchangePenalties(hako, randomFn);
+      processExchangePenalties(hako, randomFn, ctx);
     }
 
     // 1. 収入、消費フェイズ (Perl hako-turn.cgi:73-82)

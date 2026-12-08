@@ -50,6 +50,7 @@ import {
   computeIslandMetrics,
   countAroundEX,
   countGrow,
+  encodeBigMonsterValue,
   encodeMonsterValue,
   encodeShipValue,
   estimateIsland,
@@ -57,6 +58,7 @@ import {
   HEX_RANGE_2,
   expToLevel as hexExpToLevel,
   makeNewLand,
+  monsterSpec,
   SuperDamage,
   shipSpec,
   stepHex,
@@ -2865,5 +2867,222 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     expect(processExchangePenalties(hako, (n) => (n > 0 ? n - 1 : 0))).toBe(1);
     expect(isl.lands[8][8].kind).toBe(Island.lands.Monster);
     expect(isl.lands[0][0].kind).toBe(Island.lands.Town);
+  });
+
+  it("matches Perl exchange.cgi:406-431 penalty mechanics across missile, monster, and monument modes (w6_05)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "PenaltyPerl",
+      password: "p",
+      password2: "p",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    hako.islandTurn = 40;
+    const size = settings.islandSize;
+    const clearSea = () => {
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          isl.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        }
+      }
+    };
+    const pushPenalty = (attackMode: 0 | 1 | 2, penaltyCount = 1) => {
+      hako.community.settingsOverrides = {
+        exchangeAutoMode: true,
+        exchangePenaltySwitch: true,
+        exchangePenaltyAttack: attackMode,
+      };
+      hako.community.offers.push({
+        id: hako.community.nextOfferId++,
+        sellerId: EXCHANGE_PENALTY_SELLER_ID,
+        sellResource: "money",
+        sellAmount: 0,
+        wantResource: "money",
+        wantAmount: 0,
+        bidStage: 0,
+        bidderId: isl.id,
+        bidAmount: penaltyCount,
+        expireTurn: hako.islandTurn + 1,
+      });
+    };
+
+    clearSea();
+    isl.pop = 1000;
+    isl.money = 5000;
+
+    // 1) mode=0: 究想いのらは破壊されずHP蓄積 (5発命中 -> hp +5)
+    isl.lands[1][1] = {
+      kind: Island.lands.KInora,
+      value: encodeBigMonsterValue(10, 1, Island.lands.Plains, 1),
+    };
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.KInora);
+    expect(bigMonsterSpec(isl.lands[1][1].value).hp).toBe(6);
+
+    // 2) mode=0: 富士山は通常ペナルティミサイルから保護される
+    isl.lands[1][1] = { kind: Island.lands.Fuji, value: 0 };
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Fuji);
+
+    // 3) mode=0: マイホームは耐久減衰 (value=12 -> 5発のうち4発で0、5発目で荒地)
+    isl.lands[1][1] = { kind: Island.lands.Myhome, value: 12 };
+    // 1発目〜3発目相当ではなく1回5発: 12->9->6->3->0->Waste
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Waste);
+    // value=15(仮想テスト)または4発迎撃+1発命中で段階減衰を確認
+    isl.lands[1][1] = { kind: Island.lands.Myhome, value: 9 };
+    isl.lands[4][4] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(0, 3, isl.id),
+      kind2: Island.lands.Sea,
+      value2: 0,
+    };
+    // 1隻5回プールのうち4回だけ迎撃させたいが、別ターンで2発のみ通すため random を制御
+    hako.islandTurn = 41;
+    let aegisCalls = 0;
+    pushPenalty(0, 1);
+    expect(
+      processExchangePenalties(hako, (n) => {
+        if (n === 3) {
+          aegisCalls++;
+          // 最初の3発をイージス迎撃 (0)、残り2発を貫通 (1)
+          return aegisCalls <= 3 ? 0 : 1;
+        }
+        return 0;
+      }),
+    ).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Myhome);
+    expect(isl.lands[1][1].value).toBe(3); // 9 - 3 - 3 = 3
+    isl.lands[4][4] = { kind: Island.lands.Sea, value: 0 };
+
+    // 4) mode=0: 怪獣HPダメージ（HP=7 -> 5発でHP=2、撃退されず生存）＆撃退（HP=3 -> 5発以内に撃退し荒地化）
+    isl.lands[1][1] = {
+      kind: Island.lands.Monster,
+      value: encodeMonsterValue(1, 7),
+    };
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Monster);
+    expect(monsterSpec(isl.lands[1][1].value).hp).toBe(2);
+
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Waste);
+
+    // 5) mode=0: 2ヘクス誤差が適用される (ax=1,ay=1, errIdx=1 -> stepHex(1,1,1) に着弾)
+    clearSea();
+    const offsetPt = stepHex(1, 1, 1);
+    isl.lands[1][1] = { kind: Island.lands.Plains, value: 0 };
+    isl.lands[offsetPt.sx][offsetPt.sy] = {
+      kind: Island.lands.Plains,
+      value: 0,
+    };
+    pushPenalty(0, 1);
+    expect(
+      processExchangePenalties(hako, (n) => (n === HEX_RANGE_2 ? 1 : 0)),
+    ).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
+    expect(isl.lands[offsetPt.sx][offsetPt.sy].kind).toBe(Island.lands.Waste);
+
+    // 6) mode=1: SSS保護中は人造怪獣が出現せず、山・記念碑・富士山・マイホームは上書き保護される
+    clearSea();
+    isl.lands[2][2] = { kind: Island.lands.Mountain, value: 0 };
+    isl.lands[2][3] = { kind: Island.lands.Monument, value: 0 };
+    isl.lands[2][4] = { kind: Island.lands.Fuji, value: 0 };
+    isl.lands[2][5] = { kind: Island.lands.Myhome, value: 0 };
+    isl.lands[3][3] = { kind: Island.lands.Town, value: 50 };
+    setSss1Active(isl, true, hako.islandTurn);
+    pushPenalty(1, 3);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[3][3].kind).toBe(Island.lands.Town);
+    setSss1Active(isl, false);
+
+    // SSS解除後: 保護対象以外の Town のみに怪獣が出現し、山・記念碑・富士山・マイホームは無傷
+    pushPenalty(1, 5);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[3][3].kind).toBe(Island.lands.Monster);
+    expect(isl.lands[2][2].kind).toBe(Island.lands.Mountain);
+    expect(isl.lands[2][3].kind).toBe(Island.lands.Monument);
+    expect(isl.lands[2][4].kind).toBe(Island.lands.Fuji);
+    expect(isl.lands[2][5].kind).toBe(Island.lands.Myhome);
+
+    // 7) mode=2: 記念碑落としは wideDamage(..., 0) による広域沈没破壊（中心:深海、周囲1hex:陸→浅瀬/浅瀬→深海、周囲2hex:陸→荒地/山保護）
+    clearSea();
+    const cx = 5;
+    const cy = 5;
+    isl.lands[cx][cy] = { kind: Island.lands.Town, value: 100 };
+    const ring1Land = stepHex(cx, cy, 1);
+    const ring1Shallow = stepHex(cx, cy, 2);
+    const ring2Land = stepHex(cx, cy, 7);
+    const ring2Mountain = stepHex(cx, cy, 8);
+    isl.lands[ring1Land.sx][ring1Land.sy] = {
+      kind: Island.lands.Plains,
+      value: 0,
+    };
+    isl.lands[ring1Shallow.sx][ring1Shallow.sy] = {
+      kind: Island.lands.Sea,
+      value: 1,
+    };
+    isl.lands[ring2Land.sx][ring2Land.sy] = {
+      kind: Island.lands.Plains,
+      value: 0,
+    };
+    isl.lands[ring2Mountain.sx][ring2Mountain.sy] = {
+      kind: Island.lands.Mountain,
+      value: 0,
+    };
+    pushPenalty(2, 1);
+    expect(processExchangePenalties(hako, () => 5)).toBe(1);
+    expect(isl.lands[cx][cy]).toEqual({ kind: Island.lands.Sea, value: 0 });
+    expect(isl.lands[ring1Land.sx][ring1Land.sy]).toEqual({
+      kind: Island.lands.Sea,
+      value: 1,
+    });
+    expect(isl.lands[ring1Shallow.sx][ring1Shallow.sy]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+    });
+    expect(isl.lands[ring2Land.sx][ring2Land.sy]).toEqual({
+      kind: Island.lands.Waste,
+      value: 0,
+    });
+    expect(isl.lands[ring2Mountain.sx][ring2Mountain.sy].kind).toBe(
+      Island.lands.Mountain,
+    );
+
+    // 8) turnMain 統合: mode=1/mode=2 は disasters フェイズの monstersend / bigmissile へ委譲されて実行される
+    clearSea();
+    isl.lands[1][1] = { kind: Island.lands.Town, value: 100 };
+    isl.lands[1][2] = { kind: Island.lands.Farm, value: 50 };
+    isl.lands[6][6] = { kind: Island.lands.Town, value: 100 };
+    isl.food = 5000;
+    isl.money = 5000;
+    pushPenalty(1, 1);
+    turnMain(hako, { random: (n) => (n === size ? 0 : n > 0 ? n - 1 : 0) });
+    const hasMonster = isl.lands.some((col) =>
+      col.some((c) => c.kind === Island.lands.Monster),
+    );
+    expect(hasMonster).toBe(true);
+
+    clearSea();
+    isl.lands[0][0] = { kind: Island.lands.Town, value: 100 };
+    isl.lands[1][0] = { kind: Island.lands.Plains, value: 0 };
+    isl.lands[5][5] = { kind: Island.lands.Town, value: 100 };
+    isl.lands[5][6] = { kind: Island.lands.Farm, value: 50 };
+    isl.food = 5000;
+    isl.money = 5000;
+    pushPenalty(2, 1);
+    turnMain(hako, { random: (n) => (n === size ? 0 : n > 0 ? n - 1 : 0) });
+    // random(size)=0 -> (0,0) に bigmissile 着弾し中心(0,0)が深海沈没、1hex隣(1,0)が浅瀬沈没
+    expect(isl.lands[0][0]).toEqual({ kind: Island.lands.Sea, value: 0 });
+    expect(isl.lands[1][0]).toEqual({ kind: Island.lands.Sea, value: 1 });
   });
 });
