@@ -642,6 +642,18 @@ export function buildTournamentBanner(
   return null;
 }
 
+export function buildOwnerProfileLink(
+  islandId: number,
+  ownerName?: string | null,
+): { to: string; label: string } | null {
+  const trimmed = ownerName?.trim();
+  if (!trimmed) return null;
+  return {
+    to: `/profiles?island=${encodeURIComponent(String(islandId))}`,
+    label: trimmed,
+  };
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
@@ -1132,6 +1144,7 @@ export function HomePage() {
       const weatherInfo = parseWeather(island.weather ?? 14);
       const weatherText =
         locale.ui.header.weatherNames[weatherInfo.today] ?? "";
+      const ownerLink = buildOwnerProfileLink(island.id, island.ownerName);
 
       return (
         <Fragment key={`island-${island.id}`}>
@@ -1384,7 +1397,17 @@ export function HomePage() {
                     </td>
                   );
                 case "owner":
-                  return <td key={colKey}>{island.ownerName || "-"}</td>;
+                  return (
+                    <td key={colKey}>
+                      {ownerLink ? (
+                        <Link to={ownerLink.to} className="underline">
+                          {ownerLink.label}
+                        </Link>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                  );
                 case "wlPoints":
                   return (
                     <td key={colKey} className="center">
@@ -1413,9 +1436,18 @@ export function HomePage() {
               colSpan={Math.max(1, detailColCount - 1)}
               className="comment-cell"
             >
-              <span className="comment-label">
-                {locale.ui.home.commentLabel}
-              </span>
+              {ownerLink ? (
+                <>
+                  <Link to={ownerLink.to} className="comment-label underline">
+                    {ownerLink.label}
+                  </Link>
+                  {" : "}
+                </>
+              ) : (
+                <span className="comment-label">
+                  {locale.ui.home.commentLabel}
+                </span>
+              )}
               {commentText}
             </td>
           </tr>
@@ -1888,24 +1920,37 @@ export function HomePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {bfIslands.map((bf) => (
-                    <tr key={`bf-${bf.id}`}>
-                      <td className="rank center">★</td>
-                      <td className="center">{bf.id}</td>
-                      <td>
-                        <Link to={`/island/${bf.id}`} className="name">
-                          {locale.format.islandName(bf.name)}
-                        </Link>
-                      </td>
-                      <td className="center">
-                        {oceanCoords.get(bf.id) ?? "-"}
-                      </td>
-                      <td>
-                        {bf.ownerName ? `${bf.ownerName} : ` : ""}
-                        {bf.comment || locale.ui.home.commentUnregistered}
-                      </td>
-                    </tr>
-                  ))}
+                  {bfIslands.map((bf) => {
+                    const bfOwnerLink = buildOwnerProfileLink(
+                      bf.id,
+                      bf.ownerName,
+                    );
+                    return (
+                      <tr key={`bf-${bf.id}`}>
+                        <td className="rank center">★</td>
+                        <td className="center">{bf.id}</td>
+                        <td>
+                          <Link to={`/island/${bf.id}`} className="name">
+                            {locale.format.islandName(bf.name)}
+                          </Link>
+                        </td>
+                        <td className="center">
+                          {oceanCoords.get(bf.id) ?? "-"}
+                        </td>
+                        <td>
+                          {bfOwnerLink && (
+                            <>
+                              <Link to={bfOwnerLink.to} className="underline">
+                                {bfOwnerLink.label}
+                              </Link>
+                              {" : "}
+                            </>
+                          )}
+                          {bf.comment || locale.ui.home.commentUnregistered}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

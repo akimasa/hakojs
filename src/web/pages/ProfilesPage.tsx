@@ -5,7 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type IslandNameItem } from "../lib/api";
 
@@ -95,9 +95,25 @@ export function isExternalCssUrl(val: string): boolean {
   return /^https?:\/\/.+\.css(\?.*)?$/i.test(trimmed);
 }
 
+export function parseProfileTargetIslandId(
+  searchParams: URLSearchParams,
+): number | null {
+  const raw = searchParams.get("island") ?? searchParams.get("profile");
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^[0-9]+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function ProfilesPage() {
   const { locale } = useI18n();
   const isJa = locale.code === "ja";
+  const [searchParams] = useSearchParams();
+  const targetIslandId = useMemo(
+    () => parseProfileTargetIslandId(searchParams),
+    [searchParams],
+  );
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [islandId, setIslandId] = useState(
@@ -276,6 +292,14 @@ export function ProfilesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (targetIslandId === null || profiles.length === 0) return;
+    const el = document.getElementById(`profile-${targetIslandId}`);
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [targetIslandId, profiles]);
 
   function fillFromProfile(targetId: string) {
     setIslandId(targetId);
@@ -659,10 +683,16 @@ export function ProfilesPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {sortedProfiles.map((p) => {
           const modTs = toModifyTimestamp(p.lastModify);
+          const isHighlighted = targetIslandId === p.islandId;
           return (
             <div
               key={p.islandId}
-              className="border border-[#88aaaa] bg-[#f8fff8] p-2 text-xs space-y-1"
+              id={`profile-${p.islandId}`}
+              className={
+                isHighlighted
+                  ? "border-2 border-[#cc6600] bg-[#fffdf0] p-2 text-xs space-y-1"
+                  : "border border-[#88aaaa] bg-[#f8fff8] p-2 text-xs space-y-1"
+              }
             >
               <div className="flex items-center justify-between border-b border-[#cce0cc] pb-1">
                 <div>

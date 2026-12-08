@@ -24,6 +24,7 @@ import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
 import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
   buildNewIslandPayload,
+  buildOwnerProfileLink,
   buildTournamentBanner,
   buildUpdateScheduleTimes,
   computeNextUpdateTime,
@@ -48,6 +49,7 @@ import {
   filterUpdatedExchangeOffers,
   formatMonthName,
 } from "../../src/web/pages/LoginPage";
+import { parseProfileTargetIslandId } from "../../src/web/pages/ProfilesPage";
 
 const memoryStorage = new Map<string, string>();
 if (typeof globalThis.localStorage === "undefined") {
@@ -1367,5 +1369,47 @@ describe("qhako parity: HomePage nextTime overdue recalculation (hako-top.cgi:70
       nextTimeMs: lastTimeMs + unitMs * 2,
       remainingSec: 0,
     });
+  });
+});
+
+describe("qhako parity: HomePage owner name profile links (hako-top.cgi:542-547, 600-604)", () => {
+  it("builds /profiles?island=<id> link when ownerName is present for normal and Battle Field islands", () => {
+    expect(buildOwnerProfileLink(5, "太郎")).toEqual({
+      to: "/profiles?island=5",
+      label: "太郎",
+    });
+    expect(buildOwnerProfileLink(91, "  BF管理人  ")).toEqual({
+      to: "/profiles?island=91",
+      label: "BF管理人",
+    });
+  });
+
+  it("returns null when ownerName is empty, whitespace-only, or undefined", () => {
+    expect(buildOwnerProfileLink(5, "")).toBeNull();
+    expect(buildOwnerProfileLink(5, "   ")).toBeNull();
+    expect(buildOwnerProfileLink(5, undefined)).toBeNull();
+    expect(buildOwnerProfileLink(5, null)).toBeNull();
+  });
+
+  it("parses target island ID from ?island= and Perl-compatible ?profile= query params", () => {
+    expect(parseProfileTargetIslandId(new URLSearchParams("island=12"))).toBe(
+      12,
+    );
+    expect(parseProfileTargetIslandId(new URLSearchParams("profile=91"))).toBe(
+      91,
+    );
+    expect(
+      parseProfileTargetIslandId(new URLSearchParams("island=5&profile=9")),
+    ).toBe(5);
+    expect(parseProfileTargetIslandId(new URLSearchParams(""))).toBeNull();
+    expect(
+      parseProfileTargetIslandId(new URLSearchParams("island=abc")),
+    ).toBeNull();
+    expect(
+      parseProfileTargetIslandId(new URLSearchParams("island=0")),
+    ).toBeNull();
+    expect(
+      parseProfileTargetIslandId(new URLSearchParams("island=-3")),
+    ).toBeNull();
   });
 });
