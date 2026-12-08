@@ -4179,6 +4179,59 @@ describe("qhako 5.54 parity (survival departmental prize +2000 Space King exclus
       settings.gameMode = prevMode;
     }
   });
+
+  it("auto-fills startTurn === 0 using hako.islandTurn - island.turnsu * 3 (clamped >= 1) in turnMain (Perl hako-turn.cgi:9368-9372)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    hako.islandTurn = 49;
+
+    const r1 = await createNewIsland(hako, {
+      name: "FallbackNormal",
+      password: "pw",
+      password2: "pw",
+    });
+    const r2 = await createNewIsland(hako, {
+      name: "FallbackClamp",
+      password: "pw",
+      password2: "pw",
+    });
+    const r3 = await createNewIsland(hako, {
+      name: "AlreadySet",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!r1.ok || !r2.ok || !r3.ok) throw new Error("create island failed");
+
+    const isl1 = getIsland(hako, r1.id);
+    const isl2 = getIsland(hako, r2.id);
+    const isl3 = getIsland(hako, r3.id);
+    if (!isl1 || !isl2 || !isl3) throw new Error("missing island");
+
+    // 1) startTurn === 0 かつ turnsu = 10 -> 50 - 10 * 3 = 20
+    isl1.startTurn = 0;
+    isl1.turnsu = 10;
+
+    // 2) startTurn === 0 かつ turnsu = 20 -> 50 - 20 * 3 = -10 -> 1 にクランプ
+    isl2.startTurn = 0;
+    isl2.turnsu = 20;
+
+    // 3) 既に startTurn > 0 が設定されている場合は上書きしない
+    isl3.startTurn = 15;
+    isl3.turnsu = 10;
+
+    let seed = 1;
+    turnMain(hako, {
+      random: (n) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed % n;
+      },
+    });
+
+    expect(hako.islandTurn).toBe(50);
+    expect(isl1.startTurn).toBe(20);
+    expect(isl2.startTurn).toBe(1);
+    expect(isl3.startTurn).toBe(15);
+  });
 });
 
 describe("red tide header log and event-unit disasterCount (Perl hako-turn.cgi:6235-6255, w3_05)", () => {

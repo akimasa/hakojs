@@ -379,6 +379,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (punishByIsland.get(island.id)?.kind === 9) {
         evacuateIslandShips(ctx, island);
       }
+      // 開始ターン未設定 (startTurn === 0) 時の自動補完 (Perl hako-turn.cgi:9367-9372 estimateS 暫定処理)
+      if (island.startTurn === 0) {
+        island.startTurn = Math.max(1, hako.islandTurn - island.turnsu * 3);
+      }
       estimateIsland(island);
       // ターン開始前の人口・資金・食料・宇宙賞保有状態をメモる (収入処理前: Perl L76-79)
       islandMemo[island.id].oldPop = island.pop;
