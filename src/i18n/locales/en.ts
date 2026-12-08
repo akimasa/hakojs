@@ -1135,7 +1135,7 @@ export const en = {
     ],
     "disaster.eruptionStart": (e) => [
       "A ",
-      pDis("volcano erupted"),
+      pDis(e.reEruption ? "volcano re-erupted" : "volcano erupted"),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       ", forming a ",

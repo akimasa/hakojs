@@ -524,6 +524,7 @@ export type LogEvent =
       kind: "disaster.eruptionStart";
       island: string;
       point: Point;
+      reEruption?: boolean;
     }
   | {
       v: 1;

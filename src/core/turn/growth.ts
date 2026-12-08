@@ -2,7 +2,9 @@ import coms from "../coms";
 import {
   chkAround,
   countAround,
+  countAroundEX,
   countGrow,
+  HEX_RANGE_1,
   inBounds,
   monsterSpec,
   seaAround,
@@ -1117,6 +1119,33 @@ export function processEachHex(
           if (island.lands[x][y].value <= 0) {
             island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
           }
+        }
+      }
+    }
+
+    // 温泉隣接山による再噴火判定 (Perl hako-turn.cgi:5626-5634)
+    if (qhakoMode) {
+      const curCell = island.lands[x][y];
+      if (curCell.kind === Island.lands.Mountain && curCell.value >= 1) {
+        const adjOnsen = countAroundEX(
+          island.lands,
+          x,
+          y,
+          Island.lands.Waste,
+          10,
+          HEX_RANGE_1,
+        );
+        const hangenFactor = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
+        const disAEruption = (settings.disAEruption ?? 4) * hangenFactor;
+        if (adjOnsen > 0 && ctx.random(1000) < adjOnsen * disAEruption) {
+          const ext = island as Island.Island & {
+            AEruption?: number;
+            AEruptionX?: number;
+            AEruptionY?: number;
+          };
+          ext.AEruption = 1;
+          ext.AEruptionX = x;
+          ext.AEruptionY = y;
         }
       }
     }

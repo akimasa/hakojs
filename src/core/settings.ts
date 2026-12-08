@@ -110,6 +110,7 @@ export interface Settings {
   disMeteo: number; // 隕石
   disHugeMeteo: number; // 巨大隕石
   disEruption: number; // 噴火
+  disAEruption?: number; // 再噴火 ($HdisAEruption=4)
   disFire: number; // 火災
   disMaizo: number; // 埋蔵金
   disCrime?: number; // 犯罪発生率 ($HdisCrime=10)
@@ -312,6 +313,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     disHangen: 0,
     disCrime: 10,
     disHugeMeteo: 4,
+    disAEruption: 4,
     bigcityFood: 0,
     guestPassword: "guest",
     disMonsBorder1: 1000,

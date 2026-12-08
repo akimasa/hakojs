@@ -67,6 +67,7 @@ import {
   WEATHER_HEAVY_RAIN,
   WEATHER_SUNNY,
 } from "../../../src/core/weather";
+import { formatLogText, getLocale, type LogEvent } from "../../../src/i18n";
 
 describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions, snapshot)", () => {
   afterEach(() => {
@@ -2480,5 +2481,129 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(shipSpec(isl.lands[4][4].value).hp).toBe(1);
     expect(isl.lands[4][4].kind2).toBe(lands.Sea);
     expect(isl.lands[4][4].value2).toBe(0);
+  });
+
+  it("triggers hot-spring adjacent mountain re-eruption (AEruption) with halving, bypasses School suppression, logs re-eruption, and clears flag", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "OnsenVolcano",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    const size = settings.islandSize;
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // (6,6) に採掘場付き山、周囲1hexに温泉(lv=10)、学校、町を配置
+    // (2,2) には採掘場なしの山と温泉を配置（再噴火対象外）
+    isl.lands[6][6] = { kind: lands.Mountain, value: 5 };
+    isl.lands[6][5] = { kind: lands.Waste, value: 10 }; // 隣接温泉1個
+    isl.lands[6][7] = { kind: lands.School, value: 0 }; // 隣接学校（再噴火では抑止されない）
+    isl.lands[5][6] = { kind: lands.Town, value: 80 }; // 隣接町（再噴火で壊滅）
+    isl.lands[2][2] = { kind: lands.Mountain, value: 0 };
+    isl.lands[2][1] = { kind: lands.Waste, value: 10 };
+
+    type ExtIsland = typeof isl & {
+      AEruption?: number;
+      AEruptionX?: number;
+      AEruptionY?: number;
+    };
+
+    // 1) 災害半減期(disHangen=1, turn=10): 確率は 1 * 2 / 1000 -> random(1000)=2 では不発
+    settings.disHangen = 1;
+    const ctxHalfMiss: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: (n) => (n === 1000 ? 2 : n - 1),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processEachHex(ctxHalfMiss, isl, rpx, rpy);
+    expect((isl as ExtIsland).AEruption ?? 0).toBe(0);
+
+    // 2) 災害半減期で random(1000)=1 (< 2) なら AEruption=1, (6,6) が設定される
+    // (温泉が枯渇しないように再セット)
+    isl.lands[6][5] = { kind: lands.Waste, value: 20 };
+    const ctxHalfHit: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: (n) => (n === 1000 ? 1 : n - 1),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processEachHex(ctxHalfHit, isl, rpx, rpy);
+    expect((isl as ExtIsland).AEruption).toBe(1);
+    expect((isl as ExtIsland).AEruptionX).toBe(6);
+    expect((isl as ExtIsland).AEruptionY).toBe(6);
+
+    // 3) 噴火判定: 通常噴火確率を外す乱数(999)でも確定再噴火し、学校抑止をスキップして周囲に被害を与える
+    const events: LogEvent[] = [];
+    const ctxDis: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: (n) => n - 1, // 通常災害は一切引かない
+      logEvent: (ev) => {
+        events.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processIslandDisastersAndPrizes(ctxDis, isl, rpx, rpy);
+
+    // 中心は採掘場が吹き飛び山(lv=0)、隣接町と学校も荒地化
+    expect(isl.lands[6][6]).toEqual({ kind: lands.Mountain, value: 0 });
+    expect(isl.lands[5][6]).toEqual({ kind: lands.Waste, value: 0 });
+    expect(isl.lands[6][7]).toEqual({ kind: lands.Waste, value: 0 });
+    // 処理終了時に AEruption フラグがクリアされている
+    expect((isl as ExtIsland).AEruption).toBe(0);
+
+    // 再噴火ログの検証 (ja / en)
+    const erupEv = events.find((e) => e.kind === "disaster.eruptionStart");
+    expect(erupEv).toBeDefined();
+    if (erupEv && erupEv.kind === "disaster.eruptionStart") {
+      expect(erupEv.reEruption).toBe(true);
+      expect(erupEv.point).toEqual([6, 6]);
+      const jaText = formatLogText(JSON.stringify(erupEv), getLocale("ja"));
+      const enText = formatLogText(JSON.stringify(erupEv), getLocale("en"));
+      expect(jaText).toContain("火山が再噴火");
+      expect(enText).toContain("volcano re-erupted");
+    }
+
+    // 4) turnMain 開始時に残留 AEruption フラグがリセットされる
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    isl.lands[3][3] = { kind: lands.Town, value: 50 };
+    (isl as ExtIsland).AEruption = 1;
+    (isl as ExtIsland).AEruptionX = 3;
+    (isl as ExtIsland).AEruptionY = 3;
+    turnMain(hako, { random: (n) => n - 1 });
+    expect((isl as ExtIsland).AEruption).toBe(0);
+    expect(isl.lands[3][3].kind).toBe(lands.Town);
   });
 });

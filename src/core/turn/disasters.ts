@@ -1134,21 +1134,33 @@ export function processIslandDisastersAndPrizes(
       }
     }
 
-    // 10. 噴火判定（qhako: 周囲1hexに学校があれば中心のみ山化し溶岩被害を抑止）
+    // 10. 噴火判定（qhako: 再噴火時は確定噴火＆学校抑止スキップ、通常噴火は周囲1hex学校で溶岩被害を抑止）
+    const extAEruption = island as Island.Island & {
+      AEruption?: number;
+      AEruptionX?: number;
+      AEruptionY?: number;
+    };
+    const isAEruption =
+      qhakoMode && !suppressNatural && (extAEruption.AEruption ?? 0) !== 0;
     if (
       forcedPunish?.kind === 8 ||
+      isAEruption ||
       (!suppressNatural && ctx.random(1000) < disEruption)
     ) {
-      const x =
-        forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
+      const x = isAEruption
+        ? (extAEruption.AEruptionX ?? 0)
+        : forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
           ? forcedPunish.x
           : ctx.random(settings.islandSize);
-      const y =
-        forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
+      const y = isAEruption
+        ? (extAEruption.AEruptionY ?? 0)
+        : forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
           ? forcedPunish.y
           : ctx.random(settings.islandSize);
       const suppressedBySchool =
-        qhakoMode && chkAround(lands, x, y, Island.lands.School, 7);
+        !isAEruption &&
+        qhakoMode &&
+        chkAround(lands, x, y, Island.lands.School, 7);
       if (qhakoMode) {
         island.disasterCount++;
       }
@@ -1158,6 +1170,7 @@ export function processIslandDisastersAndPrizes(
           kind: "disaster.eruptionStart",
           island: name,
           point: [x, y],
+          ...(isAEruption ? { reEruption: true } : {}),
         },
         id,
       );
@@ -1232,6 +1245,16 @@ export function processIslandDisastersAndPrizes(
       }
     }
   } // !sssActive
+
+  // ターン限りの再噴火フラグをクリア (Perl hako-turn.cgi:6431-6451)
+  const clearAEruption = island as Island.Island & {
+    AEruption?: number;
+    AEruptionX?: number;
+    AEruptionY?: number;
+  };
+  clearAEruption.AEruption = 0;
+  clearAEruption.AEruptionX = 0;
+  clearAEruption.AEruptionY = 0;
 
   if (suppressNatural) {
     estimateIsland(island);

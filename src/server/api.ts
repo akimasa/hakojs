@@ -3491,7 +3491,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               vgHarvest: 10,
               gHarvest: 50,
               bHarvest: 40,
-              aEruption: 4,
+              aEruption: settings.disAEruption ?? 4,
               pirate: 20,
               treasureShip: 1,
               tinka: 9,

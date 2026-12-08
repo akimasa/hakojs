@@ -10,10 +10,8 @@ import {
   getSeaCheckType,
   HEX_RANGE_1,
   HEX_RANGE_2,
-  inBounds,
   seaAround,
   shipSpec,
-  stepHex,
 } from "../hex";
 import * as Island from "../Island";
 import { parsePrize } from "../prize";
@@ -495,7 +493,7 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 7. 温泉 (Waste lv>=10: 収入・湧出変動は growth.ts 経由時処理済み。周囲2hex地盤沈下・隣接山再噴火は継続実行)
+  // 7. 温泉 (Waste lv>=10: 収入・湧出変動および隣接山再噴火は growth.ts/disasters.ts で処理。周囲2hex地盤沈下は継続実行)
   // Perl hako-turn.cgi:5298-5318, 5612-5634
   let hasOnsen = Boolean(preHexState?.hadOnsen);
   if (handledInGrowth) {
@@ -568,42 +566,6 @@ export function processQhakoDisastersAndEvents(
           lands[px][py] = { kind: Island.lands.Sea, value: 1 };
           island.disasterCount++;
           logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
-        }
-      } else if (cell.kind === Island.lands.Mountain && cell.value >= 1) {
-        const adjOnsen = countAroundEX(
-          lands,
-          px,
-          py,
-          Island.lands.Waste,
-          10,
-          HEX_RANGE_1,
-        );
-        if (adjOnsen > 0 && ctx.random(1000) < adjOnsen * (4 * disHalf)) {
-          // 隣接山の再噴火
-          lands[px][py] = { kind: Island.lands.Mountain, value: 0 };
-          for (let d = 1; d < 7; d++) {
-            const pt = stepHex(px, py, d);
-            if (!inBounds(pt.sx, pt.sy)) continue;
-            const nc = lands[pt.sx][pt.sy];
-            if (
-              nc.kind === Island.lands.Sea ||
-              nc.kind === Island.lands.Oil ||
-              nc.kind === Island.lands.Sbase
-            ) {
-              lands[pt.sx][pt.sy] =
-                nc.value === 1
-                  ? { kind: Island.lands.Waste, value: 0 }
-                  : { kind: Island.lands.Sea, value: 1 };
-            } else if (
-              nc.kind !== Island.lands.Mountain &&
-              nc.kind !== Island.lands.Monster &&
-              nc.kind !== Island.lands.Waste
-            ) {
-              lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
-            }
-          }
-          island.disasterCount++;
-          logQhakoEvent(ctx, island, "onsenEvent", 1, [px, py]);
         }
       }
     }

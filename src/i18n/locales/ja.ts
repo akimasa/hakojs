@@ -1117,10 +1117,10 @@ export const ja = {
     "disaster.eruptionStart": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "地点で",
-      pDis("火山が噴火"),
+      pDis(e.reEruption ? "火山が再噴火" : "火山が噴火"),
       "、",
       pBold("山"),
-      "が出来ました。",
+      e.reEruption ? "になりました。" : "が出来ました。",
     ],
     "disaster.eruptionLand": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
