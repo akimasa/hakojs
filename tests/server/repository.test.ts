@@ -5,8 +5,12 @@ import Hakojima from "../../src/core/Hakojima";
 import { estimateIsland } from "../../src/core/hex";
 import { lands as LandKind } from "../../src/core/Island";
 import { createNewIsland } from "../../src/core/islandActions";
-import { getIsland } from "../../src/core/queries";
+import {
+  getIsland,
+  getIslandsCamouflagedSummary,
+} from "../../src/core/queries";
 import { applyRuleset, resetSettingsToDefaults } from "../../src/core/settings";
+import { loadSnapshot, serializeSnapshot } from "../../src/core/snapshot";
 import { turnMain } from "../../src/core/turn/engine";
 import { formatHistoryText, getLocale } from "../../src/i18n";
 import {
@@ -671,5 +675,95 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(restored.delayedCommands[0]?.turn2).toBe(23);
     expect(restored.delayedCommands[0]?.tx).toBe(9);
     expect(restored.delayedCommands[0]?.ty).toBe(10);
+  });
+
+  it("persists and restores winP/loseP/winS/possess across repository, snapshot, and summary queries", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "WinStatsA",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "WinStatsB",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    // 初期値は 0
+    expect(islA.winP).toBe(0);
+    expect(islA.loseP).toBe(0);
+    expect(islA.winS).toBe(0);
+    expect(islA.possess).toBe(0);
+
+    // 累積値を設定して SQLite DB へ永続化・復元
+    islA.winP = 120;
+    islA.loseP = 15;
+    islA.winS = 2;
+    islA.possess = 140;
+    repo.saveAll(hako);
+
+    const row = repo.driver.get<{ meta_json: string }>(
+      "SELECT meta_json FROM islands WHERE id = ?",
+      resA.id,
+    );
+    const meta = JSON.parse(row?.meta_json ?? "{}") as Record<string, unknown>;
+    expect(meta.winP).toBe(120);
+    expect(meta.loseP).toBe(15);
+    expect(meta.winS).toBe(2);
+    expect(meta.possess).toBe(140);
+
+    const dbRestored = new Hakojima();
+    expect(repo.loadInto(dbRestored)).toBe(true);
+    const dbIslA = getIsland(dbRestored, resA.id);
+    expect(dbIslA?.winP).toBe(120);
+    expect(dbIslA?.loseP).toBe(15);
+    expect(dbIslA?.winS).toBe(2);
+    expect(dbIslA?.possess).toBe(140);
+
+    // Snapshot シリアライズ・復元および欠損時の 0 フォールバック
+    const snapJson = serializeSnapshot(hako);
+    const snapRestored = new Hakojima();
+    loadSnapshot(snapRestored, snapJson);
+    const snapIslA = getIsland(snapRestored, resA.id);
+    expect(snapIslA?.winP).toBe(120);
+    expect(snapIslA?.loseP).toBe(15);
+    expect(snapIslA?.winS).toBe(2);
+    expect(snapIslA?.possess).toBe(140);
+
+    const legacySnap = JSON.parse(snapJson) as {
+      islands: Array<Record<string, unknown>>;
+    };
+    delete legacySnap.islands[0].winP;
+    delete legacySnap.islands[0].loseP;
+    delete legacySnap.islands[0].winS;
+    delete legacySnap.islands[0].possess;
+    const legacyRestored = new Hakojima();
+    loadSnapshot(legacyRestored, JSON.stringify(legacySnap));
+    const legacyIsl = legacyRestored.islands[0];
+    expect(legacyIsl?.winP).toBe(0);
+    expect(legacyIsl?.loseP).toBe(0);
+    expect(legacyIsl?.winS).toBe(0);
+    expect(legacyIsl?.possess).toBe(0);
+
+    // queries.ts: 正式フィールドが設定されていれば優先し、0 の場合はライブ占有マスへフォールバック
+    islB.lands[0][0].nation = islA.id;
+    islB.lands[0][1].nation = islA.id;
+    const summaries = getIslandsCamouflagedSummary(hako);
+    const sumA = summaries.find((s) => s.id === islA.id);
+    const sumB = summaries.find((s) => s.id === islB.id);
+    expect(sumA?.winP).toBe(120);
+    expect(sumA?.loseP).toBe(15);
+    expect(sumA?.possess).toBe(140);
+    expect(sumB?.loseP).toBe(2);
+    expect(sumB?.possess).toBe(islB.lands.length * islB.lands.length - 2);
   });
 });

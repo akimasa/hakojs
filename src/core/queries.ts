@@ -48,13 +48,6 @@ export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
   missileA?: number;
 }
 
-interface IslandExtendedRuntimeFields {
-  winP?: number;
-  loseP?: number;
-  possess?: number;
-  missileA?: number;
-}
-
 function computeRawMissileK(island: Island.Island, hako?: Hakojima): number {
   let total = 0;
   const size = settings.islandSize;
@@ -226,8 +219,7 @@ export function getCamouflagedIsland(
   const canSeeSecretMilitary =
     isPrivilegedViewer || settings.hideMoneyMode === 1;
   const rawMissileK = computeRawMissileK(island, hako);
-  const ext = island as unknown as IslandExtendedRuntimeFields;
-  const rawMissileA = typeof ext.missileA === "number" ? ext.missileA : 0;
+  const rawMissileA = typeof island.missileA === "number" ? island.missileA : 0;
 
   return {
     rank: idx + 1,
@@ -375,7 +367,6 @@ export function getIslandsCamouflagedSummary(
         : undefined;
     const metrics = computeIslandMetrics(island, hako.spaceMap);
     const oceanPos = oceanCoords.get(island.id);
-    const ext = island as unknown as IslandExtendedRuntimeFields;
     // Perl hako-top.cgi:516: 獲得経験値は基地現在値合計ではなく累積値 $island->{'allex'}
     const warExp = island.allex;
 
@@ -385,13 +376,9 @@ export function getIslandsCamouflagedSummary(
       turnsu: island.turnsu,
       oceanX: oceanPos ? oceanPos.x : -1,
       oceanY: oceanPos ? oceanPos.y : -1,
-      winP:
-        typeof ext.winP === "number"
-          ? ext.winP
-          : (liveWinMap.get(island.id) ?? 0),
-      loseP: typeof ext.loseP === "number" ? ext.loseP : occupiedByOthers,
-      possess:
-        typeof ext.possess === "number" ? ext.possess : selfPossessedCells,
+      winP: island.winP > 0 ? island.winP : (liveWinMap.get(island.id) ?? 0),
+      loseP: island.loseP > 0 ? island.loseP : occupiedByOthers,
+      possess: island.possess > 0 ? island.possess : selfPossessedCells,
       name: island.name,
       id: island.id,
       prize: island.prize,

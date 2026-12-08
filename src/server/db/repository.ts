@@ -389,6 +389,10 @@ interface IslandMetaJson {
   missileA?: number;
   popspace?: number;
   spa?: number;
+  winP?: number;
+  loseP?: number;
+  winS?: number;
+  possess?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -440,6 +444,10 @@ function serializeIslandMeta(island: Island): string {
   if (island.missileA) meta.missileA = island.missileA;
   if (island.popspace) meta.popspace = island.popspace;
   if (island.spa) meta.spa = island.spa;
+  if (island.winP) meta.winP = island.winP;
+  if (island.loseP) meta.loseP = island.loseP;
+  if (island.winS) meta.winS = island.winS;
+  if (island.possess) meta.possess = island.possess;
   return JSON.stringify(meta);
 }
 
@@ -499,6 +507,10 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.missileA === "number") island.missileA = meta.missileA;
     if (typeof meta.popspace === "number") island.popspace = meta.popspace;
     if (typeof meta.spa === "number") island.spa = meta.spa;
+    if (typeof meta.winP === "number") island.winP = meta.winP;
+    if (typeof meta.loseP === "number") island.loseP = meta.loseP;
+    if (typeof meta.winS === "number") island.winS = meta.winS;
+    if (typeof meta.possess === "number") island.possess = meta.possess;
   } catch {
     // ignore malformed meta
   }

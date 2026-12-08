@@ -215,6 +215,10 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       missileA: raw.missileA ?? 0,
       popspace: raw.popspace ?? 0,
       spa: raw.spa ?? 0,
+      winP: raw.winP ?? 0,
+      loseP: raw.loseP ?? 0,
+      winS: raw.winS ?? 0,
+      possess: raw.possess ?? 0,
     };
   });
 

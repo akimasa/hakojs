@@ -133,6 +133,10 @@ export class Island {
   public missileA: number; // ミサイル累積発射数
   public popspace: number; // 宇宙人口
   public spa: number; // 宇宙資産スコア
+  public winP: number; // 勝利ポイント（占有ポイント累積）
+  public loseP: number; // 敗北ポイント（被占有ポイント累積）
+  public winS: number; // 勝利数（占有勝利数）
+  public possess: number; // 自島未占有マス数
   public oceanX?: number; // 海域マップ上の配置X座標 (Perl $island->{'x'})
   public oceanY?: number; // 海域マップ上の配置Y座標 (Perl $island->{'y'})
 
@@ -197,6 +201,10 @@ export class Island {
     this.missileA = 0;
     this.popspace = 0;
     this.spa = 0;
+    this.winP = 0;
+    this.loseP = 0;
+    this.winS = 0;
+    this.possess = 0;
   }
 }
 
