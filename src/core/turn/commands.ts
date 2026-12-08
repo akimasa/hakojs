@@ -26,8 +26,12 @@ import { executeQhakoCombatCommand } from "./qhakoCombat";
 import {
   executeQhakoCommand,
   isWeatherAbortedCommand,
+  slideBackRepeatCommand,
   slideBackWeatherAborted,
 } from "./qhakoCommands";
+
+export { slideBackRepeatCommand };
+
 import {
   COM_SPECIAL_SPP,
   executeShipCommand,
@@ -88,24 +92,6 @@ function isAllowedAfterMissile(kind: number): boolean {
     return true;
   }
   return false;
-}
-
-function slideBackRepeatCommand(
-  ctx: TurnContext,
-  island: Island.Island,
-  cmd: Island.Command,
-): void {
-  let insertAt = 0;
-  while (
-    insertAt < island.commands.length &&
-    isWeatherAbortedCommand(island.commands[insertAt], ctx.turn)
-  ) {
-    insertAt++;
-  }
-  island.commands.splice(insertAt, 0, cmd);
-  if (island.commands.length > settings.commandMax) {
-    island.commands.length = settings.commandMax;
-  }
 }
 
 // コマンドフェイズ
@@ -1251,8 +1237,7 @@ export function executeSingleCommand(
     ) {
       if (arg > 1) {
         arg--;
-        island.commands.pop();
-        island.commands.unshift({
+        slideBackRepeatCommand(ctx, island, {
           kind,
           target,
           x,

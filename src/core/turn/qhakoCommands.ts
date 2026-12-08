@@ -26,6 +26,24 @@ export function isWeatherAbortedCommand(
   return weatherAbortedAtTurn.get(command) === turn;
 }
 
+export function slideBackRepeatCommand(
+  ctx: TurnContext,
+  island: Island.Island,
+  cmd: Island.Command,
+): void {
+  let insertAt = 0;
+  while (
+    insertAt < island.commands.length &&
+    isWeatherAbortedCommand(island.commands[insertAt], ctx.turn)
+  ) {
+    insertAt++;
+  }
+  island.commands.splice(insertAt, 0, cmd);
+  if (island.commands.length > settings.commandMax) {
+    island.commands.length = settings.commandMax;
+  }
+}
+
 export function slideBackWeatherAborted(
   ctx: TurnContext,
   island: Island.Island,
@@ -755,7 +773,7 @@ export function executeQhakoCommand(
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     if (arg > 1) {
-      island.commands.unshift({
+      slideBackRepeatCommand(ctx, island, {
         kind,
         target,
         x,
@@ -764,9 +782,6 @@ export function executeQhakoCommand(
         tx: command.tx,
         ty: command.ty,
       });
-      if (island.commands.length > settings.commandMax) {
-        island.commands.length = settings.commandMax;
-      }
     }
     return 1;
   }
@@ -964,7 +979,7 @@ export function executeQhakoCommand(
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     if (arg > 1) {
-      island.commands.unshift({
+      slideBackRepeatCommand(ctx, island, {
         kind,
         target,
         x,
@@ -973,9 +988,6 @@ export function executeQhakoCommand(
         tx: command.tx,
         ty: command.ty,
       });
-      if (island.commands.length > settings.commandMax) {
-        island.commands.length = settings.commandMax;
-      }
     }
     return 1;
   }
@@ -1060,7 +1072,7 @@ export function executeQhakoCommand(
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     if (kind === Commands.tower.id && arg > 1) {
-      island.commands.unshift({
+      slideBackRepeatCommand(ctx, island, {
         kind,
         target,
         x,
@@ -1069,9 +1081,6 @@ export function executeQhakoCommand(
         tx: command.tx,
         ty: command.ty,
       });
-      if (island.commands.length > settings.commandMax) {
-        island.commands.length = settings.commandMax;
-      }
     }
     return 1;
   }

@@ -3686,4 +3686,123 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
       ),
     ).toBe(true);
   });
+
+  it("reinserts repeat commands (farm/factory/base/sfarm/port/tower) after weather-aborted commands via slideBackRepeatCommand (Perl hako-turn.cgi:1568-1577, 1637-1640, w2_05)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "RepeatSlideA");
+    const islA = getIsland(hako, idA);
+    expect(islA).toBeDefined();
+    if (!islA) return;
+
+    const cases: Array<{
+      name: string;
+      cmdKind: number;
+      setupLand: () => void;
+      x: number;
+      y: number;
+    }> = [
+      {
+        name: "farm",
+        cmdKind: coms.coms.farm.id,
+        setupLand: () => {
+          islA.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+        },
+        x: 3,
+        y: 3,
+      },
+      {
+        name: "factory",
+        cmdKind: coms.coms.factory.id,
+        setupLand: () => {
+          islA.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+        },
+        x: 3,
+        y: 3,
+      },
+      {
+        name: "base",
+        cmdKind: coms.coms.base.id,
+        setupLand: () => {
+          islA.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+        },
+        x: 3,
+        y: 3,
+      },
+      {
+        name: "sfarm",
+        cmdKind: coms.coms.sfarm.id,
+        setupLand: () => {
+          islA.lands[3][3] = { kind: LandKind.Sea, value: 0 };
+        },
+        x: 3,
+        y: 3,
+      },
+      {
+        name: "port",
+        cmdKind: coms.coms.port.id,
+        setupLand: () => {
+          islA.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+          islA.lands[3][4] = { kind: LandKind.Sea, value: 0 };
+        },
+        x: 3,
+        y: 3,
+      },
+      {
+        name: "tower",
+        cmdKind: coms.coms.tower.id,
+        setupLand: () => {
+          islA.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+        },
+        x: 3,
+        y: 3,
+      },
+    ];
+
+    for (const tc of cases) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      islA.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      islA.lands[1][2] = { kind: LandKind.Farm, value: 50 };
+      islA.lands[2][2] = { kind: LandKind.Sea, value: 0 }; // scity 対象 (大雨 wkind=5 で天候中止)
+      tc.setupLand();
+      islA.money = 50000;
+      islA.food = 50000;
+      islA.weather = 5555; // 大雨 (today=5): scity は天候不順中止、通常建築/sfarm は実行される
+      islA.orderFlags = 512; // ORDER_FLAG_KEEP_WEATHER_ABORT (bit 9: 天候不順コマンド保持)
+
+      islA.commands = Array.from({ length: settings.commandMax }, () => ({
+        kind: coms.coms.donothing.id,
+        target: 0,
+        x: 0,
+        y: 0,
+        arg: 0,
+      }));
+      // 先頭: 海底都市建設 (大雨で天候不順中止され index 0 に保持される)
+      islA.commands[0] = {
+        kind: coms.coms.scity.id,
+        target: 0,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+      // 2番目: 回数指定リピートコマンド (arg=3 -> 実行後 arg=2 で index 1 に戻されるべき)
+      islA.commands[1] = {
+        kind: tc.cmdKind,
+        target: 0,
+        x: tc.x,
+        y: tc.y,
+        arg: 3,
+      };
+
+      turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+      expect(islA.commands[0].kind).toBe(coms.coms.scity.id);
+      expect(islA.commands[1].kind).toBe(tc.cmdKind);
+      expect(islA.commands[1].arg).toBe(2);
+    }
+  });
 });
