@@ -177,7 +177,7 @@ export function evaluatePreHexQhakoEvents(
     Pollution?: number;
   };
   const disHalfPre = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
-  const polRatePre = Math.min(24, Math.floor(island.pop * 0.001 * disHalfPre));
+  const polRatePre = Math.min(24, island.pop * 0.001 * disHalfPre);
   let pollution = extIsland.Pollution === 1;
   if (
     !pollution &&
@@ -322,7 +322,7 @@ export function processQhakoDisastersAndEvents(
   const handledInGrowth = Boolean(preHexState?.handledInGrowth);
 
   // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: growth.ts 経由時は単一ループ内で処理済み）
-  const polRate = Math.min(24, Math.floor(island.pop * 0.001 * disHalf));
+  const polRate = Math.min(24, island.pop * 0.001 * disHalf);
   const pollutionTriggered = handledInGrowth
     ? false
     : preHexState

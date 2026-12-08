@@ -58,6 +58,7 @@ import {
 } from "../../../src/core/turn/missile";
 import {
   evaluateDepartmentPrizes,
+  evaluatePreHexQhakoEvents,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
   setIslandRefugeeAchive,
@@ -3347,5 +3348,121 @@ describe("qhako 5.54 parity (rainForestGrowth & island-wide pollution logs)", ()
       }
     }
     expect(osenCount).toBe(0);
+  });
+});
+
+describe("qhako 5.54 parity (floating-point pollution rate without Math.floor)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("triggers pollution when pop=3500 and random(1000) returns 3 (3 < 3.5) without Math.floor truncation (Perl hako-turn.cgi:4770-4773)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "FloatPollution",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    isl.lands[2][2] = { kind: lands.Town, value: 200 };
+    isl.pop = 3500;
+    isl.hospital = 0;
+    isl.money = 50000;
+    isl.food = 50000;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1) evaluatePreHexQhakoEvents: pop=3500 -> polRate=3.5, random(1000)=3 -> 3 < 3.5 で公害発生
+    const emittedPre: LogEvent[] = [];
+    const ctxPre: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id: number) => getIsland(hako, id),
+      random: (n: number) => (n === 1000 ? 3 : Math.max(0, n - 1)),
+      logEvent: (ev) => {
+        emittedPre.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    const preState = evaluatePreHexQhakoEvents(ctxPre, isl, rpx, rpy);
+    expect(preState.pollution).toBe(true);
+    expect(
+      emittedPre.some(
+        (ev) => ev.kind === "qhako.event" && ev.eventKey === "pollution",
+      ),
+    ).toBe(true);
+
+    // 2) random(1000)=4 -> 4 < 3.5 は偽なので公害非発生
+    (isl as typeof isl & { Pollution?: number }).Pollution = 0;
+    const ctxMiss: TurnContext = {
+      ...ctxPre,
+      random: (n: number) => (n === 1000 ? 4 : Math.max(0, n - 1)),
+      logEvent: () => {},
+    };
+    const preMiss = evaluatePreHexQhakoEvents(ctxMiss, isl, rpx, rpy);
+    expect(preMiss.pollution).toBe(false);
+
+    // 3) processQhakoDisastersAndEvents 単体呼び出し経路でも同様に 3 < 3.5 で発生
+    // preHexState を消費するため、別島で単独検証
+    const res2 = await createNewIsland(hako, {
+      name: "FloatPollutionDirect",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res2.ok) throw new Error("create island 2 failed");
+    const isl2 = getIsland(hako, res2.id);
+    if (!isl2) throw new Error("missing island 2");
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl2.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    isl2.lands[3][3] = { kind: lands.Town, value: 200 };
+    isl2.pop = 3500;
+    isl2.hospital = 0;
+    const emittedDirect: LogEvent[] = [];
+    const ctxDirect: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [isl2.id]: createIslandMemo() },
+      getIsland: (id: number) => getIsland(hako, id),
+      random: (n: number) => (n === 1000 ? 3 : Math.max(0, n - 1)),
+      logEvent: (ev) => {
+        emittedDirect.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    processQhakoDisastersAndEvents(ctxDirect, isl2, rpx, rpy);
+    expect(isl2.lands[3][3].kind).toBe(lands.Osen);
+    expect(
+      emittedDirect.some(
+        (ev) =>
+          ev.kind === "qhako.event" &&
+          ev.eventKey === "pollution" &&
+          ev.point === undefined,
+      ),
+    ).toBe(true);
   });
 });
