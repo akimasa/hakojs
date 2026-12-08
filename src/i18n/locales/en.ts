@@ -1539,6 +1539,68 @@ export const en = {
       ];
     },
     "qhako.monsterBattle": (e) => {
+      const cancelReasons: Record<string, string> = {
+        cancelNoMonster: "there is no pet monster",
+        cancelInBattle: "the pet monster is in battle",
+        cancelTargetNoMonster: "the target has no pet monster or it is away",
+        cancelTargetInBattle: "the target is in battle",
+        cancelSelfTarget: "the target was your own island",
+        cancelNotInBattle: "the pet monster is not in battle",
+        cancelTargetHasMonster: "the target already has a pet monster",
+        cancelNoTarget: "the target island does not exist",
+        cancelNoEsa: "there is no monster feed",
+      };
+      if (cancelReasons[e.eventKey]) {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s ",
+          pCmd(getCmdName(e.comId ?? 0)),
+          ` was cancelled because ${cancelReasons[e.eventKey]}.`,
+        ];
+      }
+      if (e.eventKey === "ensei") {
+        return [
+          pName(fmtIsland(e.island)),
+          " executed ",
+          pCmd(getCmdName(e.comId ?? 113)),
+          " and sortied to ",
+          pName(fmtIsland(e.target ?? "")),
+          ".",
+        ];
+      }
+      if (e.eventKey === "flee") {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s pet monster ",
+          pBold(e.monsterName),
+          " ",
+          pBold("fled from battle."),
+        ];
+      }
+      if (e.eventKey === "aid") {
+        return [
+          pName(fmtIsland(e.island)),
+          " transferred its pet monster to ",
+          pName(fmtIsland(e.target ?? "")),
+          ".",
+        ];
+      }
+      if (e.eventKey === "sell") {
+        return [
+          pName(fmtIsland(e.island)),
+          " executed ",
+          pCmd(getCmdName(e.comId ?? 117)),
+          ", and the pet monster is gone.",
+        ];
+      }
+      if (e.eventKey === "exer") {
+        return [
+          pName(fmtIsland(e.island)),
+          " executed ",
+          pCmd(getCmdName(e.comId ?? 111)),
+          " using feed, and the feed was consumed.",
+        ];
+      }
       if (e.eventKey === "esaAid") {
         return [
           pName(fmtIsland(e.island)),

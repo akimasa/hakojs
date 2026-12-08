@@ -1516,6 +1516,68 @@ export const ja = {
       ];
     },
     "qhako.monsterBattle": (e) => {
+      const cancelReasons: Record<string, string> = {
+        cancelNoMonster: "怪獣がいない",
+        cancelInBattle: "戦闘中の",
+        cancelTargetNoMonster: "ターゲットに怪獣がいないか遠征中の",
+        cancelTargetInBattle: "ターゲットが戦闘中の",
+        cancelSelfTarget: "自分の島だった",
+        cancelNotInBattle: "戦闘中でない",
+        cancelTargetHasMonster: "ターゲットに既に怪獣がいる",
+        cancelNoTarget: "ターゲットが存在しない",
+        cancelNoEsa: "餌が無い",
+      };
+      if (cancelReasons[e.eventKey]) {
+        return [
+          pName(fmtIsland(e.island)),
+          "の",
+          pCmd(getCmdName(e.comId ?? 0)),
+          `は、${cancelReasons[e.eventKey]}ため中止されました。`,
+        ];
+      }
+      if (e.eventKey === "ensei") {
+        return [
+          pName(fmtIsland(e.island)),
+          "で",
+          pCmd(getCmdName(e.comId ?? 113)),
+          "を行い",
+          pName(fmtIsland(e.target ?? "")),
+          "に出撃しました。",
+        ];
+      }
+      if (e.eventKey === "flee") {
+        return [
+          pName(fmtIsland(e.island)),
+          "の育成怪獣",
+          pBold(e.monsterName),
+          "は、",
+          pBold("戦いから逃げました。"),
+        ];
+      }
+      if (e.eventKey === "aid") {
+        return [
+          pName(fmtIsland(e.island)),
+          "は、",
+          pName(fmtIsland(e.target ?? "")),
+          "に怪獣を譲渡しました。",
+        ];
+      }
+      if (e.eventKey === "sell") {
+        return [
+          pName(fmtIsland(e.island)),
+          "で",
+          pCmd(getCmdName(e.comId ?? 117)),
+          "を行い、怪獣はいなくなりました。",
+        ];
+      }
+      if (e.eventKey === "exer") {
+        return [
+          pName(fmtIsland(e.island)),
+          "で餌を使った",
+          pCmd(getCmdName(e.comId ?? 111)),
+          "を行い、餌がなくなりました。",
+        ];
+      }
       if (e.eventKey === "esaAid") {
         return [
           pName(fmtIsland(e.island)),

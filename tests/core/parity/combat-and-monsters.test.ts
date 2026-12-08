@@ -22,7 +22,9 @@ import {
 } from "../../../src/core/turn/qhakoCombat";
 import {
   en,
+  encodeLogEvent,
   formatHistoryText,
+  formatLogText,
   ja,
   parseHistoryEvent,
   parseLogEvent,
@@ -3864,6 +3866,328 @@ describe("sendMonster / sendSMonster delay turn settings parity (Perl hako-init.
     );
     expect(delayedS).toBeDefined();
     expect(delayedS?.executeTurn).toBe(hako.islandTurn + 5);
+  });
+
+  it("logs success and cancellation events for all 5 pet monster commands (ensei/tettai/aid/sell/train) in ja and en", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "LogPetA");
+    const idB = await mustCreateIsland(hako, "LogPetB");
+    const idC = await mustCreateIsland(hako, "LogPetC");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const islC = getIsland(hako, idC);
+    islA.money = 50000;
+    islB.money = 50000;
+    islC.money = 50000;
+
+    const captured: Array<{
+      event: Parameters<TurnContext["logEvent"]>[0];
+      id1?: number;
+      id2?: number;
+    }> = [];
+    const { ctx } = makeTestCtx(hako, 30, () => 0);
+    ctx.logEvent = (event, id1, id2) => {
+      captured.push({ event, id1, id2 });
+    };
+
+    const popLast = () => {
+      const items = captured.splice(0, captured.length);
+      return items;
+    };
+
+    // 怪獣なし中止 (全コマンド共通: 遠征/撤退/譲渡/売却/模擬訓練)
+    for (const cmdId of [
+      coms.coms.monsEnsei.id,
+      coms.coms.monsTettai.id,
+      coms.coms.monsAid.id,
+      coms.coms.monsSell.id,
+      coms.coms.monsTrain.id,
+    ]) {
+      executePetMonsterCommand(
+        ctx,
+        islA,
+        { kind: cmdId, target: idB, x: 0, y: 0, arg: 0 },
+        0,
+      );
+      const logs = popLast();
+      expect(logs).toHaveLength(1);
+      expect(logs[0].event.kind).toBe("qhako.monsterBattle");
+      if (logs[0].event.kind === "qhako.monsterBattle") {
+        expect(logs[0].event.eventKey).toBe("cancelNoMonster");
+        expect(logs[0].event.comId).toBe(cmdId);
+      }
+      const raw = encodeLogEvent(logs[0].event);
+      expect(formatLogText(raw, ja)).toContain(
+        "怪獣がいないため中止されました",
+      );
+      expect(formatLogText(raw, en)).toContain("no pet monster");
+    }
+
+    // A・B に育成怪獣を孵化
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEgg.id, target: idA, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    executePetMonsterCommand(
+      ctx,
+      islB,
+      { kind: coms.coms.monsEgg.id, target: idB, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    popLast();
+
+    // 1) 模擬訓練 (monsTrain): 中止(餌なし) -> 成功(餌あり)
+    islA.esa = 0;
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsTrain.id, target: idA, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    let logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelNoEsa",
+      comId: coms.coms.monsTrain.id,
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "餌が無いため中止されました",
+    );
+    expect(formatLogText(encodeLogEvent(logs[0].event), en)).toContain(
+      "no monster feed",
+    );
+
+    islA.esa = 2;
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsTrain.id, target: idA, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "exer",
+      comId: coms.coms.monsTrain.id,
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "餌がなくなりました",
+    );
+    expect(formatLogText(encodeLogEvent(logs[0].event), en)).toContain(
+      "feed was consumed",
+    );
+
+    // 2) 遠征 (monsEnsei): 中止3種 (自島 / 相手怪獣なし / 相手戦闘中) -> 成功
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEnsei.id, target: idA, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelSelfTarget",
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "自分の島だったため中止されました",
+    );
+
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEnsei.id, target: idC, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelTargetNoMonster",
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "ターゲットに怪獣がいないか遠征中のため中止されました",
+    );
+
+    if (islB.petMonster) {
+      islB.petMonster.targetId = idC;
+    }
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEnsei.id, target: idB, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelTargetInBattle",
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "ターゲットが戦闘中のため中止されました",
+    );
+    if (islB.petMonster) {
+      islB.petMonster.targetId = undefined;
+    }
+
+    // 撤退 (monsTettai): 戦闘中でない中止
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsTettai.id, target: idA, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelNotInBattle",
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "戦闘中でないため中止されました",
+    );
+
+    // 遠征成功 (A -> B)
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEnsei.id, target: idB, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "ensei",
+      island: "LogPetA",
+      target: "LogPetB",
+    });
+    expect(logs[0].id1).toBe(idA);
+    expect(logs[0].id2).toBe(idB);
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "に出撃しました",
+    );
+    expect(formatLogText(encodeLogEvent(logs[0].event), en)).toContain(
+      "sortied to",
+    );
+
+    // 戦闘中の売却中止
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsSell.id, target: idA, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelInBattle",
+      comId: coms.coms.monsSell.id,
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "戦闘中のため中止されました",
+    );
+
+    // 3) 撤退成功 (A 撤退 -> A 逃走ログ + B 勝利ログの2件)
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsTettai.id, target: idA, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(2);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "flee",
+      island: "LogPetA",
+      target: "LogPetB",
+    });
+    expect(logs[1].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "win",
+      island: "LogPetB",
+      target: "LogPetA",
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "戦いから逃げました",
+    );
+    expect(formatLogText(encodeLogEvent(logs[0].event), en)).toContain(
+      "fled from battle",
+    );
+    expect(formatLogText(encodeLogEvent(logs[1].event), ja)).toContain(
+      "勝利しました",
+    );
+
+    // 4) 譲渡 (monsAid): 相手に既に怪獣がいる中止 -> C へ譲渡成功
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsAid.id, target: idB, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "cancelTargetHasMonster",
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "ターゲットに既に怪獣がいるため中止されました",
+    );
+
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsAid.id, target: idC, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "aid",
+      island: "LogPetA",
+      target: "LogPetC",
+    });
+    expect(logs[0].id1).toBe(idA);
+    expect(logs[0].id2).toBe(idC);
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "に怪獣を譲渡しました",
+    );
+    expect(formatLogText(encodeLogEvent(logs[0].event), en)).toContain(
+      "transferred its pet monster",
+    );
+
+    // 5) 売却 (monsSell): C の怪獣売却成功
+    executePetMonsterCommand(
+      ctx,
+      islC,
+      { kind: coms.coms.monsSell.id, target: idC, x: 0, y: 0, arg: 0 },
+      0,
+    );
+    logs = popLast();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].event).toMatchObject({
+      kind: "qhako.monsterBattle",
+      eventKey: "sell",
+      island: "LogPetC",
+      comId: coms.coms.monsSell.id,
+    });
+    expect(formatLogText(encodeLogEvent(logs[0].event), ja)).toContain(
+      "怪獣はいなくなりました",
+    );
+    expect(formatLogText(encodeLogEvent(logs[0].event), en)).toContain(
+      "pet monster is gone",
+    );
   });
 });
 

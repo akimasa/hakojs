@@ -349,19 +349,72 @@ export function executePetMonsterCommand(
     return 1;
   }
 
-  if (!pet) return 0;
+  if (!pet) {
+    // Perl hako-turn.cgi:4272: 怪獣がいないため中止
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        eventKey: "cancelNoMonster",
+        monsterName: "",
+        comId: kind,
+      },
+      island.id,
+    );
+    return 0;
+  }
 
   // 114: 怪獣撤退（Perl hako-turn.cgi:4211-4215, 4374-4397: 防衛側からも撤退可能、非消費）
   if (kind === Commands.monsTettai.id) {
     const inBattle = pet.away || (pet.targetId ?? 0) !== 0;
-    if (!inBattle) return 0;
+    if (!inBattle) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelNotInBattle",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
+      return 0;
+    }
     const tIsland = pet.targetId ? ctx.getIsland(pet.targetId) : undefined;
+    const tPet = tIsland?.petMonster as PetMonsterExt | null | undefined;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        target: tIsland?.name,
+        eventKey: "flee",
+        monsterName: pet.name,
+      },
+      island.id,
+      tIsland?.id,
+    );
+    if (tIsland && tPet) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: tIsland.name,
+          target: island.name,
+          eventKey: "win",
+          monsterName: tPet.name,
+        },
+        tIsland.id,
+        island.id,
+      );
+    }
     pet.away = false;
     pet.targetId = undefined;
     pet.hp = pet.maxHp;
     pet.loses = (pet.loses ?? 0) + 1;
-    if (tIsland?.petMonster) {
-      const tPet = tIsland.petMonster as PetMonsterExt;
+    if (tPet) {
       tPet.hp = tPet.maxHp;
       tPet.away = false;
       tPet.targetId = undefined;
@@ -373,14 +426,47 @@ export function executePetMonsterCommand(
 
   // Perl hako-turn.cgi:4278-4285: 撤退以外のコマンドは遠征中・戦闘中（防衛中含む）なら中止
   if (pet.away || (pet.targetId ?? 0) !== 0) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        eventKey: "cancelInBattle",
+        monsterName: pet.name,
+        comId: kind,
+      },
+      island.id,
+    );
     return 0;
   }
 
   // 111: 怪獣模擬訓練（Perl hako-turn.cgi:4453-4473, 4485-4487: 餌必須・上限チェックなし・ターン消費 return 1）
   if (kind === Commands.monsTrain.id) {
     if (island.esa <= 0) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelNoEsa",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
       return 0;
     }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        eventKey: "exer",
+        monsterName: pet.name,
+        comId: kind,
+      },
+      island.id,
+    );
     island.money -= cost;
     island.esa = 0;
     const er = ctx.random(10);
@@ -401,6 +487,17 @@ export function executePetMonsterCommand(
     const esaKind = island.esa;
     if (esaKind <= 0) {
       // 餌が無いので中止（Perl hako-turn.cgi:4290-4293）
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelNoEsa",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
       return 0;
     }
     island.money -= cost;
@@ -471,15 +568,62 @@ export function executePetMonsterCommand(
 
   // 113: 怪獣遠征（Perl hako-turn.cgi:4352-4373: 非消費・相手側にも targetId を設定）
   if (kind === Commands.monsEnsei.id) {
-    if (target === island.id) return 0;
-    const tIsland = ctx.getIsland(target);
-    if (
-      !tIsland?.petMonster ||
-      tIsland.petMonster.away ||
-      (tIsland.petMonster.targetId ?? 0) !== 0
-    ) {
+    if (target === island.id) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelSelfTarget",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
       return 0;
     }
+    const tIsland = ctx.getIsland(target);
+    if (!tIsland?.petMonster || tIsland.petMonster.away) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelTargetNoMonster",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
+      return 0;
+    }
+    if ((tIsland.petMonster.targetId ?? 0) !== 0) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelTargetInBattle",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
+      return 0;
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        target: tIsland.name,
+        eventKey: "ensei",
+        monsterName: pet.name,
+        comId: kind,
+      },
+      island.id,
+      tIsland.id,
+    );
     island.money -= cost;
     pet.away = true;
     pet.targetId = tIsland.id;
@@ -487,12 +631,50 @@ export function executePetMonsterCommand(
     return 0;
   }
 
-  // 116: 怪獣譲渡（非消費）
+  // 116: 怪獣譲渡（Perl hako-turn.cgi:4398-4434: 非消費）
   if (kind === Commands.monsAid.id) {
     const tIsland = ctx.getIsland(target);
-    if (!tIsland || tIsland.petMonster) {
+    if (!tIsland) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelNoTarget",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
       return 0;
     }
+    if (tIsland.petMonster) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelTargetHasMonster",
+          monsterName: pet.name,
+          comId: kind,
+        },
+        island.id,
+      );
+      return 0;
+    }
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        target: tIsland.name,
+        eventKey: "aid",
+        monsterName: pet.name,
+        comId: kind,
+      },
+      island.id,
+      tIsland.id,
+    );
     tIsland.petMonster = pet;
     island.petMonster = null;
     return 0;
@@ -500,6 +682,17 @@ export function executePetMonsterCommand(
 
   // 117: 怪獣売却（Perl hako-turn.cgi:4435-4453: 非消費・遠征/戦闘中は上で弾かれる）
   if (kind === Commands.monsSell.id) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        eventKey: "sell",
+        monsterName: pet.name,
+        comId: kind,
+      },
+      island.id,
+    );
     const price = (pet.wins + 1) * 1000;
     island.money = Math.min(settings.maxMoney, island.money + price);
     island.petMonster = null;
