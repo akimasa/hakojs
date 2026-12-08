@@ -232,6 +232,7 @@ export default class Log {
     point?: Point | "hidden";
     turn: number;
     secret?: boolean;
+    labelKey?: "autoCut";
   }): void {
     this.pushEvent(
       {
@@ -240,6 +241,7 @@ export default class Log {
         island: obj.name,
         comId: obj.comId,
         point: obj.point,
+        ...(obj.labelKey ? { labelKey: obj.labelKey } : {}),
       },
       obj.turn,
       obj.id,

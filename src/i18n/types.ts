@@ -83,6 +83,7 @@ export type LogEvent =
       island: string;
       comId: number;
       point?: Point | "hidden";
+      labelKey?: "autoCut";
     }
   | {
       v: 1;

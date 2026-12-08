@@ -642,10 +642,12 @@ export const ja = {
           : e.point !== undefined
             ? fmtPoint(e.point)
             : "";
+      const cmdLabel =
+        e.labelKey === "autoCut" ? "自動伐採" : getCmdName(e.comId);
       return [
         pName(`${fmtIsland(e.island)}${ptStr}`),
         "で",
-        pCmd(getCmdName(e.comId)),
+        pCmd(cmdLabel),
         "が行われました。",
       ];
     },

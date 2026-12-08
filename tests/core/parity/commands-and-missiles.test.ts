@@ -4406,3 +4406,116 @@ describe("qhako parity: logOmit2 (0/1/2) seichi log consolidation", () => {
     expect(landSuc).toHaveLength(3);
   });
 });
+
+describe("qhako parity: auto-cut forest before ground construction (no pre-cost maxMoney clamp & unified log)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("offsets construction cost near maxMoney without pre-clamping and emits unified auto-cut log across commands/qhakoCommands/underground", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "AutoCutTest");
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    isl.food = 50000;
+    isl.weather = 1114;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    // 死滅防止の最小町＋十分な農場（pop <= farm なので資金収入0）
+    isl.lands[10][10] = { kind: LandKind.Town, value: 10 };
+    isl.lands[10][11] = { kind: LandKind.Farm, value: 100 };
+    isl.pop = 10;
+    isl.farm = 100;
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1. commands.ts 経路: dbase (qhakoCost=500) を森(lv=40, 売値200)に資金上限で建設
+    isl.money = settings.maxMoney;
+    isl.lands[2][2] = { kind: LandKind.Forest, value: 40 };
+    isl.commands[0] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][2].kind).toBe(LandKind.Defence);
+    // クランプなしなら 99999 + 200 - 500 = 99699（クランプありだと 99499）
+    expect(isl.money).toBe(settings.maxMoney + settings.treeValue * 40 - 500);
+    const logs1 = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn);
+    const autoCutLog1 = logs1.find((l) => {
+      const ev = parseLogEvent(l.log);
+      return ev?.kind === "command.landSuccess" && ev.labelKey === "autoCut";
+    });
+    expect(autoCutLog1).toBeDefined();
+    if (autoCutLog1) {
+      expect(formatLogText(autoCutLog1.log, getLocale("ja"))).toContain(
+        "自動伐採",
+      );
+      expect(formatLogText(autoCutLog1.log, getLocale("en"))).toContain(
+        "Auto-Logging",
+      );
+    }
+
+    // 2. qhakoCommands.ts 経路: warp (cost=1800) を森(lv=100, 売値500)に資金上限で建設
+    isl.money = settings.maxMoney;
+    isl.lands[3][3] = { kind: LandKind.Forest, value: 100 };
+    isl.commands[0] = {
+      kind: coms.coms.warp.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[3][3].kind).toBe(LandKind.Warp);
+    // クランプなしなら 99999 + 500 - 1800 = 98699（クランプありだと 98199）
+    expect(isl.money).toBe(settings.maxMoney + settings.treeValue * 100 - 1800);
+    const logs2 = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn);
+    const autoCutLog2 = logs2.find((l) => {
+      const ev = parseLogEvent(l.log);
+      return ev?.kind === "command.landSuccess" && ev.labelKey === "autoCut";
+    });
+    expect(autoCutLog2).toBeDefined();
+
+    // 3. underground.ts 経路: dokan (cost=1000) を森(lv=100, 売値500)に資金上限で建設
+    isl.money = settings.maxMoney;
+    isl.lands[4][4] = { kind: LandKind.Forest, value: 100 };
+    isl.commands[0] = {
+      kind: coms.coms.dokan.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[4][4].kind).toBe(LandKind.Dokan);
+    // クランプなしなら 99999 + 500 - 1000 = 99499（クランプありだと 98999）
+    expect(isl.money).toBe(settings.maxMoney + settings.treeValue * 100 - 1000);
+    const logs3 = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn);
+    const autoCutLog3 = logs3.find((l) => {
+      const ev = parseLogEvent(l.log);
+      return ev?.kind === "command.landSuccess" && ev.labelKey === "autoCut";
+    });
+    expect(autoCutLog3).toBeDefined();
+    if (autoCutLog3) {
+      expect(formatLogText(autoCutLog3.log, getLocale("ja"))).toContain(
+        "自動伐採",
+      );
+      expect(formatLogText(autoCutLog3.log, getLocale("en"))).toContain(
+        "Auto-Logging",
+      );
+    }
+  });
+});

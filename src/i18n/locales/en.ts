@@ -639,8 +639,10 @@ export const en = {
           : e.point !== undefined
             ? ` ${fmtPoint(e.point)}`
             : "";
+      const cmdLabel =
+        e.labelKey === "autoCut" ? "Auto-Logging" : getCmdName(e.comId);
       return [
-        pCmd(getCmdName(e.comId)),
+        pCmd(cmdLabel),
         " was carried out on ",
         pName(`${fmtIsland(e.island)}${ptStr}`),
         ".",

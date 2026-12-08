@@ -102,16 +102,14 @@ export function executeUndergroundCommand(
     // Perl hako-turn.cgi:1214-1221: 森は前処理で自動伐採
     if (island.lands[x][y].kind === Island.lands.Forest) {
       const lv = island.lands[x][y].value;
-      island.money = Math.min(
-        settings.maxMoney,
-        island.money + settings.treeValue * lv,
-      );
+      island.money += settings.treeValue * lv;
       ctx.logData.logLandSuc({
         id: island.id,
         name: island.name,
         comId: Commands.selltree.id,
         point: [x, y],
         turn: ctx.turn,
+        labelKey: "autoCut",
       });
       island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
     }

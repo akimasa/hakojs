@@ -881,10 +881,15 @@ export function executeSingleCommand(
       landKind === Island.lands.Forest &&
       kind !== Commands.plant.id
     ) {
-      island.money = Math.min(
-        settings.maxMoney,
-        island.money + settings.treeValue * lv,
-      );
+      island.money += settings.treeValue * lv;
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: Commands.selltree.id,
+        point,
+        turn,
+        labelKey: "autoCut",
+      });
       island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
       landKind = Island.lands.Plains;
       lv = 0;
