@@ -853,15 +853,54 @@ function getSubmapRecentLogs(
   });
 }
 
-function extractClientNetworkInfo(c: {
+interface SocketWithRemoteAddress {
+  remoteAddress?: unknown;
+}
+
+interface IncomingWithSocket {
+  socket?: SocketWithRemoteAddress;
+}
+
+interface RuntimeEnvWithRemoteAddr {
+  incoming?: IncomingWithSocket;
+  server?: {
+    incoming?: IncomingWithSocket;
+  };
+  REMOTE_ADDR?: unknown;
+}
+
+function normalizeRemoteAddress(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  // Node.js デュアルスタックソケットの IPv4-mapped IPv6 (::ffff:127.0.0.1) を IPv4 形式へ正規化
+  const ipv4Mapped = trimmed.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  return ipv4Mapped ? ipv4Mapped[1] : trimmed;
+}
+
+function extractRemoteAddressFromEnv(env: unknown): string | undefined {
+  if (!env || typeof env !== "object") return undefined;
+  const bindings = env as RuntimeEnvWithRemoteAddr;
+  const socketAddr =
+    bindings.server?.incoming?.socket?.remoteAddress ??
+    bindings.incoming?.socket?.remoteAddress ??
+    bindings.REMOTE_ADDR;
+  return typeof socketAddr === "string"
+    ? normalizeRemoteAddress(socketAddr)
+    : undefined;
+}
+
+export function extractClientNetworkInfo(c: {
   req: { header: (name: string) => string | undefined };
+  env?: unknown;
 }): { clientIp?: string; clientHost?: string } {
+  const cfIp = c.req.header("cf-connecting-ip")?.trim() || undefined;
   const forwardedFor = c.req.header("x-forwarded-for");
-  const clientIp =
-    c.req.header("cf-connecting-ip") ??
-    (forwardedFor ? forwardedFor.split(",")[0]?.trim() : undefined) ??
-    c.req.header("x-real-ip") ??
-    undefined;
+  const forwardedIp = forwardedFor
+    ? forwardedFor.split(",")[0]?.trim() || undefined
+    : undefined;
+  const realIp = c.req.header("x-real-ip")?.trim() || undefined;
+  const socketIp = extractRemoteAddressFromEnv(c.env);
+  const clientIp = cfIp ?? forwardedIp ?? realIp ?? socketIp;
   const clientHost =
     c.req.header("x-remote-host")?.trim() ||
     c.req.header("x-client-host")?.trim() ||
@@ -1070,21 +1109,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .basePath("/api")
       .use("*", async (c, next) => {
         const reqPath = c.req.path;
-        const forwardedFor = c.req.header("x-forwarded-for");
-        const ip =
-          c.req.header("cf-connecting-ip") ??
-          (forwardedFor ? forwardedFor.split(",")[0]?.trim() : undefined) ??
-          c.req.header("x-real-ip") ??
-          undefined;
+        const { clientIp: ip, clientHost } = extractClientNetworkInfo(c);
         const userAgent = c.req.header("user-agent") ?? undefined;
         const referer = c.req.header("referer") ?? undefined;
         // Perl hako-io.cgi:191-196 (axeslog): クライアント側ホスト名（REMOTE_HOST）を優先し、
-        // 空の場合はクライアントIPにフォールバック。サーバー自身の HTTP Host / X-Forwarded-Host は使用しない。
-        const clientHost =
-          c.req.header("x-remote-host")?.trim() ||
-          c.req.header("x-client-host")?.trim() ||
-          c.req.header("remote-host")?.trim() ||
-          undefined;
+        // 空の場合はクライアントIP（直接接続時はソケット REMOTE_ADDR）にフォールバック。
+        // サーバー自身の HTTP Host / X-Forwarded-Host は使用しない。
         const rawHost = clientHost || ip || undefined;
         const rawDefaultId =
           c.req.header("x-default-island-id") ??
