@@ -764,7 +764,7 @@ export function checkEditLandValue(kind: number, value: number): boolean {
 
 function formatJstScheduleTime(epochSec: number): string {
   const d = new Date((epochSec + 9 * 3600) * 1000);
-  return `${d.getUTCMonth() + 1}月 ${d.getUTCDate()}日 ${d.getUTCHours()}時 ${d.getUTCMinutes()}分`;
+  return `${d.getUTCFullYear()}年 ${d.getUTCMonth() + 1}月 ${d.getUTCDate()}日 ${d.getUTCHours()}時 ${d.getUTCMinutes()}分 ${d.getUTCSeconds()}秒`;
 }
 
 // Perl hako-make.cgi:1748-1795 トーナメント更新時間早見表 (ALIST)
@@ -3706,8 +3706,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         const isAdminAuthenticated =
           adminCandidate !== "" && (await verifyAdminPassword(adminCandidate));
         const includeSchedule =
-          isTournamentMode(hako) ||
-          c.req.query("includeTournamentSchedule") === "1";
+          isAdminAuthenticated &&
+          (isTournamentMode(hako) ||
+            c.req.query("includeTournamentSchedule") === "1");
         const tournamentSchedule = includeSchedule
           ? _buildTournamentSchedule(hako)
           : { rows: [], alistText: "" };

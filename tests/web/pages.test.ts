@@ -1017,13 +1017,13 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
               turn: 55,
               islandCount: 10,
               phase: "開発",
-              time: "1月 1日 0時 0分",
+              time: "2030年 1月 1日 0時 0分 0秒",
             },
             {
               turn: 56,
               islandCount: 10,
               phase: "戦闘♪",
-              time: "1月 2日 4時 0分",
+              time: "2030年 1月 2日 4時 0分 0秒",
             },
           ],
         }),
@@ -1035,9 +1035,9 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(html).toContain("55");
       expect(html).toContain("10");
       expect(html).toContain("開発");
-      expect(html).toContain("1月 1日 0時 0分");
+      expect(html).toContain("2030年 1月 1日 0時 0分 0秒");
       expect(html).toContain("戦闘♪");
-      expect(html).toContain("1月 2日 4時 0分");
+      expect(html).toContain("2030年 1月 2日 4時 0分 0秒");
       expect(html).not.toContain("undefined");
 
       const alistHtml = renderToStaticMarkup(
