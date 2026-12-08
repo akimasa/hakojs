@@ -2147,4 +2147,70 @@ describe("qhako 5.54 parity (w3_02 giant terrain degeneration preserves nation)"
       nation: 12,
     });
   });
+
+  it("sanitizes out-of-range terrain kinds and values in doEachHex (Perl hako-turn.cgi:5436-5472)", async () => {
+    applyRuleset("qhako", { disFire: 0 });
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "SanitizeIsl");
+    isl.money = 10000;
+    isl.food = 10000;
+    isl.weather = 1114;
+
+    // 1. ありえない地形種別 (> 51 で船系以外、負値) -> 荒地(Waste, 0)
+    isl.lands[0][0] = { kind: 60 as LandKind, value: 123 };
+    isl.lands[0][1] = { kind: -1 as LandKind, value: 50 };
+
+    // 2. Monster / Haribote: value > 4000 -> 荒地(Waste, 0)、4000以下は保持
+    isl.lands[1][0] = { kind: LandKind.Monster, value: 4001 };
+    isl.lands[1][1] = { kind: LandKind.Haribote, value: 4001 };
+    isl.lands[1][2] = { kind: LandKind.Haribote, value: 4000 };
+
+    // 3. Base / Sbase: value > 250 -> 250
+    isl.lands[2][0] = { kind: LandKind.Base, value: 300 };
+    isl.lands[2][1] = { kind: LandKind.Sbase, value: 999 };
+    isl.lands[2][2] = { kind: LandKind.Base, value: 250 };
+
+    // 4. 一般地形: value > 200 -> 200, 負値 -> 0
+    isl.lands[3][0] = { kind: LandKind.Farm, value: 250 };
+    isl.lands[3][1] = { kind: LandKind.Factory, value: 500 };
+    isl.lands[3][2] = { kind: LandKind.Tower, value: 205 };
+    isl.lands[3][3] = { kind: LandKind.Farm, value: -10 };
+
+    // 5. Town: 異常値 (> 205) -> 200、成長合体待ち (201..205) は保持
+    isl.lands[4][0] = { kind: LandKind.Town, value: 250 };
+    isl.lands[4][1] = { kind: LandKind.Town, value: 202 };
+
+    // 6. 除外対象: Warp (>200), 船系 (>100), KInora (41) は上限クランプされない
+    isl.lands[5][0] = { kind: LandKind.Warp, value: 1234 };
+    isl.lands[5][1] = { kind: LandKind.Pirate, value: 11005 };
+    isl.lands[5][2] = { kind: LandKind.KInora, value: 51000 };
+
+    const { rpx, rpy } = makeAllPointArrays();
+    // ランダム発火を抑制（火災・公害・スラム化・商業都市発展等）
+    const ctx = makeMockCtx(hako, isl, (n) => (n > 0 ? n - 1 : 0));
+    processEachHex(ctx, isl, rpx, rpy);
+
+    expect(isl.lands[0][0]).toEqual({ kind: LandKind.Waste, value: 0 });
+    expect(isl.lands[0][1]).toEqual({ kind: LandKind.Waste, value: 0 });
+
+    expect(isl.lands[1][0]).toEqual({ kind: LandKind.Waste, value: 0 });
+    expect(isl.lands[1][1]).toEqual({ kind: LandKind.Waste, value: 0 });
+    expect(isl.lands[1][2]).toEqual({ kind: LandKind.Haribote, value: 4000 });
+
+    expect(isl.lands[2][0]).toEqual({ kind: LandKind.Base, value: 250 });
+    expect(isl.lands[2][1]).toEqual({ kind: LandKind.Sbase, value: 250 });
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Base, value: 250 });
+
+    expect(isl.lands[3][0]).toEqual({ kind: LandKind.Farm, value: 200 });
+    expect(isl.lands[3][1]).toEqual({ kind: LandKind.Factory, value: 200 });
+    expect(isl.lands[3][2]).toEqual({ kind: LandKind.Tower, value: 200 });
+    expect(isl.lands[3][3]).toEqual({ kind: LandKind.Farm, value: 0 });
+
+    expect(isl.lands[4][0]).toEqual({ kind: LandKind.Town, value: 200 });
+    expect(isl.lands[4][1]).toEqual({ kind: LandKind.Town, value: 202 });
+
+    expect(isl.lands[5][0]).toEqual({ kind: LandKind.Warp, value: 1234 });
+    expect(isl.lands[5][1]).toEqual({ kind: LandKind.Pirate, value: 11005 });
+    expect(isl.lands[5][2]).toEqual({ kind: LandKind.KInora, value: 51000 });
+  });
 });

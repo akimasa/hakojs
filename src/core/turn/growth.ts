@@ -1445,6 +1445,43 @@ export function processEachHex(
       }
     }
 
+    // Perl hako-turn.cgi:5436-5472: 汎用地形・地形値の上下限サニタイズクランプ
+    if (qhakoMode) {
+      const curCell = island.lands[x][y];
+      const curKind = curCell.kind;
+      // ありえない地形（船系以外で > 51、または負値）は荒地へリセット (Perl L5436-5440)
+      if ((curKind > 51 && !isShipKind(curKind)) || curKind < 0) {
+        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      } else {
+        if (curCell.value < 0) {
+          curCell.value = 0;
+        }
+        if (curKind > 100 || curKind === Island.lands.KInora) {
+          // 船系・究想いのらはエンコード値を持つため上限クランプ対象外
+        } else if (
+          curKind === Island.lands.Monster ||
+          curKind === Island.lands.Haribote
+        ) {
+          if (curCell.value > 4000) {
+            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          }
+        } else if (
+          curKind === Island.lands.Base ||
+          curKind === Island.lands.Sbase
+        ) {
+          if (curCell.value > 250) {
+            curCell.value = 250;
+          }
+        } else if (curKind !== Island.lands.Warp) {
+          // Town の 201..205 は直後の mergeGiantFacilities で Megacity 合体判定後に 200 へクランプされる
+          const maxVal = curKind === Island.lands.Town ? 205 : 200;
+          if (curCell.value > maxVal) {
+            curCell.value = 200;
+          }
+        }
+      }
+    }
+
     // 温泉隣接山による再噴火判定 (Perl hako-turn.cgi:5626-5634)
     if (qhakoMode) {
       const curCell = island.lands[x][y];

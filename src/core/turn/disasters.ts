@@ -336,8 +336,16 @@ export function processIslandDisastersAndPrizes(
           inBounds(effectivePunish.x, effectivePunish.y)
             ? effectivePunish.y
             : ctx.random(settings.islandSize);
-        // Perl hako-turn.cgi:5832: 震源周囲の遊園地で不発
-        if (!chkAround(lands, ex, ey, Island.lands.Amusement, HEX_RANGE_2)) {
+        // Perl hako-turn.cgi:5832: chkAround($land, $x, $y, $HlandAmusement, $x)
+        if (
+          !chkAround(
+            lands,
+            ex,
+            ey,
+            Island.lands.Amusement,
+            Math.min(ex, HEX_RANGE_4),
+          )
+        ) {
           ctx.logEvent(
             {
               v: 1,

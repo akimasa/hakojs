@@ -5384,6 +5384,81 @@ describe("qhako 5.54 parity (怪獣転移失敗時の warpMonsterMiss ログ出�
       point: [warpPt.sx, warpPt.sy],
     });
   });
+
+  it("checks Amusement earthquake suppression using epicenter x as chkAround range (Perl hako-turn.cgi:5832)", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFalldown: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "AmusementEqIsl");
+    const isl = getIsland(hako, id);
+    const { rpx, rpy } = makePoints();
+
+    const resetBoard = () => {
+      isl.food = 10000;
+      isl.money = 10000;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+        }
+      }
+    };
+
+    const runEq = (ex: number, ey: number, turn: number) => {
+      const { ctx, events } = makeTestCtx(hako, turn, () => 0);
+      processIslandDisastersAndPrizes(
+        ctx,
+        isl,
+        rpx,
+        rpy,
+        { kind: 1, x: ex, y: ey },
+        true,
+      );
+      return events.some((e) => e.kind === "disaster.earthquakeStart");
+    };
+
+    // 1) ex=0: chkAround(..., 0) は 0 マス判定なので震源に遊園地があっても地震が発生する
+    resetBoard();
+    isl.lands[0][5] = { kind: LandKind.Amusement, value: 0 };
+    expect(runEq(0, 5, 40)).toBe(true);
+
+    // 2) ex=1: i=0 (震源自身) のみ判定。震源に遊園地があれば不発、隣接1hexだけでは発生
+    resetBoard();
+    isl.lands[1][5] = { kind: LandKind.Amusement, value: 0 };
+    expect(runEq(1, 5, 41)).toBe(false);
+
+    resetBoard();
+    const adj1 = stepHex(1, 5, 1);
+    isl.lands[adj1.sx][adj1.sy] = { kind: LandKind.Amusement, value: 0 };
+    expect(runEq(1, 5, 42)).toBe(true);
+
+    // 3) ex=7: 周囲1hex (i=0..6) のみ判定。1hex以内は不発、2hex先(i=10)は範囲外で発生
+    resetBoard();
+    const near7 = stepHex(7, 5, 6);
+    isl.lands[near7.sx][near7.sy] = { kind: LandKind.Amusement, value: 0 };
+    expect(runEq(7, 5, 43)).toBe(false);
+
+    resetBoard();
+    const far7 = stepHex(7, 5, 10);
+    isl.lands[far7.sx][far7.sy] = { kind: LandKind.Amusement, value: 0 };
+    expect(runEq(7, 5, 44)).toBe(true);
+
+    // 4) ex=islandSize-1 (例: 15): 2hex先 (i=14 < ex) が判定対象となり不発
+    resetBoard();
+    const maxEx = settings.islandSize - 1;
+    const nearMax = stepHex(maxEx, 5, 14); // i=14 (2hex西寄り) < maxEx
+    isl.lands[nearMax.sx][nearMax.sy] = { kind: LandKind.Amusement, value: 0 };
+    expect(runEq(maxEx, 5, 45)).toBe(false);
+  });
 });
 
 describe("qhako parity w2_10: pet monster default name and esaKind===1 stage reset", () => {
