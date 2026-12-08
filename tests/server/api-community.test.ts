@@ -462,13 +462,13 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(tournSettle.status).toBe(403);
   });
 
-  it("5. profiles API includes unregistered islands (excluding hideProfile only), validates numeric age, serves GET /api/profiles/:id, supports ICQ & external .css URL, defaults useBgImage to true, and truncates bio to 250 EUC columns", async () => {
+  it("5. profiles API excludes unregistered (lastModify=0) and hideProfile islands, validates numeric age, serves GET /api/profiles/:id, supports ICQ & external .css URL, defaults useBgImage to true, and truncates bio to 250 EUC columns", async () => {
     const { app, hako } = setupServer();
     const idUnreg = await mustCreateIsland(hako, "Unregistered", "pwU");
     const idReg = await mustCreateIsland(hako, "Registered", "pwR");
     const idHidden = await mustCreateIsland(hako, "HiddenIsl", "pwH");
 
-    // 未登録島 (lastModify=0) も GET /api/profiles に含まれる
+    // 未登録島 (lastModify=0) は GET /api/profiles 一覧に含まれない (Perl profile.cgi:579-584)
     const initList = await app.request("/api/profiles");
     const initJson = (await initList.json()) as {
       profiles: Array<{
@@ -477,10 +477,27 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
         useBgImage: boolean;
       }>;
     };
-    const unregEntry = initJson.profiles.find((p) => p.islandId === idUnreg);
-    expect(unregEntry).toBeDefined();
-    expect(unregEntry?.lastModify).toBe(0);
-    expect(unregEntry?.useBgImage).toBe(true);
+    expect(initJson.profiles.some((p) => p.islandId === idUnreg)).toBe(false);
+    expect(initJson.profiles.some((p) => p.islandId === idReg)).toBe(false);
+    expect(initJson.profiles.length).toBe(0);
+
+    // lastModify === 0 のプロフィールレコードが存在する場合も一覧から除外される
+    hako.community.profiles[idUnreg] = {
+      islandId: idUnreg,
+      bio: "",
+      myhomeImage: "",
+      customBg: "",
+      customCss: "",
+      hideProfile: false,
+      lastModify: 0,
+    };
+    const zeroModifyList = await app.request("/api/profiles");
+    const zeroModifyJson = (await zeroModifyList.json()) as {
+      profiles: Array<{ islandId: number }>;
+    };
+    expect(zeroModifyJson.profiles.some((p) => p.islandId === idUnreg)).toBe(
+      false,
+    );
 
     // 非半角数字の age は 400 で拒否される
     const badAgeRes = await app.request(`/api/profiles/${idReg}`, {
@@ -554,15 +571,17 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(singleJson.profile.icq).toBe("12345678");
     expect(singleJson.profile.useBgImage).toBe(true);
 
-    // 登録済み島が未登録島より上位 (lastModify 降順) に並び、hideProfile 島は除外される
+    // 1度登録・更新した公開島のみ一覧に含まれ、未登録島 (lastModify=0) と hideProfile 島は除外される
     const afterList = await app.request("/api/profiles");
     const afterJson = (await afterList.json()) as {
       profiles: Array<{ islandId: number; lastModify: number; age: string }>;
     };
     expect(afterJson.profiles.some((p) => p.islandId === idHidden)).toBe(false);
+    expect(afterJson.profiles.some((p) => p.islandId === idUnreg)).toBe(false);
+    expect(afterJson.profiles).toHaveLength(1);
     expect(afterJson.profiles[0]?.islandId).toBe(idReg);
+    expect(afterJson.profiles[0]?.lastModify).toBeGreaterThan(0);
     expect(afterJson.profiles[0]?.age).toBe("28");
-    expect(afterJson.profiles.some((p) => p.islandId === idUnreg)).toBe(true);
 
     // GET /api/island/:id の profile.useBgImage もデフォルト true
     const islView = await app.request(`/api/island/${idReg}`);

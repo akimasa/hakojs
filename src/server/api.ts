@@ -2680,8 +2680,8 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             const p = hako.community.profiles[isl.id] as
               | ExtendedOwnerProfile
               | undefined;
-            // Perl profile.cgi:64-70, 251-263: 未登録島 (lastModify=0) も一覧に含め、hideProfile のみ除外
-            if (p?.hideProfile) {
+            // Perl profile.cgi:579-584 (htmlProfileList): 未登録島 (lastModify === 0) と hideProfile を一覧から除外
+            if (!p || p.hideProfile || !((p.lastModify ?? 0) > 0)) {
               return null;
             }
             return {
