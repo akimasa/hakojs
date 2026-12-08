@@ -526,6 +526,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     if (qhakoMode) {
       checkPossessVictory(ctx, hako);
+      settleTurnPrizeOccupation(hako);
       evaluateDepartmentPrizes(ctx, hako);
       updateRankingsOnTurn(hako);
       recordCampShareHistory(hako);
@@ -555,6 +556,45 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   } catch (err) {
     hako.logData.resetTurn();
     throw err;
+  }
+}
+
+// Perl hako-turn.cgi:9611-9618 (estimateE): ターン杯ターンに占有マス (cell.nation) を集計・クリアする
+export function settleTurnPrizeOccupation(hako: Hakojima): void {
+  if (
+    hako.islandTurn <= 0 ||
+    settings.turnPrizeUnit <= 0 ||
+    hako.islandTurn % settings.turnPrizeUnit !== 0
+  ) {
+    return;
+  }
+  const islandById = new Map<number, Island.Island>();
+  for (const island of hako.islands) {
+    islandById.set(island.id, island);
+  }
+  for (const island of hako.islands) {
+    if (island.predelete) {
+      continue;
+    }
+    for (let x = 0; x < settings.islandSize; x++) {
+      const col = island.lands[x];
+      if (!col) continue;
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = col[y];
+        if (!cell) continue;
+        const nation = cell.nation ?? 0;
+        if (nation > 0 && nation !== island.id) {
+          const attacker = islandById.get(nation);
+          if (attacker) {
+            attacker.winP++;
+          }
+          island.loseP++;
+        }
+        if (cell.nation !== undefined && cell.nation !== 0) {
+          cell.nation = 0;
+        }
+      }
+    }
   }
 }
 

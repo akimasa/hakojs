@@ -2606,4 +2606,83 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect((isl as ExtIsland).AEruption).toBe(0);
     expect(isl.lands[3][3].kind).toBe(lands.Town);
   });
+
+  it("tallies winP/loseP (excluding self-id) and clears cell.nation on turnPrizeUnit turns only", async () => {
+    applyRuleset("qhako", {
+      turnPrizeUnit: 100,
+      possessThreshold: 0,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+      disFalldown: 0,
+      giveupTurn: 999,
+    });
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "OccupyA",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "OccupyB",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    // 死滅防止用に町と農場を確保
+    islA.lands[2][2] = { kind: lands.Town, value: 100 };
+    islA.lands[2][3] = { kind: lands.Farm, value: 50 };
+    islB.lands[2][2] = { kind: lands.Town, value: 100 };
+    islB.lands[2][3] = { kind: lands.Farm, value: 50 };
+    islA.food = 50000;
+    islB.food = 50000;
+
+    // 1) 非ターン杯ターン (98 -> 99): nation はクリアされず winP/loseP も変動しない
+    hako.islandTurn = 98;
+    islB.lands[0][0].nation = islA.id;
+    islB.lands[0][1].nation = islA.id;
+    islB.lands[0][2].nation = islB.id; // 自島ID
+    turnMain(hako, { random: (n) => n - 1 });
+    expect(hako.islandTurn).toBe(99);
+    expect(islA.winP).toBe(0);
+    expect(islB.loseP).toBe(0);
+    expect(islB.lands[0][0].nation).toBe(islA.id);
+    expect(islB.lands[0][1].nation).toBe(islA.id);
+    expect(islB.lands[0][2].nation).toBe(islB.id);
+
+    // 2) ターン杯ターン (99 -> 100): 他島占有2マスが winP/loseP に加算され、全占有マスの nation が 0 にクリアされる
+    turnMain(hako, { random: (n) => n - 1 });
+    expect(hako.islandTurn).toBe(100);
+    expect(islA.winP).toBe(2);
+    expect(islB.loseP).toBe(2);
+    expect(islB.winP).toBe(0);
+    expect(islA.loseP).toBe(0);
+    expect(islB.lands[0][0].nation).toBe(0);
+    expect(islB.lands[0][1].nation).toBe(0);
+    expect(islB.lands[0][2].nation).toBe(0);
+
+    // 3) 次回ターン杯ターン (199 -> 200): 既存の winP/loseP に累積加算される
+    hako.islandTurn = 199;
+    islB.lands[1][0].nation = islA.id;
+    islA.lands[1][0].nation = islB.id;
+    turnMain(hako, { random: (n) => n - 1 });
+    expect(hako.islandTurn).toBe(200);
+    expect(islA.winP).toBe(3);
+    expect(islB.loseP).toBe(3);
+    expect(islB.winP).toBe(1);
+    expect(islA.loseP).toBe(1);
+    expect(islB.lands[1][0].nation).toBe(0);
+    expect(islA.lands[1][0].nation).toBe(0);
+  });
 });
