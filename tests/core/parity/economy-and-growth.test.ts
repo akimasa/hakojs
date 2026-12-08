@@ -841,6 +841,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
 
       const { rpx, rpy } = makeAllPointArrays();
       const ctx = makeMockCtx(hako, isl, () => 0); // random(250)=0 < disMaizo, random(1001)=0 -> +200
+      hako.logData.beginTurn();
       const resMax = executeSingleCommand(
         ctx,
         isl,
@@ -848,9 +849,25 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
         rpx,
         rpy,
       );
+      hako.logData.flushTurn();
       expect(resMax).toBe(0);
       expect(isl.money).toBe(5000);
       expect(isl.lands[2][2].value).toBe(200);
+      const maxLogs = hako.logData
+        .getLog()
+        .map((l) => parseLogEvent(l.log))
+        .filter((e) => e !== null);
+      expect(
+        maxLogs.some(
+          (e) =>
+            e.kind === "command.cancel.maxLevel" &&
+            e.island === "MtnIsl" &&
+            e.comId === coms.coms.mountain.id,
+        ),
+      ).toBe(true);
+      expect(maxLogs.some((e) => e.kind === "command.cancel.landFail")).toBe(
+        false,
+      );
 
       const resGold = executeSingleCommand(
         ctx,

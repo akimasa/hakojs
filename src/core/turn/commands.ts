@@ -1306,16 +1306,16 @@ export function executeSingleCommand(
     if (island.lands[x][y].value > 200) {
       island.lands[x][y].value = 200; // 最大 200000人
       if (isQhakoRuleset()) {
-        // Perl hako-turn.cgi:1596-1600: 最大規模超過時はコスト非消費・ターン非消費で中止
-        ctx.logData.logLandFail({
+        // Perl hako-turn.cgi:1596-1600: 最大規模超過時はコスト非消費・ターン非消費で最大規模中止ログを出力
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.cancel.maxLevel",
+            island: name,
+            comId: kind,
+          },
           id,
-          name,
-          comId: kind,
-          landKind,
-          landValue: lv,
-          point,
-          turn,
-        });
+        );
         return 0;
       }
     }

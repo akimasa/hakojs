@@ -636,6 +636,12 @@ export const ja = {
       pCmd(getCmdName(e.comId)),
       "は、対象の島が見つからないため中止されました。",
     ],
+    "command.cancel.maxLevel": (e) => [
+      pName(fmtIsland(e.island)),
+      "で予定されていた",
+      pCmd(getCmdName(e.comId)),
+      "は、既に最大規模のため中止されました。",
+    ],
     "command.landSuccess": (e) => {
       const ptStr =
         e.point === "hidden"

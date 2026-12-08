@@ -633,6 +633,12 @@ export const en = {
       pName(fmtIsland(e.island)),
       " was cancelled because the target island was not found.",
     ],
+    "command.cancel.maxLevel": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled because it is already at maximum level.",
+    ],
     "command.landSuccess": (e) => {
       const ptStr =
         e.point === "hidden"

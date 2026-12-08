@@ -99,6 +99,12 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "command.cancel.maxLevel";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
       kind: "command.landSuccess";
       island: string;
       comId: number;

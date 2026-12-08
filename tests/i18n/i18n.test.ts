@@ -44,6 +44,7 @@ const ALL_LOG_EVENTS: LogEvent[] = [
   },
   { v: 1, kind: "command.cancel.noTargetPeople", island: "Alpha", comId: 31 },
   { v: 1, kind: "command.cancel.noTarget", island: "Alpha", comId: 43 },
+  { v: 1, kind: "command.cancel.maxLevel", island: "Alpha", comId: 13 },
   {
     v: 1,
     kind: "command.landSuccess",
