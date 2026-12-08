@@ -329,6 +329,73 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(buildRecentLogTurns(0, 12)).toEqual([]);
       expect(buildRecentLogTurns(10, 0)).toEqual([]);
     });
+
+    it("uses half-open [start, start + step) boundaries for camp archives and links step to settings.turnPrizeVarious", () => {
+      const boundaryShares: Array<{
+        turn: number;
+        shares: Record<number, number>;
+      }> = [
+        { turn: 79, shares: { 1: 100 } },
+        { turn: 80, shares: { 1: 100 } },
+        { turn: 99, shares: { 1: 100 } },
+        { turn: 100, shares: { 1: 100 } },
+        { turn: 119, shares: { 1: 100 } },
+        { turn: 120, shares: { 1: 100 } },
+      ];
+      // [80, 100) includes 80, excludes 79 and 100
+      expect(
+        filterCampSharesByArchive(boundaryShares, 80, 120, 20).map(
+          (s) => s.turn,
+        ),
+      ).toEqual([80, 99]);
+      // [100, 120) includes 100, excludes 99 and 120
+      expect(
+        filterCampSharesByArchive(boundaryShares, 100, 120, 20).map(
+          (s) => s.turn,
+        ),
+      ).toEqual([100, 119]);
+      // Latest [120, +inf) includes 120 and excludes 119
+      expect(
+        filterCampSharesByArchive(boundaryShares, 0, 120, 20).map(
+          (s) => s.turn,
+        ),
+      ).toEqual([120]);
+      // Latest does not leak < latestStart turns when latest window is empty
+      expect(
+        filterCampSharesByArchive(
+          boundaryShares.filter((s) => s.turn < 120),
+          0,
+          120,
+          20,
+        ),
+      ).toEqual([]);
+
+      // CampShareHistorySection respects turnPrizeVarious (e.g. 10)
+      const step10Shares = [
+        { turn: 39, shares: { 1: 100 } },
+        { turn: 40, shares: { 1: 100 } },
+        { turn: 49, shares: { 1: 100 } },
+        { turn: 50, shares: { 1: 100 } },
+      ];
+      const html = renderToStaticMarkup(
+        createElement(CampShareHistorySection, {
+          campShares: step10Shares,
+          currentTurn: 55,
+          selectedArchive: 40,
+          onSelectArchive: () => {},
+          isJa: true,
+          turnPrizeVarious: 10,
+        }),
+      );
+      expect(html).toContain("[40]");
+      expect(html).toContain("[30]");
+      expect(html).toContain("[20]");
+      expect(html).toContain("[10]");
+      expect(html).toContain("T40");
+      expect(html).toContain("T49");
+      expect(html).not.toContain("T39");
+      expect(html).not.toContain("T50");
+    });
   });
 
   describe("CampPage", () => {

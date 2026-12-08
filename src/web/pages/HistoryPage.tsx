@@ -237,11 +237,10 @@ export function filterCampSharesByArchive(
   const step = Math.max(1, unit);
   if (archiveTurn <= 0) {
     const latestStart = currentTurn - (currentTurn % step);
-    const inLatest = shares.filter((entry) => entry.turn > latestStart);
-    return inLatest.length > 0 ? [...inLatest] : shares.slice(-step);
+    return shares.filter((entry) => entry.turn >= latestStart);
   }
   return shares.filter(
-    (entry) => entry.turn > archiveTurn && entry.turn <= archiveTurn + step,
+    (entry) => entry.turn >= archiveTurn && entry.turn < archiveTurn + step,
   );
 }
 
@@ -268,19 +267,22 @@ export function CampShareHistorySection({
   selectedArchive,
   onSelectArchive,
   isJa,
+  turnPrizeVarious = 20,
 }: {
   campShares: ReadonlyArray<{ turn: number; shares: Record<number, number> }>;
   currentTurn: number;
   selectedArchive: number;
   onSelectArchive: (archiveTurn: number) => void;
   isJa: boolean;
+  turnPrizeVarious?: number;
 }) {
-  const archiveTurns = buildCampArchiveTurns(currentTurn, 20);
+  const step = Math.max(1, turnPrizeVarious);
+  const archiveTurns = buildCampArchiveTurns(currentTurn, step);
   const visibleShares = filterCampSharesByArchive(
     campShares,
     selectedArchive,
     currentTurn,
-    20,
+    step,
   );
   const campNames = isJa ? DEFAULT_CAMP_NAMES_JA : DEFAULT_CAMP_NAMES_EN;
 
@@ -805,6 +807,7 @@ export function HistoryPage() {
               selectedArchive={selectedCampArchive}
               onSelectArchive={setSelectedCampArchive}
               isJa={isJa}
+              turnPrizeVarious={settings?.turnPrizeVarious}
             />
           )}
 
