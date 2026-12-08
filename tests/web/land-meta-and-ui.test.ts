@@ -443,3 +443,15 @@ describe("agent-09 qhako frontend parity", () => {
     expect(tsv).not.toContain("BF1");
   });
 });
+
+describe("Haribote Meisai Inora (monsterKind=26) disguise", () => {
+  it("renders Haribote with Meisai Inora value as Wasteland", () => {
+    const meta = getLandMeta(
+      { kind: Lands.Haribote, value: 2605 },
+      mockSettings,
+      ja,
+    );
+    expect(meta.alt).toBe("荒地");
+    expect(meta.symbol).toBe(ja.lands.symbol(Lands.Waste, 0));
+  });
+});

@@ -9,6 +9,7 @@ import { Link, useNavigate } from "react-router";
 import { lands as Lands } from "../../core/lands";
 import { type BbsPostType, parseBbsLine } from "../components/LocalBbs";
 import { LogList } from "../components/LogList";
+import { MapStatsTable } from "../components/MapStatsTable";
 import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type LogEntryDto } from "../lib/api";
@@ -246,6 +247,13 @@ export function OceanPage() {
             navigate(`/island/${cell.value}`);
           }
         }}
+      />
+
+      <MapStatsTable
+        grid={data.oceanMap.grid}
+        islandNameMap={nameMap}
+        zeroNationLabel={isJa ? "無所属" : "Unclaimed"}
+        resolveTerrainLabel={(cell) => locale.lands.name(cell.kind, cell.value)}
       />
 
       {data.islands.length > 0 && (

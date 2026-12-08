@@ -25,6 +25,7 @@ import {
   POPUP_QHAKO_DEVELOP_IDS,
   POPUP_QHAKO_MISSILE_IDS,
   QUANTITY_OPTIONS,
+  resolveShortcutCommandId,
   SHORTCUT_KEY_TO_COMMAND_ID,
   updateCommandArg,
 } from "../../src/web/lib/commandEditor";
@@ -248,5 +249,30 @@ describe("qhako spacePioneer(143) & surrender(144) categorization", () => {
     expect(getCommandCategory(144)).toBe("manage");
     expect(getCommandUsageHint(143, true)).toContain("宇宙マップ");
     expect(getCommandUsageHint(144, true)).toContain("降伏");
+  });
+
+  it("uses 1-unit hint for resource sell/aid (101..106), excludes foreign shipOrder(81) in formatCellCommands, and guards Shift/classic shortcuts", () => {
+    for (const id of [101, 102, 103, 104, 105, 106]) {
+      expect(getCommandUsageHint(id, true)).toContain("1単位");
+      expect(getCommandUsageHint(id, false)).toContain("x1");
+    }
+
+    // shipOrder(81): 他島宛て (target=2 !== selfIslandId=1) は自島マッププレビューに表示しない
+    const slots = makeSlots([makeCmd(81, 3, 4, 4, 2), makeCmd(81, 3, 4, 2, 1)]);
+    const formatted = formatCellCommands(slots, coms.coms, 3, 4, ja, 1);
+    expect(formatted).not.toContain("[1]");
+    expect(formatted).toContain("[2]");
+
+    // Shift ガードおよび classic ルールセットでの P(20) / Y(57) ガード
+    expect(resolveShortcutCommandId("z", true, "qhako", coms.coms)).toBeNull();
+    expect(
+      resolveShortcutCommandId("p", false, "classic", coms.coms),
+    ).toBeNull();
+    expect(
+      resolveShortcutCommandId("y", false, "classic", coms.coms),
+    ).toBeNull();
+    expect(resolveShortcutCommandId("z", false, "classic", coms.coms)).toBe(2);
+    expect(resolveShortcutCommandId("p", false, "qhako", coms.coms)).toBe(20);
+    expect(resolveShortcutCommandId("y", false, "qhako", coms.coms)).toBe(57);
   });
 });

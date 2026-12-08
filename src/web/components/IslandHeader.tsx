@@ -47,6 +47,9 @@ interface IslandHeaderProps {
     missileA?: number;
     allex?: number;
     warExp?: number;
+    turnsu?: number;
+    zyuni?: number;
+    prevRank?: number;
   };
   settings?: SummarySettings;
 }
@@ -180,13 +183,36 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
       island,
       settings,
     );
-    const showExactMilitary = isOwner || hideMode === 1;
-    const missileKText = showExactMilitary ? String(missileK) : secretText;
-    const missileAText = showExactMilitary ? String(missileA) : secretText;
+    // Perl hako-map.cgi:753-770: 管理人認証観光等でサーバーから missileK/missileA が数値返却されている場合も実値表示
+    const hasServerMissileK = typeof island.missileK === "number";
+    const hasServerMissileA = typeof island.missileA === "number";
+    const showExactMilitary =
+      isOwner || hideMode === 1 || hasServerMissileK || hasServerMissileA;
+    const missileKText =
+      isOwner || hideMode === 1 || hasServerMissileK
+        ? String(missileK)
+        : secretText;
+    const missileAText =
+      isOwner || hideMode === 1 || hasServerMissileA
+        ? String(missileA)
+        : secretText;
     const militaryPowerText =
       showExactMilitary && (isOwner || island.militaryPower !== undefined)
         ? `${island.militaryPower ?? 0}P`
         : secretText;
+
+    // Perl hako-map.cgi:708-709, 807: 新規島(turnsu===0 && pop===10)は順位 "-"、順位欄は "${rank}(${rankPoint})"
+    const isNewIsland = island.turnsu === 0 && island.pop === 10;
+    const baseRankText = isNewIsland
+      ? "-"
+      : island.rank && island.rank > 0
+        ? String(island.rank)
+        : "-";
+    const rankSubValue = island.rankPoint ?? island.prevRank ?? island.zyuni;
+    const rankDisplay =
+      rankSubValue !== undefined
+        ? `${baseRankText}(${rankSubValue})`
+        : baseRankText;
 
     const sfarmVal = island.sfarm ?? 0;
     const towerVal = island.tower ?? 0;
@@ -248,7 +274,7 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
           </thead>
           <tbody>
             <tr>
-              <td>{island.rank && island.rank > 0 ? island.rank : "-"}</td>
+              <td>{rankDisplay}</td>
               <td>{island.rankPoint ?? 0}</td>
               <td>{locale.format.popWithUnit(island.pop)}</td>
               <td>{locale.format.area(island.area)}</td>

@@ -21,6 +21,7 @@ export interface WeatherTurnFlags {
   prevToday: number;
   prevWhp: number;
   floodTriggered: boolean;
+  floodFoodLoss?: number;
   droughtTriggered: boolean;
   rainForestGrowth: boolean;
   teruteruReserve: 0 | 1 | 2;
@@ -210,11 +211,15 @@ export function advanceWeather(
 
   // Perl hako-turn.cgi:4756-4767: 洪水(whp > 9) / 日照り(whp < 0) 確定判定
   let floodTriggered = false;
+  let floodFoodLoss = 0;
   let droughtTriggered = false;
   let teruteruReserve: 0 | 1 | 2 = 0;
 
   if (whp > 9) {
     floodTriggered = true;
+    // Perl hako-turn.cgi:4758: 洪水確定時に即座に食料10%減を適用（直後の食糧不足判定に反映）
+    floodFoodLoss = Math.trunc(island.food * 0.1);
+    island.food -= floodFoodLoss;
     whp = 8;
     if (island.pop >= settings.disMonsBorder1 && random(12) === 0) {
       teruteruReserve = 1; // てるてるいのら予約
@@ -231,6 +236,7 @@ export function advanceWeather(
     prevToday,
     prevWhp,
     floodTriggered,
+    floodFoodLoss,
     droughtTriggered,
     rainForestGrowth,
     teruteruReserve,
@@ -246,38 +252,68 @@ export function advanceWeather(
 
 export type IslandOpinionKey =
   | "lowForest"
+  | "lowForestProtest"
   | "highSea"
+  | "areaOver"
   | "commerceOver"
   | "commerceUnder"
+  | "seaPopOver"
   | "lowFood"
   | "lowSafety"
   | "pollutionWarn";
 
-export function evaluateIslandOpinions(island: Island): IslandOpinionKey[] {
+export interface EvaluateIslandOpinionsOptions {
+  forestRate?: number;
+  seaRate?: number;
+  towerD?: number;
+  kaiteiPop?: boolean;
+  random?: (n: number) => number;
+}
+
+/**
+ * Perl hako-turn.cgi:6943-6959 準拠の島民意見・助言メッセージ 2枠判定 ($iken, $iken2)。
+ * - 枠1 ($iken): 森<5% (1/5), 森<4% (1/3), 海底系 > HdisKLimit(50)
+ * - 枠2 ($iken2): area > HdisFallBorder, towerD > 1000, towerD > 0, kaiteipop==1 && area>0
+ */
+export function evaluateIslandOpinions(
+  island: Island,
+  options?: EvaluateIslandOpinionsOptions,
+): IslandOpinionKey[] {
   const opinions: IslandOpinionKey[] = [];
-  const area = Math.max(1, island.area);
-  if (island.forest * 10 < area) {
+  const rand =
+    options?.random ?? ((n: number) => Math.floor(Math.random() * n));
+  const forestRate =
+    options?.forestRate ??
+    (island.area > 0 ? Math.trunc((island.forest * 100) / island.area) : 0);
+  const seaRate = options?.seaRate ?? 0;
+  const towerD =
+    options?.towerD ??
+    ((island.factory + island.port) * 2 < island.tower && island.pop >= 2000
+      ? 1001 + island.tower - island.factory - island.port
+      : island.tower === 0 && island.pop >= 2000
+        ? 1000
+        : 0);
+  const kaiteiPop = options?.kaiteiPop ?? false;
+
+  // 枠1 ($iken)
+  if (forestRate < 5 && rand(5) === 0) {
     opinions.push("lowForest");
-  }
-  if (area < 30) {
+  } else if (forestRate < 4 && rand(3) === 0) {
+    opinions.push("lowForestProtest");
+  } else if (seaRate > 50) {
     opinions.push("highSea");
   }
-  if (island.tower > island.pop / 2 && island.tower > 10) {
+
+  // 枠2 ($iken2)
+  if (island.area > settings.disFallBorder) {
+    opinions.push("areaOver");
+  } else if (towerD > 1000) {
     opinions.push("commerceOver");
-  } else if (island.pop >= 500 && island.tower === 0) {
+  } else if (towerD > 0) {
     opinions.push("commerceUnder");
+  } else if (kaiteiPop && island.area > 0) {
+    opinions.push("seaPopOver");
   }
-  if (island.food < island.pop * 2) {
-    opinions.push("lowFood");
-  }
-  if (
-    island.pop >= 800 &&
-    (island.fireStation === 0 || island.police === 0 || island.hospital === 0)
-  ) {
-    opinions.push("lowSafety");
-  }
-  if (island.factory > island.forest * 20 && island.factory > 50) {
-    opinions.push("pollutionWarn");
-  }
+
   return opinions;
 }

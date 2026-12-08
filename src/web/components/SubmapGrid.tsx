@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { lands as Lands } from "../../core/lands";
 import { useI18n } from "../i18n/I18nContext";
 import {
   getOceanCellMeta,
@@ -7,11 +8,67 @@ import {
 } from "../lib/submapMeta";
 import type { MapPointAnchor } from "./IslandMap";
 
+export type SpaceCellBorderKind = "own" | "highlighted" | "neutral" | "void";
+
+export function getSpaceCellBorderKind(
+  cell: SubmapCell,
+  options?: {
+    ownIslandId?: number | null;
+    highlightedIslandId?: number | null;
+    topOwnerIds?: ReadonlySet<number>;
+  },
+): SpaceCellBorderKind {
+  const nation = cell.nation ?? 0;
+  if (cell.kind === Lands.Sea || cell.kind === Lands.SpaceEarth) {
+    return "void";
+  }
+  if (
+    options?.ownIslandId &&
+    options.ownIslandId > 0 &&
+    nation === options.ownIslandId
+  ) {
+    return "own";
+  }
+  if (
+    nation > 0 &&
+    ((options?.highlightedIslandId &&
+      options.highlightedIslandId > 0 &&
+      nation === options.highlightedIslandId) ||
+      Boolean(options?.topOwnerIds?.has(nation)))
+  ) {
+    return "highlighted";
+  }
+  if (nation === 0) {
+    return "neutral";
+  }
+  return "void";
+}
+
+export function getSpaceCellBorderClass(
+  kind: SpaceCellBorderKind,
+  hasExplicitHighlight: boolean,
+): string {
+  switch (kind) {
+    case "own":
+      return "ring-2 ring-inset ring-[#3399ff]";
+    case "highlighted":
+      return hasExplicitHighlight
+        ? "ring-2 ring-inset ring-[#ff5555]"
+        : "ring-1 ring-inset ring-[#ffcc44]";
+    case "neutral":
+      return "ring-1 ring-inset ring-[#999999]";
+    default:
+      return "";
+  }
+}
+
 interface SubmapGridProps {
   variant: "ocean" | "space";
   size: number;
   grid: SubmapCell[][];
   islandNameMap?: ReadonlyMap<number, string>;
+  ownIslandId?: number | null;
+  highlightedIslandId?: number | null;
   topOwnerIds?: ReadonlySet<number>;
   onSelectCell?: (
     x: number,
@@ -31,6 +88,8 @@ export function SubmapGrid({
   size,
   grid,
   islandNameMap = EMPTY_NAME_MAP,
+  ownIslandId,
+  highlightedIslandId,
   topOwnerIds,
   onSelectCell,
   isCellClickable,
@@ -134,10 +193,19 @@ export function SubmapGrid({
                 const clickable =
                   Boolean(onSelectCell) &&
                   (isCellClickable ? isCellClickable(cell) : true);
-                const isTopOwner =
-                  isSpace &&
-                  Boolean(cell.nation) &&
-                  Boolean(topOwnerIds?.has(cell.nation ?? 0));
+                const spaceBorderKind = isSpace
+                  ? getSpaceCellBorderKind(cell, {
+                      ownIslandId,
+                      highlightedIslandId,
+                      topOwnerIds,
+                    })
+                  : undefined;
+                const spaceBorderClass = spaceBorderKind
+                  ? getSpaceCellBorderClass(
+                      spaceBorderKind,
+                      Boolean(highlightedIslandId && highlightedIslandId > 0),
+                    )
+                  : "";
                 const imgFailed = failedImages[meta.image];
 
                 return (
@@ -145,6 +213,7 @@ export function SubmapGrid({
                     key={`submap-cell-${x}-${y}`}
                     type="button"
                     title={tooltip}
+                    data-space-border={spaceBorderKind}
                     onClick={(e) => {
                       if (!clickable || !onSelectCell) return;
                       onSelectCell(x, y, cell, {
@@ -156,7 +225,7 @@ export function SubmapGrid({
                     onMouseLeave={() => setNaviText("")}
                     className={`relative p-0 border-0 bg-transparent shrink-0 inline-block w-8 h-8 leading-none ${
                       clickable ? "cursor-pointer" : "cursor-default"
-                    } ${isTopOwner ? "ring-1 ring-inset ring-[#ffcc44]" : ""}`}
+                    } ${spaceBorderClass}`}
                   >
                     {!imgFailed ? (
                       <img

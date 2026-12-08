@@ -1381,19 +1381,62 @@ function runShipActionStep(
         destKind = Island.lands.Sea;
       }
     } else if (shipKind === Island.lands.ProbeShip) {
-      // 海底探査船: 油田発見 / シーいのら / シーゴースト / 噴火
+      // 海底探査船 (Perl hako-turn.cgi:10746-10770): 油田発見 / シーいのら / シーゴースト / 噴火
       const p = ctx.random(100);
       if (p < 3) {
-        if ((cell.kind2 ?? Island.lands.Sea) !== Island.lands.Oil) {
+        const underKind = cell.kind2 ?? Island.lands.Sea;
+        const underVal = cell.value2 ?? 0;
+        // 油田・海底都市・海底農場・養殖場は上書き保護
+        const isProtectedUndersea =
+          underKind === Island.lands.Oil ||
+          underKind === Island.lands.Town ||
+          underKind === Island.lands.Farm ||
+          (underKind === Island.lands.Sea && underVal >= 10);
+        if (!isProtectedUndersea) {
           cell.kind2 = Island.lands.Oil;
           cell.value2 = 0;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.shipEvent",
+              island: island.name,
+              eventKey: "probeOilFound",
+              shipKind,
+              point: [x, y],
+            },
+            island.id,
+          );
         }
       } else if (p === 81) {
         cell.kind2 = Island.lands.Monster;
         cell.value2 = encodeMonsterValue(9, 5); // シーいのら
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: island.name,
+            point: [x, y],
+            landKind: Island.lands.Sea,
+            landValue: 0,
+            monsterKind: 9,
+          },
+          island.id,
+        );
       } else if (p === 82) {
         cell.kind2 = Island.lands.Monster;
         cell.value2 = encodeMonsterValue(21, 5); // シーゴースト
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: island.name,
+            point: [x, y],
+            landKind: Island.lands.Sea,
+            landValue: 0,
+            monsterKind: 21,
+          },
+          island.id,
+        );
       } else if (p === 83) {
         // Perl hako-turn.cgi:10765-10770, 6443-6486: 海底噴火（制裁噴火ロジック）
         triggerSubmarineEruption = true;
@@ -1588,11 +1631,11 @@ export function processQhakoShips(
       const ownerIsl = spec.ownerId > 0 ? ctx.getIsland(spec.ownerId) : island;
       if (ownerIsl) {
         if (shipKind === Island.lands.FishSShip) {
-          ownerIsl.food = Math.min(settings.maxFood, ownerIsl.food + 30);
+          ownerIsl.food += 30;
         } else if (shipKind === Island.lands.Titanic) {
-          ownerIsl.money = Math.min(settings.maxMoney, ownerIsl.money + 5);
+          ownerIsl.money += 5;
         } else {
-          ownerIsl.food = Math.min(settings.maxFood, ownerIsl.food + 50);
+          ownerIsl.food += 50;
         }
       }
     }
@@ -1631,6 +1674,9 @@ export function processQhakoShips(
     }
   }
 
+  // ターン開始時に宝船が既に存在していた場合のみ海賊船出現確率2倍 (Perl hako-turn.cgi:6259-6276)
+  const hadTreasureAtStart = treasureCount > 0;
+
   // 2. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
   if (treasureCount === 0) {
     if (ctx.random(1000) < 1 + titanicCount * 0.4) {
@@ -1662,7 +1708,7 @@ export function processQhakoShips(
   // Perl hako-turn.cgi:58, 6278-6326 準拠: disPirate=20 (災害半減期は /2), (< disPirate + fish*0.1), 冬季流氷差し替え廃止
   const effectiveDisPirate =
     DIS_PIRATE * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
-  const pirateRange = treasureCount > 0 ? 500 : 1000;
+  const pirateRange = hadTreasureAtStart ? 500 : 1000;
   const fishship = fishShipCount < 10 ? 0 : fishShipCount;
   let shipRoll = ctx.random(pirateRange);
   const queueTotal = (): number =>
@@ -1719,7 +1765,7 @@ export function processQhakoShips(
           island: island.name,
           eventKey: "appeared",
           shipKind: spawnKind,
-          point: [sx, sy],
+          point: spawnKind === Island.lands.GhostShip ? "hidden" : [sx, sy],
         },
         island.id,
       );

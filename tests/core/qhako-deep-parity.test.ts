@@ -263,7 +263,7 @@ describe("qhako Battle Field protection, Afmissile IDs, and Perl orderFlags pari
         let fireRolls = 0;
         turnMain(hako, {
           random: (n) => {
-            if (n === 1000 && fireRolls < 20) {
+            if ((n === 1000 || n === 2000 || n === 4000) && fireRolls < 20) {
               fireRolls++;
               return 0;
             }

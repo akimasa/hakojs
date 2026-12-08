@@ -123,9 +123,22 @@ export function getOceanCellMeta(
     };
   }
 
+  // Perl hako-map.cgi:1082-1089: 海域マップの海セルで nation > 0 なら 海(島名) / 所属不明 を表示
+  const ownerId = cell.nation ?? 0;
+  const seaBase = locale.lands.name(Lands.Sea, 0);
+  let seaAlt = seaBase;
+  if (ownerId > 0) {
+    const rawOwner = islandNameMap?.get(ownerId);
+    const ownerLabel = rawOwner
+      ? locale.format.islandName(rawOwner)
+      : locale.code === "ja"
+        ? "所属不明"
+        : "Unknown";
+    seaAlt = `${seaBase}(${ownerLabel})`;
+  }
   return {
     image: "/img/land0.gif",
-    alt: locale.lands.name(Lands.Sea, 0),
+    alt: seaAlt,
     symbol: "~",
     tileClass: "bg-[#3388bb] text-[#cceeff] border-[#3377aa]",
   };

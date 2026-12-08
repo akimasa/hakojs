@@ -97,7 +97,7 @@ const islandSettingsSchema = z.object({
   password: z.string(),
   orderFlags: z.number().int().min(0).max(4095).optional(),
   ownerName: z.string().optional(),
-  commentLabels: z.array(z.string().max(24)).max(5).optional(),
+  commentLabels: z.array(z.string().max(64)).max(5).optional(),
 });
 
 const passwordSchema = z.object({
@@ -135,6 +135,7 @@ const updateCommandsSchema = z.object({
 const commentSchema = z.object({
   password: z.string(),
   comment: z.string(),
+  commentLabels: z.array(z.string().max(64)).max(5).optional(),
 });
 
 const changeIslandSchema = z.object({
@@ -501,7 +502,7 @@ function computeSpaceAssetScore(hako: Hakojima, islandId: number): number {
           score += cell.value * 5;
           break;
         case LandKind.SpaceSatellite:
-          score += (cell.value % 1000) * 2;
+          score += (cell.value2 ?? 100) * 2;
           break;
         case LandKind.SpaceBase:
           score += 150;
@@ -1649,7 +1650,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if (!island) {
             return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
           }
-          const { password, comment } = c.req.valid("json");
+          const { password, comment, commentLabels } = c.req.valid("json");
           const cleanComment = cutColumnEuc(sanitizeControlText(comment), 120);
           const res = await updateIslandComment(
             hako,
@@ -1660,8 +1661,21 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if ("errCode" in res) {
             return c.json({ errCode: res.errCode, err: res.err }, 403);
           }
+          if (commentLabels !== undefined) {
+            island.commentLabels = commentLabels
+              .map((label) => sanitizeControlText(label).trim())
+              .filter((label) => label.length > 0)
+              .slice(0, 5);
+          }
           repo.saveIslandAndHistory(hako, island);
-          return c.json({ ok: true, comment: island.comment }, 200);
+          return c.json(
+            {
+              ok: true,
+              comment: island.comment,
+              commentLabels: island.commentLabels,
+            },
+            200,
+          );
         },
       )
       // 情報変更モード

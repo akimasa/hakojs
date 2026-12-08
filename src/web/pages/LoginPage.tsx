@@ -19,6 +19,7 @@ import {
 } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
+import { MapStatsTable } from "../components/MapStatsTable";
 import { QuantityPopup } from "../components/QuantityPopup";
 import { TargetMapModal, type TargetTab } from "../components/TargetMapModal";
 import { useI18n } from "../i18n/I18nContext";
@@ -47,16 +48,110 @@ import {
   moveCommandUp,
   overwriteCommand,
   QUANTITY_OPTIONS,
-  SHORTCUT_KEY_TO_COMMAND_ID,
+  resolveShortcutCommandId,
   updateCommandArg,
 } from "../lib/commandEditor";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 import {
   type ExtendedPetMonster,
   getPetGrowthLabel,
+  resolvePetFeedLabel,
+  resolvePetMonsterImageUrl,
   resolveViewerCustomBg,
-  sanitizePetImageUrl,
 } from "./IslandPage";
+
+/**
+ * Perl init-game.cgi:301 / hako-map.cgi:2820-2823: 意志表示 固定4チェックボックス (@HlabelName[0..3])
+ */
+export const COMMENT_LABEL_OPTIONS = [
+  {
+    key: "COMMENT_LABEL0",
+    ja: "怪獣出現時にミサイル援護を拒否する",
+    en: "Decline missile support during monster appearance",
+  },
+  {
+    key: "COMMENT_LABEL1",
+    ja: "怪獣バトルでの遠征受入を拒否",
+    en: "Decline monster battle expeditions",
+  },
+  {
+    key: "COMMENT_LABEL2",
+    ja: "資金援助できます",
+    en: "Can offer financial aid",
+  },
+  {
+    key: "COMMENT_LABEL3",
+    ja: "資金を援助して欲しい",
+    en: "Seeking financial aid",
+  },
+] as const;
+
+export function extractLatestBbsTurn(bbs: readonly string[]): number | null {
+  const first = bbs[0];
+  if (!first) return null;
+  const m = first.match(/^([0-9]*)<(.*)<([0-9]*)>(.*)>(.*)$/);
+  if (m?.[4]) {
+    const turnMatch = m[4].match(/([0-9]+)/);
+    if (turnMatch) return Number.parseInt(turnMatch[1], 10);
+  }
+  const fallback = first.match(/^([0-9]+)>/);
+  if (fallback) return Number.parseInt(fallback[1], 10);
+  return null;
+}
+
+/**
+ * Perl hako-map.cgi:2599-2636 (tempCLbbs): order & 256 有効時の軽量化簡易サマリ
+ */
+export function LightweightOwnerSummary({
+  comment,
+  bbs,
+  petMonster,
+  isInMonsterBattle,
+  isJa,
+  onExpand,
+}: {
+  comment: string;
+  bbs: readonly string[];
+  petMonster: { name: string } | null | undefined;
+  isInMonsterBattle: boolean;
+  isJa: boolean;
+  onExpand: () => void;
+}) {
+  const latestTurn = extractLatestBbsTurn(bbs);
+  return (
+    <div id="sec-lightweight-summary" className="my-3 text-sm space-y-1">
+      <div className="mb-2">
+        <button type="button" className="classic-btn" onClick={onExpand}>
+          {isJa
+            ? "コメント・観光者通信・近況・怪獣バトル・地下表示"
+            : "Show Comment, Visitor BBS, Logs, Monster Battle & Underground"}
+        </button>
+      </div>
+      <div>
+        {isJa ? "コメント：" : "Comment: "}
+        {comment || (isJa ? "（なし）" : "(None)")}
+      </div>
+      {latestTurn !== null && (
+        <div>
+          {isJa
+            ? `最新の観光者通信書き込み: ${latestTurn} ターン目`
+            : `Latest Visitor BBS Post: Turn ${latestTurn}`}
+        </div>
+      )}
+      {petMonster && (
+        <div>
+          {isInMonsterBattle
+            ? isJa
+              ? "怪獣バトル対戦中！！"
+              : "In Monster Battle!!"
+            : isJa
+              ? `飼育怪獣：${petMonster.name}`
+              : `Pet Monster: ${petMonster.name}`}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const MONTH_NAMES_JA = [
   "",
@@ -260,7 +355,10 @@ export function LoginPage() {
 
   const [orderFlags, setOrderFlags] = useState(0);
   const [ownerNameInput, setOwnerNameInput] = useState("");
-  const [commentLabelsInput, setCommentLabelsInput] = useState("");
+  const [selectedCommentLabels, setSelectedCommentLabels] = useState<boolean[]>(
+    [false, false, false, false],
+  );
+  const [lightweightExpanded, setLightweightExpanded] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
 
@@ -319,7 +417,13 @@ export function LoginPage() {
         };
         setOrderFlags(islAny.orderFlags ?? 0);
         setOwnerNameInput(islAny.ownerName ?? "");
-        setCommentLabelsInput((islAny.commentLabels ?? []).join(", "));
+        const existingLabels = new Set(islAny.commentLabels ?? []);
+        setSelectedCommentLabels(
+          COMMENT_LABEL_OPTIONS.map(
+            (opt) => existingLabels.has(opt.ja) || existingLabels.has(opt.en),
+          ),
+        );
+        setLightweightExpanded(false);
         setPetNameInput(payload.island.petMonster?.name ?? "");
         setPetImageInput(payload.island.petMonster?.imageUrl ?? "");
         setPetSavedMsg(null);
@@ -489,12 +593,22 @@ export function LoginPage() {
 
   const getIslandDisplayName = useCallback(
     (id: number): string => {
-      const raw = islandsNames.find((item) => item.id === id)?.name;
-      return raw
-        ? locale.format.islandName(raw)
-        : locale.ui.loginPage.uninhabited;
+      const item = islandsNames.find((entry) => entry.id === id);
+      if (!item?.name) return locale.ui.loginPage.uninhabited;
+      const base = locale.format.islandName(item.name);
+      const isTourney =
+        settings?.gameMode === "tournament" ||
+        settings?.gameMode === "tournament_monster";
+      const allyActive =
+        ((settings as { allyFlg?: number } | null)?.allyFlg ?? 0) > 0 &&
+        !isTourney;
+      if (!allyActive) return base;
+      const allyId =
+        (item as { ally?: number }).ally ?? islandAllyMap.get(item.id) ?? 0;
+      const mark = allyId > 0 ? (LOGIN_CAMP_MARKS[allyId] ?? "") : "";
+      return mark ? `${mark} ${base}` : base;
     },
-    [islandsNames, locale],
+    [islandAllyMap, islandsNames, locale, settings],
   );
 
   const commitEditResult = useCallback((result: CommandEditResult) => {
@@ -542,17 +656,6 @@ export function LoginPage() {
       if (!islandData || !commandsMap || !settings) return;
       let result: CommandEditResult | null = null;
       if (
-        autoKind === commandsMap.autoPrepare2.id &&
-        settings.ruleset === "qhako"
-      ) {
-        result = insertCommand(islandData.commands, baseSlotIndex, {
-          kind: commandsMap.prepare2.id,
-          target: 0,
-          x: 0,
-          y: 0,
-          arg: 22,
-        });
-      } else if (
         autoKind === commandsMap.autoPrepare.id ||
         autoKind === commandsMap.autoPrepare2.id
       ) {
@@ -738,7 +841,7 @@ export function LoginPage() {
     const activeCommandsMap = commandsMap;
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
 
       const targetEl = e.target as HTMLElement | null;
       const tag = targetEl?.tagName?.toUpperCase() ?? "";
@@ -791,9 +894,13 @@ export function LoginPage() {
         return;
       }
 
-      const upper = e.key.toUpperCase();
-      const mappedId = SHORTCUT_KEY_TO_COMMAND_ID[upper];
-      if (mappedId !== undefined) {
+      const mappedId = resolveShortcutCommandId(
+        e.key,
+        e.shiftKey,
+        (settings as { ruleset?: string }).ruleset,
+        activeCommandsMap,
+      );
+      if (mappedId !== null) {
         e.preventDefault();
         applyCommandEdit("insert", mappedId);
       }
@@ -819,11 +926,9 @@ export function LoginPage() {
     setSavingSettings(true);
     setSettingsMsg(null);
     try {
-      const labels = commentLabelsInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0)
-        .slice(0, 5);
+      const labels = COMMENT_LABEL_OPTIONS.filter(
+        (_, idx) => selectedCommentLabels[idx],
+      ).map((opt) => opt.ja);
       const res = await fetch(`/api/island/${islandData.id}/settings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -913,21 +1018,30 @@ export function LoginPage() {
     setSubmittingComment(true);
     setCommentFeedback(null);
     try {
+      const nextLabels = COMMENT_LABEL_OPTIONS.filter(
+        (_, idx) => selectedCommentLabels[idx],
+      ).map((opt) => opt.ja);
       const res = await apiClient.api.island[":id"].comment.$post({
         param: { id: String(islandData.id) },
         json: {
           password,
           comment: commentInput,
+          commentLabels: nextLabels,
         },
       });
       const body = (await res.json()) as {
         ok?: boolean;
         comment?: string;
+        commentLabels?: string[];
         errCode?: string;
         err?: string;
       };
       if (res.ok) {
-        setIslandData({ ...islandData, comment: body.comment ?? commentInput });
+        setIslandData({
+          ...islandData,
+          comment: body.comment ?? commentInput,
+          commentLabels: body.commentLabels ?? nextLabels,
+        });
         setCommentFeedback({ fallbackKey: "commentUpdated" });
       } else {
         setCommentFeedback({
@@ -1556,6 +1670,10 @@ export function LoginPage() {
               }
             }}
           />
+          <MapStatsTable
+            grid={islandData.lands}
+            islandNameMap={islandNameMap}
+          />
         </div>
 
         <CommandListPanel
@@ -1625,6 +1743,12 @@ export function LoginPage() {
           commandsMap={commandsMap}
           initialTab={targetMapInitialTab}
           islandNameMap={islandNameMap}
+          coord1={{ x, y }}
+          coord2={{ tx, ty }}
+          lockCoord1={lockCoord1}
+          lockCoord2={lockCoord2}
+          onChangeLockCoord1={setLockCoord1}
+          onChangeLockCoord2={setLockCoord2}
           onPickPoint={(nx, ny, ntx, nty) => {
             if (ntx !== undefined && nty !== undefined) {
               setX(nx);
@@ -1658,229 +1782,221 @@ export function LoginPage() {
         />
       )}
 
-      {islandData.underground && islandData.underground.length > 0 && (
+      {(orderFlags & 256) !== 0 && !lightweightExpanded ? (
         <>
           <hr />
-          <div className="center my-2">
-            <div className="big mb-2">
-              {locale.ui.loginPage.undergroundHeading}
+          <LightweightOwnerSummary
+            comment={islandData.comment}
+            bbs={islandData.bbs}
+            petMonster={islandData.petMonster}
+            isInMonsterBattle={Boolean(
+              islandData.petMonster &&
+                ((islandData.petMonster.away &&
+                  islandData.petMonster.targetId) ||
+                  allPetMonsters.some(
+                    (m) =>
+                      m.islandId !== islandData.id &&
+                      m.monster.away &&
+                      m.monster.targetId === islandData.id,
+                  )),
+            )}
+            isJa={isJa}
+            onExpand={() => setLightweightExpanded(true)}
+          />
+        </>
+      ) : (
+        <>
+          {(orderFlags & 256) !== 0 && (
+            <div className="my-2 center">
+              <button
+                type="button"
+                className="classic-btn text-xs"
+                onClick={() => setLightweightExpanded(false)}
+              >
+                {isJa ? "軽量表示に戻す" : "Return to Lightweight View"}
+              </button>
             </div>
-            <div className="flex flex-wrap justify-center gap-4">
-              {islandData.underground.map((slot, sIdx) => (
-                <div
-                  key={`owner-ug-${sIdx}`}
-                  className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
-                >
-                  <div className="mb-1 text-center font-mono">
-                    {localeCode === "ja" ? `地下${sIdx}` : `UG${sIdx}`} (
-                    {slot.x}, {slot.y})
-                  </div>
-                  {[0, 1, 2].map((ry) => (
-                    <div key={`oug-r-${ry}`} className="flex">
-                      {[0, 1, 2].map((rx) => {
-                        const cell = slot.grid[rx]?.[ry] ?? {
-                          kind: 0,
-                          value: 0,
-                        };
-                        const label = getUndergroundCellLabel(
-                          cell.kind,
-                          cell.value,
-                          localeCode === "ja",
-                          settings.unitPop,
-                        );
-                        const title = `(${rx}, ${ry}) ${label}`;
-                        return (
-                          <button
-                            key={`oug-c-${rx}-${ry}`}
-                            type="button"
-                            title={title}
-                            onClick={(e) => {
-                              setX(slot.x);
-                              setY(slot.y);
-                              setTx(rx);
-                              setTy(ry);
-                              if (!hidePopup) {
-                                setPopupMode("underground");
-                                setPopupAnchor({
-                                  clientX: e.clientX,
-                                  clientY: e.clientY,
-                                });
-                              }
-                            }}
-                            className="relative w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer overflow-hidden flex items-center justify-center p-0"
-                          >
-                            <img
-                              src={getUndergroundImage(cell.kind)}
-                              alt={title}
-                              width={32}
-                              height={32}
-                              className="absolute inset-0 w-8 h-8 block"
-                              onError={(e) => {
-                                e.currentTarget.style.display = "none";
-                              }}
-                            />
-                            <span className="relative z-[1] text-[10px] drop-shadow">
-                              {cell.kind === 4 && cell.value > 0
-                                ? `${cell.value}`
-                                : ""}
-                            </span>
-                          </button>
-                        );
-                      })}
+          )}
+          {islandData.underground && islandData.underground.length > 0 && (
+            <>
+              <hr />
+              <div className="center my-2">
+                <div className="big mb-2">
+                  {locale.ui.loginPage.undergroundHeading}
+                </div>
+                <div className="flex flex-wrap justify-center gap-4">
+                  {islandData.underground.map((slot, sIdx) => (
+                    <div
+                      key={`owner-ug-${sIdx}`}
+                      className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
+                    >
+                      <div className="mb-1 text-center font-mono">
+                        {localeCode === "ja" ? `地下${sIdx}` : `UG${sIdx}`} (
+                        {slot.x}, {slot.y})
+                      </div>
+                      {[0, 1, 2].map((ry) => (
+                        <div key={`oug-r-${ry}`} className="flex">
+                          {[0, 1, 2].map((rx) => {
+                            const cell = slot.grid[rx]?.[ry] ?? {
+                              kind: 0,
+                              value: 0,
+                            };
+                            const label = getUndergroundCellLabel(
+                              cell.kind,
+                              cell.value,
+                              localeCode === "ja",
+                              settings.unitPop,
+                            );
+                            const title = `(${rx}, ${ry}) ${label}`;
+                            return (
+                              <button
+                                key={`oug-c-${rx}-${ry}`}
+                                type="button"
+                                title={title}
+                                onClick={(e) => {
+                                  setX(slot.x);
+                                  setY(slot.y);
+                                  setTx(rx);
+                                  setTy(ry);
+                                  if (!hidePopup) {
+                                    setPopupMode("underground");
+                                    setPopupAnchor({
+                                      clientX: e.clientX,
+                                      clientY: e.clientY,
+                                    });
+                                  }
+                                }}
+                                className="relative w-8 h-8 border border-[#664422] bg-[#443322] hover:bg-[#664433] text-[#ffeedd] cursor-pointer overflow-hidden flex items-center justify-center p-0"
+                              >
+                                <img
+                                  src={getUndergroundImage(cell.kind)}
+                                  alt={title}
+                                  width={32}
+                                  height={32}
+                                  className="absolute inset-0 w-8 h-8 block"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                  }}
+                                />
+                                <span className="relative z-[1] text-[10px] drop-shadow">
+                                  {cell.kind === 4 && cell.value > 0
+                                    ? `${cell.value}`
+                                    : ""}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
                     </div>
                   ))}
                 </div>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
+              </div>
+            </>
+          )}
 
-      {islandData.petMonster && (
-        <>
-          <hr />
-          <div className="center my-2">
-            <div className="big mb-1">
-              {locale.ui.loginPage.petMonsterHeading}
-            </div>
-            {(() => {
-              const extPet = islandData.petMonster as ExtendedPetMonster;
-              const petLosses =
-                extPet.losses ?? extPet.loses ?? extPet.lose ?? 0;
-              const origSpecies =
-                extPet.kind > 0
-                  ? (locale.monsters[extPet.kind] ?? `#${extPet.kind}`)
-                  : isJa
-                    ? "　"
-                    : "-";
-              const rawFeed =
-                extPet.feedName ?? extPet.esaName ?? extPet.esa ?? extPet.feed;
-              const feedLabel =
-                typeof rawFeed === "string" && rawFeed.trim()
-                  ? rawFeed
-                  : typeof rawFeed === "number" && rawFeed > 0
-                    ? (locale.monsters[rawFeed] ?? `#${rawFeed}`)
+          {islandData.petMonster && (
+            <>
+              <hr />
+              <div className="center my-2">
+                <div className="big mb-1">
+                  {locale.ui.loginPage.petMonsterHeading}
+                </div>
+                {(() => {
+                  const extPet = islandData.petMonster as ExtendedPetMonster;
+                  const petLosses =
+                    extPet.losses ?? extPet.loses ?? extPet.lose ?? 0;
+                  const origSpecies =
+                    extPet.kind > 0
+                      ? (locale.monsters[extPet.kind] ?? `#${extPet.kind}`)
+                      : isJa
+                        ? "　"
+                        : "-";
+                  const islandEsa = (islandData as { esa?: number }).esa;
+                  const feedLabel = resolvePetFeedLabel(
+                    extPet,
+                    islandEsa,
+                    locale.monsters,
+                    isJa,
+                  );
+                  const petImgSrc = resolvePetMonsterImageUrl(
+                    extPet,
+                    turn,
+                    settings,
+                  );
+                  const stayIslandName =
+                    extPet.away && extPet.targetId
+                      ? getIslandDisplayName(extPet.targetId)
+                      : formattedIslandName;
+                  const oppEntry = extPet.opponent
+                    ? {
+                        islandName:
+                          extPet.opponent.islandName ??
+                          (extPet.opponent.islandId
+                            ? (islandNameMap.get(extPet.opponent.islandId) ??
+                              `#${extPet.opponent.islandId}`)
+                            : ""),
+                        monster: extPet.opponent,
+                      }
+                    : extPet.targetId
+                      ? allPetMonsters.find(
+                          (m) => m.islandId === extPet.targetId,
+                        )
+                      : allPetMonsters.find(
+                          (m) =>
+                            m.islandId !== islandData.id &&
+                            m.monster.away &&
+                            m.monster.targetId === islandData.id,
+                        );
+                  const opp = oppEntry?.monster;
+                  const oppLosses = opp
+                    ? (opp.losses ?? opp.loses ?? opp.lose ?? 0)
+                    : 0;
+                  const oppSpecies = opp
+                    ? opp.kind > 0
+                      ? (locale.monsters[opp.kind] ?? `#${opp.kind}`)
+                      : isJa
+                        ? "　"
+                        : "-"
+                    : "";
+                  const oppFeedLabel = opp
+                    ? resolvePetFeedLabel(opp, undefined, locale.monsters, isJa)
                     : isJa
                       ? "無"
                       : "None";
-              const stayIslandName =
-                extPet.away && extPet.targetId
-                  ? getIslandDisplayName(extPet.targetId)
-                  : formattedIslandName;
-              const oppEntry = extPet.opponent
-                ? {
-                    islandName:
-                      extPet.opponent.islandName ??
-                      (extPet.opponent.islandId
-                        ? (islandNameMap.get(extPet.opponent.islandId) ??
-                          `#${extPet.opponent.islandId}`)
-                        : ""),
-                    monster: extPet.opponent,
-                  }
-                : extPet.targetId
-                  ? allPetMonsters.find((m) => m.islandId === extPet.targetId)
-                  : allPetMonsters.find(
-                      (m) =>
-                        m.islandId !== islandData.id &&
-                        m.monster.away &&
-                        m.monster.targetId === islandData.id,
-                    );
-              const opp = oppEntry?.monster;
-              const oppLosses = opp
-                ? (opp.losses ?? opp.loses ?? opp.lose ?? 0)
-                : 0;
-              const oppSpecies = opp
-                ? opp.kind > 0
-                  ? (locale.monsters[opp.kind] ?? `#${opp.kind}`)
-                  : isJa
-                    ? "　"
-                    : "-"
-                : "";
-              const oppRawFeed = opp
-                ? (opp.feedName ?? opp.esaName ?? opp.esa ?? opp.feed)
-                : undefined;
-              const oppFeedLabel =
-                typeof oppRawFeed === "string" && oppRawFeed.trim()
-                  ? oppRawFeed
-                  : typeof oppRawFeed === "number" && oppRawFeed > 0
-                    ? (locale.monsters[oppRawFeed] ?? `#${oppRawFeed}`)
-                    : isJa
-                      ? "無"
-                      : "None";
-              return (
-                <div className="my-2 flex justify-center overflow-x-auto">
-                  <table className="text-xs">
-                    <thead>
-                      <tr>
-                        <th>{isJa ? "島" : "Island"}</th>
-                        <th>{isJa ? "怪獣名" : "Name"}</th>
-                        <th>{isJa ? "外観" : "Img"}</th>
-                        <th>{isJa ? "元怪獣" : "Species"}</th>
-                        <th>{isJa ? "勝数" : "Wins"}</th>
-                        <th>{isJa ? "負数" : "Losses"}</th>
-                        <th>{isJa ? "成長" : "Stage"}</th>
-                        <th>HP</th>
-                        <th>{isJa ? "攻撃" : "ATK"}</th>
-                        <th>{isJa ? "守備" : "DEF"}</th>
-                        <th>{isJa ? "回避" : "SPD"}</th>
-                        <th>{isJa ? "命中" : "HIT"}</th>
-                        <th>{isJa ? "居場所" : "Location"}</th>
-                        <th>{isJa ? "餌" : "Feed"}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>{formattedIslandName}</td>
-                        <td>{extPet.name}</td>
-                        <td>
-                          {sanitizePetImageUrl(extPet.imageUrl) ? (
-                            <img
-                              src={sanitizePetImageUrl(extPet.imageUrl)}
-                              alt={extPet.name}
-                              width={32}
-                              height={32}
-                              className="w-8 h-8 inline-block"
-                            />
-                          ) : (
-                            "-"
-                          )}
-                        </td>
-                        <td>{origSpecies}</td>
-                        <td>{extPet.wins}</td>
-                        <td>{petLosses}</td>
-                        <td>{getPetGrowthLabel(extPet, isJa)}</td>
-                        <td>
-                          {extPet.hp}/{extPet.maxHp}
-                        </td>
-                        <td>{extPet.atk}</td>
-                        <td>{extPet.def}</td>
-                        <td>{extPet.spd}</td>
-                        <td>{extPet.skl ?? extPet.hit ?? 0}</td>
-                        <td>{stayIslandName}</td>
-                        <td>{feedLabel}</td>
-                      </tr>
-                      {opp && (
-                        <>
+                  const oppImgSrc = opp
+                    ? resolvePetMonsterImageUrl(opp, turn, settings)
+                    : "";
+                  return (
+                    <div className="my-2 flex justify-center overflow-x-auto">
+                      <table className="text-xs">
+                        <thead>
                           <tr>
-                            <td
-                              colSpan={14}
-                              className="text-center font-bold text-[#cc0000]"
-                            >
-                              VERSUS
-                            </td>
+                            <th>{isJa ? "島" : "Island"}</th>
+                            <th>{isJa ? "怪獣名" : "Name"}</th>
+                            <th>{isJa ? "外観" : "Img"}</th>
+                            <th>{isJa ? "元怪獣" : "Species"}</th>
+                            <th>{isJa ? "勝数" : "Wins"}</th>
+                            <th>{isJa ? "負数" : "Losses"}</th>
+                            <th>{isJa ? "成長" : "Stage"}</th>
+                            <th>HP</th>
+                            <th>{isJa ? "攻撃" : "ATK"}</th>
+                            <th>{isJa ? "守備" : "DEF"}</th>
+                            <th>{isJa ? "回避" : "SPD"}</th>
+                            <th>{isJa ? "命中" : "HIT"}</th>
+                            <th>{isJa ? "居場所" : "Location"}</th>
+                            <th>{isJa ? "餌" : "Feed"}</th>
                           </tr>
+                        </thead>
+                        <tbody>
                           <tr>
+                            <td>{formattedIslandName}</td>
+                            <td>{extPet.name}</td>
                             <td>
-                              {oppEntry?.islandName
-                                ? locale.format.islandName(oppEntry.islandName)
-                                : "-"}
-                            </td>
-                            <td>{opp.name}</td>
-                            <td>
-                              {sanitizePetImageUrl(opp.imageUrl) ? (
+                              {petImgSrc ? (
                                 <img
-                                  src={sanitizePetImageUrl(opp.imageUrl)}
-                                  alt={opp.name}
+                                  src={petImgSrc}
+                                  alt={extPet.name}
                                   width={32}
                                   height={32}
                                   className="w-8 h-8 inline-block"
@@ -1889,85 +2005,159 @@ export function LoginPage() {
                                 "-"
                               )}
                             </td>
-                            <td>{oppSpecies}</td>
-                            <td>{opp.wins}</td>
-                            <td>{oppLosses}</td>
-                            <td>{getPetGrowthLabel(opp, isJa)}</td>
+                            <td>{origSpecies}</td>
+                            <td>{extPet.wins}</td>
+                            <td>{petLosses}</td>
+                            <td>{getPetGrowthLabel(extPet, isJa)}</td>
                             <td>
-                              {opp.hp}/{opp.maxHp}
+                              {extPet.hp}/{extPet.maxHp}
                             </td>
-                            <td>{opp.atk}</td>
-                            <td>{opp.def}</td>
-                            <td>{opp.spd}</td>
-                            <td>{opp.skl ?? opp.hit ?? 0}</td>
+                            <td>{extPet.atk}</td>
+                            <td>{extPet.def}</td>
+                            <td>{extPet.spd}</td>
+                            <td>{extPet.skl ?? extPet.hit ?? 0}</td>
                             <td>{stayIslandName}</td>
-                            <td>{oppFeedLabel}</td>
+                            <td>{feedLabel}</td>
                           </tr>
-                        </>
-                      )}
-                    </tbody>
-                  </table>
+                          {opp && (
+                            <>
+                              <tr>
+                                <td
+                                  colSpan={14}
+                                  className="text-center font-bold text-[#cc0000]"
+                                >
+                                  VERSUS
+                                </td>
+                              </tr>
+                              <tr>
+                                <td>
+                                  {oppEntry?.islandName
+                                    ? locale.format.islandName(
+                                        oppEntry.islandName,
+                                      )
+                                    : "-"}
+                                </td>
+                                <td>{opp.name}</td>
+                                <td>
+                                  {oppImgSrc ? (
+                                    <img
+                                      src={oppImgSrc}
+                                      alt={opp.name}
+                                      width={32}
+                                      height={32}
+                                      className="w-8 h-8 inline-block"
+                                    />
+                                  ) : (
+                                    "-"
+                                  )}
+                                </td>
+                                <td>{oppSpecies}</td>
+                                <td>{opp.wins}</td>
+                                <td>{oppLosses}</td>
+                                <td>{getPetGrowthLabel(opp, isJa)}</td>
+                                <td>
+                                  {opp.hp}/{opp.maxHp}
+                                </td>
+                                <td>{opp.atk}</td>
+                                <td>{opp.def}</td>
+                                <td>{opp.spd}</td>
+                                <td>{opp.skl ?? opp.hit ?? 0}</td>
+                                <td>{stayIslandName}</td>
+                                <td>{oppFeedLabel}</td>
+                              </tr>
+                            </>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
+                {petSavedMsg && <p className="text-sm">{petSavedMsg}</p>}
+                <form
+                  onSubmit={handleSavePetMonster}
+                  className="flex flex-wrap items-center justify-center gap-2 text-sm"
+                >
+                  <label>
+                    {locale.ui.loginPage.petMonsterNameLabel}:{" "}
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={petNameInput}
+                      onChange={(e) => setPetNameInput(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    {locale.ui.loginPage.petMonsterImageLabel}:{" "}
+                    <input
+                      type="text"
+                      maxLength={200}
+                      size={30}
+                      value={petImageInput}
+                      onChange={(e) => setPetImageInput(e.target.value)}
+                    />
+                  </label>
+                  <input
+                    type="submit"
+                    value={locale.ui.loginPage.petMonsterSave}
+                    disabled={petSaving}
+                  />
+                </form>
+              </div>
+            </>
+          )}
+
+          <hr />
+          <div className="center">
+            <div className="big">{locale.ui.loginPage.commentHeading}</div>
+            {commentMsg && <p>{commentMsg}</p>}
+            <form onSubmit={handleUpdateComment} className="space-y-2">
+              <div>
+                {locale.ui.loginPage.commentLabel}
+                <input
+                  type="text"
+                  size={60}
+                  maxLength={80}
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
+                />{" "}
+                <input
+                  type="submit"
+                  value={
+                    submittingComment
+                      ? locale.ui.loginPage.commentSubmitting
+                      : locale.ui.loginPage.commentSubmit
+                  }
+                  disabled={submittingComment}
+                />
+              </div>
+              <div className="inline-block text-left text-xs border border-[var(--border-color)] bg-[var(--panel-bg)] p-2">
+                <div className="font-bold mb-1">
+                  {isJa ? "意志表示" : "Status Flags"}
                 </div>
-              );
-            })()}
-            {petSavedMsg && <p className="text-sm">{petSavedMsg}</p>}
-            <form
-              onSubmit={handleSavePetMonster}
-              className="flex flex-wrap items-center justify-center gap-2 text-sm"
-            >
-              <label>
-                {locale.ui.loginPage.petMonsterNameLabel}:{" "}
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={petNameInput}
-                  onChange={(e) => setPetNameInput(e.target.value)}
-                />
-              </label>
-              <label>
-                {locale.ui.loginPage.petMonsterImageLabel}:{" "}
-                <input
-                  type="text"
-                  maxLength={200}
-                  size={30}
-                  value={petImageInput}
-                  onChange={(e) => setPetImageInput(e.target.value)}
-                />
-              </label>
-              <input
-                type="submit"
-                value={locale.ui.loginPage.petMonsterSave}
-                disabled={petSaving}
-              />
+                <div className="flex flex-col gap-1">
+                  {COMMENT_LABEL_OPTIONS.map((opt, idx) => (
+                    <label key={opt.key} className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        name={opt.key}
+                        checked={Boolean(selectedCommentLabels[idx])}
+                        onChange={(e) =>
+                          setSelectedCommentLabels((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? e.target.checked : v,
+                            ),
+                          )
+                        }
+                      />
+                      <span>{isJa ? opt.ja : opt.en}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
             </form>
           </div>
         </>
       )}
-
-      <hr />
-      <div className="center">
-        <div className="big">{locale.ui.loginPage.commentHeading}</div>
-        {commentMsg && <p>{commentMsg}</p>}
-        <form onSubmit={handleUpdateComment}>
-          {locale.ui.loginPage.commentLabel}
-          <input
-            type="text"
-            size={60}
-            maxLength={80}
-            value={commentInput}
-            onChange={(e) => setCommentInput(e.target.value)}
-          />{" "}
-          <input
-            type="submit"
-            value={
-              submittingComment
-                ? locale.ui.loginPage.commentSubmitting
-                : locale.ui.loginPage.commentSubmit
-            }
-            disabled={submittingComment}
-          />
-        </form>
-      </div>
 
       <hr />
       <div id="sec-settings" className="my-3">
@@ -1989,20 +2179,12 @@ export function LoginPage() {
                 onChange={(e) => setOwnerNameInput(e.target.value)}
               />
             </label>
-            <label>
-              {locale.ui.loginPage.commentLabelsLabel}:{" "}
-              <input
-                type="text"
-                size={30}
-                value={commentLabelsInput}
-                onChange={(e) => setCommentLabelsInput(e.target.value)}
-              />
-            </label>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1">
             {locale.ui.loginPage.orderFlagLabels.map((label, bitIdx) => {
               const bit =
-                [8, 16, 32, 64, 128, 512, 1024, 2048][bitIdx] ?? 1 << bitIdx;
+                [8, 16, 32, 64, 128, 256, 512, 1024, 2048][bitIdx] ??
+                1 << bitIdx;
               const checked = (orderFlags & bit) !== 0;
               return (
                 <label
@@ -2033,57 +2215,58 @@ export function LoginPage() {
         </form>
       </div>
 
-      {(orderFlags & 64) !== 0 ? (
-        <>
-          <div id="sec-bbs">
-            <LocalBbs
-              islandId={islandData.id}
-              islandName={islandData.name}
-              bbs={islandData.bbs}
-              settings={settings}
-              mode="owner"
-              ownerPassword={password}
-              onUpdateBbs={(nextBbs) =>
-                setIslandData((prev) =>
-                  prev ? { ...prev, bbs: nextBbs } : prev,
-                )
-              }
-            />
-          </div>
-          <hr />
-          <div id="sec-logs" className="big">
-            {renderLogParts(
-              locale.ui.loginPage.recentLogsTitle(formattedIslandName),
-            )}
-          </div>
-          <LogList logs={ownerLogs} />
-        </>
-      ) : (
-        <>
-          <div id="sec-logs" className="big">
-            {renderLogParts(
-              locale.ui.loginPage.recentLogsTitle(formattedIslandName),
-            )}
-          </div>
-          <LogList logs={ownerLogs} />
-          <hr />
-          <div id="sec-bbs">
-            <LocalBbs
-              islandId={islandData.id}
-              islandName={islandData.name}
-              bbs={islandData.bbs}
-              settings={settings}
-              mode="owner"
-              ownerPassword={password}
-              onUpdateBbs={(nextBbs) =>
-                setIslandData((prev) =>
-                  prev ? { ...prev, bbs: nextBbs } : prev,
-                )
-              }
-            />
-          </div>
-        </>
-      )}
+      {((orderFlags & 256) === 0 || lightweightExpanded) &&
+        ((orderFlags & 64) !== 0 ? (
+          <>
+            <div id="sec-bbs">
+              <LocalBbs
+                islandId={islandData.id}
+                islandName={islandData.name}
+                bbs={islandData.bbs}
+                settings={settings}
+                mode="owner"
+                ownerPassword={password}
+                onUpdateBbs={(nextBbs) =>
+                  setIslandData((prev) =>
+                    prev ? { ...prev, bbs: nextBbs } : prev,
+                  )
+                }
+              />
+            </div>
+            <hr />
+            <div id="sec-logs" className="big">
+              {renderLogParts(
+                locale.ui.loginPage.recentLogsTitle(formattedIslandName),
+              )}
+            </div>
+            <LogList logs={ownerLogs} />
+          </>
+        ) : (
+          <>
+            <div id="sec-logs" className="big">
+              {renderLogParts(
+                locale.ui.loginPage.recentLogsTitle(formattedIslandName),
+              )}
+            </div>
+            <LogList logs={ownerLogs} />
+            <hr />
+            <div id="sec-bbs">
+              <LocalBbs
+                islandId={islandData.id}
+                islandName={islandData.name}
+                bbs={islandData.bbs}
+                settings={settings}
+                mode="owner"
+                ownerPassword={password}
+                onUpdateBbs={(nextBbs) =>
+                  setIslandData((prev) =>
+                    prev ? { ...prev, bbs: nextBbs } : prev,
+                  )
+                }
+              />
+            </div>
+          </>
+        ))}
 
       <nav
         className="fixed bottom-3 right-3 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs flex flex-col gap-1 shadow"

@@ -107,21 +107,19 @@ export function triggerHexFire(
   let shouldBurn = forced;
   if (!shouldBurn) {
     // 災害半減期 ($Hdishangen) を反映 (Perl hako-turn.cgi:55)
-    let effDisFire =
+    const effDisFire =
       settings.disFire * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
 
-    // 天候倍率 (Perl L5682-5688): 乾燥2倍・雨半減・大雨&高保水1/4
+    // Perl hako-turn.cgi:5676-5690: 分母 wf で天候倍率を表現（乾燥500・通常1000・雨2000・大雨&高保水4000）
+    let wf = 1000;
     if (qhakoMode && landKind !== Island.lands.Oil) {
       if (whp < 2 && wkind < 3) {
-        effDisFire = effDisFire * 2;
+        wf = 500;
       } else if (wkind > 3) {
-        effDisFire =
-          whp > 7
-            ? Math.max(1, Math.floor(effDisFire / 4))
-            : Math.max(1, Math.floor(effDisFire / 2));
+        wf = whp > 7 ? 4000 : 2000;
       }
     }
-    shouldBurn = ctx.random(1000) < effDisFire;
+    shouldBurn = ctx.random(wf) < effDisFire;
   }
 
   if (!shouldBurn) return;
@@ -172,9 +170,20 @@ export function triggerHexFire(
         landKind !== Island.lands.Fire &&
         landKind !== Island.lands.Oil
       ) {
-        // 陸の火災を消防署/S消防署で消火 (消火費50億)
+        // 陸の火災を消防署/S消防署で消火 (消火費50億, Perl hako-turn.cgi:5707-5709 logFireD)
         if (island.money > 50) {
           island.money -= 50;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "fireExtinguish",
+              island: name,
+              point: [x, y],
+              amount: 50,
+            },
+            id,
+          );
         } else {
           ctx.logEvent(
             {
@@ -194,9 +203,20 @@ export function triggerHexFire(
         landKind === Island.lands.Oil &&
         lv !== 7
       ) {
-        // 海底火災をS消防署/海底消防署で消火 (消火費100億)
+        // 海底火災をS消防署/海底消防署で消火 (消火費100億, Perl hako-turn.cgi:5717-5719 logFireD)
         if (island.money > 100) {
           island.money -= 100;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "fireExtinguish",
+              island: name,
+              point: [x, y],
+              amount: 100,
+            },
+            id,
+          );
         } else {
           ctx.logEvent(
             {
@@ -724,6 +744,7 @@ export function processEachHex(
           settings.maxMoney,
           island.money + oilMoneyAmount,
         );
+        ctx.addPrizeMoney?.(id, oilMoneyAmount, "onsen");
         // 資金収益時のみ growth.oilIncome（「億円の収益」）を出力 (Perl L5290 / Ch13)
         ctx.logEvent(
           {
@@ -739,7 +760,7 @@ export function processEachHex(
         );
       } else {
         // 原油産出モード時は growth.oilIncome を誤出力しない (Perl hako-turn.cgi:5292-5293: oilMoney=400)
-        island.oil = Math.min(settings.maxOil, island.oil + settings.oilMoney);
+        island.oil += settings.oilMoney;
       }
       // 枯渇判定
       if (ctx.random(1000) < settings.oilRatio) {
@@ -915,6 +936,7 @@ export function processEachHex(
         // 精製場収入・枯渇判定 (Perl hako-turn.cgi:5370-5383)
         const value = lv * 100;
         island.money = Math.min(settings.maxMoney, island.money + value);
+        ctx.addPrizeMoney?.(id, value, "onsen");
         ctx.logEvent(
           {
             v: 1,

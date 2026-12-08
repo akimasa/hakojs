@@ -95,6 +95,26 @@ export function getShortcutKeyForCommand(cmdId: number): string | undefined {
   return COMMAND_ID_TO_SHORTCUT_KEY[cmdId];
 }
 
+const QHAKO_ONLY_SHORTCUT_IDS = new Set([20, 57]);
+
+export function resolveShortcutCommandId(
+  key: string,
+  shiftKey: boolean,
+  ruleset: string | undefined,
+  commandsMap: CommandDefMap | null | undefined,
+): number | null {
+  if (shiftKey || !commandsMap) return null;
+  const mappedId = SHORTCUT_KEY_TO_COMMAND_ID[key.toUpperCase()];
+  if (mappedId === undefined) return null;
+  if (ruleset === "classic" && QHAKO_ONLY_SHORTCUT_IDS.has(mappedId)) {
+    return null;
+  }
+  const available = Object.values(commandsMap).some(
+    (def) => def.id === mappedId,
+  );
+  return available ? mappedId : null;
+}
+
 export function getCommandCategory(
   cmdId: number,
 ): Exclude<CommandCategory, "all"> {
@@ -186,8 +206,8 @@ export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
   }
   if (cmdId >= 101 && cmdId <= 106) {
     return isJa
-      ? "数量=取引量(10単位)。援助系は目標の島を指定します。"
-      : "Qty = resource units (x10). Aid commands require a target island.";
+      ? "数量=取引量(1単位)。援助系は目標の島を指定します。"
+      : "Qty = resource units (x1). Aid commands require a target island.";
   }
   if (cmdId >= 107 && cmdId <= 109) {
     return isJa
@@ -498,6 +518,7 @@ export function formatCellCommands(
   x: number,
   y: number,
   locale: LocaleBundle,
+  selfIslandId?: number,
 ): string {
   if (!commands || !commandsMap) return "";
   const defs = Object.values(commandsMap);
@@ -506,6 +527,14 @@ export function formatCellCommands(
   commands.forEach((cmd, idx) => {
     if (cmd.x !== x || cmd.y !== y) return;
     if (cmd.kind === commandsMap.prepare2.id && cmd.arg === 22) return;
+    if (
+      cmd.kind === 81 &&
+      selfIslandId !== undefined &&
+      cmd.target > 0 &&
+      cmd.target !== selfIslandId
+    ) {
+      return;
+    }
     const isSelfMapCommand =
       (cmd.kind >= 1 && cmd.kind <= 30) ||
       (cmd.kind >= 36 && cmd.kind <= 40) ||

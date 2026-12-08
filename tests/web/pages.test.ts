@@ -1,6 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { lands as Lands } from "../../src/core/lands";
+import {
+  getSpaceCellBorderClass,
+  getSpaceCellBorderKind,
+} from "../../src/web/components/SubmapGrid";
+import { resolveTargetMapPick } from "../../src/web/components/TargetMapModal";
 import {
   buildDerivedAnalyzerStats,
   isSafeHttpUrl,
@@ -13,10 +19,19 @@ import {
   WORLD_CHART_METRICS,
 } from "../../src/web/pages/HistoryPage";
 import {
+  resolvePetFeedLabel,
+  resolvePetMonsterImageUrl,
+} from "../../src/web/pages/IslandPage";
+import {
   formatOrderFlags,
   isRecentLbbsTurn,
   sortLbbsEntriesSpaceFirst,
 } from "../../src/web/pages/LbbsListPage";
+import {
+  COMMENT_LABEL_OPTIONS,
+  extractLatestBbsTurn,
+  LightweightOwnerSummary,
+} from "../../src/web/pages/LoginPage";
 import {
   jstPartsToMs,
   msToJstParts,
@@ -198,6 +213,88 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         "15 / 7",
       );
       expect(formatCampMissileText({})).toBe("-");
+    });
+  });
+
+  describe("SubmapGrid & TargetMapModal (Wave 5 parity)", () => {
+    it("classifies space cell borders into 4 kinds (own, highlighted, neutral, void)", () => {
+      const opts = { ownIslandId: 1, highlightedIslandId: 2 };
+      expect(
+        getSpaceCellBorderKind(
+          { kind: Lands.SpaceCity, value: 10, nation: 1 },
+          opts,
+        ),
+      ).toBe("own");
+      expect(
+        getSpaceCellBorderKind(
+          { kind: Lands.SpaceCity, value: 10, nation: 2 },
+          opts,
+        ),
+      ).toBe("highlighted");
+      expect(
+        getSpaceCellBorderKind(
+          { kind: Lands.SpaceUnit, value: 10, nation: 0 },
+          opts,
+        ),
+      ).toBe("neutral");
+      expect(
+        getSpaceCellBorderKind({ kind: Lands.Sea, value: 0, nation: 0 }, opts),
+      ).toBe("void");
+      expect(
+        getSpaceCellBorderKind(
+          { kind: Lands.SpaceEarth, value: 0, nation: 0 },
+          opts,
+        ),
+      ).toBe("void");
+
+      expect(getSpaceCellBorderClass("own", true)).toContain("#3399ff");
+      expect(getSpaceCellBorderClass("highlighted", true)).toContain("#ff5555");
+      expect(getSpaceCellBorderClass("neutral", true)).toContain("#999999");
+      expect(getSpaceCellBorderClass("void", true)).toBe("");
+    });
+
+    it("routes clicked target map coordinates to coord1 (xy1) and/or coord2 (xy2)", () => {
+      const cur = { x: 1, y: 2, tx: 3, ty: 4 };
+      // xy1 のみ
+      expect(
+        resolveTargetMapPick(7, 8, cur, {
+          xy1: true,
+          xy2: false,
+          isQhako: true,
+        }),
+      ).toEqual({ x: 7, y: 8, tx: 3, ty: 4 });
+      // xy2 のみ
+      expect(
+        resolveTargetMapPick(7, 8, cur, {
+          xy1: false,
+          xy2: true,
+          isQhako: true,
+        }),
+      ).toEqual({ x: 1, y: 2, tx: 7, ty: 8 });
+      // xy1 & xy2 両方ON
+      expect(
+        resolveTargetMapPick(7, 8, cur, {
+          xy1: true,
+          xy2: true,
+          isQhako: true,
+        }),
+      ).toEqual({ x: 7, y: 8, tx: 7, ty: 8 });
+      // 両方OFF (qhako)
+      expect(
+        resolveTargetMapPick(7, 8, cur, {
+          xy1: false,
+          xy2: false,
+          isQhako: true,
+        }),
+      ).toEqual({ x: 1, y: 2, tx: 3, ty: 4 });
+      // classic モードでは常に座標1へ反映し座標2は変更しない
+      expect(
+        resolveTargetMapPick(7, 8, cur, {
+          xy1: false,
+          xy2: true,
+          isQhako: false,
+        }),
+      ).toEqual({ x: 7, y: 8, tx: 3, ty: 4 });
     });
   });
 
@@ -431,6 +528,87 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       );
       expect(fallbackHtml).toContain("予選期間");
       expect(fallbackHtml).not.toContain("undefined");
+    });
+  });
+
+  describe("Pet monster fallback image, feed (island.esa), lightweight view, and COMMENT_LABEL0..3", () => {
+    it("falls back to base monster image (and hardened image2 on hardened turn) when custom imageUrl is empty", () => {
+      const mockSettings = {
+        monsterImage: ["monster0.gif", "monster1.gif", "monster2.gif"],
+        monsterImage2: ["", "", "monster2_hard.gif"],
+        monsterSpecial: [0, 0, 3], // kind=2: 奇数ターン硬化
+      };
+      // カスタムURLがある場合はそれを優先
+      expect(
+        resolvePetMonsterImageUrl(
+          { imageUrl: "https://example.com/pet.png", kind: 2, special: 3 },
+          5,
+          mockSettings,
+        ),
+      ).toBe("https://example.com/pet.png");
+      // カスタムURL未設定・偶数ターン -> 通常画像
+      expect(
+        resolvePetMonsterImageUrl(
+          { imageUrl: "", kind: 2, special: 3 },
+          4,
+          mockSettings,
+        ),
+      ).toBe("/img/monster2.gif");
+      // カスタムURL未設定・奇数ターン（硬化）-> 硬化画像
+      expect(
+        resolvePetMonsterImageUrl(
+          { imageUrl: "", kind: 2, special: 3 },
+          5,
+          mockSettings,
+        ),
+      ).toBe("/img/monster2_hard.gif");
+    });
+
+    it("resolves pet monster feed label from island.esa (0 -> 無/None, >0 -> monster name)", () => {
+      const names = ["メカいのら", "いのら", "サンジラ"];
+      expect(resolvePetFeedLabel({}, 0, names, true)).toBe("無");
+      expect(resolvePetFeedLabel({}, 0, names, false)).toBe("None");
+      expect(resolvePetFeedLabel({}, 2, names, true)).toBe("サンジラ");
+    });
+
+    it("renders LightweightOwnerSummary (order & 256 / tempCLbbs) and defines 4 fixed COMMENT_LABEL options", () => {
+      expect(COMMENT_LABEL_OPTIONS).toHaveLength(4);
+      expect(COMMENT_LABEL_OPTIONS.map((o) => o.key)).toEqual([
+        "COMMENT_LABEL0",
+        "COMMENT_LABEL1",
+        "COMMENT_LABEL2",
+        "COMMENT_LABEL3",
+      ]);
+
+      expect(extractLatestBbsTurn(["0<Guest<0>42>こんにちは"])).toBe(42);
+      const htmlNormal = renderToStaticMarkup(
+        createElement(LightweightOwnerSummary, {
+          comment: "平和主義です",
+          bbs: ["0<Guest<0>42>こんにちは"],
+          petMonster: { name: "ポチいのら" },
+          isInMonsterBattle: false,
+          isJa: true,
+          onExpand: () => {},
+        }),
+      );
+      expect(htmlNormal).toContain(
+        "コメント・観光者通信・近況・怪獣バトル・地下表示",
+      );
+      expect(htmlNormal).toContain("平和主義です");
+      expect(htmlNormal).toContain("42 ターン目");
+      expect(htmlNormal).toContain("飼育怪獣：ポチいのら");
+
+      const htmlBattle = renderToStaticMarkup(
+        createElement(LightweightOwnerSummary, {
+          comment: "",
+          bbs: [],
+          petMonster: { name: "ポチいのら" },
+          isInMonsterBattle: true,
+          isJa: true,
+          onExpand: () => {},
+        }),
+      );
+      expect(htmlBattle).toContain("怪獣バトル対戦中！！");
     });
   });
 });

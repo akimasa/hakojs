@@ -78,6 +78,7 @@ export function IslandMap({
           px,
           py,
           locale,
+          viewerIslandId,
         );
         if (formatted) {
           map.set(`${px},${py}`, formatted);
@@ -85,7 +86,7 @@ export function IslandMap({
       }
     }
     return map;
-  }, [commands, commandsMap, locale, size]);
+  }, [commands, commandsMap, locale, size, viewerIslandId]);
 
   if (!lands || lands.length !== size) {
     return <div>{locale.ui.map.loading}</div>;

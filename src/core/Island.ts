@@ -10,6 +10,7 @@ export interface Land {
   value2?: number;
   nation?: number;
   fog?: boolean;
+  dis?: number;
 }
 
 export interface Command {
@@ -236,6 +237,7 @@ export interface CamouflagedIsland {
   underground?: UndergroundSlot[];
   satellites?: number[];
   petMonster?: PetMonster | null;
+  esa?: number;
   ownerName?: string;
   commentLabels?: string[];
   evil?: number;
@@ -298,6 +300,7 @@ export interface IslandSummary {
   underground?: UndergroundSlot[];
   satellites?: number[];
   petMonster?: PetMonster | null;
+  esa?: number;
   ownerName?: string;
   commentLabels?: string[];
   evil?: number;

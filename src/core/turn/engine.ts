@@ -397,18 +397,20 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       );
       if (qhakoMode) {
         processQhakoShips(ctx, island, rpx, rpy);
-        processQhakoMonsters(ctx, hako, island, rpx, rpy);
+        processQhakoMonsters(ctx, hako, island, rpx, rpy, {
+          skipOverloadSpawn: true,
+        });
         const preHexEvents = getPreHexQhakoEventState(island);
         const wFlags = getWeatherTurnFlags(island);
         mergeGiantFacilities(island, {
+          ctx,
           random: randomFn,
           propaganda: islandMemo[island.id]?.propaganda === 1,
           eventBonus: Boolean(preHexEvents?.event),
-          hasDisaster: Boolean(
-            wFlags?.floodTriggered ||
-              wFlags?.droughtTriggered ||
-              preHexEvents?.crime,
-          ),
+          crime: Boolean(preHexEvents?.crime),
+          pollution: Boolean(preHexEvents?.pollution),
+          flood: Boolean(wFlags?.floodTriggered),
+          drought: Boolean(wFlags?.droughtTriggered),
         });
       }
     }

@@ -572,7 +572,9 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     };
     islB.lands[0][0] = { kind: LandKind.Sea, value: 0 };
 
-    // 地下都市を追加して estimateIsland に合算されることを確認
+    // 地下都市を追加して地上土管があるとき estimateIsland に合算されることを確認
+    islA.lands[5][5] = { kind: LandKind.Dokan, value: 0 };
+    estimateIsland(islA);
     const basePop = islA.pop;
     islA.underground.push({
       x: 5,

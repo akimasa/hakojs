@@ -7,15 +7,15 @@ import { renderLogParts } from "./LogList";
 
 const DRAG_THRESHOLD_PX = 5;
 
-const TARGET_POINT_ATTACK_IDS = new Set([66, 67, 68, 70, 71]);
+const TARGET_POINT_ATTACK_IDS = new Set([66, 67, 68]);
 const TARGET_ISLAND_ONLY_IDS = new Set([
-  35, 43, 44, 57, 65, 69, 82, 98, 102, 104, 106, 113, 115, 116, 144,
+  35, 43, 44, 57, 65, 69, 70, 71, 82, 98, 102, 104, 106, 113, 115, 116, 144,
 ]);
 const NO_COORD_IDS = new Set([
   41, 42, 45, 46, 101, 103, 105, 107, 108, 109, 110, 111, 112, 114, 117, 123,
   139,
 ]);
-const TWO_COORD_IDS = new Set([36, 70, 71, 86]);
+const TWO_COORD_IDS = new Set([36, 86]);
 const SPACE_COORD_IDS = new Set([
   120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
   136, 137, 138, 143,
@@ -501,7 +501,20 @@ export function CommandListPanel({
       c.arg > 0
     ) {
       suffix = <> ({locale.format.repeatCount(c.arg)})</>;
-    } else if (c.arg > 0 && (c.kind === 80 || c.kind === 66 || c.kind === 69)) {
+    } else if (c.kind === 69) {
+      const maxMonsterIdx = Math.min(
+        35,
+        Math.max(0, ...Object.keys(locale.monsters).map(Number)),
+      );
+      const clampedArg = Math.max(0, Math.min(maxMonsterIdx, c.arg));
+      const monName = locale.monsters[clampedArg] ?? `#${clampedArg}`;
+      suffix = (
+        <>
+          {" "}
+          ({monName}:{clampedArg})
+        </>
+      );
+    } else if (c.arg > 0 && (c.kind === 80 || c.kind === 66)) {
       suffix = <> ({c.arg})</>;
     }
 

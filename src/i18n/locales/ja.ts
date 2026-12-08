@@ -1190,6 +1190,9 @@ export const ja = {
         refugeesRejected: "難民の受け入れを拒絶",
         aidPresent: "プレゼント譲渡",
         noPresent: "該当のプレゼントが無い為、中止",
+        fireExtinguish: "消防署による消火",
+        megaMerge: "巨大地形へ発展",
+        hugeCityCollapse: "超巨大都市崩壊",
         colonyDrop: "コロニー落し",
         colonySssDefend: "SSS防衛によるコロニー迎撃",
         spyAgent: "工作員活動",
@@ -1245,6 +1248,10 @@ export const ja = {
         possessDisarm: "占有解除・武装解除",
         unShipKill: "国連軍による敵対艦船成敗",
         shipWreck: "嵐による艦船遭難",
+        kinoraDefeated: "怪獣究想いのら撃破",
+        kinoraJump: "怪獣究想いのらジャンプ",
+        kinoraFly: "怪獣究想いのら他島飛来",
+        kinoraArrive: "怪獣究想いのら出現",
         defenceDowngrade: "防衛施設レベルダウン",
         defenceUpgrade: "S/SS防衛施設への進化",
         warpMissile: "転移装置によるミサイル転送",
@@ -1288,11 +1295,14 @@ export const ja = {
     },
     "qhako.opinion": (e) => {
       const opinionLabels: Record<string, string> = {
-        lowForest: "森林が少なすぎます。植林を増やしてください。",
-        highSea: "海域面積が広すぎます。埋め立てを検討してください。",
-        commerceOver:
-          "商業施設が過剰です。人口や産業とのバランスを見直してください。",
-        commerceUnder: "商業施設が不足しています。商業ビルを整備してください。",
+        lowForest: "自然保護団体が森林保護を求めています。",
+        lowForestProtest: "自然保護団体が植林しろと抗議デモを行っています。",
+        highSea: "海底系の建造物が多すぎます。シーいのらが出るかもしれません。",
+        areaOver: "陸地面積が限界値を超えています。",
+        commerceOver: "商業地が多すぎます。",
+        commerceUnder: "住民が商業ビルを要望してます。",
+        seaPopOver:
+          "海底人口過剰です。森かミサイル基地に怪獣がでるかも知れません。",
         lowFood: "食料備蓄が心許ないです。農場を増設してください。",
         lowSafety: "治安が悪化しています。警察署の建設をお願いします。",
         pollutionWarn:
@@ -1375,6 +1385,7 @@ export const ja = {
         orderChanged: "指令変更",
         deathtrapSunk: "デストラップにより撃沈",
         plundered: "略奪",
+        probeOilFound: "油田発見",
         monsterHit: "怪獣へダメージ",
         monsterKilled: "怪獣を消滅",
         pirateHijack: "海賊襲来により乗っ取られ",
@@ -1385,7 +1396,7 @@ export const ja = {
       };
       return [
         pName(fmtIsland(e.island)),
-        pPt(fmtPoint(e.point)),
+        pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)),
         `で艦船（${getLandName(e.shipKind, 0)}）：${shipActions[e.eventKey] ?? e.eventKey}。`,
       ];
     },
@@ -1548,6 +1559,12 @@ export const ja = {
       pName(fmtIsland(e.island)),
       "、人がいなくなり",
       pBold("無人島"),
+      "となる。",
+    ],
+    "history.dead2": (e) => [
+      pName(fmtIsland(e.island)),
+      "、特別ルールにより",
+      pBold("沈没"),
       "となる。",
     ],
     "history.prize": (e) => {
@@ -1862,6 +1879,7 @@ export const ja = {
         "採掘場は資金を生産する（OFF: 鉱石）",
         "開発画面で観光者通信→近況の順にする",
         "工場は資金を生産する（OFF: 兵器）",
+        "開発画面を軽量化表示にする",
         "天候不順で中止された命令を残す（最大10回）",
         "消防署火災自動復旧機能を使う",
         "油田は資金を生産する（OFF: 原油）",

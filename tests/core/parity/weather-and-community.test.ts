@@ -21,6 +21,7 @@ import {
   recordShipSink,
   SHIP_RANKING_POINTS,
   settleExchangeOffer,
+  updateRankingsOnTurn,
 } from "../../../src/core/community";
 import coms from "../../../src/core/coms";
 import {
@@ -510,7 +511,7 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       expect(blocked).toBe(0);
 
       // 8ターン経過後に収束 (random(5)===0)
-      hako.islandTurn = 18;
+      hako.islandTurn = 19;
       processSpaceTurn(ctx, hako, (n) => (n === 1000 ? 999 : 0));
       expect(isSolarWindActive(hako.spaceMap)).toBe(false);
 
@@ -2308,5 +2309,164 @@ describe("qhako 5.54 parity (gameModeFlags override in createNewIsland/BF, war c
     expect(hako20.spaceMap.size).toBe(20);
     expect(hako20.spaceMap.grid[9][9].kind).toBe(Island.lands.SpaceEarth);
     expect(hako20.spaceMap.solarWindTurn).toBe(46);
+  });
+
+  it("records history.dead2 on survival elimination and trims rankings.maxPop to top Math.max(15, maxIsland)", async () => {
+    applyRuleset("qhako", {
+      gameMode: "survival",
+      survivalStartTurn: 10,
+      survivalInterval: 5,
+      maxIsland: 10,
+    });
+    const hako = new Hakojima();
+    const r1 = await createNewIsland(hako, {
+      name: "SurvTop",
+      password: "pw",
+      password2: "pw",
+    });
+    const r2 = await createNewIsland(hako, {
+      name: "SurvSink",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(r1.ok && r2.ok).toBe(true);
+    if (!r1.ok || !r2.ok) return;
+
+    const isl1 = getIsland(hako, r1.id);
+    const isl2 = getIsland(hako, r2.id);
+    if (!isl1 || !isl2) return;
+    isl1.pop = 500;
+    isl2.pop = 100;
+    hako.islandTurn = 15;
+
+    processGameModeTurnEnd(hako, () => 0);
+    expect(hako.islands.some((i) => i.id === r2.id)).toBe(false);
+    expect(hako.history.some((h) => h.log.includes('"history.dead2"'))).toBe(
+      true,
+    );
+
+    // updateRankingsOnTurn: maxIsland=10 なので上位15件 (Math.max(15, 10)) にトリミング
+    hako.community.rankings.maxPop = {};
+    for (let id = 1; id <= 20; id++) {
+      hako.community.rankings.maxPop[id] = {
+        name: `Isl${id}`,
+        pop: id * 100,
+        turn: id,
+      };
+    }
+    updateRankingsOnTurn(hako);
+    const remainingIds = Object.keys(hako.community.rankings.maxPop).map(
+      Number,
+    );
+    expect(remainingIds).toHaveLength(15);
+    // 上位15件（id=6..20、pop=600..2000）が残り、下位（id=1..5）が削除される
+    expect(hako.community.rankings.maxPop[20]?.pop).toBe(2000);
+    expect(hako.community.rankings.maxPop[6]?.pop).toBe(600);
+    expect(hako.community.rankings.maxPop[5]).toBeUndefined();
+  });
+});
+
+describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalYousyoku, fog Defence 20/21, Haribote Meisai, underground query filter)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("checks Dokan on underground estimate/query, adds ug factory value, adds Sea(>=10) to sfarm, and fixes totalBank/totalYousyoku", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "UgStatIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+    }
+    // 土管あり (2,2) と 土管なし (3,3)
+    isl.lands[2][2] = { kind: Island.lands.Dokan, value: 0 };
+    isl.lands[3][3] = { kind: Island.lands.Plains, value: 0 };
+    // 養殖場 (Sea, value=30)
+    isl.lands[4][4] = { kind: Island.lands.Sea, value: 30 };
+    // 銀行 2 つ (預金額 120 + 80 = 200)
+    isl.lands[5][5] = { kind: Island.lands.Bank, value: 120 };
+    isl.lands[5][6] = { kind: Island.lands.Bank, value: 80 };
+
+    const makeGrid = (popVal: number, factVal: number) => [
+      [
+        { kind: 4, value: popVal },
+        { kind: 6, value: factVal },
+        { kind: 0, value: 0 },
+      ],
+      [
+        { kind: 0, value: 0 },
+        { kind: 1, value: 0 },
+        { kind: 0, value: 0 },
+      ],
+      [
+        { kind: 0, value: 0 },
+        { kind: 0, value: 0 },
+        { kind: 0, value: 0 },
+      ],
+    ];
+    isl.underground = [
+      { x: 2, y: 2, grid: makeGrid(40, 45) }, // 有効 (Dokan あり)
+      { x: 3, y: 3, grid: makeGrid(90, 77) }, // 無効 (Dokan なし)
+    ];
+
+    estimateIsland(isl);
+    // 土管ありスロットのみ集計、地下工場は value=45 加算
+    expect(isl.pop).toBe(40);
+    expect(isl.factory).toBe(45);
+    // 養殖場は value=30 がそのまま sfarm に加算
+    expect(isl.sfarm).toBe(30);
+
+    // computeWorldStatsSnapshot: totalBank は預金額合計(200)、totalYousyoku は二重計上なし(30)
+    const snap = computeWorldStatsSnapshot(hako);
+    expect(snap.totalBank).toBe(200);
+    expect(snap.totalYousyoku).toBe(30);
+
+    // getCamouflagedIsland: 地上マップに Dokan があるスロットのみ返却
+    const ownerView = getCamouflagedIsland(hako, isl.id, {
+      viewerIslandId: isl.id,
+    });
+    expect(ownerView?.underground).toHaveLength(1);
+    expect(ownerView?.underground?.[0]?.x).toBe(2);
+    expect(ownerView?.underground?.[0]?.y).toBe(2);
+
+    const touristView = getCamouflagedIsland(hako, isl.id);
+    expect(touristView?.underground).toHaveLength(1);
+    expect(touristView?.underground?.[0]?.x).toBe(-1);
+    expect(touristView?.underground?.[0]?.y).toBe(-1);
+  });
+
+  it("limits fog Defence to value 20/21 only (not 5/6) and disguises Haribote Meisai Inora (kind=26) as Waste", () => {
+    applyRuleset("qhako");
+    const size = settings.islandSize;
+    const raw: Island.Land[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => ({
+        kind: Island.lands.Plains,
+        value: 0,
+      })),
+    );
+    // value=5, 6 は霧を発生させない
+    raw[2][2] = { kind: Island.lands.Defence, value: 5 };
+    raw[2][6] = { kind: Island.lands.Defence, value: 6 };
+    // value=20 は 1hex 霧を発生させる
+    raw[8][8] = { kind: Island.lands.Defence, value: 20 };
+    // ハリボテ迷彩いのら (monsterKind=26)
+    raw[10][10] = { kind: Island.lands.Haribote, value: 2605 };
+
+    const camo = camouflageLands(raw, { isOwner: false });
+    expect(camo[2][2].fog).toBeUndefined();
+    expect(camo[2][6].fog).toBeUndefined();
+    expect(camo[8][8].fog).toBe(true);
+    expect(camo[10][10]).toEqual({ kind: Island.lands.Waste, value: 0 });
   });
 });

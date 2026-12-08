@@ -6,7 +6,7 @@ import {
   processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
-import { monsterSpec } from "../../../src/core/hex";
+import { encodeShipValue, monsterSpec } from "../../../src/core/hex";
 import {
   checkPassLocalBbs,
   createBattleField,
@@ -51,8 +51,11 @@ import {
   recordTurnStartBalance,
   setIslandRefugeeAchive,
 } from "../../../src/core/turn/qhakoEvents";
+import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
 import {
   advanceWeather,
+  evaluateIslandOpinions,
+  getWeatherTurnFlags,
   parseWeather,
   setWeatherTurnFlags,
   WEATHER_HEAVY_RAIN,
@@ -1995,5 +1998,280 @@ describe("qhako 5.54 parity (flexTime/tournament unitTime args & disHangen singl
         (c) => c.kind === lands.Monster && monsterSpec(c.value).kind === 22,
       );
     expect(spawnedGluttoness).toBe(true);
+  });
+});
+
+describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clamp, pre-cap secret delta, 2-slot opinions)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("applies flood 10% food loss immediately in advanceWeather without double deduction in qhakoEvents", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "FloodIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    // 大雨(5) + whp=9 -> advanceWeather で whp > 9 となり洪水確定、即座に食料10%減 (1000 -> 900)
+    isl.food = 1000;
+    isl.weather = 5559;
+    isl.forest = 0;
+    isl.area = 50;
+    isl.disasterCount = 0;
+    advanceWeather(isl, (n) => Math.max(0, n - 1));
+
+    expect(isl.food).toBe(900);
+    const flags = getWeatherTurnFlags(isl);
+    expect(flags?.floodTriggered).toBe(true);
+    expect(flags?.floodFoodLoss).toBe(100);
+
+    // processQhakoDisastersAndEvents では二重に10%減されないこと
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    hako.logData.beginTurn();
+    processQhakoDisastersAndEvents(
+      {
+        turn: 10,
+        logData: hako.logData,
+        islandMemo: {
+          [isl.id]: createIslandMemo(),
+        },
+        getIsland: (id) => getIsland(hako, id),
+        random: (n) => Math.max(0, n - 1),
+        logEvent: () => {},
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      },
+      isl,
+      rpx,
+      rpy,
+    );
+    hako.logData.flushTurn();
+
+    expect(isl.food).toBe(900);
+    expect(isl.disasterCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("does not pre-clamp oilfield oil production or fishship food income so overflow converts to money at turn end", async () => {
+    applyRuleset("qhako", { oilRatio: 0, oilMoney: 400 });
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "OverflowIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl.lands[2][2] = { kind: lands.Oil, value: 0 }; // 海底油田
+    isl.lands[0][0] = {
+      kind: lands.FishSShip,
+      value: encodeShipValue(2, 3, isl.id),
+      kind2: lands.Sea,
+      value2: 0,
+    };
+    isl.oil = settings.maxOil;
+    isl.food = settings.maxFood;
+    isl.money = 1000;
+    isl.orderFlags = 0; // 原油産出モード
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const ctx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: {
+        [isl.id]: createIslandMemo(),
+      },
+      getIsland: (id: number) => getIsland(hako, id),
+      random: (n: number) => Math.max(0, n - 1),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processEachHex(ctx, isl, rpx, rpy);
+    // 海底油田は事前上限クランプされず maxOil + 400 になっていること
+    expect(isl.oil).toBe(settings.maxOil + 400);
+
+    processQhakoShips(ctx, isl, rpx, rpy);
+    // 漁船(FishSShip)も事前上限クランプされず maxFood + 30 になっていること
+    expect(isl.food).toBeGreaterThan(settings.maxFood);
+  });
+
+  it("computes secret balance deltas ($mo, $fo) before capping/conversion and evaluates 2-slot opinions ($iken, $iken2)", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+      disFalldown: 0,
+    });
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "OpinionIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    // 1. evaluateIslandOpinions の2枠判定テスト
+    isl.area = 95; // > disFallBorder(90) -> areaOver
+    expect(
+      evaluateIslandOpinions(isl, {
+        forestRate: 2,
+        seaRate: 10,
+        towerD: 0,
+        kaiteiPop: false,
+        random: () => 0,
+      }),
+    ).toEqual(["lowForest", "areaOver"]);
+
+    isl.area = 50;
+    expect(
+      evaluateIslandOpinions(isl, {
+        forestRate: 3,
+        seaRate: 10,
+        towerD: 1050,
+        kaiteiPop: false,
+        random: (n) => (n === 5 ? 1 : 0),
+      }),
+    ).toEqual(["lowForestProtest", "commerceOver"]);
+
+    expect(
+      evaluateIslandOpinions(isl, {
+        forestRate: 10,
+        seaRate: 60,
+        towerD: 0,
+        kaiteiPop: true,
+        random: () => 1,
+      }),
+    ).toEqual(["highSea", "seaPopOver"]);
+
+    expect(
+      evaluateIslandOpinions(isl, {
+        forestRate: 10,
+        seaRate: 10,
+        towerD: 1000,
+        kaiteiPop: false,
+        random: () => 1,
+      }),
+    ).toEqual(["commerceUnder"]);
+
+    // 2. disasters.ts -> qhakoEvents.ts 経由で上限カット前の $mo/$fo が機密ログに出力され、その後上限カットされること
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    // 海底系 > 50% かつ 海底人口過剰で2枠同時発火
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Oil, value: 0 };
+      }
+    }
+    isl.lands[0][0] = { kind: lands.Town, value: 50 };
+    isl.lands[0][1] = { kind: lands.Forest, value: 10 };
+    isl.lands[1][1] = {
+      kind: lands.Sea,
+      value: 0,
+      kind2: lands.Town,
+      value2: 100,
+    };
+    recordTurnStartBalance(isl, 99000, settings.maxFood, false);
+    isl.money = settings.maxMoney + 500;
+    isl.food = settings.maxFood + 400;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const loggedOpinions: string[] = [];
+    hako.logData.beginTurn();
+    const memo = createIslandMemo();
+    memo.oldPop = 150;
+    const ctx: TurnContext = {
+      turn: 15,
+      logData: hako.logData,
+      islandMemo: {
+        [isl.id]: memo,
+      },
+      getIsland: (id: number) => getIsland(hako, id),
+      random: (n: number) => (n > 1 ? 1 : 0),
+      logEvent: (ev) => {
+        if (ev.kind === "qhako.opinion") {
+          loggedOpinions.push(ev.opinionKey);
+        }
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processIslandDisastersAndPrizes(ctx, isl, rpx, rpy);
+    // qhakoMode では disasters.ts 時点で上限カットされていないこと
+    expect(isl.food).toBe(settings.maxFood + 400);
+    expect(isl.money).toBe(settings.maxMoney + 500);
+
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+    hako.logData.flushTurn();
+
+    // 機密ログには上限カット前の増減 (+1499億, +400トン) が出力される
+    const secretLogs = hako.logData
+      .getIslandLogs(isl.id, true, 0)
+      .filter((l) => l.secret);
+    const expectedMoneyDelta = settings.maxMoney + 500 - 99000;
+    expect(
+      secretLogs.some(
+        (l) =>
+          l.log.includes(`資金+${expectedMoneyDelta}`) &&
+          l.log.includes("食糧+400"),
+      ),
+    ).toBe(true);
+    // 処理後は上限クランプ済み
+    expect(isl.food).toBe(settings.maxFood);
+    expect(isl.money).toBe(settings.maxMoney);
+    // 2枠の意見 ($iken=highSea, $iken2=seaPopOver) が両方出力される
+    expect(loggedOpinions).toContain("highSea");
+    expect(loggedOpinions).toContain("seaPopOver");
   });
 });

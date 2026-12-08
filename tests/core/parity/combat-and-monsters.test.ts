@@ -777,6 +777,7 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import {
+  clearKInoraMultiHex,
   getSpaceInoraMeteoBonus,
   processPriorityMonsters,
   processQhakoMonsters,
@@ -1953,6 +1954,165 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
           ev.point?.[1] === 4,
       ),
     ).toBe(false);
+  });
+
+  it("localizes clearKInoraMultiHex to 7 hexes, fixes KInora fly off-by-one (limit===0), logs/ranks kills, and protects ProbeShip undersea facilities + logs", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "KinoraA");
+    const idB = await mustCreateIsland(hako, "KinoraB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.turnsu = 100;
+    islB.evil = 100;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1) clearKInoraMultiHex(island, cx, cy) は指定7ヘクスのみ消去し別個体を巻き込まない
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    spawnKInoraMultiHex(islA, 3, 3, 5, 20);
+    spawnKInoraMultiHex(islA, 10, 10, 5, 20);
+    clearKInoraMultiHex(islA, 3, 3);
+    expect(islA.lands[3][3].kind).toBe(LandKind.Sea);
+    expect(islA.lands[10][10].kind).toBe(LandKind.KInora);
+
+    // 2) limit===1 では他島へ飛ばず島内ジャンプ + limit-- (=0) + kinoraJump ログ
+    clearKInoraMultiHex(islA);
+    spawnKInoraMultiHex(islA, 4, 4, 1, 20);
+    const { ctx: ctxJump, events: evJump } = makeTestCtx(hako, 10, (n) =>
+      n === settings.islandSize ? 8 : 0,
+    );
+    processQhakoMonsters(ctxJump, hako, islA, rpx, rpy);
+    expect(islA.lands[8][8].kind).toBe(LandKind.KInora);
+    expect(bigMonsterSpec(islA.lands[8][8].value).limit).toBe(0);
+    expect(
+      islB.lands.some((col) => col.some((c) => c.kind === LandKind.KInora)),
+    ).toBe(false);
+    expect(
+      evJump.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraJump",
+      ),
+    ).toBe(true);
+
+    // 3) limit===0 で他島(islB)へ飛来し limit=5、kinoraFly + kinoraArrive ログが出力される
+    const { ctx: ctxFly, events: evFly } = makeTestCtx(hako, 11, (n) =>
+      n === settings.islandSize ? 6 : 0,
+    );
+    processQhakoMonsters(ctxFly, hako, islA, rpx, rpy);
+    expect(islB.lands[6][6].kind).toBe(LandKind.KInora);
+    expect(bigMonsterSpec(islB.lands[6][6].value).limit).toBe(5);
+    expect(
+      evFly.some((e) => e.kind === "qhako.event" && e.eventKey === "kinoraFly"),
+    ).toBe(true);
+    expect(
+      evFly.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraArrive",
+      ),
+    ).toBe(true);
+
+    // 4) 究想いのら撃破時に kinoraDefeated ログ出力 + monsterKills[killerId][36] 加算
+    clearKInoraMultiHex(islB);
+    spawnKInoraMultiHex(islB, 5, 5, 5, 2);
+    const outerPt = stepHex(5, 5, 1);
+    islB.lands[outerPt.sx][outerPt.sy].value = encodeBigMonsterValue(
+      0,
+      5,
+      0,
+      1,
+    );
+    (islB as typeof islB & { lastKInoraDamageId?: number }).lastKInoraDamageId =
+      idA;
+    const { ctx: ctxKill, events: evKill } = makeTestCtx(hako, 12, () => 0);
+    processQhakoMonsters(ctxKill, hako, islB, rpx, rpy);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Sea);
+    expect(hako.community.rankings.monsterKillDetails?.[idA]?.ext[36]).toBe(1);
+    expect(hako.community.rankings.monsterKills[idA]).toBe(15);
+    expect(
+      evKill.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraDefeated",
+      ),
+    ).toBe(true);
+
+    // 5) 海底探査船 (ProbeShip): 油田発見ログ、海底都市/農場保護、シーいのら(81)/シーゴースト(82)出現ログ
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    // 5a) 通常海で p < 3 -> 油田発見 + probeOilFound ログ
+    islA.lands[5][5] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(0, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const { ctx: ctxOil, events: evOil } = makeTestCtx(hako, 20, (n) =>
+      n === 100 ? 1 : 0,
+    );
+    processQhakoShips(ctxOil, islA, rpx, rpy);
+    expect(islA.lands[5][5].kind).toBe(LandKind.Oil);
+    expect(
+      evOil.some(
+        (e) => e.kind === "qhako.shipEvent" && e.eventKey === "probeOilFound",
+      ),
+    ).toBe(true);
+
+    // 5b) 海底都市 (kind2=Town) 上で p < 3 -> 上書き保護（油田化されない）
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[5][5] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(0, 2, idA),
+      kind2: LandKind.Town,
+      value2: 30,
+    };
+    const { ctx: ctxProt, events: evProt } = makeTestCtx(hako, 21, (n) =>
+      n === 100 ? 1 : 0,
+    );
+    processQhakoShips(ctxProt, islA, rpx, rpy);
+    expect(islA.lands[5][5]).toEqual({ kind: LandKind.Town, value: 30 });
+    expect(
+      evProt.some(
+        (e) => e.kind === "qhako.shipEvent" && e.eventKey === "probeOilFound",
+      ),
+    ).toBe(false);
+
+    // 5c) p === 81 -> シーいのら出現 + disaster.monsterCome ログ
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[5][5] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(0, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const { ctx: ctxM81, events: evM81 } = makeTestCtx(hako, 22, (n) =>
+      n === 100 ? 81 : 0,
+    );
+    processQhakoShips(ctxM81, islA, rpx, rpy);
+    expect(islA.lands[5][5].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(islA.lands[5][5].value).kind).toBe(9);
+    expect(evM81.some((e) => e.kind === "disaster.monsterAppear")).toBe(true);
   });
 });
 

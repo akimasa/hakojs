@@ -74,6 +74,25 @@ function getSatelliteType(cell: Island.Land): number {
   return cell.value >= 1000 ? Math.floor(cell.value / 1000) : cell.value;
 }
 
+/**
+ * 宇宙セルの不満度取得。
+ * SpaceSatellite は value2 に燃料を保持しているため、別フィールド dis で不満度を管理する。
+ */
+export function getSpaceDis(cell: Island.Land): number {
+  return cell.kind === Island.lands.SpaceSatellite
+    ? (cell.dis ?? 0)
+    : (cell.value2 ?? 0);
+}
+
+function setSpaceDis(cell: Island.Land, value: number): void {
+  const clamped = Math.max(0, Math.min(200, value));
+  if (cell.kind === Island.lands.SpaceSatellite) {
+    cell.dis = clamped;
+  } else {
+    cell.value2 = clamped;
+  }
+}
+
 function decrementSatelliteOwner(
   ctx: TurnContext,
   ownerId: number | undefined,
@@ -1044,6 +1063,8 @@ export function executeSpaceCommand(
               };
             } else {
               dest.value2 = curFuel;
+              // Perl hako-turn.cgi:3747: 宇宙衛星も非破壊被弾時に不満度 +8
+              setSpaceDis(dest, getSpaceDis(dest) + 8);
               if (ctx.random(5) === 0) {
                 decrementSatelliteOwner(ctx, dest.nation, dest);
                 dest.nation = 0;
@@ -1406,9 +1427,10 @@ export function executeSpaceCommand(
     }
     const satIdx = kind - Commands.satWeather.id;
     if (dest.kind === Island.lands.SpaceSatellite) {
-      // 追加建設: 燃料 +75 (上限200)
+      // 追加建設: 燃料 +75 (上限200) & 不満度 -30
       const prevNation = dest.nation ?? 0;
       dest.value2 = Math.min(200, (dest.value2 ?? 0) + 75);
+      setSpaceDis(dest, getSpaceDis(dest) - 30);
       dest.nation = island.id;
       if (prevNation !== island.id) {
         decrementSatelliteOwner(ctx, prevNation, dest);
@@ -1420,6 +1442,7 @@ export function executeSpaceCommand(
         kind: Island.lands.SpaceSatellite,
         value: satIdx,
         value2: 100, // 衛星EN (初期100)
+        dis: 0,
         nation: island.id,
       };
     } else {
@@ -1484,7 +1507,7 @@ export function spaceEstimate(
     let swActive = false;
     if (space.solarWindTurn === undefined || space.solarWindTurn < 10) {
       space.solarWindTurn = ctx.turn + random(30) + 30;
-    } else if (space.solarWindTurn <= ctx.turn - 8) {
+    } else if (space.solarWindTurn < ctx.turn - 8) {
       if (random(5) === 0) {
         ctx.logEvent(
           {
@@ -1609,8 +1632,8 @@ export function spaceEstimate(
         } else {
           di -= 15;
         }
-        if (cell.nation === owner.id && kind !== Island.lands.SpaceSatellite) {
-          cell.value2 = (cell.value2 ?? 0) + di;
+        if (cell.nation === owner.id) {
+          setSpaceDis(cell, getSpaceDis(cell) + di);
         }
       }
 
@@ -1618,9 +1641,7 @@ export function spaceEstimate(
       if (owner && (ctx.islandMemo[owner.id]?.dead === 1 || owner.pop <= 0)) {
         owner = undefined;
         cell.nation = 0;
-        if (kind !== Island.lands.SpaceSatellite) {
-          cell.value2 = Math.max(0, (cell.value2 ?? 0) - 30);
-        }
+        setSpaceDis(cell, getSpaceDis(cell) - 30);
       }
 
       const ownerExt = owner as SpaceIslandExt | undefined;
@@ -1716,14 +1737,7 @@ export function spaceEstimate(
         space.grid[x][y] = cell;
       }
 
-      if (cell.kind !== Island.lands.SpaceSatellite) {
-        const curDis = cell.value2 ?? 0;
-        if (curDis < 0) {
-          cell.value2 = 0;
-        } else if (curDis > 200) {
-          cell.value2 = 200;
-        }
-      }
+      setSpaceDis(cell, getSpaceDis(cell));
     }
   }
 
@@ -2097,24 +2111,22 @@ export function spaceHex(
       continue;
     }
 
-    // 不満度変動 & 独立蜂起＆周囲1hex波及 (Perl spaceHex:9264-9305)
+    // 不満度変動 & 独立蜂起＆周囲1hex波及 (Perl spaceHex:9264-9305: 宇宙衛星も対象)
     if (cell.kind === Island.lands.SpaceUnit) {
       cell.value2 = 20;
-    } else if (!cell.nation && cell.kind !== Island.lands.SpaceSatellite) {
-      cell.value2 = Math.max(0, (cell.value2 ?? 0) - 4);
+    } else if (!cell.nation) {
+      setSpaceDis(cell, getSpaceDis(cell) - 4);
     }
 
-    const dis = cell.value2 ?? 0;
-    if (
-      dis > 30 &&
-      cell.nation &&
-      owner &&
-      cell.kind !== Island.lands.SpaceSatellite
-    ) {
+    const dis = getSpaceDis(cell);
+    if (dis > 30 && cell.nation && owner) {
       const prob = dis < 45 ? 1 : dis < 60 ? 3 : dis < 100 ? 8 : 20;
       if (random(100) < prob) {
         const prevNation = cell.nation;
-        cell.value2 = Math.max(0, dis - 25);
+        setSpaceDis(cell, dis - 25);
+        if (cell.kind === Island.lands.SpaceSatellite) {
+          decrementSatelliteOwner(ctx, prevNation, cell);
+        }
         cell.nation = 0;
         ctx.logEvent(
           {
@@ -2127,29 +2139,16 @@ export function spaceHex(
           owner.id,
           SPACE_LOG_ID,
         );
-        // 周囲1hexへ不満度波及 (同所属+10 / 他所属-5)
+        // 周囲1hexへ不満度波及 (同所属+10 / 他所属-5、宇宙衛星も対象)
         for (let d = 1; d < HEX_RANGE_1; d++) {
           const pt = stepHex(x, y, d);
           if (!inSubmapBounds(size, pt.sx, pt.sy)) continue;
           const adj = space.grid[pt.sx][pt.sy];
-          if (adj.kind === Island.lands.SpaceSatellite) continue;
           if (adj.nation === prevNation) {
-            adj.value2 = Math.min(200, (adj.value2 ?? 0) + 10);
+            setSpaceDis(adj, getSpaceDis(adj) + 10);
           } else if (adj.nation && adj.nation > 0) {
-            adj.value2 = Math.max(0, (adj.value2 ?? 0) - 5);
+            setSpaceDis(adj, getSpaceDis(adj) - 5);
           }
-        }
-      }
-    }
-  }
-
-  // 気象衛星緩和 (太陽風中は停止)
-  if (!solarWind) {
-    for (const island of hako.islands) {
-      if ((island.satellites[0] ?? 0) > 0) {
-        const w = parseWeather(island.weather);
-        if (w.today >= 5) {
-          island.weather = encodeWeather(w.dayAfter, w.tomorrow, 4, w.whp);
         }
       }
     }

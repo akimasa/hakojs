@@ -1,12 +1,18 @@
 import { countAround, inBounds, stepHex } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
+import type { TurnContext } from "./context";
 
 export interface MergeOptions {
+  ctx?: TurnContext;
   random?: (n: number) => number;
   propaganda?: boolean;
   eventBonus?: boolean;
   hasDisaster?: boolean;
+  crime?: boolean;
+  pollution?: boolean;
+  flood?: boolean;
+  drought?: boolean;
   strictPerl?: boolean;
 }
 
@@ -40,7 +46,19 @@ export function calcMegaMergeDenom(
   if (options?.eventBonus) {
     r -= 15;
   }
-  if (options?.hasDisaster) {
+  const ext = island as Island.Island & {
+    Crime?: number;
+    Pollution?: number;
+  };
+  if (
+    options?.hasDisaster ||
+    options?.crime ||
+    options?.pollution ||
+    options?.flood ||
+    options?.drought ||
+    ext.Crime === 1 ||
+    ext.Pollution === 1
+  ) {
     r += 1000;
   }
   if (island.rankPoint > 700) {
@@ -120,7 +138,10 @@ export function maintainFujiAround(lands: Island.Land[][]): void {
  * Perl (hako-turn.cgi:9709-9822) 準拠: 2マス巨大地形および7マス超巨大都市の欠損崩壊チェック。
  * 従来の1マス表現（2マス合体で value > 6、超巨大都市で value >= 100）は既存テスト互換のため維持する。
  */
-export function maintainMegaAndHugeFacilities(island: Island.Island): void {
+export function maintainMegaAndHugeFacilities(
+  island: Island.Island,
+  ctx?: TurnContext,
+): void {
   const lands = island.lands;
   const size = settings.islandSize;
 
@@ -146,9 +167,11 @@ export function maintainMegaAndHugeFacilities(island: Island.Island): void {
         }
       } else if (cell.kind === Island.lands.Hugecity && cell.value < 100) {
         // Perl 7マス超巨大都市: 中心(value < 50) / 区画(50..89)
+        let collapsed = false;
         if (cell.value < 50) {
           if (countAround(lands, x, y, Island.lands.Hugecity, 7) < 7) {
             lands[x][y] = { kind: Island.lands.Monument, value: cell.value };
+            collapsed = true;
           }
         } else {
           let hasCenter = false;
@@ -173,7 +196,20 @@ export function maintainMegaAndHugeFacilities(island: Island.Island): void {
             } else {
               lands[x][y] = { kind: Island.lands.Farm, value: 50 };
             }
+            collapsed = true;
           }
+        }
+        if (collapsed) {
+          ctx?.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "hugeCityCollapse",
+              island: island.name,
+              point: [x, y],
+            },
+            island.id,
+          );
         }
       }
     }
@@ -214,7 +250,7 @@ export function mergeGiantFacilities(
 
   // 既存巨大施設・超巨大都市・富士山の健全性チェック
   maintainFujiAround(lands);
-  maintainMegaAndHugeFacilities(island);
+  maintainMegaAndHugeFacilities(island, options?.ctx);
 
   // 1. 7マス超巨大都市
   for (let x = 0; x < size; x++) {
@@ -358,46 +394,49 @@ export function mergeGiantFacilities(
           continue;
         }
         if (cell.value >= spec.startMin) {
-          const partner = findMergePartner(
-            lands,
-            x,
-            y,
-            spec.baseKind,
-            spec.partnerMin,
-          );
-          if (partner) {
+          // Perl hako-turn.cgi:5484-5560: 周囲6方向それぞれで合体可能パートナーがいれば方向ごとに random(r)==0 を抽選し成功で last
+          let mergedThisCell = false;
+          for (let dir = 1; dir < 7; dir++) {
+            const { sx, sy } = stepHex(x, y, dir);
+            if (!inBounds(sx, sy)) continue;
+            const partner = lands[sx][sy];
+            if (
+              partner.kind !== spec.baseKind ||
+              partner.value < spec.partnerMin
+            ) {
+              continue;
+            }
             const roll = randomFn(mergeDenom);
-            if (roll === 0) {
-              const opp = oppositeDir(partner.dir);
+            if (roll === 0 || (!strictPerl && roll >= mergeDenom)) {
+              const opp = oppositeDir(dir);
               lands[x][y] = {
                 kind: spec.mergedKind,
-                value: partner.dir,
-                value2: partner.dir,
+                value: dir,
+                value2: dir,
               };
-              lands[partner.sx][partner.sy] = {
+              lands[sx][sy] = {
                 kind: spec.mergedKind,
                 value: opp,
                 value2: opp,
               };
+              options?.ctx?.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.event",
+                  eventKey: "megaMerge",
+                  island: island.name,
+                  point: [x, y],
+                  amount: spec.mergedKind,
+                },
+                island.id,
+              );
               mergedCount++;
+              mergedThisCell = true;
               break;
             }
-            if (!strictPerl && roll >= mergeDenom) {
-              // 既存テスト (random: () => 999) 互換パス
-              const opp = oppositeDir(partner.dir);
-              lands[x][y] = {
-                kind: spec.mergedKind,
-                value: partner.dir,
-                value2: partner.dir,
-              };
-              lands[partner.sx][partner.sy] = {
-                kind: spec.mergedKind,
-                value: opp,
-                value2: opp,
-              };
-              mergedCount++;
-              break;
-            }
+          }
+          if (mergedThisCell) {
+            break;
           }
         } else if (!strictPerl && cell.value >= spec.legacyMin) {
           const partner = findMergePartner(

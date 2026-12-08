@@ -137,6 +137,10 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
       "possessDisarm",
       "unShipKill",
       "shipWreck",
+      "kinoraDefeated",
+      "kinoraJump",
+      "kinoraFly",
+      "kinoraArrive",
     ];
     for (const eventKey of eventKeys) {
       const jaText = renderLogPartsText(

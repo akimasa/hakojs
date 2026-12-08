@@ -6,6 +6,7 @@ import type {
 import coms from "./coms";
 import type Hakojima from "./Hakojima";
 import * as Island from "./Island";
+import { pushHistoryEvent } from "./queries";
 import settings from "./settings";
 import { oceanMente } from "./turn/submaps";
 
@@ -908,6 +909,12 @@ export function processGameModeTurnEnd(
         hako.islandTurn,
         lowest.id,
       );
+      // Perl hako-turn.cgi:8240-8244 (logDead2): 特別ルール沈没を発見の記録へ追記
+      pushHistoryEvent(hako, {
+        v: 1,
+        kind: "history.dead2",
+        island: lowest.name,
+      });
       const remaining = hako.islands.filter(
         (isl) => !isl.isBattleField && !isl.predelete,
       );

@@ -1617,6 +1617,23 @@ export function updateRankingsOnTurn(hako: Hakojima): void {
       };
     }
   }
+  // Perl hako-turn.cgi:10969-10982 (islandReki): 人口降順で上位 Math.max(15, settings.maxIsland) 件にトリミング
+  const limit = Math.max(15, settings.maxIsland);
+  const entries = Object.entries(maxPop);
+  if (entries.length > limit) {
+    entries.sort(
+      (a, b) =>
+        b[1].pop - a[1].pop ||
+        a[1].turn - b[1].turn ||
+        Number(a[0]) - Number(b[0]),
+    );
+    const trimmed: Record<number, { name: string; pop: number; turn: number }> =
+      {};
+    for (const [idStr, rec] of entries.slice(0, limit)) {
+      trimmed[Number(idStr)] = rec;
+    }
+    hako.community.rankings.maxPop = trimmed;
+  }
 }
 
 export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
@@ -1635,10 +1652,10 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
     totalPop += isl.pop;
     totalMoney += isl.money;
     totalArea += isl.area;
-    totalBank += isl.bank;
     totalFarm += isl.farm;
     totalTower += isl.tower;
     totalIndustry += isl.factory + isl.port + isl.mountain;
+    // isl.sfarm は estimateIsland で養殖場(Sea, value>=10)を含めて集計済みのため二重計上しない
     totalYousyoku += isl.sfarm;
     totalForest += isl.forest;
     // Perl hako-turn.cgi:9954: $allMissileA += $island->{'MissileA'} (発射総数、基地value合計ではない)
@@ -1646,12 +1663,13 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
     if (typeof ext.missileA === "number" && Number.isFinite(ext.missileA)) {
       totalMissileA += Math.max(0, ext.missileA);
     }
+    // Perl hako-turn.cgi:9646-9648 / history.cgi:436: totalBank は銀行預金額 (cell.value) の合計
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = isl.lands[x]?.[y];
         if (!cell) continue;
-        if (cell.kind === Island.lands.Sea && cell.value >= 10) {
-          totalYousyoku += cell.value;
+        if (cell.kind === Island.lands.Bank) {
+          totalBank += cell.value;
         }
       }
     }

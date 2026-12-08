@@ -419,6 +419,15 @@ export function getLandMeta(
       ) {
         imgFile = settings.monsterImage2[monsterKind] || imgFile;
       }
+      if (monsterKind === 26) {
+        // Perl hako-map.cgi:1629: 迷彩いのらハリボテも荒地擬態
+        return {
+          image: `/img/${imgFile}`,
+          alt: isJa ? "荒地" : "Wasteland",
+          symbol: locale.lands.symbol(Lands.Waste, 0),
+          tileClass: "bg-[#d2b48c] text-[#553311] border-[#b09068]",
+        };
+      }
       const name =
         locale.monsters[monsterKind] ?? settings.monsterName[monsterKind] ?? "";
       return {

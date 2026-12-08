@@ -17,6 +17,22 @@ import { SubmapGrid } from "./SubmapGrid";
 
 export type TargetTab = "island" | "underground" | "space" | "ocean";
 
+export function resolveTargetMapPick(
+  x: number,
+  y: number,
+  current: { x: number; y: number; tx: number; ty: number },
+  options: { xy1: boolean; xy2: boolean; isQhako: boolean },
+): { x: number; y: number; tx: number; ty: number } {
+  const apply1 = options.xy1 || !options.isQhako;
+  const apply2 = options.xy2 && options.isQhako;
+  return {
+    x: apply1 ? x : current.x,
+    y: apply1 ? y : current.y,
+    tx: apply2 ? x : current.tx,
+    ty: apply2 ? y : current.ty,
+  };
+}
+
 interface SpaceGridResponse {
   spaceMap: {
     size: number;
@@ -53,6 +69,12 @@ interface TargetMapModalProps {
   commandsMap: CommandDefMap;
   initialTab?: TargetTab;
   islandNameMap?: ReadonlyMap<number, string>;
+  coord1?: { x: number; y: number };
+  coord2?: { tx: number; ty: number };
+  lockCoord1?: boolean;
+  lockCoord2?: boolean;
+  onChangeLockCoord1?: (checked: boolean) => void;
+  onChangeLockCoord2?: (checked: boolean) => void;
   onPickPoint: (x: number, y: number, tx?: number, ty?: number) => void;
   onQuickInsertAttack: (
     cmdId: number,
@@ -73,6 +95,12 @@ export function TargetMapModal({
   commandsMap,
   initialTab = "island",
   islandNameMap,
+  coord1,
+  coord2,
+  lockCoord1,
+  lockCoord2,
+  onChangeLockCoord1,
+  onChangeLockCoord2,
   onPickPoint,
   onQuickInsertAttack,
   onClose,
@@ -86,6 +114,18 @@ export function TargetMapModal({
   const [oceanData, setOceanData] = useState<OceanGridResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localXy1, setLocalXy1] = useState(true);
+  const [localXy2, setLocalXy2] = useState(false);
+  const effectiveXy1 = lockCoord1 ?? localXy1;
+  const effectiveXy2 = lockCoord2 ?? localXy2;
+  const setXy1 = (checked: boolean) => {
+    setLocalXy1(checked);
+    onChangeLockCoord1?.(checked);
+  };
+  const setXy2 = (checked: boolean) => {
+    setLocalXy2(checked);
+    onChangeLockCoord2?.(checked);
+  };
   const [pickedPoint, setPickedPoint] = useState<{
     x: number;
     y: number;
@@ -318,6 +358,33 @@ export function TargetMapModal({
           </div>
         )}
 
+        {isQhako && tab !== "underground" && (
+          <div className="flex flex-wrap items-center gap-3 text-xs mb-2">
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={effectiveXy1}
+                onChange={(e) => setXy1(e.target.checked)}
+              />
+              <span>
+                {locale.ui.loginPage.lockCoord1}
+                {coord1 ? ` (${coord1.x}, ${coord1.y})` : ""}
+              </span>
+            </label>
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={effectiveXy2}
+                onChange={(e) => setXy2(e.target.checked)}
+              />
+              <span>
+                {locale.ui.loginPage.lockCoord2}
+                {coord2 ? ` (${coord2.tx}, ${coord2.ty})` : ""}
+              </span>
+            </label>
+          </div>
+        )}
+
         <p className="text-sm mb-2">{modalHint}</p>
         {addedNotice && (
           <p className="text-sm font-bold text-[#006600] mb-2">{addedNotice}</p>
@@ -338,18 +405,45 @@ export function TargetMapModal({
                     lands={displayIsland.lands}
                     settings={settings}
                     turn={displayTurn}
+                    myhomeImage={
+                      (
+                        displayIsland as {
+                          profile?: { myhomeImage?: string };
+                        }
+                      ).profile?.myhomeImage || undefined
+                    }
                     viewerIslandId={ownIsland.id}
                     islandNameMap={mergedNameMap}
                     selectedPoint={
                       pickedPoint
                         ? { x: pickedPoint.x, y: pickedPoint.y }
+                        : coord1
+                          ? { x: coord1.x, y: coord1.y }
+                          : undefined
+                    }
+                    selectedPoint2={
+                      effectiveXy2 && isQhako && coord2
+                        ? { x: coord2.tx, y: coord2.ty }
                         : undefined
                     }
                     onSelectPoint={(nx, ny, anchor) => {
                       onPickPoint(nx, ny);
+                      const resolved = resolveTargetMapPick(
+                        nx,
+                        ny,
+                        {
+                          x: coord1?.x ?? pickedPoint?.x ?? nx,
+                          y: coord1?.y ?? pickedPoint?.y ?? ny,
+                          tx: coord2?.tx ?? pickedPoint?.tx ?? nx,
+                          ty: coord2?.ty ?? pickedPoint?.ty ?? ny,
+                        },
+                        { xy1: effectiveXy1, xy2: effectiveXy2, isQhako },
+                      );
                       setPickedPoint({
-                        x: nx,
-                        y: ny,
+                        x: resolved.x,
+                        y: resolved.y,
+                        tx: effectiveXy2 && isQhako ? resolved.tx : coord2?.tx,
+                        ty: effectiveXy2 && isQhako ? resolved.ty : coord2?.ty,
                         mode: "target",
                         anchor: anchor ?? {
                           clientX: window.innerWidth / 2,
@@ -508,13 +602,30 @@ export function TargetMapModal({
                 size={spaceData.spaceMap.size}
                 grid={spaceData.spaceMap.grid}
                 islandNameMap={mergedNameMap}
+                ownIslandId={ownIsland.id}
+                highlightedIslandId={
+                  targetIslandId !== ownIsland.id ? targetIslandId : null
+                }
                 topOwnerIds={new Set(spaceData.topIds)}
                 showBottomNavi={true}
                 onSelectCell={(x, y, _, anchor) => {
                   onPickPoint(x, y);
-                  setPickedPoint({
+                  const resolved = resolveTargetMapPick(
                     x,
                     y,
+                    {
+                      x: coord1?.x ?? pickedPoint?.x ?? x,
+                      y: coord1?.y ?? pickedPoint?.y ?? y,
+                      tx: coord2?.tx ?? pickedPoint?.tx ?? x,
+                      ty: coord2?.ty ?? pickedPoint?.ty ?? y,
+                    },
+                    { xy1: effectiveXy1, xy2: effectiveXy2, isQhako },
+                  );
+                  setPickedPoint({
+                    x: resolved.x,
+                    y: resolved.y,
+                    tx: effectiveXy2 && isQhako ? resolved.tx : coord2?.tx,
+                    ty: effectiveXy2 && isQhako ? resolved.ty : coord2?.ty,
                     mode: "space",
                     anchor,
                   });
@@ -535,9 +646,22 @@ export function TargetMapModal({
               showBottomNavi={true}
               onSelectCell={(x, y, _, anchor) => {
                 onPickPoint(x, y);
-                setPickedPoint({
+                const resolved = resolveTargetMapPick(
                   x,
                   y,
+                  {
+                    x: coord1?.x ?? pickedPoint?.x ?? x,
+                    y: coord1?.y ?? pickedPoint?.y ?? y,
+                    tx: coord2?.tx ?? pickedPoint?.tx ?? x,
+                    ty: coord2?.ty ?? pickedPoint?.ty ?? y,
+                  },
+                  { xy1: effectiveXy1, xy2: effectiveXy2, isQhako },
+                );
+                setPickedPoint({
+                  x: resolved.x,
+                  y: resolved.y,
+                  tx: effectiveXy2 && isQhako ? resolved.tx : coord2?.tx,
+                  ty: effectiveXy2 && isQhako ? resolved.ty : coord2?.ty,
                   mode: "ocean",
                   anchor,
                 });

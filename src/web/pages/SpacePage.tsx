@@ -9,6 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import { lands as Lands } from "../../core/lands";
 import { type BbsPostType, parseBbsLine } from "../components/LocalBbs";
 import { LogList } from "../components/LogList";
+import { MapStatsTable } from "../components/MapStatsTable";
 import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type LogEntryDto } from "../lib/api";
@@ -128,6 +129,9 @@ export function SpacePage() {
   const highlightParam = Number.parseInt(searchParams.get("space") ?? "", 10);
   const highlightedIslandId =
     !Number.isNaN(highlightParam) && highlightParam > 0 ? highlightParam : null;
+  const parsedOwnId = Number.parseInt(bbsIslandId, 10);
+  const ownIslandId =
+    !Number.isNaN(parsedOwnId) && parsedOwnId > 0 ? parsedOwnId : null;
 
   const load = useCallback(async () => {
     const [res, logsRes] = await Promise.all([
@@ -494,12 +498,46 @@ export function SpacePage() {
         )}
       </div>
 
+      <div className="flex flex-wrap items-center gap-3 text-xs mb-1">
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block w-3 h-3 ring-2 ring-inset ring-[#3399ff] bg-[#111133]" />
+          {isJa ? "自島占有" : "Own"}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block w-3 h-3 ring-2 ring-inset ring-[#ff5555] bg-[#111133]" />
+          {isJa ? "指定島占有" : "Selected Island"}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block w-3 h-3 ring-1 ring-inset ring-[#999999] bg-[#111133]" />
+          {isJa ? "無所属施設" : "Neutral Facility"}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block w-3 h-3 border border-[#444466] bg-[#111133]" />
+          {isJa ? "虚無・地球" : "Void / Earth"}
+        </span>
+      </div>
+
       <SubmapGrid
         variant="space"
         size={size}
         grid={data.spaceMap.grid}
         islandNameMap={islandNameMap}
-        topOwnerIds={effectiveHighlightSet}
+        ownIslandId={ownIslandId}
+        highlightedIslandId={highlightedIslandId}
+        topOwnerIds={highlightedIslandId ? undefined : effectiveHighlightSet}
+      />
+
+      <MapStatsTable
+        grid={data.spaceMap.grid}
+        islandNameMap={islandNameMap}
+        zeroNationLabel={isJa ? "無所属" : "Unclaimed"}
+        resolveTerrainLabel={(cell) =>
+          cell.kind === Lands.Sea
+            ? isJa
+              ? "虚無"
+              : "Void"
+            : locale.lands.name(cell.kind, cell.value)
+        }
       />
 
       {sortedIslands.length > 0 && (

@@ -22,6 +22,8 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
+import { applyQhakoIncome } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
 import {
   applyMonsterSei,
@@ -33,6 +35,7 @@ import {
   type PetMonsterExt,
   processPetMonsterBattles,
 } from "../../../src/core/turn/monsterBattle";
+import { evaluateDepartmentPrizes } from "../../../src/core/turn/qhakoEvents";
 import {
   clearKInoraMultiHex,
   computeMissileK,
@@ -59,6 +62,7 @@ import {
   executeOceanCommand,
   executeSpaceCommand,
   getEarthAttackCount,
+  getSpaceDis,
   isSolarWindActive,
   oceanMente,
   processOceanTurn,
@@ -73,6 +77,7 @@ import {
   processUndergroundEconomy,
   restoreSeaBackingTerrain,
 } from "../../../src/core/turn/underground";
+import { formatLogText, getLocale } from "../../../src/i18n";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -745,8 +750,8 @@ describe("Agent-05: Group 1 - Space map Perl parity (submaps.ts)", () => {
     ) as SpaceSubmapState;
     expect(isSolarWindActive(cloned)).toBe(true);
 
-    // 8ターン経過後に収束すると衛星と宇宙王スコアが復活する
-    hako.islandTurn = 28;
+    // 9ターン経過後 (solarWindTurn < turn - 8) に収束すると衛星と宇宙王スコアが復活する
+    hako.islandTurn = 29;
     const ctxEnd = makeSubmapCtx(hako, () => 0);
     spaceEstimate(ctxEnd, hako, 0, () => 0);
     expect(isSolarWindActive(hako.spaceMap)).toBe(false);
@@ -1962,5 +1967,446 @@ describe("qhako 5.54 parity (shipBuild Oil forbid & Sea(1) under-terrain, shipOr
     expect(shipEvents).toContain("evacuated");
     // 対怪獣攻撃による消滅では討伐賞ビットが付与されない (Perl L10504-10508)
     expect(islA.prize).toBe("0,0,");
+  });
+});
+
+describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghost ship, warp meteor", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("applies towerD -100 to rMon, shares rMon with missile-overload monsters, and falls back to Forest/Base on kaiteipop or earthAttack", async () => {
+    applyRuleset("qhako", { disMonster: 1, disMonsBorder1: 100 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonParity");
+    const isl = mustGetIsland(hako, id);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    // 商業過剰 (pop >= 2000, (factory + port) * 2 < tower) で towerD > 0 を発生させる
+    isl.pop = 2500;
+    isl.food = 100000;
+    isl.area = 10;
+    isl.tower = 50;
+    isl.factory = 0;
+    isl.port = 0;
+    isl.evil = 100;
+    isl.turnsu = 100;
+    isl.lands[2][2] = { kind: LandKind.Town, value: 100 };
+    isl.lands[2][3] = { kind: LandKind.Tower, value: 50 };
+    // MissileK >= 30 を満たす基地 6 基
+    for (let x = 0; x < 6; x++) {
+      isl.lands[x][0] = { kind: LandKind.Base, value: 200 };
+    }
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // applyQhakoIncome で towerD > 0 をセット
+    applyQhakoIncome(isl, () => 0);
+
+    // 1) towerD > 0 なら r=50 は -100 されて -50 < disMonster(1)*area(10) となり通常怪獣が出現する
+    const ctxTowerD = makeSubmapCtx(hako, (n) =>
+      n === 10000 ? 50 : n >= 100 ? n - 1 : 0,
+    );
+    processIslandDisastersAndPrizes(ctxTowerD, isl, rpx, rpy);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Monster);
+
+    // 2) towerD > 0 だと r=9995 も 9895 <= 9969 となりミサイル過多怪獣は出現しない
+    isl.pop = 2500;
+    isl.food = 100000;
+    isl.lands[2][2] = { kind: LandKind.Town, value: 100 };
+    const ctxNoOverload = makeSubmapCtx(hako, (n) =>
+      n === 10000 ? 9995 : n >= 100 ? n - 1 : 0,
+    );
+    processIslandDisastersAndPrizes(ctxNoOverload, isl, rpx, rpy);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Town);
+
+    // 3) towerD === 0 で r=9995 (> 9969) のとき、共有 rMon でミサイル過多怪獣 (タイムボカン kind=17) が出現
+    isl.pop = 2500;
+    isl.food = 100000;
+    isl.tower = 10;
+    isl.factory = 100;
+    isl.lands[2][3] = { kind: LandKind.Factory, value: 100 };
+    isl.lands[2][4] = { kind: LandKind.Tower, value: 10 };
+    applyQhakoIncome(isl, () => 0);
+    const ctxOverload = makeSubmapCtx(hako, (n) =>
+      n === 10000 ? 9995 : n >= 100 ? n - 1 : 0,
+    );
+    processIslandDisastersAndPrizes(ctxOverload, isl, rpx, rpy);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(isl.lands[2][2].value).kind).toBe(17);
+
+    // 4) 町系が無く海底人口優勢 (kaiteipop === 1) のとき Forest / Base へフォールバック出現
+    isl.pop = 2500;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[3][3] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 80,
+    };
+    isl.lands[4][4] = { kind: LandKind.Forest, value: 10 };
+    processIslandDisastersAndPrizes(
+      makeSubmapCtx(hako, (n) => (n >= 100 ? n - 1 : 0)),
+      isl,
+      rpx,
+      rpy,
+      { kind: 3, x: 0, y: 0 },
+      true,
+    );
+    expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+
+    // 5) 海底人口優勢でなくても earthAttack > 0 なら Forest / Base へフォールバック出現
+    isl.pop = 2500;
+    isl.lands[3][3] = { kind: LandKind.Sea, value: 0 };
+    isl.lands[4][4] = { kind: LandKind.Base, value: 10 };
+    (hako.spaceMap as SpaceSubmapState).earthAttack = 1;
+    processIslandDisastersAndPrizes(
+      makeSubmapCtx(hako, (n) => (n >= 100 ? n - 1 : 0)),
+      isl,
+      rpx,
+      rpy,
+      { kind: 3, x: 0, y: 0 },
+      true,
+    );
+    expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+  });
+
+  it("keeps pirate roll at 1000 on the turn TreasureS first spawns, uses 500 if already present, and hides GhostShip spawn coords", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipRollIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.evil = 100;
+    isl.turnsu = 100;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1) ターン開始時に宝船不在 -> 当ターン宝船が新規出現しても海賊船の乱数上限は 1000 のまま
+    const seenRandomArgs: number[] = [];
+    let treasureRollDone = false;
+    const ctx1 = makeSubmapCtx(hako, (n) => {
+      seenRandomArgs.push(n);
+      if (n === 1000 && !treasureRollDone) {
+        treasureRollDone = true;
+        return 0; // 宝船出現
+      }
+      return n - 1;
+    });
+    processQhakoShips(ctx1, isl, rpx, rpy);
+    expect(seenRandomArgs.filter((n) => n === 1000).length).toBe(2); // 宝船 + 海賊船(1000)
+    expect(seenRandomArgs).not.toContain(500);
+
+    // 2) ターン開始時に既に宝船がいる場合は海賊船の乱数上限が 500 になる & 幽霊船出現ログは座標秘匿 ("hidden" -> "(?, ?)")
+    const seenRandomArgs2: number[] = [];
+    (isl as typeof isl & { ghost?: number }).ghost = 1;
+    const shipEvents: Array<{
+      shipKind: number;
+      point: [number, number] | "hidden";
+    }> = [];
+    const ctx2: TurnContext = {
+      ...makeSubmapCtx(hako, (n) => {
+        seenRandomArgs2.push(n);
+        return n - 1;
+      }),
+      logEvent: (ev) => {
+        if (ev.kind === "qhako.shipEvent" && ev.eventKey === "appeared") {
+          shipEvents.push({ shipKind: ev.shipKind, point: ev.point });
+        }
+        hako.logData.pushEvent(ev, 50, isl.id);
+      },
+    };
+    processQhakoShips(ctx2, isl, rpx, rpy);
+    expect(seenRandomArgs2).toContain(500);
+    const ghostEv = shipEvents.find((e) => e.shipKind === LandKind.GhostShip);
+    expect(ghostEv?.point).toBe("hidden");
+    const ghostLogEntry = hako.logData
+      .getLog()
+      .find((entry) => entry.log.includes('"hidden"'));
+    expect(ghostLogEntry).toBeDefined();
+    if (ghostLogEntry) {
+      expect(formatLogText(ghostLogEntry.log, getLocale("ja"))).toContain(
+        "(?, ?)",
+      );
+      expect(formatLogText(ghostLogEntry.log, getLocale("en"))).toContain(
+        "(?, ?)",
+      );
+    }
+  });
+
+  it("applies normal meteor impact rules (Mountain -> Waste, S/SS Defence intercept) at warp destination island", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpSrc");
+    const idB = await mustCreateIsland(hako, "WarpDst");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.evil = 100;
+    islA.turnsu = 100;
+    islB.evil = 100;
+    islB.turnsu = 100;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // islA (0,0) に islB 行きの Warp を配置
+    islA.lands[0][0] = { kind: LandKind.Warp, value: idB };
+    // islB (0,0) に山を配置（WarpR なし -> ランダムフォールバックで (0,0) に着弾させる）
+    islB.lands[0][0] = { kind: LandKind.Mountain, value: 0 };
+
+    // 1) 転移先が山 -> 海ではなく荒地 (Waste) になる
+    const ctx1 = makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0));
+    processIslandDisastersAndPrizes(
+      ctx1,
+      islA,
+      rpx,
+      rpy,
+      { kind: 7, x: 0, y: 0 },
+      true,
+    );
+    expect(islB.lands[0][0].kind).toBe(LandKind.Waste);
+
+    // 2) 転移先の周囲2hexに S防衛施設 (Defence lv=2) がある場合 -> 迎撃されて着弾先は無傷
+    islB.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islB.lands[1][0] = { kind: LandKind.Defence, value: 2 };
+    const ctx2 = makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0));
+    processIslandDisastersAndPrizes(
+      ctx2,
+      islA,
+      rpx,
+      rpy,
+      { kind: 7, x: 0, y: 0 },
+      true,
+    );
+    expect(islB.lands[0][0]).toEqual({ kind: LandKind.Town, value: 50 });
+  });
+
+  it("excludes satellites from evaluateDepartmentPrizes Space King during solar wind and does not force-downgrade heavy rain with weather satellite", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SatKing");
+    const islA = mustGetIsland(hako, idA);
+    islA.pop = 500;
+    islA.money = 10000;
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 20;
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      value2: 100,
+      nation: idA,
+    };
+    islA.satellites[0] = 1;
+
+    // 太陽風中は宇宙王部門賞 (vprizes[12]) が宇宙衛星のみの島には授与されない
+    const ctxSw = makeSubmapCtx(hako, () => 0);
+    spaceEstimate(ctxSw, hako, 0, () => 0);
+    expect(isSolarWindActive(hako.spaceMap)).toBe(true);
+    evaluateDepartmentPrizes(ctxSw, hako);
+    expect(islA.vprizes[12] ?? 0).toBe(0);
+
+    // 太陽風終了 (turn=40) 後は宇宙王部門賞が授与される
+    hako.islandTurn = 40;
+    const ctxClear = makeSubmapCtx(hako, () => 0);
+    spaceEstimate(ctxClear, hako, 0, () => 0);
+    expect(isSolarWindActive(hako.spaceMap)).toBe(false);
+    evaluateDepartmentPrizes(ctxClear, hako);
+    expect(islA.vprizes[12]).toBe(1);
+
+    // 気象衛星があっても spaceHex で大雨 (today=5) は強制的に 4 へ格下げされない
+    islA.weather = 5; // today=5 (大雨)
+    islA.satellites[0] = 1;
+    spaceHex(ctxClear, hako, () => 99);
+    expect(islA.weather % 10).toBe(5);
+  });
+
+  it("tracks satellite dissatisfaction separately from fuel (hit +8, spaceEstimate $di, rebellion & 1-hex propagation)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SatOwnerA");
+    const idB = await mustCreateIsland(hako, "SatOwnerB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.pop = 100;
+    islA.money = 50000;
+    islB.money = 50000;
+    islB.prize = formatPrize({
+      turns: [],
+      flags: 512,
+      monsters: 0,
+      monstersMask: 0n,
+    });
+    hako.islandTurn = 10;
+    hako.spaceMap.solarWindTurn = 100;
+
+    // 宇宙基地 (0,0) から宇宙衛星 (2,2) へ宇宙ミサイル発射 -> 燃料 100-40=60、不満度 dis = 8
+    hako.spaceMap.grid[0][0] = {
+      kind: LandKind.SpaceBase,
+      value: 10,
+      value2: 0,
+      nation: idB,
+    };
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      value2: 100,
+      dis: 0,
+      nation: idA,
+    };
+    islA.satellites[0] = 1;
+
+    // random: 命中判定 random(2) -> 1 (外れない), 誤差 random(7) -> 0 (直撃), 中立化 random(5) -> 1 (中立化しない)
+    const ctxHit = makeSubmapCtx(hako, (n) => (n === 7 ? 0 : 1));
+    executeSpaceCommand(
+      ctxHit,
+      islB,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: 0,
+        x: 2,
+        y: 2,
+        arg: 1,
+      },
+      100,
+    );
+    expect(hako.spaceMap.grid[2][2].kind).toBe(LandKind.SpaceSatellite);
+    expect(hako.spaceMap.grid[2][2].value2).toBe(60); // 燃料のみ減少
+    expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBe(8); // 不満度 +8
+
+    // spaceEstimate(1) で衛星にも $di が加算される (spop=0 -> +3, no farm -> +4, damage=0 -> -3 => +4)
+    const ctxEst = makeSubmapCtx(hako, () => 0);
+    spaceEstimate(ctxEst, hako, 1, () => 0);
+    expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBe(12);
+    expect(hako.spaceMap.grid[2][2].value2).toBe(60); // 燃料は変化しない
+
+    // 衛星の不満度を 50 にして spaceHex で蜂起独立 + 隣接1hexの衛星・施設へ不満度波及
+    hako.spaceMap.grid[2][2].dis = 50;
+    const adjSame = stepHex(2, 2, 1);
+    const adjOther = stepHex(2, 2, 2);
+    hako.spaceMap.grid[adjSame.sx][adjSame.sy] = {
+      kind: LandKind.SpaceSatellite,
+      value: 1,
+      value2: 90,
+      dis: 10,
+      nation: idA,
+    };
+    hako.spaceMap.grid[adjOther.sx][adjOther.sy] = {
+      kind: LandKind.SpaceSatellite,
+      value: 2,
+      value2: 90,
+      dis: 10,
+      nation: idB,
+    };
+    islA.satellites[0] = 1;
+    islA.satellites[1] = 1;
+    islB.satellites[2] = 1;
+
+    // random(100) < prob (3) となるよう 0 を返す
+    spaceHex(ctxEst, hako, () => 0);
+    expect(hako.spaceMap.grid[2][2].nation).toBe(0);
+    expect(islA.satellites[0]).toBe(0);
+    expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBe(25); // 50 - 25
+    expect(hako.spaceMap.grid[2][2].value2).toBe(59); // 燃料 -1 のみ
+    // 隣接同所属衛星 +10、他所属衛星 -5
+    expect(getSpaceDis(hako.spaceMap.grid[adjSame.sx][adjSame.sy])).toBe(20);
+    expect(getSpaceDis(hako.spaceMap.grid[adjOther.sx][adjOther.sy])).toBe(5);
+  });
+
+  it("doubles island monster spawn rate ($HdisMonster *= 2) when space.earthAttack > 0", async () => {
+    applyRuleset("qhako", {
+      disMonster: 10,
+      disMonsBorder1: 50,
+      disHangen: 0,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disFalldown: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "EarthMon");
+    const isl = mustGetIsland(hako, id);
+    // estimateIsland で area と pop が再計算されるため、陸地10マス＋町(pop=100)を配置
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      isl.lands[2 + i][2] = { kind: LandKind.Plains, value: 0 };
+    }
+    isl.lands[5][5] = { kind: LandKind.Town, value: 100 };
+    isl.area = 10;
+    isl.pop = 100;
+
+    const size = settings.islandSize;
+    const rpx: number[] = [5];
+    const rpy: number[] = [5];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        if (x === 5 && y === 5) continue;
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // disMonster*area = 10*10 = 100。random(10000) が 150 の場合:
+    // earthAttack = 0 -> 150 < 100 は false (怪獣出現しない)
+    (hako.spaceMap as SpaceSubmapState).earthAttack = 0;
+    const ctxNoAttack = makeSubmapCtx(hako, (n) => (n === 10000 ? 150 : 0));
+    processIslandDisastersAndPrizes(ctxNoAttack, isl, rpx, rpy);
+    const monstersBefore = isl.lands
+      .flat()
+      .filter((c) => c.kind === LandKind.Monster).length;
+    expect(monstersBefore).toBe(0);
+
+    // earthAttack = 1 -> disMonster*2*area = 200。150 < 200 が true (怪獣出現!)
+    (hako.spaceMap as SpaceSubmapState).earthAttack = 1;
+    const ctxAttack = makeSubmapCtx(hako, (n) => (n === 10000 ? 150 : 0));
+    processIslandDisastersAndPrizes(ctxAttack, isl, rpx, rpy);
+    const monstersAfter = isl.lands
+      .flat()
+      .filter((c) => c.kind === LandKind.Monster).length;
+    expect(monstersAfter).toBeGreaterThanOrEqual(1);
   });
 });

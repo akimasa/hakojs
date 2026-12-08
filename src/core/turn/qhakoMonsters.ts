@@ -1,3 +1,4 @@
+import { recordMonsterKill } from "../community";
 import type Hakojima from "../Hakojima";
 import {
   bigMonsterSpec,
@@ -675,9 +676,45 @@ export function spawnKInoraMultiHex(
 }
 
 /**
- * 究想いのら全パーツ消去（外周/中心の ld に応じて 0=海 / 1=浅瀬 / 2=荒地 を復元）
+ * 究想いのら消去（Perl hako-turn.cgi:7130-7152 `kinoraDel` 準拠）。
+ * 中心座標 (cx, cy) 指定時は周囲7ヘクスのみを元地形 (0=海 / 1=浅瀬 / 2=荒地) へ復元し、
+ * 別個体の究想いのらを巻き込まない。座標省略時は後方互換で島全体を走査する。
  */
-export function clearKInoraMultiHex(island: Island.Island): void {
+export function clearKInoraMultiHex(
+  island: Island.Island,
+  cx?: number,
+  cy?: number,
+): void {
+  if (cx !== undefined && cy !== undefined) {
+    let hasOuterParts = false;
+    for (let d = 1; d <= 6; d++) {
+      const pt = stepHex(cx, cy, d);
+      if (!inBounds(pt.sx, pt.sy)) continue;
+      const cell = island.lands[pt.sx][pt.sy];
+      if (
+        cell.kind === Island.lands.KInora &&
+        bigMonsterSpec(cell.value).pos > 0
+      ) {
+        hasOuterParts = true;
+        break;
+      }
+    }
+    for (let d = 0; d <= 6; d++) {
+      const pt = stepHex(cx, cy, d);
+      if (!inBounds(pt.sx, pt.sy)) continue;
+      const cell = island.lands[pt.sx][pt.sy];
+      if (cell.kind === Island.lands.KInora) {
+        const spec = bigMonsterSpec(cell.value);
+        if (!hasOuterParts && spec.pos === 0 && spec.landKind === 0) {
+          island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+        } else {
+          island.lands[pt.sx][pt.sy] = restoreKInoraCell(spec.landKind);
+        }
+      }
+    }
+    return;
+  }
+
   const size = settings.islandSize;
   let hasOuterParts = false;
   for (let x = 0; x < size; x++) {
@@ -712,9 +749,25 @@ export function clearKInoraMultiHex(island: Island.Island): void {
 
 function awardKInoraDefeat(
   ctx: TurnContext,
+  hako: Hakojima,
   island: Island.Island,
   killer: Island.Island,
+  cx: number,
+  cy: number,
 ): void {
+  // Perl hako-turn.cgi:10116-10134: 撃破ログ・ランキング加算 (index 36)・報酬・黄金期・7ヘクス消去
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "kinoraDefeated",
+      island: island.name,
+      point: [cx, cy],
+    },
+    killer.id,
+    island.id,
+  );
+  recordMonsterKill(hako, killer.id, island.id, 36);
   killer.money = Math.min(settings.maxMoney, killer.money + 20000);
   let parsed = parsePrize(killer.prize);
   parsed = addMonsterPrize(parsed, 36);
@@ -725,7 +778,93 @@ function awardKInoraDefeat(
   }
   killer.prize = formatPrize(parsed);
   killer.evil = 20000; // 黄金期（Perl hako-turn.cgi:10132）
-  clearKInoraMultiHex(island);
+  clearKInoraMultiHex(island, cx, cy);
+}
+
+/**
+ * ミサイル過多 (MissileK >= 30) 特殊怪獣6種の出現判定 (Perl hako-turn.cgi:6092-6132)。
+ * disasters.ts の通常怪獣判定と同一乱数 r を共有して相互排他とする。
+ */
+export function spawnMissileOverloadMonster(
+  ctx: TurnContext,
+  island: Island.Island,
+  r: number,
+  rpx: number[],
+  rpy: number[],
+): boolean {
+  if (isUnderUnProtection(island) || settings.disMonster <= 0 || r <= 9969) {
+    return false;
+  }
+  const missileK = computeMissileK(island);
+  const overloadKind =
+    missileK >= 30 ? selectMissileOverloadMonsterKind(r) : null;
+  if (overloadKind === null) {
+    return false;
+  }
+  const lands = island.lands;
+  const totalPoints = settings.islandSize * settings.islandSize;
+  const hp = rollMonsterHp(overloadKind, (n) => ctx.random(n));
+  const monLv = encodeMonsterValue(overloadKind, hp);
+  const mSpec = monsterSpec(monLv);
+  for (let i = 0; i < totalPoints; i++) {
+    const px = rpx[i];
+    const py = rpy[i];
+    const cell = lands[px][py];
+    if (overloadKind === 21) {
+      // シーゴースト: 海底都市に出現 (Perl: Oil lv>=35 / hakojs: Sea + kind2=Town)
+      const isOilSeaCity = cell.kind === Island.lands.Oil && cell.value >= 35;
+      const isSubSeaCity =
+        cell.kind === Island.lands.Sea && cell.kind2 === Island.lands.Town;
+      if (isOilSeaCity || isSubSeaCity) {
+        const logLandKind = isOilSeaCity ? cell.kind : Island.lands.Oil;
+        const logLandVal = isOilSeaCity
+          ? cell.value
+          : Math.max(35, cell.value2 ?? 35);
+        lands[px][py] = {
+          kind: Island.lands.Monster,
+          value: monLv,
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: island.name,
+            point: [px, py],
+            landKind: logLandKind,
+            landValue: logLandVal,
+            monsterKind: mSpec.kind,
+          },
+          island.id,
+        );
+        return true;
+      }
+    } else if (
+      cell.kind === Island.lands.Town ||
+      cell.kind === Island.lands.Slum ||
+      cell.kind === Island.lands.Windmill
+    ) {
+      const prevKind = cell.kind;
+      const prevVal = cell.value;
+      lands[px][py] = {
+        kind: Island.lands.Monster,
+        value: monLv,
+      };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.monsterAppear",
+          island: island.name,
+          point: [px, py],
+          landKind: prevKind,
+          landValue: prevVal,
+          monsterKind: mSpec.kind,
+        },
+        island.id,
+      );
+      return true;
+    }
+  }
+  return false;
 }
 
 export function processQhakoMonsters(
@@ -734,6 +873,7 @@ export function processQhakoMonsters(
   island: Island.Island,
   rpx: number[],
   rpy: number[],
+  options?: { skipOverloadSpawn?: boolean },
 ): void {
   const lands = island.lands;
   const size = settings.islandSize;
@@ -756,80 +896,15 @@ export function processQhakoMonsters(
     if (hasKInora) break;
   }
 
-  // 1. ミサイル過多 (MissileK >= 30) 特殊怪獣6種の出現判定（Perl hako-turn.cgi:6092-6132）
-  // 通常怪獣の自然出現判定は disasters.ts 側でのみ実行（二重実行を解消）
-  if (!underUnProtection && settings.disMonster > 0) {
+  // 1. ミサイル過多 (MissileK >= 30) 特殊怪獣6種の出現判定
+  // turnMain 経路では disasters.ts が通常怪獣と同一乱数 r を共有して実行する (skipOverloadSpawn: true)
+  if (
+    !options?.skipOverloadSpawn &&
+    !underUnProtection &&
+    settings.disMonster > 0
+  ) {
     const r = ctx.random(10000);
-    if (r > 9969) {
-      const missileK = computeMissileK(island);
-      const overloadKind =
-        missileK >= 30 ? selectMissileOverloadMonsterKind(r) : null;
-      if (overloadKind !== null) {
-        const hp = rollMonsterHp(overloadKind, (n) => ctx.random(n));
-        const monLv = encodeMonsterValue(overloadKind, hp);
-        const mSpec = monsterSpec(monLv);
-        for (let i = 0; i < totalPoints; i++) {
-          const px = rpx[i];
-          const py = rpy[i];
-          const cell = lands[px][py];
-          if (overloadKind === 21) {
-            // シーゴースト: 海底都市に出現 (Perl: Oil lv>=35 / hakojs: Sea + kind2=Town)
-            const isOilSeaCity =
-              cell.kind === Island.lands.Oil && cell.value >= 35;
-            const isSubSeaCity =
-              cell.kind === Island.lands.Sea &&
-              cell.kind2 === Island.lands.Town;
-            if (isOilSeaCity || isSubSeaCity) {
-              const logLandKind = isOilSeaCity ? cell.kind : Island.lands.Oil;
-              const logLandVal = isOilSeaCity
-                ? cell.value
-                : Math.max(35, cell.value2 ?? 35);
-              lands[px][py] = {
-                kind: Island.lands.Monster,
-                value: monLv,
-              };
-              ctx.logEvent(
-                {
-                  v: 1,
-                  kind: "disaster.monsterAppear",
-                  island: island.name,
-                  point: [px, py],
-                  landKind: logLandKind,
-                  landValue: logLandVal,
-                  monsterKind: mSpec.kind,
-                },
-                island.id,
-              );
-              break;
-            }
-          } else if (
-            cell.kind === Island.lands.Town ||
-            cell.kind === Island.lands.Slum ||
-            cell.kind === Island.lands.Windmill
-          ) {
-            const prevKind = cell.kind;
-            const prevVal = cell.value;
-            lands[px][py] = {
-              kind: Island.lands.Monster,
-              value: monLv,
-            };
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "disaster.monsterAppear",
-                island: island.name,
-                point: [px, py],
-                landKind: prevKind,
-                landValue: prevVal,
-                monsterKind: mSpec.kind,
-              },
-              island.id,
-            );
-            break;
-          }
-        }
-      }
-    }
+    spawnMissileOverloadMonster(ctx, island, r, rpx, rpy);
   }
 
   // 1b. BF究想いのら出現条件（Perl hako-turn.cgi:98-101, 4689-4696: 250T以降 100T周期確定）
@@ -1015,7 +1090,7 @@ export function processQhakoMonsters(
   }
 
   // パス2: 通常怪獣および究想いのら
-  let kinoraTicked = false;
+  const kinoraTickedCenters = new Set<string>();
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
@@ -1024,8 +1099,12 @@ export function processQhakoMonsters(
       runMonsterCell(x, y, false);
     } else if (cell.kind === Island.lands.KInora) {
       if (underUnProtection) {
-        clearKInoraMultiHex(island);
-        kinoraTicked = true;
+        const bSpecUn = bigMonsterSpec(cell.value);
+        if (bSpecUn.pos === 0) {
+          clearKInoraMultiHex(island, x, y);
+        } else {
+          lands[x][y] = restoreKInoraCell(bSpecUn.landKind);
+        }
         continue;
       }
       const bSpec = bigMonsterSpec(cell.value);
@@ -1057,8 +1136,8 @@ export function processQhakoMonsters(
         continue;
       }
 
-      if (kinoraTicked) continue;
-      kinoraTicked = true;
+      if (kinoraTickedCenters.has(`${x},${y}`)) continue;
+      kinoraTickedCenters.add(`${x},${y}`);
 
       // 周囲6ヘクスの外周ダメージ合算（Perl hako-turn.cgi:10095-10105）
       let outerDamage = 0;
@@ -1085,30 +1164,74 @@ export function processQhakoMonsters(
           remainHp = 1;
         } else {
           extIsland.lastKInoraDamageId = undefined;
-          awardKInoraDefeat(ctx, island, killer);
+          awardKInoraDefeat(ctx, hako, island, killer, x, y);
           continue;
         }
       }
 
       if (hasOuterParts) {
-        // 7マス究想いのら: 毎ターン島内ランダムジャンプ＆周囲踏み荒らし、limit<=1で国連保護外他島へ飛来
+        // Perl hako-turn.cgi:10140-10175: 7マス消去→周囲7マス重複なしならジャンプ/他島飛来
         const jx = ctx.random(size);
         const jy = ctx.random(size);
-        clearKInoraMultiHex(island);
+        clearKInoraMultiHex(island, x, y);
 
-        if (bSpec.limit <= 1 && hako.islands.length > 1) {
-          const eligible = hako.islands.filter(
-            (isl) => isl.id !== island.id && !isUnderUnProtection(isl),
-          );
-          if (eligible.length > 0) {
-            const nextIsland = eligible[ctx.random(eligible.length)];
-            spawnKInoraMultiHex(nextIsland, jx, jy, 5, remainHp);
-            continue;
+        if (countAround(lands, jx, jy, Island.lands.KInora, 7) === 0) {
+          // Perl L10146: $lv < 10000 (limit === 0) のとき他島へ飛来し、飛来後は limit = 5
+          if (bSpec.limit === 0 && hako.islands.length > 1) {
+            const eligible = hako.islands.filter(
+              (isl) =>
+                isl.id !== island.id &&
+                !isUnderUnProtection(isl) &&
+                countAround(isl.lands, jx, jy, Island.lands.KInora, 7) === 0,
+            );
+            if (eligible.length > 0) {
+              const nextIsland = eligible[ctx.random(eligible.length)];
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.event",
+                  eventKey: "kinoraFly",
+                  island: island.name,
+                  point: [x, y],
+                },
+                island.id,
+                nextIsland.id,
+              );
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.event",
+                  eventKey: "kinoraArrive",
+                  island: nextIsland.name,
+                  point: [jx, jy],
+                },
+                nextIsland.id,
+              );
+              spawnKInoraMultiHex(nextIsland, jx, jy, 5, remainHp);
+              continue;
+            }
           }
+          // Perl L10161-10164: limit > 0 の間は 1/2 で limit-- (0 に到達可能)
+          const nextLimit =
+            bSpec.limit > 0 && ctx.random(2) === 0
+              ? bSpec.limit - 1
+              : bSpec.limit;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "kinoraJump",
+              island: island.name,
+              point: [jx, jy],
+            },
+            island.id,
+          );
+          spawnKInoraMultiHex(island, jx, jy, nextLimit, remainHp);
+          kinoraTickedCenters.add(`${jx},${jy}`);
+        } else {
+          // 周囲7ヘクスに別の究想いのらがいる場合は元の位置に留まる (Perl L10168-10174)
+          spawnKInoraMultiHex(island, x, y, bSpec.limit, remainHp);
         }
-        const nextLimit =
-          ctx.random(2) === 0 ? Math.max(1, bSpec.limit - 1) : bSpec.limit;
-        spawnKInoraMultiHex(island, jx, jy, nextLimit, remainHp);
       } else {
         // 1マス単体配置時の後方互換処理
         for (let t = 0; t < 2; t++) {

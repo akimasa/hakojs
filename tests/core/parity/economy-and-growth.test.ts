@@ -39,6 +39,7 @@ import {
   mergeGiantFacilities,
 } from "../../../src/core/turn/merge";
 import { queueFireAutoRecoverCommands } from "../../../src/core/turn/qhakoCommands";
+import { processQhakoDisastersAndEvents } from "../../../src/core/turn/qhakoEvents";
 import { processUndergroundEconomy } from "../../../src/core/turn/underground";
 import { parseLogEvent } from "../../../src/i18n";
 
@@ -442,7 +443,9 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
 
       const { rpx, rpy } = makeAllPointArrays();
       hako.logData.beginTurn();
-      const ctx = makeMockCtx(hako, isl, (n) => (n === 1000 ? 0 : n - 1));
+      const ctx = makeMockCtx(hako, isl, (n) =>
+        n === 500 || n === 1000 ? 0 : n - 1,
+      );
       processEachHex(ctx, isl, rpx, rpy);
       hako.logData.flushTurn();
 
@@ -450,6 +453,11 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(isl.lands[12][12].kind).toBe(LandKind.Waste);
       expect(isl.commands[0]?.kind).toBe(coms.coms.fireStation.id);
       expect(isl.commands[1]?.kind).toBe(coms.coms.prepare2.id);
+      expect(
+        hako.logData
+          .getLog()
+          .some((l) => l.log.includes('"eventKey":"fireExtinguish"')),
+      ).toBe(true);
     });
 
     it("pays Seisei income (lv * 100) with growth.oilIncome log and depletes to Waste on oilRatio", async () => {
@@ -1289,5 +1297,116 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     estimateIsland(isl);
 
     expect(isl.farm).toBe(60 + 60 + 120 + 120 + 50);
+  });
+
+  it("uses Perl fire denominator wf (500/1000/2000/4000), logs fireExtinguish, and records onsen prizeMoney for oil/onsen income", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "WfOnsenIsl");
+    isl.money = 1000;
+    isl.food = 5000;
+    isl.orderFlags = ORDER_FLAG_OIL_MONEY;
+
+    // 1) Fire denominator wf checks across 4 weather conditions
+    const { rpx, rpy } = makeAllPointArrays();
+    const seenWf: number[] = [];
+    for (const [weather, expectedWf] of [
+      [1110, 500], // dry (whp=0, wkind=1)
+      [1114, 1000], // normal (whp=4, wkind=1)
+      [1144, 2000], // rain (whp=4, wkind=4)
+      [1148, 4000], // heavy rain + high whp (whp=8, wkind=4)
+    ] as const) {
+      seenWf.length = 0;
+      isl.weather = weather;
+      isl.lands[5][5] = { kind: LandKind.Factory, value: 50 };
+      const ctx = makeMockCtx(hako, isl, (n) => {
+        if (n === 500 || n === 1000 || n === 2000 || n === 4000) {
+          seenWf.push(n);
+        }
+        return n > 0 ? n - 1 : 0;
+      });
+      processEachHex(ctx, isl, rpx, rpy);
+      expect(seenWf).toContain(expectedWf);
+    }
+
+    // 2) Oil money income & Onsen income both call addPrizeMoney(..., "onsen") and log growth.oilIncome
+    const prizeCalls: Array<{ id: number; amount: number; category?: string }> =
+      [];
+    isl.weather = 1114;
+    isl.lands[3][3] = { kind: LandKind.Oil, value: 0 };
+    isl.lands[4][4] = { kind: LandKind.Waste, value: 20 }; // Onsen (lv >= 10)
+    hako.logData.beginTurn();
+    const ctx = makeMockCtx(hako, isl, (n) =>
+      n === 23 ? 0 : n > 0 ? n - 1 : 0,
+    );
+    ctx.addPrizeMoney = (islandId, amount, category) => {
+      prizeCalls.push({ id: islandId, amount, category });
+    };
+    processEachHex(ctx, isl, rpx, rpy);
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(
+      prizeCalls.some(
+        (c) => c.category === "onsen" && c.amount === settings.oilMoney * 2,
+      ),
+    ).toBe(true);
+    expect(
+      prizeCalls.some((c) => c.category === "onsen" && c.amount === 20),
+    ).toBe(true);
+    const oilLogs = hako.logData
+      .getLog()
+      .filter((l) => parseLogEvent(l.log)?.kind === "growth.oilIncome");
+    expect(oilLogs.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("rolls mergeGiantFacilities per eligible direction (1..6), applies Crime/Pollution/Flood/Drought +1000 penalty, and logs merge & Hugecity collapse", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "MergeLogIsl");
+    isl.evil = 100;
+
+    // 1) Crime / Pollution / Flood / Drought each add +1000 to merge denominator
+    expect(calcMegaMergeDenom(isl, { crime: true })).toBe(1030);
+    expect(calcMegaMergeDenom(isl, { pollution: true })).toBe(1030);
+    expect(calcMegaMergeDenom(isl, { flood: true })).toBe(1030);
+    expect(calcMegaMergeDenom(isl, { drought: true })).toBe(1030);
+
+    // 2) 6-direction per-neighbor roll: 2 eligible neighbors, 1st roll=1 (miss), 2nd roll=0 (hit) -> merges with 2nd neighbor and logs megaMerge
+    isl.lands[5][5] = { kind: LandKind.Town, value: 201 };
+    const p1 = stepHex(5, 5, 1);
+    const p2 = stepHex(5, 5, 2);
+    isl.lands[p1.sx][p1.sy] = { kind: LandKind.Town, value: 200 };
+    isl.lands[p2.sx][p2.sy] = { kind: LandKind.Town, value: 200 };
+
+    // Only scan rolls: 1st eligible dir fails (returns 1), 2nd eligible dir succeeds (returns 0)
+    let rollIdx = 0;
+    const seq = [1, 0, 1, 1, 1, 1, 1, 1];
+    hako.logData.beginTurn();
+    const ctx = makeMockCtx(hako, isl, () => seq[rollIdx++] ?? 1);
+    const merged = mergeGiantFacilities(isl, {
+      ctx,
+      random: () => seq[rollIdx++] ?? 1,
+      strictPerl: true,
+    });
+    hako.logData.flushTurn();
+
+    expect(merged).toBe(1);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.log.includes('"eventKey":"megaMerge"')),
+    ).toBe(true);
+
+    // 3) Hugecity collapse logs hugeCityCollapse when center is missing or incomplete
+    isl.lands[9][9] = { kind: LandKind.Hugecity, value: 55 }; // outer district without center
+    hako.logData.beginTurn();
+    maintainMegaAndHugeFacilities(isl, ctx);
+    hako.logData.flushTurn();
+
+    expect(isl.lands[9][9]).toEqual({ kind: LandKind.Town, value: 200 });
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.log.includes('"eventKey":"hugeCityCollapse"')),
+    ).toBe(true);
   });
 });

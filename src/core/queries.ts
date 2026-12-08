@@ -38,6 +38,8 @@ export interface ExtendedIslandSummary extends Island.IslandSummary {
 
 export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
   allex: number;
+  turnsu: number;
+  zyuni: number;
   missileK?: number;
   missileA?: number;
 }
@@ -269,15 +271,26 @@ export function getCamouflagedIsland(
     windmill: island.windmill,
     school: island.school,
     isBattleField: island.isBattleField,
-    underground: island.underground.map((slot) => ({
-      x: isPrivilegedViewer ? slot.x : -1,
-      y: isPrivilegedViewer ? slot.y : -1,
-      grid: slot.grid,
-    })),
+    // Perl hako-map.cgi:2746-2751: 地上マップに土管(Dokan)が存在するスロットのみ返却
+    underground: island.underground
+      .filter(
+        (slot) =>
+          slot.x >= 0 &&
+          slot.y >= 0 &&
+          island.lands[slot.x]?.[slot.y]?.kind === Island.lands.Dokan,
+      )
+      .map((slot) => ({
+        x: isPrivilegedViewer ? slot.x : -1,
+        y: isPrivilegedViewer ? slot.y : -1,
+        grid: slot.grid,
+      })),
     satellites: island.satellites,
     petMonster: island.petMonster,
+    esa: island.esa,
     warExp: island.allex,
     allex: island.allex,
+    turnsu: island.turnsu,
+    zyuni: island.zyuni,
     missileK: canSeeSecretMilitary ? rawMissileK : undefined,
     missileA: canSeeSecretMilitary ? rawMissileA : undefined,
   };

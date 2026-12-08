@@ -3,11 +3,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import coms from "../../src/core/coms";
+import { lands as Lands } from "../../src/core/lands";
+import { ja } from "../../src/i18n/locales/ja";
 import { CommandListPanel } from "../../src/web/components/CommandListPanel";
 import { IslandHeader } from "../../src/web/components/IslandHeader";
 import { LocalBbs } from "../../src/web/components/LocalBbs";
+import {
+  computeNationOccupancy,
+  computeTerrainCounts,
+  MapStatsTable,
+} from "../../src/web/components/MapStatsTable";
 import { I18nProvider } from "../../src/web/i18n/I18nContext";
 import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
+import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
   buildUpdateScheduleTimes,
   formatHomeMonthName,
@@ -111,6 +119,41 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     );
     expect(html).toContain("テスト島");
     expect(html).toContain("(右下)");
+  });
+
+  it("renders S怪獣派遣(69) with clamped monster name even for arg=0 and hides coords on manipulateMonster(70/71)", () => {
+    const html = renderWithProviders(
+      createElement(CommandListPanel, {
+        commands: [
+          { kind: 69, x: 0, y: 0, arg: 0, target: 2 },
+          { kind: 69, x: 0, y: 0, arg: 99, target: 2 },
+          { kind: 70, x: 3, y: 4, arg: 2, target: 2 },
+          { kind: 71, x: 5, y: 6, arg: 5, target: 2 },
+        ],
+        commandsMap: coms.coms as unknown as CommandDefMap,
+        slotNumber: 1,
+        commandsDirty: false,
+        getIslandDisplayName: (id: number) =>
+          id === 2 ? "＋ テスト島" : "無人島",
+        onSelectSlot: () => {},
+        onOpenQuantityPopup: () => {},
+        onMoveCommand: () => {},
+        onDeleteCommandAt: () => {},
+        onExecuteAutoCommand: () => {},
+      }),
+    );
+    // S怪獣派遣(69): arg=0 でもメカいのら:0、上限超過(99)はクランプ済み怪獣名:35
+    expect(html).toContain("(メカいのら:0)");
+    expect(html).toContain(":35)");
+    // 陣営マーク付きターゲット島名が表示される
+    expect(html).toContain("＋ テスト島");
+    // 怪獣操作(70/71): ターゲット島名と方向のみ表示し、不要座標 (3,4)/(5,6) を出力しない
+    expect(html).toContain("(右)");
+    expect(html).toContain("(左)");
+    expect(html).not.toContain("(3,4)");
+    expect(html).not.toContain("(3, 4)");
+    expect(html).not.toContain("(5,6)");
+    expect(html).not.toContain("(5, 6)");
   });
 
   it("renders satControl (ID 134) without bogus satellite launch names and shows numeric arg when > 0", () => {
@@ -486,5 +529,121 @@ describe("qhako parity: pet monster growth stage (skl) and imageUrl sanitization
     // 長さ制限 (200文字)
     const longUrl = `https://example.com/${"a".repeat(250)}`;
     expect(sanitizePetImageUrl(longUrl)).toHaveLength(200);
+  });
+});
+
+describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean sea nation tooltip, MapStatsTable fog & occupancy)", () => {
+  it("renders '-' for new island (turnsu=0, pop=10), shows rank(rankPoint), and reveals server missileK/missileA for admin tourist", () => {
+    const newIslHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 5,
+          name: "NewIsl",
+          rank: 5,
+          rankPoint: 0,
+          turnsu: 0,
+          pop: 10,
+          money: null,
+          food: 100,
+          area: 10,
+          farm: 0,
+          factory: 0,
+          mountain: 0,
+          weather: 1114,
+        },
+        settings: { ...baseSettings, hideMoneyMode: 0 },
+      }),
+    );
+    expect(newIslHtml).toContain("<td>-(0)</td>");
+
+    const adminVisitHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 2,
+          name: "TargetIsl",
+          rank: 3,
+          rankPoint: 120,
+          turnsu: 25,
+          pop: 3000,
+          money: { kind: "exact", value: 5000 },
+          food: 2000,
+          area: 50,
+          farm: 20,
+          factory: 10,
+          mountain: 5,
+          weather: 1114,
+          missileK: 7,
+          missileA: 4,
+          militaryPower: 99,
+        },
+        settings: { ...baseSettings, hideMoneyMode: 0 },
+      }),
+    );
+    expect(adminVisitHtml).toContain("<td>3(120)</td>");
+    expect(adminVisitHtml).toContain("<td>7</td>");
+    expect(adminVisitHtml).toContain("<td>4</td>");
+    expect(adminVisitHtml).toContain("<td>99P</td>");
+  });
+
+  it("shows 海(島名) / 海(所属不明) for ocean Sea cells with nation > 0", () => {
+    const nameMap = new Map<number, string>([[2, "テスト"]]);
+    expect(
+      getOceanCellMeta({ kind: Lands.Sea, value: 0, nation: 0 }, nameMap, ja)
+        .alt,
+    ).toBe("海");
+    expect(
+      getOceanCellMeta({ kind: Lands.Sea, value: 0, nation: 2 }, nameMap, ja)
+        .alt,
+    ).toBe("海(テスト島)");
+    expect(
+      getOceanCellMeta({ kind: Lands.Sea, value: 0, nation: 99 }, nameMap, ja)
+        .alt,
+    ).toBe("海(所属不明)");
+  });
+
+  it("counts fog tiles as 濃霧 (not 平地) and renders Perl tempMapTotal island occupancy table", () => {
+    const grid = [
+      [
+        { kind: Lands.Plains, value: 0, fog: true, nation: 0 },
+        { kind: Lands.Plains, value: 0, fog: true, nation: 0 },
+      ],
+      [
+        { kind: Lands.Plains, value: 0, nation: 2 },
+        { kind: Lands.Town, value: 50, nation: 99 },
+      ],
+    ];
+    const nameMap = new Map<number, string>([[2, "青空"]]);
+
+    const terrains = computeTerrainCounts(grid, (cell) =>
+      cell.fog ? "濃霧" : ja.lands.name(cell.kind, cell.value),
+    );
+    expect(terrains.find((t) => t.label === "濃霧")?.count).toBe(2);
+    expect(terrains.find((t) => t.label === "平地")?.count).toBe(1);
+
+    const occupancy = computeNationOccupancy(grid, nameMap, {
+      isJa: true,
+      formatIslandName: ja.format.islandName,
+    });
+    expect(occupancy).toEqual([
+      { nationId: 0, label: "自島", count: 2, percent: 50 },
+      { nationId: 2, label: "青空島", count: 1, percent: 25 },
+      { nationId: 99, label: "不明", count: 1, percent: 25 },
+    ]);
+
+    const html = renderWithProviders(
+      createElement(MapStatsTable, {
+        grid,
+        islandNameMap: nameMap,
+        resolveTerrainLabel: (cell) =>
+          cell.fog ? "濃霧" : ja.lands.name(cell.kind, cell.value),
+      }),
+    );
+    expect(html).toContain("濃霧");
+    expect(html).toContain("島占有数表");
+    expect(html).toContain("自島");
+    expect(html).toContain("青空島");
+    expect(html).toContain("不明");
+    expect(html).toContain("50%");
+    expect(html).toContain("25%");
   });
 });

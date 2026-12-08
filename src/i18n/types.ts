@@ -622,7 +622,7 @@ export type LogEvent =
       island: string;
       eventKey: string;
       shipKind: number;
-      point: Point;
+      point: Point | "hidden";
     }
   | {
       v: 1;
@@ -686,6 +686,11 @@ export type HistoryEvent =
   | {
       v: 1;
       kind: "history.dead";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "history.dead2";
       island: string;
     }
   | {

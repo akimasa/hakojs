@@ -439,7 +439,7 @@ export function estimateIsland(island: Island.Island): void {
           sfarm += cell.value2 ?? 0;
         }
         if (value >= 10) {
-          sfarm += Math.floor(value / 10);
+          sfarm += value;
         }
         continue;
       }
@@ -557,9 +557,15 @@ export function estimateIsland(island: Island.Island): void {
       }
     }
   }
-  // qhako: 地下施設（地下都市・地下農場・地下工場）を島集計へ合算
+  // qhako: 地下施設（地下都市・地下農場・地下工場）を島集計へ合算 (Perl hako-turn.cgi:9541-9558)
   if (qhakoMode && island.underground.length > 0) {
     for (const slot of island.underground) {
+      if (
+        !inBounds(slot.x, slot.y) ||
+        island.lands[slot.x]?.[slot.y]?.kind !== Island.lands.Dokan
+      ) {
+        continue;
+      }
       for (const row of slot.grid) {
         for (const ugCell of row) {
           if (ugCell.kind === 4) {
@@ -567,7 +573,7 @@ export function estimateIsland(island: Island.Island): void {
           } else if (ugCell.kind === 5) {
             farm += 10; // 地下農場(1万固定)
           } else if (ugCell.kind === 6) {
-            factory += 30; // 地下工場(3万固定)
+            factory += ugCell.value; // 地下工場: value加算
           }
         }
       }
@@ -790,12 +796,12 @@ export function camouflageLands(
             fogType = 1;
           }
         } else if (raw.kind === Island.lands.Defence) {
-          // Perl hako-map.cgi:1920-1928: lv=20 (1hex), lv=21 (2hex)
-          if (raw.value === 20 || raw.value === 5) {
+          // Perl hako-map.cgi:1920-1928: lv=20 (1hex), lv=21 (2hex) のみ
+          if (raw.value === 20) {
             range = HEX_RANGE_1;
             start = 0;
             fogType = 2;
-          } else if (raw.value === 21 || raw.value === 6) {
+          } else if (raw.value === 21) {
             range = HEX_RANGE_2;
             start = 0;
             fogType = 2;
@@ -844,10 +850,11 @@ export function camouflageLands(
         }
         if (
           isQhakoRuleset() &&
-          cell.kind === Island.lands.Monster &&
+          (cell.kind === Island.lands.Monster ||
+            (cell.kind === Island.lands.Haribote && cell.value > 0)) &&
           monsterSpec(cell.value).kind === 26
         ) {
-          // Perl hako-map.cgi:1629: 迷彩いのら(26)は荒地擬態
+          // Perl hako-map.cgi:1629: 迷彩いのら(26)および迷彩いのらハリボテは荒地擬態
           cell.kind = Island.lands.Waste;
           cell.value = 0;
         }

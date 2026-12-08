@@ -5,6 +5,7 @@ import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
+import { MapStatsTable } from "../components/MapStatsTable";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -67,6 +68,61 @@ export function getPetGrowthLabel(
     return isJa ? "壮年" : "Adult";
   }
   return isJa ? "老年" : "Elder";
+}
+
+/**
+ * Perl hako-map.cgi:3205-3222: 育成怪獣の外観画像URL解決。
+ * カスタム画像URL未設定時は元怪獣の標準画像（硬化ターンは monsterImage2）へフォールバック。
+ */
+export function resolvePetMonsterImageUrl(
+  pet: Pick<ExtendedPetMonster, "imageUrl" | "kind" | "special">,
+  turn: number,
+  settings: Pick<
+    SummarySettings,
+    "monsterImage" | "monsterImage2" | "monsterSpecial"
+  > | null,
+): string {
+  const customUrl = sanitizePetImageUrl(pet.imageUrl);
+  if (customUrl) {
+    return customUrl;
+  }
+  const kind = pet.kind;
+  if (kind < 0) return "";
+  const monsterImage = settings?.monsterImage ?? [];
+  const monsterImage2 = settings?.monsterImage2 ?? [];
+  const monsterSpecial = settings?.monsterSpecial ?? [];
+  const special = monsterSpecial[kind] ?? pet.special ?? 0;
+  const isHard =
+    (special === 3 && turn % 2 === 1) || (special === 4 && turn % 2 === 0);
+  const imgFile = (isHard && monsterImage2[kind]) || monsterImage[kind] || "";
+  return imgFile ? `/img/${imgFile}` : "";
+}
+
+/**
+ * Perl hako-map.cgi:3182, 3228: 育成怪獣の餌表示解決。
+ * island.esa（怪獣種別ID -> 怪獣名、0 は「無」）を参照する。
+ */
+export function resolvePetFeedLabel(
+  pet: Pick<ExtendedPetMonster, "feedName" | "esaName" | "esa" | "feed">,
+  islandEsa: number | undefined,
+  monsterNames: Record<number, string> | readonly string[],
+  isJa: boolean,
+): string {
+  if (typeof islandEsa === "number") {
+    return islandEsa > 0
+      ? (monsterNames[islandEsa] ?? `#${islandEsa}`)
+      : isJa
+        ? "無"
+        : "None";
+  }
+  const rawFeed = pet.feedName ?? pet.esaName ?? pet.esa ?? pet.feed;
+  if (typeof rawFeed === "string" && rawFeed.trim()) {
+    return rawFeed;
+  }
+  if (typeof rawFeed === "number" && rawFeed > 0) {
+    return monsterNames[rawFeed] ?? `#${rawFeed}`;
+  }
+  return isJa ? "無" : "None";
 }
 
 export function IslandPage() {
@@ -331,30 +387,17 @@ export function IslandPage() {
         />
       </div>
 
-      {(() => {
-        const counts = new Map<string, number>();
-        for (const col of data.island.lands) {
-          for (const cell of col) {
-            const label = locale.lands.name(cell.kind, cell.value);
-            counts.set(label, (counts.get(label) ?? 0) + 1);
-          }
+      <MapStatsTable
+        grid={data.island.lands}
+        islandNameMap={islandNameMap}
+        resolveTerrainLabel={(cell) =>
+          cell.fog
+            ? isJa
+              ? "濃霧"
+              : "Dense Fog"
+            : locale.lands.name(cell.kind, cell.value)
         }
-        const entries = Array.from(counts.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 12);
-        return (
-          <div className="my-2 flex flex-wrap justify-center gap-1.5 text-xs">
-            {entries.map(([label, cnt]) => (
-              <span
-                key={`occ-${label}`}
-                className="px-1.5 py-0.5 border border-[var(--border-color)] bg-[var(--panel-bg)]"
-              >
-                {label}: <b>{cnt}</b>
-              </span>
-            ))}
-          </div>
-        );
-      })()}
+      />
 
       {data.island.underground && data.island.underground.length > 0 && (
         <div className="my-3 flex flex-wrap justify-center gap-4">
@@ -419,16 +462,18 @@ export function IslandPage() {
               : isJa
                 ? "　"
                 : "-";
-          const rawFeed =
-            extPet.feedName ?? extPet.esaName ?? extPet.esa ?? extPet.feed;
-          const feedLabel =
-            typeof rawFeed === "string" && rawFeed.trim()
-              ? rawFeed
-              : typeof rawFeed === "number" && rawFeed > 0
-                ? (locale.monsters[rawFeed] ?? `#${rawFeed}`)
-                : isJa
-                  ? "無"
-                  : "None";
+          const islandEsa = (data.island as { esa?: number }).esa;
+          const feedLabel = resolvePetFeedLabel(
+            extPet,
+            islandEsa,
+            locale.monsters,
+            isJa,
+          );
+          const petImgSrc = resolvePetMonsterImageUrl(
+            extPet,
+            data.turn,
+            settings,
+          );
           const stayIslandName =
             extPet.away && extPet.targetId
               ? locale.format.islandName(
@@ -464,17 +509,14 @@ export function IslandPage() {
                 ? "　"
                 : "-"
             : "";
-          const oppRawFeed = opp
-            ? (opp.feedName ?? opp.esaName ?? opp.esa ?? opp.feed)
-            : undefined;
-          const oppFeedLabel =
-            typeof oppRawFeed === "string" && oppRawFeed.trim()
-              ? oppRawFeed
-              : typeof oppRawFeed === "number" && oppRawFeed > 0
-                ? (locale.monsters[oppRawFeed] ?? `#${oppRawFeed}`)
-                : isJa
-                  ? "無"
-                  : "None";
+          const oppFeedLabel = opp
+            ? resolvePetFeedLabel(opp, undefined, locale.monsters, isJa)
+            : isJa
+              ? "無"
+              : "None";
+          const oppImgSrc = opp
+            ? resolvePetMonsterImageUrl(opp, data.turn, settings)
+            : "";
           return (
             <div className="my-3 flex justify-center overflow-x-auto">
               <table className="text-xs">
@@ -506,9 +548,9 @@ export function IslandPage() {
                     <td>{formattedIslandName}</td>
                     <td>{extPet.name}</td>
                     <td>
-                      {sanitizePetImageUrl(extPet.imageUrl) ? (
+                      {petImgSrc ? (
                         <img
-                          src={sanitizePetImageUrl(extPet.imageUrl)}
+                          src={petImgSrc}
                           alt={extPet.name}
                           width={32}
                           height={32}
@@ -550,9 +592,9 @@ export function IslandPage() {
                         </td>
                         <td>{opp.name}</td>
                         <td>
-                          {sanitizePetImageUrl(opp.imageUrl) ? (
+                          {oppImgSrc ? (
                             <img
-                              src={sanitizePetImageUrl(opp.imageUrl)}
+                              src={oppImgSrc}
                               alt={opp.name}
                               width={32}
                               height={32}

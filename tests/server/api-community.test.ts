@@ -231,6 +231,32 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(bodyOn.autoMode).toBe(true);
   });
 
+  it("2c. GET /api/space scores SpaceSatellite by fuel (value2 ?? 100) * 2 rather than satellite kind (value)", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "SatIslA", "pw");
+    const idB = await mustCreateIsland(hako, "SatIslB", "pw");
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceSatellite,
+      value: 4, // 衛星種別
+      value2: 80, // 燃料80 -> 160点
+      nation: idA,
+    };
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceSatellite,
+      value: 0, // 衛星種別0
+      nation: idB, // value2 未指定 -> 100 * 2 = 200点
+    };
+    const res = await app.request("/api/space");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      islands: Array<{ id: number; spaceScore: number }>;
+      topIds: number[];
+    };
+    expect(body.islands.find((i) => i.id === idA)?.spaceScore).toBe(160);
+    expect(body.islands.find((i) => i.id === idB)?.spaceScore).toBe(200);
+    expect(body.topIds[0]).toBe(idB);
+  });
+
   it("3. camp API enforces allyFlg/allyDisp/tournament, excludes BF islands, unifies computeMissileK with underground bases, and allows possessThreshold > 100", async () => {
     const { app, hako } = setupServer();
     const idA = await mustCreateIsland(hako, "CampIsl", "pwA");
@@ -1514,5 +1540,42 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     const noIpJson = (await noIpOcean.json()) as { bbs: string[] };
     expect(noIpJson.bbs[0]).toContain("0<GUEST<0>");
     expect(noIpJson.bbs[0]).not.toContain("198.51.100.24");
+  });
+
+  it("8. saves commentLabels alongside comment via /api/island/:id/comment and exposes island.esa on /api/island/:id", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "LabelIsl", "pwA");
+    const islA = hako.islands.find((i) => i.id === idA);
+    if (!islA) throw new Error("missing island");
+    islA.esa = 3;
+
+    const commentRes = await app.request(`/api/island/${idA}/comment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwA",
+        comment: "よろしく",
+        commentLabels: ["資金援助できます", "怪獣バトルでの遠征受入を拒否"],
+      }),
+    });
+    expect(commentRes.status).toBe(200);
+    const commentBody = (await commentRes.json()) as {
+      ok: boolean;
+      comment: string;
+      commentLabels: string[];
+    };
+    expect(commentBody.ok).toBe(true);
+    expect(commentBody.comment).toBe("よろしく");
+    expect(commentBody.commentLabels).toEqual([
+      "資金援助できます",
+      "怪獣バトルでの遠征受入を拒否",
+    ]);
+
+    const viewRes = await app.request(`/api/island/${idA}`);
+    expect(viewRes.status).toBe(200);
+    const viewBody = (await viewRes.json()) as {
+      island: { esa?: number };
+    };
+    expect(viewBody.island.esa).toBe(3);
   });
 });

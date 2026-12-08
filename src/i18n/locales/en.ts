@@ -1208,6 +1208,9 @@ export const en = {
         refugeesRejected: "Refused Refugees",
         aidPresent: "Present Gifted",
         noPresent: "Cancelled (Present Not in Inventory)",
+        fireExtinguish: "Fire Extinguished",
+        megaMerge: "Merged into Giant Facility",
+        hugeCityCollapse: "Huge City Collapsed",
         colonyDrop: "Colony Drop",
         colonySssDefend: "SSS Colony Defense",
         spyAgent: "Spy Operation",
@@ -1263,6 +1266,10 @@ export const en = {
         possessDisarm: "Occupation Disarmed",
         unShipKill: "Hostile Ship Destroyed by UN Forces",
         shipWreck: "Ship Wrecked by Storm",
+        kinoraDefeated: "K-Inora Defeated",
+        kinoraJump: "K-Inora Jumped",
+        kinoraFly: "K-Inora Flew to Another Island",
+        kinoraArrive: "K-Inora Arrived",
         defenceDowngrade: "Defense Facility Downgraded",
         defenceUpgrade: "Defense Facility Upgraded",
         warpMissile: "Missile Warped",
@@ -1305,10 +1312,15 @@ export const en = {
     },
     "qhako.opinion": (e) => {
       const opinionLabels: Record<string, string> = {
-        lowForest: "Forests are too scarce; please plant more trees.",
-        highSea: "Too much sea area; consider reclaiming land.",
-        commerceOver: "Too many commercial buildings relative to population.",
-        commerceUnder: "Commercial buildings are lacking.",
+        lowForest: "Environmental groups are calling for forest conservation.",
+        lowForestProtest:
+          "Environmental groups are protesting to demand reforestation.",
+        highSea: "Too many undersea structures; Sea Inora may appear.",
+        areaOver: "Land area exceeds the safe limit.",
+        commerceOver: "Too many commercial districts.",
+        commerceUnder: "Citizens are requesting commercial towers.",
+        seaPopOver:
+          "Undersea population is excessive; monsters may appear in forests or missile bases.",
         lowFood: "Food reserves are running low; expand farms.",
         lowSafety: "Crime is rising; please build a police station.",
         pollutionWarn:
@@ -1395,6 +1407,7 @@ export const en = {
         orderChanged: "updated orders for",
         deathtrapSunk: "lost to a deathtrap",
         plundered: "plundered by",
+        probeOilFound: "discovered an oil field by",
         monsterHit: "damaged a monster with",
         monsterKilled: "eliminated a monster with",
         pirateHijack: "hijacked by pirates:",
@@ -1408,7 +1421,7 @@ export const en = {
         ` ${shipActions[e.eventKey] ?? e.eventKey} `,
         pBold(getLandName(e.shipKind, 0)),
         " at ",
-        pPt(fmtPoint(e.point)),
+        pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)),
         ".",
       ];
     },
@@ -1574,6 +1587,12 @@ export const en = {
       " became ",
       pBold("uninhabited"),
       ".",
+    ],
+    "history.dead2": (e) => [
+      pName(fmtIsland(e.island)),
+      " ",
+      pBold("sank"),
+      " under special rules.",
     ],
     "history.prize": (e) => {
       const label =
@@ -1880,6 +1899,7 @@ export const en = {
         "Mines Produce Money (OFF: Ore)",
         "Show Visitor BBS Before Logs",
         "Factories Produce Money (OFF: Weapons)",
+        "Lightweight Development View",
         "Keep Weather-Aborted Commands (Max 10)",
         "Fire Station Auto-Recovery",
         "Oilfields Produce Money (OFF: Oil)",
