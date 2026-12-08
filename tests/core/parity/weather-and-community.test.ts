@@ -1708,15 +1708,21 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     expect(summaryWithFlags.settings.adminOnlyCreate).toBe(true);
     expect(summaryWithFlags.settings.adminMode).toBe(1);
 
-    // FlexTimeSlot[] 形式も時間配列へ正規化され、空配列なら flexTimeSet=0
+    // 通常 flexTime に 0 スロットを含む場合も除外せず保持すること (Perl hako-top.cgi:51, 95-122)
+    settings.flexTime = [0, 4, 0, 8] as unknown as typeof settings.flexTime;
+    const summaryWithZero = getSummary(hako);
+    expect(summaryWithZero.settings.flexTimeSet).toBe(1);
+    expect(summaryWithZero.settings.flexTime).toEqual([0, 4, 0, 8]);
+
+    // FlexTimeSlot[] 形式も unitTime: 0 を保持して時間配列へ正規化され、空配列なら flexTimeSet=0
     settings.flexTime = [
-      { startHour: 0, endHour: 12, unitTime: 7200 },
+      { startHour: 0, endHour: 12, unitTime: 0 },
       { startHour: 12, endHour: 24, unitTime: 14400 },
     ];
     hako.community.adminOnlyCreate = false;
     const summarySlots = getSummary(hako);
     expect(summarySlots.settings.flexTimeSet).toBe(1);
-    expect(summarySlots.settings.flexTime).toEqual([2, 4]);
+    expect(summarySlots.settings.flexTime).toEqual([0, 4]);
     expect(summarySlots.settings.adminOnlyCreate).toBe(false);
     expect(summarySlots.settings.adminMode).toBe(0);
 

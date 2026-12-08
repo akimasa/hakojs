@@ -547,7 +547,7 @@ export function getSummary(hako: Hakojima) {
             if (
               typeof entry === "number" &&
               Number.isFinite(entry) &&
-              entry > 0
+              entry >= 0
             ) {
               return entry;
             }
@@ -556,13 +556,14 @@ export function getSummary(hako: Hakojima) {
               typeof entry === "object" &&
               "unitTime" in entry &&
               typeof (entry as { unitTime: unknown }).unitTime === "number" &&
-              (entry as { unitTime: number }).unitTime > 0
+              Number.isFinite((entry as { unitTime: number }).unitTime) &&
+              (entry as { unitTime: number }).unitTime >= 0
             ) {
               return (entry as { unitTime: number }).unitTime / 3600;
             }
-            return 0;
+            return null;
           })
-          .filter((h) => h > 0)
+          .filter((h): h is number => h !== null)
       : [];
   }
   const flexTimeSet = flexTime.length > 0 ? 1 : 0;
