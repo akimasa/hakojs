@@ -42,6 +42,7 @@ import {
   isMonsterTournamentGameMode,
   isTournamentCreateBlocked,
   PRESENT_ICON_FILES,
+  resolveCommentLabelBadges,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
@@ -1581,5 +1582,96 @@ describe("qhako parity: tournament opponent column status labels (hako-top.cgi:5
         }),
       ).toBe("- 終了 -");
     }
+  });
+});
+
+describe("qhako parity: HomePage comment label binary toggle and icons (init-game.cgi:301-302, hako-top.cgi:500-512)", () => {
+  it("resolves label0 OFF to allow-missile text and label00_1.gif, and label0 ON to decline-missile text and label00_2.gif", () => {
+    const offJa = resolveCommentLabelBadges([], true);
+    expect(offJa).toEqual([
+      {
+        key: "COMMENT_LABEL0",
+        text: "怪獣出現時にミサイル援護を許可する",
+        image: "/img/label00_1.gif",
+      },
+    ]);
+
+    const offEn = resolveCommentLabelBadges(undefined, false);
+    expect(offEn).toEqual([
+      {
+        key: "COMMENT_LABEL0",
+        text: "Allow missile support during monster appearance",
+        image: "/img/label00_1.gif",
+      },
+    ]);
+
+    const onJa = resolveCommentLabelBadges(
+      ["怪獣出現時にミサイル援護を拒否する"],
+      true,
+    );
+    expect(onJa).toEqual([
+      {
+        key: "COMMENT_LABEL0",
+        text: "怪獣出現時にミサイル援護を拒否する",
+        image: "/img/label00_2.gif",
+      },
+    ]);
+
+    const onEn = resolveCommentLabelBadges(
+      ["Decline missile support during monster appearance"],
+      false,
+    );
+    expect(onEn).toEqual([
+      {
+        key: "COMMENT_LABEL0",
+        text: "Decline missile support during monster appearance",
+        image: "/img/label00_2.gif",
+      },
+    ]);
+  });
+
+  it("maps optional comment labels label01..label04 to their icons and preserves unknown custom labels", () => {
+    const badges = resolveCommentLabelBadges(
+      [
+        "怪獣バトルでの遠征受入を拒否",
+        "資金援助できます",
+        "資金を援助して欲しい",
+        "予備1",
+        "独自タグ",
+      ],
+      true,
+    );
+    expect(badges).toEqual([
+      {
+        key: "COMMENT_LABEL0",
+        text: "怪獣出現時にミサイル援護を許可する",
+        image: "/img/label00_1.gif",
+      },
+      {
+        key: "COMMENT_LABEL1",
+        text: "怪獣バトルでの遠征受入を拒否",
+        image: "/img/label01.gif",
+      },
+      {
+        key: "COMMENT_LABEL2",
+        text: "資金援助できます",
+        image: "/img/label02.gif",
+      },
+      {
+        key: "COMMENT_LABEL3",
+        text: "資金を援助して欲しい",
+        image: "/img/label03.gif",
+      },
+      {
+        key: "COMMENT_LABEL4",
+        text: "予備1",
+        image: "/img/label04.gif",
+      },
+      {
+        key: "custom-独自タグ",
+        text: "独自タグ",
+        image: null,
+      },
+    ]);
   });
 });

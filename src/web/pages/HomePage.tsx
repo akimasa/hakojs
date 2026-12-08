@@ -21,6 +21,7 @@ import {
   saveCachedSettings,
 } from "../lib/api";
 import { WEATHER_ICON_URLS } from "../lib/landMeta";
+import { COMMENT_LABEL_OPTIONS, COMMENT_LABEL_SPARE } from "./LoginPage";
 
 /**
  * Perl hako-top.cgi:70-80 準拠の次回更新時刻・残り秒数の計算と経過時補正。
@@ -69,6 +70,72 @@ export const CAMP_NAMES_EN = [
   "Empire",
 ] as const;
 export const CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
+
+export interface CommentLabelBadge {
+  key: string;
+  text: string;
+  image: string | null;
+}
+
+/**
+ * Perl init-game.cgi:301-302 / hako-top.cgi:500-512 準拠のコメントラベル解決ヘルパー。
+ * インデックス0は二値トグルで常時表示し (ON: 拒否/label00_2.gif, OFF: 許可/label00_1.gif)、
+ * インデックス1..4は設定時のみ対応アイコン (label01.gif..label04.gif) を返す。
+ */
+export function resolveCommentLabelBadges(
+  commentLabels: readonly string[] | undefined,
+  isJa: boolean,
+): CommentLabelBadge[] {
+  const rawSet = new Set(commentLabels ?? []);
+  const consumed = new Set<string>();
+  const badges: CommentLabelBadge[] = [];
+
+  const opt0 = COMMENT_LABEL_OPTIONS[0];
+  const label0On =
+    rawSet.has(opt0.ja) || rawSet.has(opt0.en) || rawSet.has(opt0.key);
+  consumed.add(opt0.ja);
+  consumed.add(opt0.en);
+  consumed.add(opt0.key);
+  consumed.add(opt0.offJa);
+  consumed.add(opt0.offEn);
+  badges.push({
+    key: opt0.key,
+    text: label0On
+      ? isJa
+        ? opt0.ja
+        : opt0.en
+      : isJa
+        ? opt0.offJa
+        : opt0.offEn,
+    image: label0On ? opt0.image : opt0.offImage,
+  });
+
+  const optionalDefs = [...COMMENT_LABEL_OPTIONS.slice(1), COMMENT_LABEL_SPARE];
+  for (const def of optionalDefs) {
+    consumed.add(def.ja);
+    consumed.add(def.en);
+    consumed.add(def.key);
+    if (rawSet.has(def.ja) || rawSet.has(def.en) || rawSet.has(def.key)) {
+      badges.push({
+        key: def.key,
+        text: isJa ? def.ja : def.en,
+        image: def.image,
+      });
+    }
+  }
+
+  // 既定5枠以外のカスタムラベルはテキストバッジとして後方互換維持
+  for (const raw of commentLabels ?? []) {
+    if (!raw || consumed.has(raw)) continue;
+    badges.push({
+      key: `custom-${raw}`,
+      text: raw,
+      image: null,
+    });
+  }
+
+  return badges;
+}
 
 export function getCampDisplay(
   ally: number,
@@ -1193,15 +1260,28 @@ export function HomePage() {
                   {isJa ? "【管理人あずかり】" : "[Admin Custody]"}
                 </span>
               )}
-              {isDetail &&
-                (island.commentLabels ?? []).map((lbl, lIdx) => (
-                  <span
-                    key={`lbl-${island.id}-${lIdx}`}
-                    className="ml-1 text-xs px-1 border border-[var(--border-color)]"
-                  >
-                    {lbl}
-                  </span>
-                ))}
+              {(isQhako || (island.commentLabels?.length ?? 0) > 0) &&
+                resolveCommentLabelBadges(island.commentLabels, isJa).map(
+                  (badge) =>
+                    badge.image ? (
+                      <img
+                        key={`lbl-${island.id}-${badge.key}`}
+                        src={badge.image}
+                        alt={badge.text}
+                        title={badge.text}
+                        width={16}
+                        height={16}
+                        className="ml-1 inline-block align-middle"
+                      />
+                    ) : (
+                      <span
+                        key={`lbl-${island.id}-${badge.key}`}
+                        className="ml-1 text-xs px-1 border border-[var(--border-color)]"
+                      >
+                        {badge.text}
+                      </span>
+                    ),
+                )}
               <br />
               {/* ターン杯集約表示（段階アイコン） */}
               {turnPrizeCount > 0 && (
