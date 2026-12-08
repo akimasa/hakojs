@@ -4678,3 +4678,126 @@ describe("qhako 5.54 parity (w2_07 monster mutation HP upper bound)", () => {
     }
   });
 });
+
+describe("qhako 5.54 parity (w2_08 refugee boat += tLv launch base check)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  async function runRefugeeLaunchCase(
+    launchCell: { kind: number; value: number },
+    targetCell: { kind: number; value: number },
+  ) {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      unProtectionTurns: 0,
+      attackRestrictTurn: 0,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 50;
+    const idA = await mustCreateIsland(hako, "RefAtk");
+    const idB = await mustCreateIsland(hako, "RefDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    for (const isl of [islA, islB]) {
+      isl.money = 100000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    }
+    islA.lands[1][1] = { ...launchCell };
+    if (launchCell.kind === LandKind.Dokan) {
+      islA.underground = [
+        {
+          x: 1,
+          y: 1,
+          grid: [
+            [
+              { kind: 0, value: 0 },
+              { kind: 7, value: 0 },
+              { kind: 3, value: 0 },
+            ],
+            [
+              { kind: 1, value: 0 },
+              { kind: 2, value: 0 },
+              { kind: 2, value: 0 },
+            ],
+            [
+              { kind: 0, value: 0 },
+              { kind: 3, value: 0 },
+              { kind: 3, value: 0 },
+            ],
+          ],
+        },
+      ];
+    }
+    islB.lands[5][5] = { ...targetCell };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : safeRandom(n)),
+    });
+
+    const refugeeLogs = hako.logData
+      .getLog()
+      .filter((l) => l.id === idA && l.log.includes('"missile.refugees"'));
+    return { islA, islB, refugeeLogs };
+  }
+
+  it("adds refugees on destroyed Town/Slum from Base and Sbase, but not from Dokan (Perl hako-turn.cgi:3093-3101)", async () => {
+    // 1) Base -> Town(80) 壊滅: 難民発生 (rawBoat=80 -> boat=40)
+    const fromBase = await runRefugeeLaunchCase(
+      { kind: LandKind.Base, value: 200 },
+      { kind: LandKind.Town, value: 80 },
+    );
+    expect(fromBase.islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(fromBase.refugeeLogs.length).toBe(1);
+    expect(parseLogEvent(fromBase.refugeeLogs[0].log)).toMatchObject({
+      kind: "missile.refugees",
+      amount: 40,
+    });
+
+    // 2) Sbase -> Town(80) 壊滅: 難民発生 (rawBoat=80 -> boat=40)
+    const fromSbase = await runRefugeeLaunchCase(
+      { kind: LandKind.Sbase, value: 200 },
+      { kind: LandKind.Town, value: 80 },
+    );
+    expect(fromSbase.islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(fromSbase.refugeeLogs.length).toBe(1);
+    expect(parseLogEvent(fromSbase.refugeeLogs[0].log)).toMatchObject({
+      kind: "missile.refugees",
+      amount: 40,
+    });
+
+    // 3) Dokan -> Town(80) 壊滅: 難民発生なし
+    const fromDokanTown = await runRefugeeLaunchCase(
+      { kind: LandKind.Dokan, value: 1 },
+      { kind: LandKind.Town, value: 80 },
+    );
+    expect(fromDokanTown.islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(fromDokanTown.refugeeLogs.length).toBe(0);
+
+    // 4) Dokan -> Slum(80) 壊滅: 難民発生なし
+    const fromDokanSlum = await runRefugeeLaunchCase(
+      { kind: LandKind.Dokan, value: 1 },
+      { kind: LandKind.Slum, value: 80 },
+    );
+    expect(fromDokanSlum.islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(fromDokanSlum.refugeeLogs.length).toBe(0);
+  });
+});

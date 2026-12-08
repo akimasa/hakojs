@@ -2141,9 +2141,12 @@ export function executeQhakoMissileUnified(
         tL === Island.lands.Slum ||
         (tL === Island.lands.Oil && tLv >= 35)
       ) {
-        addExp(bx, by, Math.floor(tLv / 20));
-        if (tL !== Island.lands.Oil) {
-          boat += tLv;
+        const baseKind = island.lands[bx][by].kind;
+        if (baseKind === Island.lands.Base || baseKind === Island.lands.Sbase) {
+          addExp(bx, by, Math.floor(tLv / 20));
+          if (tL !== Island.lands.Oil) {
+            boat += tLv;
+          }
         }
       } else if (tL === Island.lands.Oil && tLv >= 10 && tLv <= 30) {
         addExp(bx, by, Math.floor(tLv / 5));
