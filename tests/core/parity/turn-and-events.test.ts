@@ -4081,3 +4081,101 @@ describe("qhako 5.54 parity (Landfill Inora natural spawn suppression)", () => {
     expect(survivalPositive.appearedKinds).toContain(16);
   });
 });
+
+describe("qhako 5.54 parity (survival departmental prize +2000 Space King exclusion, w2_01)", () => {
+  it("excludes Space King (prizeIdx=12) from +2000 survival bonus while granting it to other departmental prizes", async () => {
+    applyRuleset("qhako");
+    const prevMode = settings.gameMode;
+    try {
+      settings.gameMode = "survival";
+      const hako = new Hakojima();
+      const createdSpace = await createNewIsland(hako, {
+        name: "SpaceOnly",
+        password: "pw",
+        password2: "pw",
+      });
+      const createdMonster = await createNewIsland(hako, {
+        name: "MonsterOnly",
+        password: "pw",
+        password2: "pw",
+      });
+      if (!createdSpace.ok || !createdMonster.ok) {
+        throw new Error("createNewIsland failed");
+      }
+      const idSpace = createdSpace.id;
+      const idMonster = createdMonster.id;
+      const islSpace = getIsland(hako, idSpace);
+      const islMonster = getIsland(hako, idMonster);
+      if (!islSpace || !islMonster) throw new Error("getIsland failed");
+
+      // 両島とも地形を平地で初期化して意図しない部門賞獲得を防ぐ
+      for (const isl of [islSpace, islMonster]) {
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+          }
+        }
+        isl.money = 1000;
+        isl.rankPoint = 0;
+        isl.farm = 0;
+        isl.sfarm = 0;
+        isl.factory = 0;
+        isl.port = 0;
+        isl.mountain = 0;
+        isl.tower = 0;
+        isl.oil = 0;
+        isl.seisei = 0;
+        isl.score = 0;
+        isl.disasterCount = 0;
+      }
+
+      // SpaceOnly: 宇宙マップにステーションを配置して宇宙王(prizeIdx=12)のみ獲得
+      hako.spaceMap.grid[1][1] = {
+        kind: lands.SpaceCity,
+        value: 1,
+        value2: 0,
+        nation: idSpace,
+      };
+      // MonsterOnly: 通常怪獣を1体配置して怪獣王(prizeIdx=7)のみ獲得
+      islMonster.lands[2][2] = { kind: lands.Monster, value: 0 };
+
+      hako.islandTurn = 20;
+      const loggedPrizes: number[] = [];
+      const ctx: TurnContext = {
+        hako,
+        turn: 20,
+        logData: hako.logData,
+        islandMemo: {
+          [idSpace]: createIslandMemo(),
+          [idMonster]: createIslandMemo(),
+        },
+        getIsland: (gid: number) => getIsland(hako, gid),
+        random: () => 0,
+        logEvent: (ev) => {
+          if (ev.kind === "qhako.vprize") {
+            loggedPrizes.push(ev.prizeIndex);
+          }
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+
+      evaluateDepartmentPrizes(ctx, hako);
+
+      // 宇宙王は賞・順位点(+50)・ログは付与されるがサバイバル賞金(+2000)は対象外 (Perl hako-turn.cgi:9115-9120)
+      expect(islSpace.vprizes[12]).toBe(1);
+      expect(islSpace.rankPoint).toBe(50);
+      expect(islSpace.money).toBe(1000);
+      expect(loggedPrizes).toContain(12);
+
+      // 怪獣王など通常部門賞はサバイバル賞金(+2000)が付与される (Perl hako-turn.cgi:192-307)
+      expect(islMonster.vprizes[7]).toBe(1);
+      expect(islMonster.rankPoint).toBe(50);
+      expect(islMonster.money).toBe(3000);
+      expect(loggedPrizes).toContain(7);
+    } finally {
+      settings.gameMode = prevMode;
+    }
+  });
+});

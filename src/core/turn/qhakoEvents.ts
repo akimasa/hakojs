@@ -980,8 +980,8 @@ export function evaluateDepartmentPrizes(
       recordVprize(hako, bestIsland.id, prizeIdx, ctx.turn);
       // Perl $HturnPrizePoint = 50
       bestIsland.rankPoint += 50;
-      if (survival) {
-        // Perl hako-turn.cgi:192-307: サバイバルモード時は全部門賞で +2000億
+      if (survival && prizeIdx !== 12) {
+        // Perl hako-turn.cgi:192-307: サバイバルモード時は宇宙王(prizeIdx=12, spaceEstimate L9115-9120)を除く13部門賞で +2000億
         bestIsland.money = Math.min(settings.maxMoney, bestIsland.money + 2000);
       }
       ctx.logEvent(
