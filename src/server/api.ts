@@ -406,11 +406,18 @@ function extractCookieDefaultId(c: {
   return !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
 }
 
-function toOwnerIsland(hako: Hakojima, island: Island, rank: number) {
+function toOwnerIsland(
+  hako: Hakojima,
+  island: Island,
+  rank: number,
+  isAdmin = false,
+) {
   const { password: _password, ...safeIsland } = island;
   const lands = camouflageLands(island.lands, {
     isOwner: true,
+    isAdmin,
     viewerIslandId: island.id,
+    islandId: island.id,
   });
   const fogActive = lands.some((col) => col.some((cell) => cell.fog));
   const metrics = computeIslandMetrics(island, hako.spaceMap);
@@ -1612,7 +1619,12 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             const logs = hako.logData.getIslandLogs(id, true, minTurn);
             return c.json(
               {
-                island: toOwnerIsland(hako, island, getIslandRank(hako, id)),
+                island: toOwnerIsland(
+                  hako,
+                  island,
+                  getIslandRank(hako, id),
+                  isMaster,
+                ),
                 turn: hako.islandTurn,
                 logs,
               },

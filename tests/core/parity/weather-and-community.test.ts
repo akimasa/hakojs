@@ -4147,3 +4147,147 @@ describe("qhako world statistics public log and department-prize turn history (w
     expect(hako.community.worldStatsHistory).toHaveLength(1);
   });
 });
+
+describe("camouflageLands owner-view masking for foreign ships, GhostShip, and Meisai Inora (w4_08)", () => {
+  it("masks foreign ship ownerId, GhostShip, and Meisai Inora for owners while preserving own ships/Haribote and raw data for admins", async () => {
+    applyRuleset("qhako");
+    const grid = makeEmptyGrid();
+    // 他島艦船 (ownerId=2)
+    grid[1][1] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(2, 4, 2),
+      kind2: Island.lands.Oil,
+      value2: 0,
+    };
+    // 自島艦船 (ownerId=1)
+    grid[1][2] = {
+      kind: Island.lands.ProbeShip,
+      value: encodeShipValue(1, 3, 1),
+      kind2: Island.lands.Sea,
+      value2: 1,
+    };
+    // 幽霊船 (中立 ownerId=0 / 他島 ownerId=2)
+    grid[2][1] = {
+      kind: Island.lands.GhostShip,
+      value: encodeShipValue(0, 5, 0),
+    };
+    grid[2][2] = {
+      kind: Island.lands.GhostShip,
+      value: encodeShipValue(1, 4, 2),
+    };
+    // 迷彩いのら (Monster kind=26)
+    grid[3][1] = {
+      kind: Island.lands.Monster,
+      value: encodeMonsterValue(26, 7),
+    };
+    // 自分のハリボテ (防衛ハリボテ & 迷彩いのらハリボテ)
+    grid[4][1] = {
+      kind: Island.lands.Haribote,
+      value: 0,
+    };
+    grid[4][2] = {
+      kind: Island.lands.Haribote,
+      value: encodeMonsterValue(26, 5),
+    };
+
+    // オーナー閲覧 (isOwner: true, islandId: 1)
+    const ownerView = camouflageLands(grid, { isOwner: true, islandId: 1 });
+    // 他島艦船: ownerId が 0 にマスクされ order/hp は保持、kind2 は非露出
+    expect(ownerView[1][1].kind).toBe(Island.lands.AegisShip);
+    expect(shipSpec(ownerView[1][1].value)).toEqual({
+      order: 2,
+      hp: 4,
+      ownerId: 0,
+    });
+    expect(ownerView[1][1].kind2).toBeUndefined();
+    // 自島艦船: ownerId と kind2/value2 が保持される
+    expect(ownerView[1][2].kind).toBe(Island.lands.ProbeShip);
+    expect(shipSpec(ownerView[1][2].value)).toEqual({
+      order: 1,
+      hp: 3,
+      ownerId: 1,
+    });
+    expect(ownerView[1][2].kind2).toBe(Island.lands.Sea);
+    expect(ownerView[1][2].value2).toBe(1);
+    // 幽霊船: 海にマスク
+    expect(ownerView[2][1]).toEqual({ kind: Island.lands.Sea, value: 0 });
+    expect(ownerView[2][2]).toEqual({ kind: Island.lands.Sea, value: 0 });
+    // 迷彩いのら: 荒地にマスク
+    expect(ownerView[3][1]).toEqual({ kind: Island.lands.Waste, value: 0 });
+    // 自分のハリボテ: マスクされない
+    expect(ownerView[4][1]).toEqual({ kind: Island.lands.Haribote, value: 0 });
+    expect(ownerView[4][2]).toEqual({
+      kind: Island.lands.Haribote,
+      value: encodeMonsterValue(26, 5),
+    });
+
+    // 管理人閲覧 (isAdmin: true): 生データがそのまま返る
+    const adminView = camouflageLands(grid, {
+      isOwner: true,
+      islandId: 1,
+      isAdmin: true,
+    });
+    expect(adminView[1][1].kind).toBe(Island.lands.AegisShip);
+    expect(shipSpec(adminView[1][1].value)).toEqual({
+      order: 2,
+      hp: 4,
+      ownerId: 2,
+    });
+    expect(adminView[2][1].kind).toBe(Island.lands.GhostShip);
+    expect(adminView[2][1].value).toBe(encodeShipValue(0, 5, 0));
+    expect(adminView[2][2].kind).toBe(Island.lands.GhostShip);
+    expect(adminView[3][1].kind).toBe(Island.lands.Monster);
+    expect(adminView[3][1].value).toBe(encodeMonsterValue(26, 7));
+
+    // getCamouflagedIsland 経由でもオーナーにはマスク、管理人には生データを返す
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "OwnerMaskA",
+      password: "pw",
+      password2: "pw",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "OwnerMaskB",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    if (!islA) return;
+    islA.lands[1][1] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(2, 4, rB.id),
+    };
+    islA.lands[2][1] = {
+      kind: Island.lands.GhostShip,
+      value: encodeShipValue(0, 5, 0),
+    };
+    islA.lands[3][1] = {
+      kind: Island.lands.Monster,
+      value: encodeMonsterValue(26, 7),
+    };
+
+    const ownerApiView = getCamouflagedIsland(hako, rA.id, {
+      viewerIslandId: rA.id,
+    });
+    expect(ownerApiView).toBeDefined();
+    if (!ownerApiView) return;
+    expect(shipSpec(ownerApiView.lands[1][1].value).ownerId).toBe(0);
+    expect(ownerApiView.lands[2][1]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+    });
+    expect(ownerApiView.lands[3][1]).toEqual({
+      kind: Island.lands.Waste,
+      value: 0,
+    });
+
+    const adminApiView = getCamouflagedIsland(hako, rA.id, { isAdmin: true });
+    expect(adminApiView).toBeDefined();
+    if (!adminApiView) return;
+    expect(shipSpec(adminApiView.lands[1][1].value).ownerId).toBe(rB.id);
+    expect(adminApiView.lands[2][1].kind).toBe(Island.lands.GhostShip);
+    expect(adminApiView.lands[3][1].kind).toBe(Island.lands.Monster);
+  });
+});

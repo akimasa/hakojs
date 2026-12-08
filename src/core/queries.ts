@@ -204,8 +204,10 @@ export function getCamouflagedIsland(
   const metrics = computeIslandMetrics(island, hako.spaceMap);
   const camouflagedLands = camouflageLands(island.lands, {
     viewerIslandId: options?.viewerIslandId,
+    islandId: island.id,
     fog: false,
     isOwner: isPrivilegedViewer,
+    isAdmin: Boolean(options?.isAdmin),
   });
 
   // Perl hako-map.cgi:1225-1258: 観光者には Warp/WarpR の移動先ID・方向をマスク

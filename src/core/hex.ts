@@ -723,6 +723,8 @@ export interface CamouflageOptions {
   viewerIslandId?: number;
   fog?: boolean;
   isOwner?: boolean;
+  isAdmin?: boolean;
+  islandId?: number;
 }
 
 // 観光者向け地形偽装
@@ -843,9 +845,12 @@ export function camouflageLands(
   rawLands: Island.Land[][],
   options?: CamouflageOptions,
 ): Island.Land[][] {
-  const viewerIslandId = options?.viewerIslandId ?? 0;
+  const isAdmin = Boolean(options?.isAdmin);
+  const isOwner = Boolean(options?.isOwner) || isAdmin;
+  const viewerIslandId =
+    options?.viewerIslandId ??
+    (options?.isOwner ? (options?.islandId ?? 0) : 0);
   const fog = Boolean(options?.fog);
-  const isOwner = Boolean(options?.isOwner);
   // localFog: 0=なし, 1=霧怪獣/ハリボテ(オーナー含む), 2=霧防衛(観光者のみ)
   const localFog: (0 | 1 | 2)[][] = Array.from(
     { length: settings.islandSize },
@@ -930,11 +935,11 @@ export function camouflageLands(
         }
         if (
           isQhakoRuleset() &&
-          (cell.kind === Island.lands.Monster ||
-            (cell.kind === Island.lands.Haribote && cell.value > 0)) &&
+          cell.kind === Island.lands.Haribote &&
+          cell.value > 0 &&
           monsterSpec(cell.value).kind === 26
         ) {
-          // Perl hako-map.cgi:1629: 迷彩いのら(26)および迷彩いのらハリボテは荒地擬態
+          // 観光者向け: 迷彩いのらハリボテは荒地擬態（オーナー自身のハリボテはマスクしない）
           cell.kind = Island.lands.Waste;
           cell.value = 0;
         }
@@ -952,9 +957,22 @@ export function camouflageLands(
           cell.kind = Island.lands.Defence;
           cell.value = 0;
         }
+      }
+
+      if (!isAdmin) {
+        if (
+          isQhakoRuleset() &&
+          cell.kind === Island.lands.Monster &&
+          monsterSpec(cell.value).kind === 26
+        ) {
+          // Perl hako-map.cgi:1629-1632: 迷彩いのら(26)はオーナー画面でも荒地擬態
+          cell.kind = Island.lands.Waste;
+          cell.value = 0;
+        }
         if (cell.kind >= 101 && cell.kind <= 116) {
           const spec = shipSpec(cell.value);
-          // Perl hako-map.cgi:1602: 幽霊船は海擬態、探査船(ProbeShip)は非擬態
+          // Perl hako-map.cgi:1602-1604, 1609-1614:
+          // オーナー画面でも幽霊船は海擬態、他島艦船は所属ID(ownerId)を0マスク（自島艦船は保持）
           if (
             cell.kind === Island.lands.GhostShip &&
             !(viewerIslandId > 0 && spec.ownerId === viewerIslandId)
@@ -965,15 +983,15 @@ export function camouflageLands(
             cell.kind2 = raw.kind2;
             cell.value2 = raw.value2;
           } else {
-            // Perl hako-map.cgi:1609-1614: 他島艦船の所属ID (下3桁 ownerId) をマスクし order/hp のみ保持
             cell.value = encodeShipValue(spec.order, spec.hp, 0);
           }
         }
       }
 
-      // 霧判定: localFog===1 はオーナー画面でも濃霧、localFog===2 または天候霧は観光者のみ
+      // 霧判定: localFog===1 はオーナー画面でも濃霧、localFog===2 または天候霧は観光者のみ（管理人は除外）
       const cellFog = localFog[x][y];
-      const applyFog = cellFog === 1 || (!isOwner && (fog || cellFog === 2));
+      const applyFog =
+        !isAdmin && (cellFog === 1 || (!isOwner && (fog || cellFog === 2)));
       if (applyFog) {
         if (cellFog > 0) {
           // Perl landString2: 霧範囲内は海・怪獣も含め全面隠蔽
