@@ -60,6 +60,10 @@ import {
 } from "../lib/islandList";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 import {
+  readTransparentOwnShips,
+  writeTransparentOwnShips,
+} from "../lib/myshipPrefs";
+import {
   type ExtendedPetMonster,
   getPetGrowthLabel,
   resolvePetFeedLabel,
@@ -347,6 +351,9 @@ export function LoginPage() {
   );
   const [hidePopup, setHidePopup] = useState<boolean>(
     () => localStorage.getItem(STORAGE_HIDE_POPUP) === "1",
+  );
+  const [transparentOwnShips, setTransparentOwnShips] = useState<boolean>(() =>
+    readTransparentOwnShips(),
   );
   const [popupAnchor, setPopupAnchor] = useState<MapPointAnchor | null>(null);
   const [qtyPopup, setQtyPopup] = useState<{
@@ -1281,14 +1288,30 @@ export function LoginPage() {
                 {locale.ui.loginPage.hidePopupLabel}
               </label>
               {settings.ruleset === "qhako" && (
-                <label className="text-xs font-normal inline-flex items-center gap-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={presentPopupMode}
-                    onChange={(e) => setPresentPopupMode(e.target.checked)}
-                  />
-                  {locale.ui.loginPage.presentPopupLabel}
-                </label>
+                <>
+                  <label className="text-xs font-normal inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={presentPopupMode}
+                      onChange={(e) => setPresentPopupMode(e.target.checked)}
+                    />
+                    {locale.ui.loginPage.presentPopupLabel}
+                  </label>
+                  <label className="text-xs font-normal inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={transparentOwnShips}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setTransparentOwnShips(next);
+                        writeTransparentOwnShips(next);
+                      }}
+                    />
+                    {localeCode === "ja"
+                      ? "自島船透過"
+                      : "Transparent Own Ships"}
+                  </label>
+                </>
               )}
             </div>
             <div className="mt-1">
@@ -1659,6 +1682,7 @@ export function LoginPage() {
             myhomeImage={islandData.profile?.myhomeImage || undefined}
             viewerIslandId={islandData.id}
             islandNameMap={islandNameMap}
+            transparentOwnShips={transparentOwnShips}
             selectedPoint={{ x, y }}
             selectedPoint2={lockCoord2 ? { x: tx, y: ty } : undefined}
             commands={islandData.commands}

@@ -10,6 +10,7 @@ import {
   type SummarySettings,
 } from "../lib/api";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
+import { readTransparentOwnShips } from "../lib/myshipPrefs";
 import { CommandPopupMenu, type PopupMenuMode } from "./CommandPopupMenu";
 import { IslandHeader } from "./IslandHeader";
 import { IslandMap, type MapPointAnchor } from "./IslandMap";
@@ -420,6 +421,7 @@ export function TargetMapModal({
                     }
                     viewerIslandId={ownIsland.id}
                     islandNameMap={mergedNameMap}
+                    transparentOwnShips={readTransparentOwnShips()}
                     selectedPoint={
                       pickedPoint
                         ? { x: pickedPoint.x, y: pickedPoint.y }

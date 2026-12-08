@@ -19,6 +19,10 @@ import {
 } from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
+import {
+  readTransparentOwnShips,
+  writeTransparentOwnShips,
+} from "../lib/myshipPrefs";
 
 export { sanitizePetImageUrl };
 
@@ -141,7 +145,9 @@ export function IslandPage() {
   const [authVisit, setAuthVisit] = useState(
     () => searchParams.get("authVisit") === "1",
   );
-  const [transparentOwnShips, setTransparentOwnShips] = useState(true);
+  const [transparentOwnShips, setTransparentOwnShips] = useState<boolean>(() =>
+    readTransparentOwnShips(),
+  );
   const [viewerUseBgImage, setViewerUseBgImage] = useState<boolean | null>(
     null,
   );
@@ -369,7 +375,11 @@ export function IslandPage() {
               <input
                 type="checkbox"
                 checked={transparentOwnShips}
-                onChange={(e) => setTransparentOwnShips(e.target.checked)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setTransparentOwnShips(next);
+                  writeTransparentOwnShips(next);
+                }}
               />{" "}
               {isJa ? "自島船透過" : "Transparent Own Ships"}
             </label>
