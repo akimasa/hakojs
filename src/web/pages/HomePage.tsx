@@ -739,6 +739,25 @@ export function buildOwnerProfileLink(
   };
 }
 
+/**
+ * Perl hako-top.cgi:578 / hako-turn.cgi:9928 準拠の自島未占有マス数フォールバック。
+ * possess 未設定時は盤面全体マス数 (islandSize * islandSize) を返す。
+ */
+export function resolveIslandPossessCount(
+  possess: number | undefined,
+  islandSize: number,
+): number {
+  return possess ?? islandSize * islandSize;
+}
+
+/**
+ * Perl hako-top.cgi:439 準拠の prize11.gif 表示判定。
+ * bit 10 (1024) ではなく bit 11 (2048) のみに限定する。
+ */
+export function hasPrize11Flag(flags: number): boolean {
+  return (flags & 2048) !== 0;
+}
+
 export function formatTournamentOpponentLabel(params: {
   phase?: string;
   opponentId?: number | null;
@@ -1361,8 +1380,7 @@ export function HomePage() {
                   />
                 );
               })}
-              {((parsedPrize.flags & 2048) !== 0 ||
-                (parsedPrize.flags & 1024) !== 0) && (
+              {hasPrize11Flag(parsedPrize.flags) && (
                 <img
                   key={`flag-prize-${island.id}-11`}
                   src="/img/prize11.gif"
@@ -1561,7 +1579,10 @@ export function HomePage() {
                 case "possess":
                   return (
                     <td key={colKey} className="center">
-                      {islandExt.possess ?? island.area}
+                      {resolveIslandPossessCount(
+                        islandExt.possess,
+                        summary?.settings.islandSize ?? 12,
+                      )}
                     </td>
                   );
                 default:

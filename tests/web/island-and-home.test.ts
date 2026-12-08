@@ -43,10 +43,12 @@ import {
   getTournamentMonsterSelectOptions,
   getTournamentOpponentLabel,
   getVprizeIconItems,
+  hasPrize11Flag,
   isMonsterTournamentGameMode,
   isTournamentCreateBlocked,
   PRESENT_ICON_FILES,
   resolveCommentLabelBadges,
+  resolveIslandPossessCount,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
@@ -1870,5 +1872,22 @@ describe("qhako parity: HomePage tournament bye vs predelete display (w6_03)", (
         true,
       ),
     ).toBe("- 終了 -");
+  });
+});
+
+describe("qhako parity: HomePage possess fallback and prize11 bit 2048 (hako-top.cgi:439, 578)", () => {
+  it("falls back possess to islandSize * islandSize when undefined, and preserves explicit 0 or positive values", () => {
+    expect(resolveIslandPossessCount(undefined, 12)).toBe(144);
+    expect(resolveIslandPossessCount(undefined, 15)).toBe(225);
+    expect(resolveIslandPossessCount(0, 12)).toBe(0);
+    expect(resolveIslandPossessCount(98, 12)).toBe(98);
+  });
+
+  it("displays prize11.gif exclusively for bit 2048 and ignores bit 1024", () => {
+    expect(hasPrize11Flag(2048)).toBe(true);
+    expect(hasPrize11Flag(2048 | 1 | 512)).toBe(true);
+    expect(hasPrize11Flag(1024)).toBe(false);
+    expect(hasPrize11Flag(1023)).toBe(false);
+    expect(hasPrize11Flag(0)).toBe(false);
   });
 });
