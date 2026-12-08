@@ -824,8 +824,9 @@ export function executeQhakoCombatCommand(
         id,
         target,
       );
+      // Perl hako-turn.cgi:3249: $HcomSSendMonsterTurn (settings.sSendMonsterDelayTurns) を参照
       ctx.enqueueDelayedCommand({
-        executeTurn: turn + 2,
+        executeTurn: turn + settings.sSendMonsterDelayTurns,
         turn2: turn,
         islandId: id,
         kind,

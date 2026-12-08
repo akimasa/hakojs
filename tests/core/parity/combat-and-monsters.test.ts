@@ -3636,3 +3636,71 @@ describe("Ship sink ranking recording via recordShipSink (w3_08)", () => {
     expect(hako.community.rankings.shipSinks[idA]).toBe(10.5);
   });
 });
+
+describe("sendMonster / sendSMonster delay turn settings parity (Perl hako-init.cgi:315-316, hako-turn.cgi:3249,3251)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("uses settings.sendMonsterDelayTurns and settings.sSendMonsterDelayTurns when enqueueing delayed commands", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      sendMonsterDelayTurns: 4,
+      sSendMonsterDelayTurns: 5,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SendDelayA");
+    const idB = await mustCreateIsland(hako, "SendDelayB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    for (const isl of [islA, islB]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1111;
+      isl.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    }
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1) 通常怪獣派遣 (sendMonster): turn + settings.sendMonsterDelayTurns (4)
+    islA.commands[0] = {
+      kind: coms.coms.sendmonster.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRand });
+    const delayedNormal = hako.delayedCommands.find(
+      (d) =>
+        d.islandId === idA &&
+        d.target === idB &&
+        d.kind === coms.coms.sendmonster.id,
+    );
+    expect(delayedNormal).toBeDefined();
+    expect(delayedNormal?.executeTurn).toBe(hako.islandTurn + 4);
+
+    // 2) S怪獣派遣 (sendSMonster): turn + settings.sSendMonsterDelayTurns (5)
+    islA.commands[0] = {
+      kind: coms.coms.sendSMonster.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRand });
+    const delayedS = hako.delayedCommands.find(
+      (d) =>
+        d.islandId === idA &&
+        d.target === idB &&
+        d.kind === coms.coms.sendSMonster.id,
+    );
+    expect(delayedS).toBeDefined();
+    expect(delayedS?.executeTurn).toBe(hako.islandTurn + 5);
+  });
+});
