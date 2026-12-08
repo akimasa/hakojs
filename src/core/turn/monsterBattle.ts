@@ -854,7 +854,7 @@ export function processPetMonsterBattles(
       }
 
       // Perl hako-turn.cgi:6797-6802, 6814-6819: 怪獣トーナメント勝利時の難民500人ボーナス
-      if (settings.gameMode === "tournament_monster") {
+      if (getTournamentMode(hako) === 2) {
         const achive = applyTournamentRefugees(500, winnerIsl, random);
         if (achive > 0) {
           ctx.logEvent(

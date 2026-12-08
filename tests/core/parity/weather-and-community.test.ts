@@ -3540,3 +3540,192 @@ describe("qhako parity w1_01: disable allyFlg/allyDisp/allyBbs in tournament mod
     ).toBe(false);
   });
 });
+
+describe("qhako Wave 4 parity: independent gameModeFlags across snapshot/missile/monsterBattle/qhakoCombat/qhakoEvents/submaps (hako-init.cgi)", () => {
+  afterEach(() => {
+    setGameModeFlags(undefined);
+    resetSettingsToDefaults();
+  });
+
+  it("honors combined setGameModeFlags({ war, survival, tournament }) even when settings.gameMode is 'normal'", async () => {
+    applyRuleset("qhako");
+    settings.gameMode = "normal";
+    settings.survivalStartTurn = 50;
+    setGameModeFlags({ war: true, survival: true, tournament: 2 });
+
+    // 1) snapshot.ts: resetWorld initializes turn=2 & tournament state via isTournamentMode(hako)
+    const { resetWorld } = await import("../../../src/core/snapshot");
+    const hako = new Hakojima();
+    resetWorld(hako, 1_700_000_000_000, () => 0.5);
+    expect(hako.islandTurn).toBe(2);
+    expect(hako.community.tournament?.phase).toBe("qualifying");
+
+    // 2) qhakoEvents.ts: setIslandRefugeeAchive / consumeIslandRefugeeAchive respect isWarMode()
+    const { setIslandRefugeeAchive, consumeIslandRefugeeAchive } = await import(
+      "../../../src/core/turn/qhakoEvents"
+    );
+    const rA = await createNewIsland(hako, {
+      name: "FlagTestA",
+      password: "pw",
+      password2: "pw",
+      tournamentMonsterId: 5,
+    });
+    const rB = await createNewIsland(hako, {
+      name: "FlagTestB",
+      password: "pw",
+      password2: "pw",
+      tournamentMonsterId: 7,
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    setIslandRefugeeAchive(islA, 50);
+    expect(consumeIslandRefugeeAchive(islA)).toBe(0);
+
+    // 3) qhakoCombat.ts: sendSMonster respects isSurvivalMode() && turn > settings.survivalStartTurn
+    const { executeQhakoCombatCommand } = await import(
+      "../../../src/core/turn/qhakoCombat"
+    );
+    const { default: coms } = await import("../../../src/core/coms");
+    const { createIslandMemo } = await import("../../../src/core/turn/context");
+    const makeCtx = (turn: number) => ({
+      turn,
+      islands: hako.islands,
+      oceanMap: hako.oceanMap,
+      spaceMap: hako.spaceMap,
+      islandMemo: {
+        [islA.id]: createIslandMemo(),
+        [islB.id]: createIslandMemo(),
+      },
+      delayedCommands: hako.delayedCommands,
+      warMode: false,
+      random: () => 0,
+      getIsland: (id: number) => getIsland(hako, id),
+      logData: hako.logData,
+      pushHistoryEvent: () => {},
+      enqueueDelayedCommand: (cmd: Island.DelayedCommand) => {
+        hako.delayedCommands.push(cmd);
+      },
+      logEvent: () => {},
+      logSecret: () => {},
+      logLate: () => {},
+      logPrize: () => {},
+      logHistory: () => {},
+      recordMonsterKill: () => {},
+      recordShipSink: () => {},
+      recordPrizeMoney: () => {},
+    });
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let y = 0; y < settings.islandSize; y++) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    islA.weapon = 500;
+    islB.evil = 100;
+    islB.turnsu = 100;
+    // turn <= survivalStartTurn (50): monster 23 is restricted -> returns 0 (does not consume weapon)
+    const blocked = executeQhakoCombatCommand(
+      makeCtx(50),
+      islA,
+      { kind: coms.coms.sendSMonster.id, target: islB.id, x: 2, y: 2, arg: 23 },
+      0,
+      rpx,
+      rpy,
+    );
+    expect(blocked).toBe(0);
+    expect(islA.weapon).toBe(500);
+    // turn > survivalStartTurn (51): survival unrestricted allows monster 23
+    const allowed = executeQhakoCombatCommand(
+      makeCtx(51),
+      islA,
+      { kind: coms.coms.sendSMonster.id, target: islB.id, x: 2, y: 2, arg: 23 },
+      0,
+      rpx,
+      rpy,
+    );
+    expect(allowed).toBe(1);
+    expect(islA.weapon).toBe(300);
+
+    // 4) submaps.ts: executeOceanCommand uses weapon (not money) when isWarMode() is true
+    const { executeOceanCommand } = await import(
+      "../../../src/core/turn/submaps"
+    );
+    islA.lands[1][1] = { kind: Island.lands.Base, value: 0 };
+    islA.money = 1000;
+    islA.weapon = 100;
+    const oceanRes = executeOceanCommand(
+      makeCtx(51),
+      islA,
+      { kind: coms.coms.oceanMissileNM.id, target: 0, x: 1, y: 1, arg: 1 },
+      50,
+    );
+    expect(oceanRes).toBe(1);
+    expect(islA.money).toBe(1000);
+    expect(islA.weapon).toBe(95);
+
+    // 5) missile.ts: executeQhakoMissileUnified uses weapon payment under war flag and does not cap arg to 5 under survival flag
+    const { executeQhakoMissileUnified } = await import(
+      "../../../src/core/turn/missile"
+    );
+    islA.lands[1][2] = { kind: Island.lands.Base, value: 200 }; // lv5 => 5 shots + lv1 => 6 shots total
+    islA.money = 1000;
+    islA.weapon = 100;
+    islA.evil = 100;
+    islA.startTurn = 0;
+    const fired = executeQhakoMissileUnified(
+      makeCtx(51),
+      islA,
+      coms.coms.missileNM.id,
+      islB.id,
+      2,
+      2,
+      6,
+      50,
+      rpx,
+      rpy,
+    );
+    // In survival mode, missileNM returns 0 (does not consume turn) and fires all 6 shots (arg not capped to 5)
+    // In war mode, 6 shots cost floor(50/10)=5 weapon each + 1 command weapon => 31 weapon consumed (69 left), money untouched
+    expect(fired).toBe(0);
+    expect(islA.money).toBe(1000);
+    expect(islA.weapon).toBe(69);
+
+    // 6) monsterBattle.ts: tournament=2 flag grants 500 refugees bonus on petMonster win
+    const { processPetMonsterBattles } = await import(
+      "../../../src/core/turn/monsterBattle"
+    );
+    for (let x = 3; x <= 6; x++) {
+      for (let y = 3; y <= 6; y++) {
+        islA.lands[x][y] = { kind: Island.lands.Town, value: 10 };
+      }
+    }
+    const popBefore = islA.lands
+      .flat()
+      .reduce(
+        (acc, c) => (c.kind === Island.lands.Town ? acc + c.value : acc),
+        0,
+      );
+    if (islA.petMonster && islB.petMonster) {
+      islA.petMonster.atk = 30;
+      islA.petMonster.spd = 20;
+      islA.petMonster.away = true;
+      islA.petMonster.targetId = islB.id;
+      islB.petMonster.hp = 1;
+      islB.petMonster.spd = 1;
+    }
+    processPetMonsterBattles(makeCtx(51), hako, () => 0);
+    const popAfter = islA.lands
+      .flat()
+      .reduce(
+        (acc, c) => (c.kind === Island.lands.Town ? acc + c.value : acc),
+        0,
+      );
+    expect(popAfter).toBeGreaterThan(popBefore);
+  });
+});

@@ -2,7 +2,7 @@ import {
   createDefaultCommunityState,
   createDefaultTournamentState,
 } from "./community";
-import { TOURNAMENT_QUALIFYING_TURN } from "./gameMode";
+import { isTournamentMode, TOURNAMENT_QUALIFYING_TURN } from "./gameMode";
 import Hakojima, {
   createSpaceMap,
   createSubmap,
@@ -88,10 +88,7 @@ export function resetWorld(
   now = Date.now(),
   random: () => number = Math.random,
 ): void {
-  const isTournament =
-    isQhakoRuleset() &&
-    (settings.gameMode === "tournament" ||
-      settings.gameMode === "tournament_monster");
+  const isTournament = isQhakoRuleset() && isTournamentMode(hako);
   hako.nextId = 1; // 次に割り当てるID
   hako.islandLastTime = alignedTimestamp(now); // 開始時間
   hako.islandTurn = isTournament ? 2 : 1; // トーナメント時はターン2開始 (Perl hako-mente.cgi:141-145)

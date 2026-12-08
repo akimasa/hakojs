@@ -1,4 +1,4 @@
-import { isSurvivalMode } from "../gameMode";
+import { isSurvivalMode, isWarMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   chkAround,
@@ -36,7 +36,7 @@ export function setIslandRefugeeAchive(
   island: Island.Island,
   achive: number,
 ): void {
-  if (settings.gameMode === "war" || achive <= 0) {
+  if (isWarMode() || achive <= 0) {
     refugeeAchiveStore.delete(island);
     return;
   }
@@ -50,7 +50,7 @@ export function consumeIslandRefugeeAchive(island: Island.Island): number {
   if (prop > 0) {
     (island as Island.Island & { achive?: number }).achive = 0;
   }
-  if (settings.gameMode === "war") {
+  if (isWarMode()) {
     return 0;
   }
   return Math.max(0, stored + prop);

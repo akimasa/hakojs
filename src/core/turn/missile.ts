@@ -3,6 +3,7 @@ import coms from "../coms";
 import {
   getWeaponCostMultiplier,
   isAntiNukeDisabled,
+  isSurvivalMode,
   isWarMode,
 } from "../gameMode";
 import {
@@ -914,7 +915,11 @@ export function executeQhakoMissileUnified(
     curTarget: number,
     baseCost: number,
   ): { payWithWeapon: boolean; unitCost: number } => {
-    if (settings.gameMode === "war" && id !== curTarget && baseCost < 500) {
+    if (
+      (Boolean(ctx.warMode) || isWarMode()) &&
+      id !== curTarget &&
+      baseCost < 500
+    ) {
       return { payWithWeapon: true, unitCost: Math.floor(baseCost / 10) };
     }
     return { payWithWeapon: false, unitCost: baseCost };
@@ -1109,7 +1114,7 @@ export function executeQhakoMissileUnified(
         x = nextCmd.x;
         y = nextCmd.y;
         arg = nextCmd.arg === 0 ? 10000 : nextCmd.arg;
-        if (settings.gameMode !== "survival" && id !== target && arg > 5) {
+        if (!isSurvivalMode() && id !== target && arg > 5) {
           arg = 5;
         }
         err = getMissileErrorRange(kind);
@@ -1178,7 +1183,7 @@ export function executeQhakoMissileUnified(
             peekAfter.kind === Commands.missileNM.id)
             ? 1
             : 0;
-        rouryoku = settings.gameMode === "survival" ? 0 : 2;
+        rouryoku = isSurvivalMode() ? 0 : 2;
         continue;
       }
 

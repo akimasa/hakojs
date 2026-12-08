@@ -1,4 +1,5 @@
 import coms from "../coms";
+import { isWarMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   addBaseExp,
@@ -451,7 +452,7 @@ export function executeOceanCommand(
           : 1;
 
   // Perl hako-turn.cgi:4045-4049: 戦争モードではコスト500未満のミサイルは資金の代わりに兵器消費
-  const useWeapon = settings.gameMode === "war" && cost < 500;
+  const useWeapon = (Boolean(ctx.warMode) || isWarMode()) && cost < 500;
   const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
 
   let fired = 0;
@@ -953,7 +954,7 @@ export function executeSpaceCommand(
           : 1;
 
     // Perl hako-turn.cgi:3598-3602: 戦争モードではコスト500未満の宇宙ミサイルは兵器消費
-    const useWeapon = settings.gameMode === "war" && cost < 500;
+    const useWeapon = (Boolean(ctx.warMode) || isWarMode()) && cost < 500;
     const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
 
     let fired = 0;
