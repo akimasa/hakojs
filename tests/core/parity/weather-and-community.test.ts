@@ -3165,3 +3165,73 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     ).toBe(true);
   });
 });
+
+describe("camouflageLands undersea city/farm preservation (w4_07)", () => {
+  it("preserves kind2 and value2 for Sea+Town and Sea+Farm for both owner and visitor while hiding under local fog", () => {
+    applyRuleset("qhako");
+    const size = settings.islandSize;
+    const raw: Island.Land[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => ({
+        kind: Island.lands.Sea,
+        value: 0,
+      })),
+    );
+    raw[2][2] = {
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Town,
+      value2: 45,
+    };
+    raw[3][3] = {
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Farm,
+      value2: 20,
+    };
+    // 霧付き防衛施設の周囲1hexに海底都市を配置（観光者には濃霧で隠蔽される）
+    raw[8][8] = { kind: Island.lands.Defence, value: 20 };
+    raw[8][9] = {
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Town,
+      value2: 35,
+    };
+
+    const ownerView = camouflageLands(raw, { isOwner: true });
+    expect(ownerView[2][2]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Town,
+      value2: 45,
+    });
+    expect(ownerView[3][3]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Farm,
+      value2: 20,
+    });
+    expect(ownerView[8][9]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Town,
+      value2: 35,
+    });
+
+    const visitorView = camouflageLands(raw, { isOwner: false });
+    expect(visitorView[2][2]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Town,
+      value2: 45,
+    });
+    expect(visitorView[3][3]).toEqual({
+      kind: Island.lands.Sea,
+      value: 0,
+      kind2: Island.lands.Farm,
+      value2: 20,
+    });
+    expect(visitorView[8][9].fog).toBe(true);
+    expect(visitorView[8][9].kind2).toBeUndefined();
+    expect(visitorView[8][9].value2).toBeUndefined();
+  });
+});

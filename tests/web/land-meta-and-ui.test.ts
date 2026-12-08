@@ -455,3 +455,69 @@ describe("Haribote Meisai Inora (monsterKind=26) disguise", () => {
     expect(meta.symbol).toBe(ja.lands.symbol(Lands.Waste, 0));
   });
 });
+
+describe("Undersea city and farm rendering (Sea + kind2=Town/Farm)", () => {
+  it("renders Sea + kind2=Town as undersea city consistently with Oil lv>=35", () => {
+    const seaCityJa = getLandMeta(
+      { kind: Lands.Sea, value: 0, kind2: Lands.Town, value2: 50 },
+      mockSettings,
+      ja,
+    );
+    const oilCityJa = getLandMeta(
+      { kind: Lands.Oil, value: 50 },
+      mockSettings,
+      ja,
+    );
+    expect(seaCityJa.image).toBe("/img/land19.gif");
+    expect(seaCityJa.alt).toBe("海底都市(5000人)");
+    expect(seaCityJa.image).toBe(oilCityJa.image);
+    expect(seaCityJa.alt).toBe(oilCityJa.alt);
+    expect(seaCityJa.tileClass).toBe(oilCityJa.tileClass);
+
+    const seaCityEn = getLandMeta(
+      { kind: Lands.Sea, value: 0, kind2: Lands.Town, value2: 35 },
+      mockSettings,
+      en,
+    );
+    const oilCityEn = getLandMeta(
+      { kind: Lands.Oil, value: 35 },
+      mockSettings,
+      en,
+    );
+    expect(seaCityEn.image).toBe("/img/land19.gif");
+    expect(seaCityEn.alt).toBe("Undersea City (3500)");
+    expect(seaCityEn.alt).toBe(oilCityEn.alt);
+  });
+
+  it("renders Sea + kind2=Farm as undersea farm consistently with Oil lv>=10", () => {
+    const seaFarmJa = getLandMeta(
+      { kind: Lands.Sea, value: 0, kind2: Lands.Farm, value2: 15 },
+      mockSettings,
+      ja,
+    );
+    const oilFarmJa = getLandMeta(
+      { kind: Lands.Oil, value: 15 },
+      mockSettings,
+      ja,
+    );
+    expect(seaFarmJa.image).toBe("/img/land20.gif");
+    expect(seaFarmJa.alt).toBe("海底農場(15000人規模)");
+    expect(seaFarmJa.image).toBe(oilFarmJa.image);
+    expect(seaFarmJa.alt).toBe(oilFarmJa.alt);
+    expect(seaFarmJa.tileClass).toBe(oilFarmJa.tileClass);
+
+    const seaFarmEn = getLandMeta(
+      { kind: Lands.Sea, value: 0, kind2: Lands.Farm, value2: 20 },
+      mockSettings,
+      en,
+    );
+    const oilFarmEn = getLandMeta(
+      { kind: Lands.Oil, value: 20 },
+      mockSettings,
+      en,
+    );
+    expect(seaFarmEn.image).toBe("/img/land20.gif");
+    expect(seaFarmEn.alt).toBe("Undersea Farm (20000)");
+    expect(seaFarmEn.alt).toBe(oilFarmEn.alt);
+  });
+});

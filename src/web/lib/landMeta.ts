@@ -245,6 +245,28 @@ export function getLandMeta(
   const symbol = locale.lands.symbol(kind, value);
 
   if (kind === Lands.Sea) {
+    if (data.kind2 === Lands.Town) {
+      const pop = data.value2 ?? 0;
+      return {
+        image: "/img/land19.gif",
+        alt: isJa
+          ? `海底都市(${pop}${settings.unitPop})`
+          : `Undersea City (${pop}00)`,
+        symbol: locale.lands.symbol(Lands.Town, pop),
+        tileClass: "bg-[#3377bb] text-[#ffffcc] border-[#115599]",
+      };
+    }
+    if (data.kind2 === Lands.Farm) {
+      const scale = data.value2 ?? 0;
+      return {
+        image: "/img/land20.gif",
+        alt: isJa
+          ? `海底農場(${scale}0${settings.unitPop}規模)`
+          : `Undersea Farm (${scale}000)`,
+        symbol: locale.lands.symbol(Lands.Farm, scale),
+        tileClass: "bg-[#339977] text-[#ffffff] border-[#117755]",
+      };
+    }
     if (value >= 10) {
       // 養殖場
       return {

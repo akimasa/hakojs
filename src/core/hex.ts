@@ -848,6 +848,12 @@ export function camouflageLands(
         kind: raw.kind,
         value: raw.value,
         ...(raw.nation ? { nation: raw.nation } : {}),
+        ...(isUnderseaCityOrFarm(raw)
+          ? {
+              kind2: raw.kind2,
+              value2: raw.value2 ?? 0,
+            }
+          : {}),
       };
 
       if (!isOwner) {
@@ -920,6 +926,8 @@ export function camouflageLands(
           // Perl landString2: 霧範囲内は海・怪獣も含め全面隠蔽
           cell.kind = Island.lands.Plains;
           cell.value = 0;
+          delete cell.kind2;
+          delete cell.value2;
           cell.fog = true;
         } else if (
           !isSeaKind(cell.kind) &&
