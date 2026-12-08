@@ -153,7 +153,10 @@ describe("Direct connection REMOTE_ADDR fallback (Perl hako-io.cgi:167-196)", ()
     );
     expect(bbsRes.status).toBe(200);
     const bbsBody = (await bbsRes.json()) as { bbs: string[] };
-    expect(bbsBody.bbs[0]).toContain("(198.51.100.77)");
+    // 匿名投稿の発信元IPは内部保存されるが、一般閲覧者レスポンスでは秘匿される (w4_06)
+    expect(hako.oceanMap.bbs[0]).toContain("(198.51.100.77)");
+    expect(bbsBody.bbs[0]).toContain("3<匿名<0>");
+    expect(bbsBody.bbs[0]).not.toContain("198.51.100.77");
   });
 
   it("captures direct client IP over a real @hono/node-server HTTP socket", async () => {

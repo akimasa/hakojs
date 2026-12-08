@@ -1643,7 +1643,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     const masterSpaceJson = (await masterSpace.json()) as { bbs: string[] };
     expect(masterSpaceJson.bbs[0]).toContain("0<管理人(198.51.100.21)<1>");
 
-    // 3) 海域BBS: 匿名投稿時にクライアントホスト名を記録
+    // 3) 海域BBS: 匿名投稿時にクライアントホスト名を常時保存しつつ、一般閲覧者へは秘匿 (w4_06)
     const anonOcean = await app.request("/api/ocean/bbs", {
       method: "POST",
       headers: {
@@ -1659,7 +1659,20 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(anonOcean.status).toBe(200);
     const anonOceanJson = (await anonOcean.json()) as { bbs: string[] };
-    expect(anonOceanJson.bbs[0]).toContain("3<匿名(ocean-anon.example.net)<0>");
+    expect(hako.oceanMap.bbs[0]).toContain("3<匿名(ocean-anon.example.net)<0>");
+    expect(anonOceanJson.bbs[0]).toContain("3<匿名<0>");
+    expect(anonOceanJson.bbs[0]).not.toContain("ocean-anon.example.net");
+
+    // GET /api/ocean でも lipdisp=1 に関わらず一般閲覧者には秘匿
+    const getOceanRes = await app.request("/api/ocean");
+    expect(getOceanRes.status).toBe(200);
+    const getOceanJson = (await getOceanRes.json()) as {
+      oceanMap: { bbs: string[] };
+    };
+    expect(getOceanJson.oceanMap.bbs[0]).toContain("3<匿名<0>");
+    expect(getOceanJson.oceanMap.bbs[0]).not.toContain(
+      "ocean-anon.example.net",
+    );
 
     // 4) 島BBS (/api/island/:id/bbs): lipdisp=1 で他島オーナー投稿に IP 付記かつ ID 保持
     const islandBbs = await app.request(`/api/island/${idA}/bbs`, {
@@ -1680,7 +1693,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     const islandBbsJson = (await islandBbs.json()) as { bbs: string[] };
     expect(islandBbsJson.bbs[0]).toContain(`0<BbsA(198.51.100.23),${idA}<0>`);
 
-    // 5) lipdisp=0 に戻すと IP は付記されない
+    // 5) lipdisp=0 に戻すと非匿名投稿には IP は付記されない
     settings.lipdisp = 0;
     const noIpOcean = await app.request("/api/ocean/bbs", {
       method: "POST",
@@ -1698,6 +1711,82 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     const noIpJson = (await noIpOcean.json()) as { bbs: string[] };
     expect(noIpJson.bbs[0]).toContain("0<GUEST<0>");
     expect(noIpJson.bbs[0]).not.toContain("198.51.100.24");
+
+    // 6) lipdisp=0 でも通常島の匿名投稿は発信元ホスト/IP を保存し、管理人閲覧時のみ表示 (w4_06)
+    const anonIslandRes = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.25",
+        "x-remote-host": "island-anon.example.net",
+      },
+      body: JSON.stringify({
+        mode: "tourist",
+        postType: "anon",
+        name: "",
+        message: "Island anon lip0",
+      }),
+    });
+    expect(anonIslandRes.status).toBe(200);
+    const anonIslandJson = (await anonIslandRes.json()) as { bbs: string[] };
+    expect(anonIslandJson.bbs[0]).toContain("3<匿名<0>");
+    expect(anonIslandJson.bbs[0]).not.toContain("island-anon.example.net");
+
+    // 一般閲覧 (/api/island/:id) や島主ログインでは秘匿
+    const publicViewRes = await app.request(`/api/island/${idA}`);
+    expect(publicViewRes.status).toBe(200);
+    const publicViewJson = (await publicViewRes.json()) as {
+      island: { bbs: string[] };
+    };
+    expect(publicViewJson.island.bbs[0]).toContain("3<匿名<0>");
+    expect(publicViewJson.island.bbs[0]).not.toContain(
+      "island-anon.example.net",
+    );
+
+    // 管理人閲覧 (POST /api/island/:id/login with masterPassword) では発信元が表示される
+    const adminLoginRes = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(adminLoginRes.status).toBe(200);
+    const adminLoginJson = (await adminLoginRes.json()) as {
+      island: { bbs: string[] };
+    };
+    expect(adminLoginJson.island.bbs[0]).toContain(
+      "3<匿名(island-anon.example.net)<0>",
+    );
+
+    // /api/lbbs でも一般閲覧者は秘匿、管理人は表示
+    const publicListRes = await app.request("/api/lbbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(publicListRes.status).toBe(200);
+    const publicListJson = (await publicListRes.json()) as {
+      entries: Array<{ speakerName?: string; raw: string; source: string }>;
+    };
+    const pubIslandAnon = publicListJson.entries.find((e) =>
+      e.raw.includes("Island anon lip0"),
+    );
+    expect(pubIslandAnon?.speakerName).toBe("匿名");
+    expect(pubIslandAnon?.raw).not.toContain("island-anon.example.net");
+
+    const adminListRes = await app.request("/api/lbbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ masterPassword: settings.masterPassword }),
+    });
+    expect(adminListRes.status).toBe(200);
+    const adminListJson = (await adminListRes.json()) as {
+      entries: Array<{ speakerName?: string; raw: string; source: string }>;
+    };
+    const admIslandAnon = adminListJson.entries.find((e) =>
+      e.raw.includes("Island anon lip0"),
+    );
+    expect(admIslandAnon?.speakerName).toBe("匿名(island-anon.example.net)");
+    expect(admIslandAnon?.raw).toContain("3<匿名(island-anon.example.net)<0>");
   });
 
   it("8. saves commentLabels alongside comment via /api/island/:id/comment and exposes island.esa on /api/island/:id", async () => {

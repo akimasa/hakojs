@@ -195,6 +195,22 @@ export function canViewBbsEntry(
   return false;
 }
 
+// Perl hako-map.cgi:578-581: 匿名投稿の発信元ホスト/IP は管理人閲覧時のみ表示し、一般閲覧者には秘匿
+export function maskAnonSpeakerLine(
+  line: string,
+  parsed: ParsedBbsEntry,
+  isAdmin?: boolean,
+): string {
+  if (parsed.postType !== "anon" || isAdmin) {
+    return line;
+  }
+  const qMatch = line.match(/^([0-9]+)<([^<]*)<([0-9]+)>([^>]*)>(.*)$/s);
+  if (!qMatch) {
+    return line;
+  }
+  return `${qMatch[1]}<匿名<${qMatch[3]}>${qMatch[4]}>${qMatch[5]}`;
+}
+
 export function maskBbsForViewer(
   bbs: string[],
   targetIsland: Island.Island,
@@ -205,7 +221,7 @@ export function maskBbsForViewer(
     const parsed = parseBbsEntry(line);
     if (!parsed) return line;
     if (canViewBbsEntry(parsed, targetIsland.ally, viewer, hako)) {
-      return line;
+      return maskAnonSpeakerLine(line, parsed, viewer?.isAdmin);
     }
     const code = TYPE_TO_SECRET_CODE[parsed.postType];
     return `${code}<<0>->- 極秘 -`;
@@ -796,8 +812,8 @@ export async function postIslandBbs(
     }
   } else if (arg.mode === "foreigner") {
     if (postType === "anon") {
-      speaker =
-        settings.lipdisp && clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
+      // Perl hako-map.cgi:578-581: 匿名投稿時は $Hlipdisp に関係なく発信元ホスト/IP を常時保存
+      speaker = clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
     } else if (passCheck === 3) {
       speaker = `管理人${addrSuffix}`;
     } else if (passCheck === 2) {
@@ -818,8 +834,8 @@ export async function postIslandBbs(
   } else {
     // tourist モード: $HlbbsAuth 有効時は認証（管理人/GUEST/他島認証）または許可された匿名発言を必須化
     if (postType === "anon") {
-      speaker =
-        settings.lipdisp && clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
+      // Perl hako-map.cgi:578-581: 匿名投稿時は $Hlipdisp に関係なく発信元ホスト/IP を常時保存
+      speaker = clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
     } else if (passCheck === 3) {
       speaker = `管理人${addrSuffix}`;
     } else if (passCheck === 2) {

@@ -611,6 +611,49 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
     expect(parseBbsEntry(anonRes.bbs[0])?.speakerName).toBe(
       "匿名(client.example.jp)",
     );
+
+    const islA = getIsland(hako, resA.id);
+    if (!islA) return;
+    // lipdisp=1 でも一般閲覧者・島主には匿名投稿の IP/ホストを秘匿し、管理人のみ表示 (w4_06)
+    const maskedGuestLip1 = maskBbsForViewer(islA.bbs, islA, {});
+    expect(parseBbsEntry(maskedGuestLip1[0])?.speakerName).toBe("匿名");
+    expect(maskedGuestLip1[0]).not.toContain("client.example.jp");
+    const maskedOwnerLip1 = maskBbsForViewer(islA.bbs, islA, {
+      isOwner: true,
+    });
+    expect(parseBbsEntry(maskedOwnerLip1[0])?.speakerName).toBe("匿名");
+    expect(maskedOwnerLip1[0]).not.toContain("client.example.jp");
+    const maskedAdminLip1 = maskBbsForViewer(islA.bbs, islA, {
+      isAdmin: true,
+    });
+    expect(parseBbsEntry(maskedAdminLip1[0])?.speakerName).toBe(
+      "匿名(client.example.jp)",
+    );
+
+    // lipdisp=0 でも匿名投稿の発信元ホスト/IP を常時保存し、管理人閲覧時のみ表示 (w4_06)
+    settings.lipdisp = 0;
+    const anonLip0Res = await postIslandBbs(hako, resA.id, {
+      mode: "foreigner",
+      postType: "anon",
+      name: "",
+      message: "AnonLip0Host",
+      clientIp: "203.0.113.14",
+      clientHost: "lip0-anon.example.jp",
+    });
+    expect("ok" in anonLip0Res).toBe(true);
+    if (!("ok" in anonLip0Res)) return;
+    expect(parseBbsEntry(anonLip0Res.bbs[0])?.speakerName).toBe(
+      "匿名(lip0-anon.example.jp)",
+    );
+    const maskedGuestLip0 = maskBbsForViewer(islA.bbs, islA, {});
+    expect(parseBbsEntry(maskedGuestLip0[0])?.speakerName).toBe("匿名");
+    expect(maskedGuestLip0[0]).not.toContain("lip0-anon.example.jp");
+    const maskedAdminLip0 = maskBbsForViewer(islA.bbs, islA, {
+      isAdmin: true,
+    });
+    expect(parseBbsEntry(maskedAdminLip0[0])?.speakerName).toBe(
+      "匿名(lip0-anon.example.jp)",
+    );
   });
 
   it("populates uninhabited OceanIsland(71) cells on resetWorld in qhako mode", () => {

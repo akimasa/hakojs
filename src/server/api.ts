@@ -53,6 +53,7 @@ import {
   createBattleField,
   createNewIsland,
   deleteIslandBbs,
+  maskAnonSpeakerLine,
   maskBbsForViewer,
   parseBbsEntry,
   postIslandBbs,
@@ -866,7 +867,7 @@ function maskSubmapBbs(
     const parsed = parseBbsEntry(line);
     if (!parsed) return line;
     if (canViewBbsEntry(parsed, 0, viewer)) {
-      return line;
+      return maskAnonSpeakerLine(line, parsed, viewer?.isAdmin);
     }
     const code = parsed.postType === "ally_secret" ? 2 : 1;
     return `${code}<<0>->- 極秘 -`;
@@ -984,8 +985,7 @@ async function handleSubmapBbsPost(
   let verifiedForeignerId: number | undefined;
   let speaker = "";
   if (postType === "anon") {
-    speaker =
-      settings.lipdisp && clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
+    speaker = clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
   } else if (passCheck === 3) {
     speaker = `管理人${addrSuffix}`;
   } else if (passCheck === 2) {
@@ -2947,6 +2947,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               });
               continue;
             }
+            const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
+            const visibleSpeakerName =
+              parsed.postType === "anon" && !isMaster
+                ? "匿名"
+                : parsed.speakerName;
             entries.push({
               source: isl.name,
               sourceIslandId: isl.id,
@@ -2955,9 +2960,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               secret: isSecret,
               masked: false,
               postType: parsed.postType,
-              speakerName: parsed.speakerName,
+              speakerName: visibleSpeakerName,
               speakerIslandId: parsed.speakerIslandId,
-              raw: line,
+              raw: maskedLine,
             });
           }
         }
@@ -2983,6 +2988,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             });
             continue;
           }
+          const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
+          const visibleSpeakerName =
+            parsed.postType === "anon" && !isMaster
+              ? "匿名"
+              : parsed.speakerName || undefined;
           entries.push({
             source: "Ocean",
             turn: parsed.turn,
@@ -2990,9 +3000,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             secret: isSecret,
             masked: false,
             postType: parsed.postType,
-            speakerName: parsed.speakerName || undefined,
+            speakerName: visibleSpeakerName,
             speakerIslandId: parsed.speakerIslandId || undefined,
-            raw: line,
+            raw: maskedLine,
           });
         }
         for (const line of hako.spaceMap.bbs) {
@@ -3017,6 +3027,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             });
             continue;
           }
+          const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
+          const visibleSpeakerName =
+            parsed.postType === "anon" && !isMaster
+              ? "匿名"
+              : parsed.speakerName || undefined;
           entries.push({
             source: "Space",
             turn: parsed.turn,
@@ -3024,9 +3039,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             secret: isSecret,
             masked: false,
             postType: parsed.postType,
-            speakerName: parsed.speakerName || undefined,
+            speakerName: visibleSpeakerName,
             speakerIslandId: parsed.speakerIslandId || undefined,
-            raw: line,
+            raw: maskedLine,
           });
         }
         const islands = hako.islands.map((isl) => ({
@@ -3113,7 +3128,34 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return c.json({ errCode: res.errCode, err: res.err }, status);
           }
           repo.saveBbs(targetId, res.bbs);
-          return c.json({ ok: true, bbs: res.bbs }, 200);
+          const isMaster = body.password
+            ? await verifyMasterPassword(body.password)
+            : false;
+          let verifiedForeignerId: number | undefined;
+          if (body.foreignerId !== undefined && body.password) {
+            try {
+              await authIsland(hako, body.foreignerId, body.password);
+              verifiedForeignerId = body.foreignerId;
+            } catch {
+              verifiedForeignerId = undefined;
+            }
+          }
+          const viewerIsland =
+            verifiedForeignerId !== undefined
+              ? getIsland(hako, verifiedForeignerId)
+              : undefined;
+          const visibleBbs = maskBbsForViewer(
+            res.bbs,
+            island,
+            {
+              isOwner: body.mode === "owner",
+              isAdmin: isMaster,
+              viewerIslandId: verifiedForeignerId,
+              viewerAlly: viewerIsland?.ally,
+            },
+            hako,
+          );
+          return c.json({ ok: true, bbs: visibleBbs }, 200);
         },
       )
       // 管理人室9機能拡張 & アクセス解析
