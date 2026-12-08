@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { SHIP_RANKING_POINTS } from "../../src/core/community";
 import { lands as Lands } from "../../src/core/lands";
 import {
   getSpaceCellBorderClass,
@@ -58,6 +59,8 @@ import {
   normalizePrizeMoneyRows,
   normalizeShipSinkRows,
   type RankingData,
+  SHIP_NAMES_EN,
+  SHIP_NAMES_JA,
 } from "../../src/web/pages/RankingPage";
 import {
   AdminSettingsSection,
@@ -139,6 +142,32 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         ),
       ).toBe("宇宙怪獣(緑):1, 究想いのら:2");
       expect(formatShipSinkBreakdown(ships[0], true)).toBe("海賊船:1(1)");
+    });
+
+    it("aligns 14-element SHIP_NAMES_JA/EN with SHIP_RANKING_POINTS without 2-slot offset (Perl ranking.cgi:643-674)", () => {
+      expect(SHIP_NAMES_JA).toHaveLength(SHIP_RANKING_POINTS.length);
+      expect(SHIP_NAMES_EN).toHaveLength(SHIP_RANKING_POINTS.length);
+      expect(SHIP_NAMES_JA).toHaveLength(14);
+      expect(SHIP_NAMES_JA[4]).toBe("幽霊船");
+      expect(SHIP_NAMES_JA[5]).toBe("宝船");
+      expect(SHIP_NAMES_JA[13]).toBe("海風船");
+      expect(SHIP_NAMES_EN[4]).toBe("Ghost");
+      expect(SHIP_NAMES_EN[5]).toBe("Treasure");
+      expect(SHIP_NAMES_EN[13]).toBe("Balloon");
+
+      const byShip = Array(SHIP_RANKING_POINTS.length).fill(0);
+      const byMissile = Array(SHIP_RANKING_POINTS.length).fill(0);
+      byShip[4] = 2; // 幽霊船
+      byMissile[5] = 1; // 宝船 (ミサイル撃沈)
+      byShip[13] = 3; // 海風船
+      const row = { id: 1, name: "A", count: 6, byShip, byMissile };
+
+      expect(formatShipSinkBreakdown(row, true)).toBe(
+        "幽霊船:2, 宝船:0(1), 海風船:3",
+      );
+      expect(formatShipSinkBreakdown(row, false)).toBe(
+        "Ghost:2, Treasure:0(1), Balloon:3",
+      );
     });
 
     it("classifies tournament fight logs for qualifying_out, bye, consolation, and sink", () => {

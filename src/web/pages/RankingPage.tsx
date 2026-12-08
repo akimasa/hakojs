@@ -134,13 +134,12 @@ const PRIZE_CATEGORY_LABELS_EN: Record<string, string> = {
   trump: "Trump",
 };
 
-const SHIP_NAMES_JA = [
+// Perl ranking.cgi:643-652, 662-674 に準拠し予備枠 index 4, 5 を除外した14艦種 (SHIP_RANKING_POINTS と 1対1 対応)
+export const SHIP_NAMES_JA = [
   "海賊船",
   "海獣掃討艇",
   "イージス艦",
   "海底探査船",
-  "予備船1",
-  "予備船2",
   "幽霊船",
   "宝船",
   "小型漁船",
@@ -153,13 +152,11 @@ const SHIP_NAMES_JA = [
   "海風船",
 ] as const;
 
-const SHIP_NAMES_EN = [
+export const SHIP_NAMES_EN = [
   "Pirate",
   "Sweeper",
   "Aegis",
   "Explorer",
-  "Ship4",
-  "Ship5",
   "Ghost",
   "Treasure",
   "Sm Fish",
