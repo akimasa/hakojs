@@ -303,16 +303,18 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     const islandMemo: Record<number, IslandMemo> = {};
     for (const island of hako.islands) {
       islandMemo[island.id] = createIslandMemo();
-      // Perl: $island->{'Meteo'}/{'Crime'}/{'AEruption'} は1ターン限りの一時値のためターン開始時にリセット
+      // Perl: $island->{'Meteo'}/{'Crime'}/{'Pollution'}/{'AEruption'} は1ターン限りの一時値のためターン開始時にリセット
       const extIsland = island as Island.Island & {
         meteo?: number;
         Crime?: number;
+        Pollution?: number;
         AEruption?: number;
         AEruptionX?: number;
         AEruptionY?: number;
       };
       extIsland.meteo = 0;
       extIsland.Crime = 0;
+      extIsland.Pollution = 0;
       extIsland.AEruption = 0;
       extIsland.AEruptionX = 0;
       extIsland.AEruptionY = 0;

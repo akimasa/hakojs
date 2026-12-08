@@ -2880,4 +2880,48 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(norm.zyuni).toBe(1);
     expect(norm.pop).toBeGreaterThan(0);
   });
+
+  it("resets island Pollution flag at the start of every turn so pollution does not persist across turns (Perl hako-turn.cgi:4770-4778)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "PollutionReset",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    // 人口 >= 3000 (30万人以上) を確保
+    for (let i = 0; i < 20; i++) {
+      isl.lands[i % size][Math.floor(i / size)] = {
+        kind: lands.Town,
+        value: 200,
+      };
+    }
+    isl.money = 50000;
+    isl.food = 50000;
+
+    type ExtIsland = typeof isl & { Pollution?: number };
+    // 1) 事前に残留している Pollution=1 がターン開始時にリセットされる
+    (isl as ExtIsland).Pollution = 1;
+    turnMain(hako, { random: (n) => n - 1 });
+    expect((isl as ExtIsland).Pollution).toBe(0);
+
+    // 2) 公害が発生した翌ターンに抽選外れなら Pollution=0 に戻る
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 0 : n - 1),
+    });
+    // 工場・町などで発生した可能性があるため、明示的に 1 を設定して次ターンを検証
+    (isl as ExtIsland).Pollution = 1;
+    turnMain(hako, { random: (n) => n - 1 });
+    expect((isl as ExtIsland).Pollution).toBe(0);
+  });
 });
