@@ -306,9 +306,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       hako.community.punishQueue = [];
     }
 
-    // 0. 資源取引のペナルティ処理 (Perl hako-turn.cgi:41: 収入・コマンド・成長・災害の前)
+    // 0. 資源取引のペナルティ処理・アシュラ特殊能力抽選 (Perl hako-turn.cgi:41,43: 収入・コマンド・成長・災害の前)
     if (qhakoMode) {
       processExchangePenalties(hako, randomFn, ctx);
+      if (settings.monsterSpecial.length > 19) {
+        settings.monsterSpecial[19] = ctx.random(7) + 2;
+      }
     }
 
     // 1. 収入、消費フェイズ (Perl hako-turn.cgi:73-82)

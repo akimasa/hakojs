@@ -2742,3 +2742,75 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
     ).toBe(true);
   });
 });
+
+describe("Ashura (kind=19) special randomization timing and per-turn granularity (w2_02)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("randomizes monsterSpecial[19] once at turnMain start before command phase and keeps it consistent across all islands", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "AshuraAtk");
+    const idB = await mustCreateIsland(hako, "AshuraDef");
+    const idC = await mustCreateIsland(hako, "AshuraThird");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const islC = getIsland(hako, idC);
+
+    for (const isl of [islA, islB, islC]) {
+      isl.turnsu = 100;
+      isl.money = 50000;
+      isl.food = 5000;
+      isl.weapon = 100;
+      isl.weather = 1111;
+      clearDefences(isl);
+    }
+
+    // 攻撃元にミサイル基地を配置し、標的島にアシュラ (kind=19, hp=5) を配置
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    islB.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(19, 5),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+
+    // ターン開始前は 0 の状態から、turnMain 冒頭の 1 回だけ random(7) が 1 -> special=3 (奇数ターン硬化) を引く
+    // 以降の random(7) (ミサイル着弾誤差など) は 0 を返すため、島ごとに再抽選されていれば 2 に上書きされてしまう
+    settings.monsterSpecial[19] = 0;
+    hako.islandTurn = 0; // turnMain でターン1（奇数ターン）へ進む
+    let random7Calls = 0;
+    turnMain(hako, {
+      random: (n) => {
+        if (n === 7) {
+          random7Calls++;
+          return random7Calls === 1 ? 1 : 0;
+        }
+        return bullseyeRandom(n);
+      },
+    });
+
+    // 1ターンに1回のみ抽選され、3島処理後も冒頭で抽選された値(3)が維持される
+    expect(settings.monsterSpecial[19]).toBe(3);
+    // コマンドフェイズのミサイル発射時点で既に special=3 (奇数ターン硬化) が適用されている
+    const events = hako.logData
+      .getIslandLogs(idA, true, hako.islandTurn)
+      .map((entry) => parseLogEvent(entry.log));
+    expect(events.some((e) => e?.kind === "missile.monsterHard")).toBe(true);
+  });
+
+  it("does not mutate monsterSpecial[19] inside processQhakoMonsters or under classic ruleset", async () => {
+    applyRuleset("classic");
+    const hako = new Hakojima();
+    await mustCreateIsland(hako, "ClassicOnly");
+    const before = settings.monsterSpecial[19];
+    turnMain(hako, { random: () => 5 });
+    expect(settings.monsterSpecial[19]).toBe(before);
+  });
+});

@@ -893,10 +893,6 @@ export function processQhakoMonsters(
   const size = settings.islandSize;
   const totalPoints = size * size;
 
-  // アシュラ(kind=19)の特殊能力を毎ターン 2..8 でランダム化（Perl hako-turn.cgi L44 準拠）
-  if (settings.monsterSpecial.length > 19) {
-    settings.monsterSpecial[19] = ctx.random(7) + 2;
-  }
   const underUnProtection = isUnderUnProtection(island);
 
   let hasKInora = false;
