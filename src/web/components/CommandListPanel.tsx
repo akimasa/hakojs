@@ -519,7 +519,7 @@ export function CommandListPanel({
           ({monName}:{clampedArg})
         </>
       );
-    } else if (c.arg > 0 && (c.kind === 80 || c.kind === 66)) {
+    } else if (c.kind === 80 || (c.arg > 0 && c.kind === 66)) {
       suffix = <> ({c.arg})</>;
     }
 

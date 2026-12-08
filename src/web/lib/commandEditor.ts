@@ -568,6 +568,8 @@ export function formatCellCommands(
       );
       const pName = locale.ui.loginPage.presentNames[presentIdx];
       if (pName) detail = `(${pName})`;
+    } else if (cmd.kind === 80) {
+      detail = `(${cmd.arg})`;
     } else if (cmd.kind === 86) {
       const fName = locale.ui.loginPage.ugFacilityNames[cmd.arg];
       if (fName) detail = `(${fName})`;

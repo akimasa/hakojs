@@ -285,6 +285,29 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     expect(disasterMatches).toHaveLength(3);
   });
 
+  it("displays (0) for shipbuild (ID 80) when arg === 0 in CommandListPanel", () => {
+    const html = renderWithProviders(
+      createElement(CommandListPanel, {
+        commands: [
+          { kind: 80, x: 4, y: 5, arg: 0, target: 0 },
+          { kind: 80, x: 4, y: 5, arg: 3, target: 0 },
+        ],
+        commandsMap: coms.coms as unknown as CommandDefMap,
+        slotNumber: 1,
+        commandsDirty: false,
+        getIslandDisplayName: () => "無人島",
+        onSelectSlot: () => {},
+        onOpenQuantityPopup: () => {},
+        onMoveCommand: () => {},
+        onDeleteCommandAt: () => {},
+        onExecuteAutoCommand: () => {},
+      }),
+    );
+    expect(html).toContain("造船");
+    expect(html).toContain("(0)");
+    expect(html).toContain("(3)");
+  });
+
   it("renders Battle Field simplified header and notice in IslandHeader", () => {
     const html = renderWithProviders(
       createElement(IslandHeader, {

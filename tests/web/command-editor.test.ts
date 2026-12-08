@@ -347,3 +347,12 @@ describe("present command arg clamping (hako-js.cgi L561-593)", () => {
     expect(formatted).toContain("[3]プレゼント建設(災害の碑)");
   });
 });
+
+describe("shipbuild (80) arg=0 formatting (hako-js.cgi L637-639)", () => {
+  it("includes (0) in formatCellCommands when shipbuild has arg === 0", () => {
+    const slots = makeSlots([makeCmd(80, 4, 5, 0), makeCmd(80, 4, 5, 2)]);
+    const formatted = formatCellCommands(slots, coms.coms, 4, 5, ja);
+    expect(formatted).toContain("[1]造船(0)");
+    expect(formatted).toContain("[2]造船(2)");
+  });
+});
