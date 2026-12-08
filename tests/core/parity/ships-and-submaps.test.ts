@@ -3166,3 +3166,110 @@ describe("qhako parity w2_10: Ocean PP missile removes legacy value<100 branch",
     expect(isl.esa).toBe(0);
   });
 });
+
+describe("qhako parity w2_10: SpaceSatellite new build subtracts 30 from existing dis", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("inherits existing cell dis minus 30 (not 0) when building a satellite on SpaceUnit or SpaceCity (Perl hako-turn.cgi:3950-3954, 3997)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SatDisIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 100000;
+    isl.prize = formatPrize({
+      turns: [],
+      flags: 512,
+      monsters: 0,
+      monstersMask: 0n,
+    });
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+
+    // 衛星建設の前提条件: 自国所有の宇宙工場
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceFactory,
+      value: 30,
+      value2: 0,
+      nation: id,
+    };
+
+    // 1) 不満度 80 の完成済み SpaceUnit 上に衛星を新規建設 -> dis = 50 (0 ではない)
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 80,
+      nation: id,
+    };
+    const resUnit = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 0),
+      isl,
+      {
+        kind: coms.coms.satWeather.id,
+        target: id,
+        x: 2,
+        y: 2,
+        arg: 0,
+      },
+      coms.coms.satWeather.cost,
+    );
+    expect(resUnit).toBe(1);
+    expect(hako.spaceMap.grid[2][2]).toEqual({
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      value2: 100,
+      dis: 50,
+      nation: id,
+    });
+
+    // 2) 不満度 80 の SpaceCity 上に衛星を新規建設 -> dis = 50 (0 ではない)
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceCity,
+      value: 20,
+      value2: 80,
+      nation: id,
+    };
+    const resCity = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 0),
+      isl,
+      {
+        kind: coms.coms.satDefence.id,
+        target: id,
+        x: 3,
+        y: 3,
+        arg: 0,
+      },
+      coms.coms.satDefence.cost,
+    );
+    expect(resCity).toBe(1);
+    expect(hako.spaceMap.grid[3][3]).toEqual({
+      kind: LandKind.SpaceSatellite,
+      value: coms.coms.satDefence.id - coms.coms.satWeather.id,
+      value2: 100,
+      dis: 50,
+      nation: id,
+    });
+
+    // 3) 不満度 20 の SpaceUnit 上に新規建設 -> 下限 0 クランプ
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 20,
+      nation: id,
+    };
+    const resClamp = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 0),
+      isl,
+      {
+        kind: coms.coms.satWeather.id,
+        target: id,
+        x: 4,
+        y: 4,
+        arg: 0,
+      },
+      coms.coms.satWeather.cost,
+    );
+    expect(resClamp).toBe(1);
+    expect(hako.spaceMap.grid[4][4].dis).toBe(0);
+  });
+});

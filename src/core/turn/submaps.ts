@@ -1506,11 +1506,12 @@ export function executeSpaceCommand(
       }
     } else if (isBuildBase) {
       island.satellites[satIdx] = (island.satellites[satIdx] ?? 0) + 1;
+      // Perl hako-turn.cgi:3950-3954, 3997: 新規建設時も既存セルの不満度から -30 を引き継ぐ
       space.grid[x][y] = {
         kind: Island.lands.SpaceSatellite,
         value: satIdx,
         value2: 100, // 衛星EN (初期100)
-        dis: 0,
+        dis: Math.max(0, getSpaceDis(dest) - 30),
         nation: island.id,
       };
     } else {
