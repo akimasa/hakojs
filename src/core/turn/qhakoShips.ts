@@ -1079,10 +1079,7 @@ function runShipActionStep(
               adj.value2 ?? 0,
             );
           } else {
-            lands[pt.sx][pt.sy] = {
-              kind: Island.lands.Sea,
-              value: 0,
-            };
+            restoreUnderTerrain(lands, pt.sx, pt.sy);
           }
           ctx.logEvent(
             {
@@ -1107,7 +1104,7 @@ function runShipActionStep(
       const adj = lands[pt.sx][pt.sy];
       if (adj.kind === Island.lands.Titanic) {
         if (shipSpec(adj.value).ownerId === ownerId) continue;
-        lands[pt.sx][pt.sy] = { kind: Island.lands.Sea, value: 0 };
+        restoreUnderTerrain(lands, pt.sx, pt.sy);
         ctx.logEvent(
           {
             v: 1,

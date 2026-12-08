@@ -482,6 +482,8 @@ describe("Agent-05: Chapter 5 (monsterBattle) Perl parity", () => {
     const idA = await mustCreateIsland(hako, "CupA");
     const idB = await mustCreateIsland(hako, "CupB");
     const islA = mustGetIsland(hako, idA);
+    islA.turnsu = 100;
+    islA.evil = 10;
     const islB = mustGetIsland(hako, idB);
 
     const petA: PetMonsterExt = {
@@ -5319,5 +5321,91 @@ describe("w7_03 Task 2: SpaceUnit auto-urbanization sets initial dis=20 (hako-tu
     expect(hako.spaceMap.grid[9][9].value).toBe(1);
     expect(hako.spaceMap.grid[9][9].value2).toBe(20);
     expect(getSpaceDis(hako.spaceMap.grid[9][9])).toBe(20);
+  });
+});
+
+describe("qhako 5.54 parity (pirate/iceberg sink preserves kind2/value2 L47)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("restores underlying kind2/value2 terrain when pirate or ice floe sinks a civilian ship", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 30 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SinkPreserveA");
+    const islA = mustGetIsland(hako, idA);
+    islA.turnsu = 100;
+    islA.evil = 10;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    // 1. 無所属海賊船が浅瀬(Sea, value=1)上の漁船を撃沈 -> Sea(1)が復元される
+    islA.lands[4][4] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(1, 3, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const pSink = stepHex(4, 4, 1);
+    islA.lands[pSink.sx][pSink.sy] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 1,
+    };
+
+    // 2. 流氷が海底都市(Oil, value=35)上の豪華客船を撃沈 -> Oil(35)が復元される
+    islA.lands[8][8] = {
+      kind: LandKind.IceFloe,
+      value: encodeShipValue(1, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const tPos = stepHex(8, 8, 1);
+    islA.lands[tPos.sx][tPos.sy] = {
+      kind: LandKind.Titanic,
+      value: encodeShipValue(2, 2, idA),
+      kind2: LandKind.Oil,
+      value2: 35,
+    };
+
+    const shipEvents: string[] = [];
+    const ctx: TurnContext = {
+      ...makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0)),
+      logEvent: (event) => {
+        if (
+          event.kind === "qhako.shipEvent" &&
+          "eventKey" in event &&
+          event.eventKey
+        ) {
+          shipEvents.push(event.eventKey);
+        }
+      },
+    };
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    processQhakoShips(ctx, islA, rpx, rpy);
+
+    expect(shipEvents).toContain("pirateSink");
+    expect(shipEvents).toContain("icebergSink");
+    expect(islA.lands[pSink.sx][pSink.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 1,
+    });
+    expect(islA.lands[tPos.sx][tPos.sy]).toEqual({
+      kind: LandKind.Oil,
+      value: 35,
+    });
   });
 });
