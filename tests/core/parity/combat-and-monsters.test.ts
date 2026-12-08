@@ -5224,3 +5224,65 @@ describe("qhako 5.54 parity (怪獣転移失敗時の warpMonsterMiss ログ出�
     });
   });
 });
+
+describe("qhako parity w2_10: pet monster default name and esaKind===1 stage reset", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("initializes monsEgg with default name 'いのら(名前未設定)' and stage=0, and resets pet.stage=0 (and unset name) on monsFeed esaKind===1 (Perl hako-turn.cgi:4257,4294-4297)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PetInoraIsl");
+    const isl = getIsland(hako, id);
+    isl.money = 20000;
+    const { ctx } = makeTestCtx(hako, 10, () => 0);
+
+    // 1) 怪獣エッグ購入: デフォルト名 "いのら(名前未設定)", kind=1, stage=0
+    const rEgg = executePetMonsterCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.monsEgg.id, target: id, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    expect(rEgg).toBe(1);
+    expect(isl.petMonster?.name).toBe("いのら(名前未設定)");
+    expect(isl.petMonster?.kind).toBe(1);
+    expect(isl.petMonster?.stage).toBe(0);
+
+    // 2) 高段階へ進化後に esaKind === 1（いのら）を与えると kind=1, stage=0 へ戻り、設定済み名は保持される
+    if (!isl.petMonster) throw new Error("petMonster missing");
+    isl.petMonster.kind = 10;
+    isl.petMonster.stage = 5;
+    isl.petMonster.name = "カスタム怪獣";
+    isl.esa = 1;
+    const rFeedNamed = executePetMonsterCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.monsFeed.id, target: id, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rFeedNamed).toBe(1);
+    expect(isl.petMonster.kind).toBe(1);
+    expect(isl.petMonster.stage).toBe(0);
+    expect(isl.petMonster.name).toBe("カスタム怪獣");
+    expect(isl.esa).toBe(0);
+
+    // 3) 名前未設定（空文字）の状態で esaKind === 1 を与えると stage=0 かつ "いのら(名前未設定)" に補完される
+    isl.petMonster.kind = 7;
+    isl.petMonster.stage = 4;
+    isl.petMonster.name = "";
+    isl.esa = 1;
+    const rFeedUnnamed = executePetMonsterCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.monsFeed.id, target: id, x: 0, y: 0, arg: 0 },
+      500,
+    );
+    expect(rFeedUnnamed).toBe(1);
+    expect(isl.petMonster.kind).toBe(1);
+    expect(isl.petMonster.stage).toBe(0);
+    expect(isl.petMonster.name).toBe("いのら(名前未設定)");
+    expect(isl.esa).toBe(0);
+  });
+});

@@ -47,6 +47,8 @@ export const MONSTER_CUP_MIN_WINS = 3;
 export const MONSTER_CUP_PRESENT_SLOT = 10;
 // Perl hako-turn.cgi:314 怪獣杯の発見の記録 (logPrize) 用 prizeKind
 export const MONSTER_CUP_PRIZE_KIND = 12;
+// Perl hako-turn.cgi:4257 怪獣エッグ購入時のデフォルト名
+export const DEFAULT_PET_MONSTER_NAME = "いのら(名前未設定)";
 
 export type PetMonsterExt = Island.PetMonster & {
   skl?: number;
@@ -318,7 +320,7 @@ export function executePetMonsterCommand(
     island.money -= cost;
     const initHp = 18 + ctx.random(8);
     const newPet: PetMonsterExt = {
-      name: `${island.name}怪獣`,
+      name: DEFAULT_PET_MONSTER_NAME,
       imageUrl: "",
       kind: 1, // いのら
       hp: initHp,
@@ -504,6 +506,10 @@ export function executePetMonsterCommand(
     if (esaKind === 1) {
       pet.kind = 1;
       pet.special = MONSTER_BATTLE_SP[1];
+      pet.stage = 0;
+      if (!pet.name.trim()) {
+        pet.name = DEFAULT_PET_MONSTER_NAME;
+      }
       ctx.logEvent(
         {
           v: 1,
