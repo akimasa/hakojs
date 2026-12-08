@@ -25,7 +25,15 @@ export interface SpaceIslandInfo {
 export interface SpaceData {
   spaceMap: {
     size: number;
-    grid: Array<Array<{ kind: number; value: number; nation?: number }>>;
+    grid: Array<
+      Array<{
+        kind: number;
+        value: number;
+        value2?: number;
+        nation?: number;
+        dis?: number;
+      }>
+    >;
     bbs: string[];
     food?: number;
     foodP?: number;

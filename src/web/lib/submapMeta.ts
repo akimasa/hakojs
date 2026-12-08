@@ -5,6 +5,7 @@ import type { LocaleBundle } from "../../i18n";
 export interface SubmapCell {
   kind: number;
   value: number;
+  value2?: number;
   nation?: number;
   dis?: number;
   dissatisfaction?: number;
@@ -161,7 +162,12 @@ export function getSpaceCellMeta(
   const ownerSuffix = nation
     ? ` (${islandNameMap?.get(nation) ?? `#${nation}`})`
     : "";
-  const disValue = cell.dis ?? cell.dissatisfaction ?? 0;
+  // Perl hako-map.cgi:1780-1789 / submaps.ts:80-86:
+  // SpaceSatellite は value2 に燃料を保持するため dis のみ参照し、他の宇宙施設は value2 の不満度も参照する
+  const disValue =
+    kind === Lands.SpaceSatellite
+      ? (cell.dis ?? cell.dissatisfaction ?? 0)
+      : (cell.dis ?? cell.dissatisfaction ?? cell.value2 ?? 0);
   const disSuffix = formatDissatisfaction(disValue, isJa);
 
   if (kind === Lands.Sea) {

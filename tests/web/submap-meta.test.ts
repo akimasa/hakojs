@@ -276,4 +276,75 @@ describe("submapMeta", () => {
     );
     expect(warLv2.alt).toContain("Lv2/経験値 10");
   });
+
+  it("displays space dissatisfaction labels from value2 for all non-satellite space facilities", () => {
+    const facilities: Array<{ kind: number; value: number }> = [
+      { kind: Lands.SpaceUnit, value: 10 },
+      { kind: Lands.SpaceCity, value: 50 },
+      { kind: Lands.SpaceFarm, value: 20 },
+      { kind: Lands.SpaceFactory, value: 20 },
+      { kind: Lands.SpaceBase, value: 60 },
+      { kind: Lands.SpaceDefence, value: 0 },
+    ];
+
+    for (const fac of facilities) {
+      const calm = getSpaceCellMeta(
+        { ...fac, nation: 1, value2: 30 },
+        ja,
+        islandNames,
+      );
+      expect(calm.alt).not.toContain("不満");
+
+      const mild = getSpaceCellMeta(
+        { ...fac, nation: 1, value2: 31 },
+        ja,
+        islandNames,
+      );
+      expect(mild.alt).toContain("(やや不満)");
+
+      const unrest = getSpaceCellMeta(
+        { ...fac, nation: 1, value2: 46 },
+        ja,
+        islandNames,
+      );
+      expect(unrest.alt).toContain("(不満)");
+      expect(unrest.alt).not.toContain("(やや不満)");
+      expect(unrest.alt).not.toContain("(不満頂点)");
+
+      const critical = getSpaceCellMeta(
+        { ...fac, nation: 1, value2: 101 },
+        ja,
+        islandNames,
+      );
+      expect(critical.alt).toContain("(不満頂点)");
+
+      const criticalEn = getSpaceCellMeta(
+        { ...fac, nation: 1, value2: 101 },
+        en,
+        islandNames,
+      );
+      expect(criticalEn.alt).toContain("(Critical Unrest)");
+    }
+
+    // 宇宙衛星は value2 が燃料のため、value2=100 でも不満度ラベルは付かず dis のみ参照する
+    const satFuelOnly = getSpaceCellMeta(
+      { kind: Lands.SpaceSatellite, value: 2100, nation: 1, value2: 100 },
+      ja,
+      islandNames,
+    );
+    expect(satFuelOnly.alt).not.toContain("不満");
+
+    const satWithDis = getSpaceCellMeta(
+      {
+        kind: Lands.SpaceSatellite,
+        value: 2100,
+        nation: 1,
+        value2: 100,
+        dis: 101,
+      },
+      ja,
+      islandNames,
+    );
+    expect(satWithDis.alt).toContain("(不満頂点)");
+  });
 });

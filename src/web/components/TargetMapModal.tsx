@@ -37,7 +37,13 @@ interface SpaceGridResponse {
   spaceMap: {
     size: number;
     grid: Array<
-      Array<{ kind: number; value: number; nation?: number; dis?: number }>
+      Array<{
+        kind: number;
+        value: number;
+        value2?: number;
+        nation?: number;
+        dis?: number;
+      }>
     >;
     food?: number;
     pop?: number;
