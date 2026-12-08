@@ -17,6 +17,7 @@ import { executeSingleCommand } from "../../../src/core/turn/commands";
 import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
+import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
 import {
   isSss1Active,
   isSss2ActiveTurn,
@@ -1097,74 +1098,114 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     ).toBe(false);
   });
 
-  it("handles ProbeShip submarine eruption (p==83) with land devastation, logs, and School defense", async () => {
+  it("reserves ProbeShip submarine eruption (p==83) as punish 8 and executes via disaster phase with SSS protection, BF exclusion, School defense, and disasterCount++ (Perl hako-turn.cgi:10765-10770, 6443-6486)", async () => {
     applyRuleset("qhako", { unProtectionTurns: 0 });
     const hako = new Hakojima();
     const id = await mustCreateIsland(hako, "ProbeErupt");
     const isl = getIsland(hako, id);
     isl.turnsu = 100;
     isl.evil = 10;
+    isl.disasterCount = 0;
 
-    // 1) 学校なし: (5,5) に探査船(order=0), 方向2=(6,5) は海, 方向3=(5,6) は町
-    for (let x = 3; x <= 7; x++) {
-      for (let y = 3; y <= 7; y++) {
-        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+    const setupProbeBoard = (withSchool: boolean) => {
+      for (let x = 3; x <= 7; x++) {
+        for (let y = 3; y <= 7; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
       }
-    }
-    const pLand = stepHex(5, 5, 3);
-    isl.lands[pLand.sx][pLand.sy] = { kind: LandKind.Town, value: 50 };
-    isl.lands[5][5] = {
-      kind: LandKind.ProbeShip,
-      value: encodeShipValue(0, 2, id),
-      kind2: LandKind.Sea,
-      value2: 0,
+      const pLand = stepHex(5, 5, 3);
+      const pStep1 = stepHex(5, 5, 2);
+      const pStep2 = stepHex(pStep1.sx, pStep1.sy, 2);
+      isl.lands[pLand.sx][pLand.sy] = { kind: LandKind.Town, value: 50 };
+      isl.lands[pStep2.sx][pStep2.sy] = { kind: LandKind.Mountain, value: 0 };
+      if (withSchool) {
+        const pSchool = stepHex(5, 5, 4);
+        isl.lands[pSchool.sx][pSchool.sy] = { kind: LandKind.School, value: 0 };
+      }
+      isl.lands[5][5] = {
+        kind: LandKind.ProbeShip,
+        value: encodeShipValue(0, 2, id),
+        kind2: LandKind.Sea,
+        value2: 0,
+      };
+      (isl as QhakoShipIslandExt).shipMoveM = 2;
+      (isl as QhakoShipIslandExt).shipMoveMt = id;
+      (isl as QhakoShipIslandExt).shipMoveMid = id;
+      return pLand;
     };
-    (isl as QhakoShipIslandExt).shipMoveM = 2;
-    (isl as QhakoShipIslandExt).shipMoveMt = id;
-    (isl as QhakoShipIslandExt).shipMoveMid = id;
 
     const { rpx, rpy } = makePoints();
+
+    // 1) 通常時（学校なし）: runShipActionStep では制裁8予約のみ行い、Phase 6 で噴火＋disasterCount++
+    const pLand1 = setupProbeBoard(false);
     const { ctx, events } = makeTestCtx(hako, 10, (n) => {
       if (n === 100) return 83;
       if (n === 1000) return 999;
       return 0;
     });
     processQhakoShips(ctx, isl, rpx, rpy);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Sea);
+    expect(isl.lands[pLand1.sx][pLand1.sy].kind).toBe(LandKind.Town);
+    expect(isl.disasterCount).toBe(0);
+    expect(ctx.islandMemo[id].pendingPunish).toEqual({ kind: 8, x: 5, y: 5 });
+
+    processIslandDisastersAndPrizes(ctx, isl, rpx, rpy, undefined, true);
     expect(isl.lands[5][5].kind).toBe(LandKind.Mountain);
-    expect(isl.lands[pLand.sx][pLand.sy].kind).toBe(LandKind.Waste);
+    expect(isl.lands[pLand1.sx][pLand1.sy].kind).toBe(LandKind.Waste);
+    expect(isl.disasterCount).toBe(1);
+    expect(ctx.islandMemo[id].pendingPunish).toBeUndefined();
     expect(events.some((e) => e.kind === "disaster.eruptionStart")).toBe(true);
     expect(events.some((e) => e.kind === "disaster.eruptionDamage")).toBe(true);
 
-    // 2) 周囲1hexに学校あり: 中心は山になるが周囲町は荒地化されない
-    for (let x = 3; x <= 7; x++) {
-      for (let y = 3; y <= 7; y++) {
-        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
-      }
-    }
-    const pSchool = stepHex(5, 5, 4);
-    const pStep1 = stepHex(5, 5, 2);
-    const pStep2 = stepHex(pStep1.sx, pStep1.sy, 2);
-    isl.lands[pLand.sx][pLand.sy] = { kind: LandKind.Town, value: 50 };
-    isl.lands[pSchool.sx][pSchool.sy] = { kind: LandKind.School, value: 0 };
-    isl.lands[pStep2.sx][pStep2.sy] = { kind: LandKind.Mountain, value: 0 };
-    isl.lands[5][5] = {
-      kind: LandKind.ProbeShip,
-      value: encodeShipValue(0, 2, id),
-      kind2: LandKind.Sea,
-      value2: 0,
-    };
-    (isl as QhakoShipIslandExt).shipMoveM = 2;
-    (isl as QhakoShipIslandExt).shipMoveMt = id;
-    (isl as QhakoShipIslandExt).shipMoveMid = id;
-
+    // 2) 周囲1hexに学校あり: 中心は山になり disasterCount++ されるが周囲町は荒地化されない
+    const pLand2 = setupProbeBoard(true);
     const { ctx: ctx2 } = makeTestCtx(hako, 11, (n) => {
       if (n === 100) return 83;
       if (n === 1000) return 999;
       return 0;
     });
     processQhakoShips(ctx2, isl, rpx, rpy);
+    expect(ctx2.islandMemo[id].pendingPunish).toEqual({ kind: 8, x: 5, y: 5 });
+    processIslandDisastersAndPrizes(ctx2, isl, rpx, rpy, undefined, true);
     expect(isl.lands[5][5].kind).toBe(LandKind.Mountain);
-    expect(isl.lands[pLand.sx][pLand.sy].kind).toBe(LandKind.Town);
+    expect(isl.lands[pLand2.sx][pLand2.sy].kind).toBe(LandKind.Town);
+    expect(isl.disasterCount).toBe(2);
+
+    // 3) SSS 発動中: 予約された制裁8噴火は抑止され、地形も disasterCount も変化しない
+    const pLand3 = setupProbeBoard(false);
+    setSss2ActiveTurn(isl, 12);
+    const { ctx: ctx3, events: events3 } = makeTestCtx(hako, 12, (n) => {
+      if (n === 100) return 83;
+      if (n === 1000) return 999;
+      return 0;
+    });
+    processQhakoShips(ctx3, isl, rpx, rpy);
+    expect(ctx3.islandMemo[id].pendingPunish).toEqual({ kind: 8, x: 5, y: 5 });
+    processIslandDisastersAndPrizes(ctx3, isl, rpx, rpy, undefined, true);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Sea);
+    expect(isl.lands[pLand3.sx][pLand3.sy].kind).toBe(LandKind.Town);
+    expect(isl.disasterCount).toBe(2);
+    expect(events3.some((e) => e.kind === "disaster.eruptionStart")).toBe(
+      false,
+    );
+
+    // 4) Battle Field: 制裁8が予約されていても BF 除外により噴火せず disasterCount も増えない
+    const pLand4 = setupProbeBoard(false);
+    isl.isBattleField = true;
+    const { ctx: ctx4, events: events4 } = makeTestCtx(hako, 13, (n) => {
+      if (n === 100) return 83;
+      if (n === 1000) return 999;
+      return 0;
+    });
+    processQhakoShips(ctx4, isl, rpx, rpy);
+    expect(ctx4.islandMemo[id].pendingPunish).toEqual({ kind: 8, x: 5, y: 5 });
+    processIslandDisastersAndPrizes(ctx4, isl, rpx, rpy, undefined, true);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Sea);
+    expect(isl.lands[pLand4.sx][pLand4.sy].kind).toBe(LandKind.Town);
+    expect(isl.disasterCount).toBe(2);
+    expect(events4.some((e) => e.kind === "disaster.eruptionStart")).toBe(
+      false,
+    );
   });
 
   it("blocks Warp to UN-protected (incl. evil==0) islands and enforces evil==0 UN kills for ships/monsters/KInora", async () => {

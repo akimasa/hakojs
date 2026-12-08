@@ -11,6 +11,12 @@ import type Log from "../Log";
 import type { LogMode } from "../Log";
 import settings, { isQhakoRuleset } from "../settings";
 
+export interface ForcedPunish {
+  kind: number;
+  x: number;
+  y: number;
+}
+
 export interface IslandMemo {
   bigmissile: number;
   propaganda: number;
@@ -30,6 +36,7 @@ export interface IslandMemo {
   weatherAbortRemaining: number;
   afEmigra: number;
   foilHexes: Set<string>;
+  pendingPunish?: ForcedPunish;
 }
 
 export interface TurnContext {

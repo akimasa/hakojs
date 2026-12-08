@@ -12,7 +12,7 @@ import {
 import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings, { isDisasterHalvingTurn } from "../settings";
-import type { TurnContext } from "./context";
+import { createIslandMemo, type TurnContext } from "./context";
 import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
 
 // Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
@@ -1352,7 +1352,6 @@ function runShipActionStep(
   }
 
   // 9. 指令 0 (特殊) 移動先効果
-  let triggerSubmarineEruption = false;
   if (order === 0) {
     if (
       (shipKind === Island.lands.Pirate ||
@@ -1473,8 +1472,11 @@ function runShipActionStep(
           island.id,
         );
       } else if (p === 83) {
-        // Perl hako-turn.cgi:10765-10770, 6443-6486: 海底噴火（制裁噴火ロジック）
-        triggerSubmarineEruption = true;
+        // Perl hako-turn.cgi:10765-10770: 噴火(制裁8ロジックを利用し Phase 6 で実行)
+        if (!ctx.islandMemo[island.id]) {
+          ctx.islandMemo[island.id] = createIslandMemo();
+        }
+        ctx.islandMemo[island.id].pendingPunish = { kind: 8, x, y };
       }
     }
   }
@@ -1492,83 +1494,6 @@ function runShipActionStep(
     kind: origKind2,
     value: origVal2,
   };
-
-  // 海底探査船による海底噴火 (Perl hako-turn.cgi:6443-6486: 学校防御・周囲陸地荒地化・ログ出力)
-  if (triggerSubmarineEruption) {
-    const protectedBySchool =
-      countAround(lands, x, y, Island.lands.School, 7) > 0;
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "disaster.eruptionStart",
-        island: island.name,
-        point: [x, y],
-      },
-      island.id,
-    );
-    lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
-
-    if (!protectedBySchool) {
-      for (let d = 1; d <= 6; d++) {
-        const ep = stepHex(x, y, d);
-        if (!inBounds(ep.sx, ep.sy)) continue;
-        const eCell = lands[ep.sx][ep.sy];
-        const nKind = eCell.kind;
-        const nLv = eCell.value;
-        const ePoint: [number, number] = [ep.sx, ep.sy];
-
-        if ((SEA_CHECK_TABLE[nKind] ?? 0) > 0) {
-          if (
-            (nKind === Island.lands.Sea && nLv >= 1) ||
-            nKind === Island.lands.Breakwater
-          ) {
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "disaster.eruptionLand",
-                island: island.name,
-                point: ePoint,
-                landKind: nKind,
-                landValue: nLv,
-              },
-              island.id,
-            );
-            lands[ep.sx][ep.sy] = { kind: Island.lands.Waste, value: 0 };
-          } else {
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "disaster.eruptionShallow",
-                island: island.name,
-                point: ePoint,
-                landKind: nKind,
-                landValue: nLv,
-              },
-              island.id,
-            );
-            lands[ep.sx][ep.sy] = { kind: Island.lands.Sea, value: 1 };
-          }
-        } else if (
-          nKind !== Island.lands.Mountain &&
-          nKind !== Island.lands.Monster &&
-          !(nKind === Island.lands.Waste && nLv === 1)
-        ) {
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.eruptionDamage",
-              island: island.name,
-              point: ePoint,
-              landKind: nKind,
-              landValue: nLv,
-            },
-            island.id,
-          );
-          lands[ep.sx][ep.sy] = { kind: Island.lands.Waste, value: 0 };
-        }
-      }
-    }
-  }
 
   return { nx: sx, ny: sy };
 }

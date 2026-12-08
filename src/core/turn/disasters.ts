@@ -19,7 +19,7 @@ import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
 import { getWeatherTurnFlags, isWinterMonth } from "../weather";
-import type { TurnContext } from "./context";
+import type { ForcedPunish, TurnContext } from "./context";
 import { getQhakoEconomyMeta } from "./economy";
 import {
   getAegisPool,
@@ -43,11 +43,7 @@ const QHAKO_MONSTER_L3 = [1, 2, 3, 4, 5, 6, 7] as const;
 const QHAKO_MONSTER_L4 = [1, 3, 4, 5, 6, 7, 8, 9, 10, 24, 26] as const;
 const QHAKO_MONSTER_L5 = [3, 4, 5, 6, 7, 8, 9, 10, 19, 24, 26, 27] as const;
 
-export interface ForcedPunish {
-  kind: number;
-  x: number;
-  y: number;
-}
+export type { ForcedPunish };
 
 function isKaiteiPopDominant(lands: Island.Land[][]): boolean {
   let landPop = 0;
@@ -282,19 +278,26 @@ export function processIslandDisastersAndPrizes(
   const earthAttackMult = earthAttack > 0 ? 2 ** earthAttack : 1;
   const disMonster = settings.disMonster * hangenFactor * earthAttackMult;
 
+  // Perl hako-turn.cgi:10765-10770: Phase 5 で予約された制裁（海底探査船の噴火=8等）を優先適用し消費
+  const effectivePunish = memo?.pendingPunish ?? forcedPunish;
+  if (memo?.pendingPunish) {
+    memo.pendingPunish = undefined;
+  }
+
   // Perl hako-turn.cgi:5760-6489: スーパーシールドシステム (SSS1 / SSS2) 発動中は全災害スキップ
   const sssActive =
     qhakoMode &&
     (isSss1ActiveTurn(island, ctx.turn) || isSss2ActiveTurn(island, ctx.turn));
+  const isBfIsland = qhakoMode && (Boolean(island.isBattleField) || id > 90);
 
   if (!sssActive) {
     // 0. 究想いのら降臨（制裁10: Perl hako-turn.cgi:5765-5775）
-    if (forcedPunish?.kind === 10) {
-      const kx = inBounds(forcedPunish.x, forcedPunish.y)
-        ? forcedPunish.x
+    if (effectivePunish?.kind === 10) {
+      const kx = inBounds(effectivePunish.x, effectivePunish.y)
+        ? effectivePunish.x
         : ctx.random(settings.islandSize);
-      const ky = inBounds(forcedPunish.x, forcedPunish.y)
-        ? forcedPunish.y
+      const ky = inBounds(effectivePunish.x, effectivePunish.y)
+        ? effectivePunish.y
         : ctx.random(settings.islandSize);
       const prevCell = lands[kx][ky];
       ctx.logEvent(
@@ -311,22 +314,27 @@ export function processIslandDisastersAndPrizes(
       );
       spawnKInoraMultiHex(island, kx, ky, 5, 40 + ctx.random(60));
     }
+  }
 
+  // Perl hako-turn.cgi:5777-5810: Battle Field (id > 90) は制裁10以外の災害・制裁をスキップ
+  if (!sssActive && !isBfIsland) {
     // 1. 地震判定（qhako時は4hex距離減衰・遊園地抑止・海震源大津波連動に統一）
     let quakeTsunami = 0;
     if (
-      forcedPunish?.kind === 1 ||
+      effectivePunish?.kind === 1 ||
       (!suppressNatural &&
         ctx.random(1000) < (memo.prepare2 + 1) * disEarthquake)
     ) {
       if (qhakoMode) {
         const ex =
-          forcedPunish?.kind === 1 && inBounds(forcedPunish.x, forcedPunish.y)
-            ? forcedPunish.x
+          effectivePunish?.kind === 1 &&
+          inBounds(effectivePunish.x, effectivePunish.y)
+            ? effectivePunish.x
             : ctx.random(settings.islandSize);
         const ey =
-          forcedPunish?.kind === 1 && inBounds(forcedPunish.x, forcedPunish.y)
-            ? forcedPunish.y
+          effectivePunish?.kind === 1 &&
+          inBounds(effectivePunish.x, effectivePunish.y)
+            ? effectivePunish.y
             : ctx.random(settings.islandSize);
         // Perl hako-turn.cgi:5832: 震源周囲の遊園地で不発
         if (!chkAround(lands, ex, ey, Island.lands.Amusement, HEX_RANGE_2)) {
@@ -515,7 +523,7 @@ export function processIslandDisastersAndPrizes(
 
     // 3. 津波判定（qhako: 海震源大津波・Slum/Port/養殖場・段階ダメージ軽減）
     if (
-      forcedPunish?.kind === 2 ||
+      effectivePunish?.kind === 2 ||
       quakeTsunami >= 1 ||
       (!suppressNatural && ctx.random(1000) < disTsunami)
     ) {
@@ -633,7 +641,7 @@ export function processIslandDisastersAndPrizes(
     if (qhakoMode && !suppressNatural && (ecoMeta?.towerD ?? 0) > 0) {
       rMon -= 100;
     }
-    if (forcedPunish?.kind === 3) {
+    if (effectivePunish?.kind === 3) {
       rMon = 0;
     }
     const pop = island.pop;
@@ -653,7 +661,7 @@ export function processIslandDisastersAndPrizes(
 
     do {
       if (
-        ((forcedPunish?.kind === 3 || rMon < disMonster * island.area) &&
+        ((effectivePunish?.kind === 3 || rMon < disMonster * island.area) &&
           pop >= settings.disMonsBorder1) ||
         hasPendingMonsterSend() ||
         teruteruReserve > 0
@@ -839,7 +847,7 @@ export function processIslandDisastersAndPrizes(
     // 5. 地盤沈下判定
     if (
       island.area > settings.disFallBorder &&
-      (forcedPunish?.kind === 4 ||
+      (effectivePunish?.kind === 4 ||
         (!suppressNatural && ctx.random(1000) < settings.disFalldown))
     ) {
       if (qhakoMode) {
@@ -900,7 +908,7 @@ export function processIslandDisastersAndPrizes(
 
     // 6. 台風判定（qhako: 冬季停止・weather=59・風車/防波堤/漁船難破→幽霊船・S消防署50%軽減・農場段階ダメージ）
     if (
-      forcedPunish?.kind === 5 ||
+      effectivePunish?.kind === 5 ||
       (!suppressNatural && disTyphoon > 0 && ctx.random(1000) < disTyphoon)
     ) {
       if (qhakoMode) {
@@ -1030,16 +1038,18 @@ export function processIslandDisastersAndPrizes(
 
     // 7. 巨大隕石判定（qhako: 周囲2hex S/SS防衛施設で頭上以外迎撃）
     if (
-      forcedPunish?.kind === 6 ||
+      effectivePunish?.kind === 6 ||
       (!suppressNatural && ctx.random(1000) < disHugeMeteo)
     ) {
       const x =
-        forcedPunish?.kind === 6 && inBounds(forcedPunish.x, forcedPunish.y)
-          ? forcedPunish.x
+        effectivePunish?.kind === 6 &&
+        inBounds(effectivePunish.x, effectivePunish.y)
+          ? effectivePunish.x
           : ctx.random(settings.islandSize);
       const y =
-        forcedPunish?.kind === 6 && inBounds(forcedPunish.x, forcedPunish.y)
-          ? forcedPunish.y
+        effectivePunish?.kind === 6 &&
+        inBounds(effectivePunish.x, effectivePunish.y)
+          ? effectivePunish.y
           : ctx.random(settings.islandSize);
       if (
         qhakoMode &&
@@ -1111,7 +1121,7 @@ export function processIslandDisastersAndPrizes(
       : 0;
     const meteoThreshold = qhakoMode ? (meteoBonus + 1) * disMeteo : disMeteo;
     if (
-      forcedPunish?.kind === 7 ||
+      effectivePunish?.kind === 7 ||
       (!suppressNatural && ctx.random(1000) < meteoThreshold)
     ) {
       if (qhakoMode) {
@@ -1121,14 +1131,14 @@ export function processIslandDisastersAndPrizes(
       while (first || ctx.random(2) === 0) {
         const useForcedCoord =
           first &&
-          forcedPunish?.kind === 7 &&
-          inBounds(forcedPunish.x, forcedPunish.y);
+          effectivePunish?.kind === 7 &&
+          inBounds(effectivePunish.x, effectivePunish.y);
         first = false;
         const x = useForcedCoord
-          ? forcedPunish.x
+          ? effectivePunish.x
           : ctx.random(settings.islandSize);
         const y = useForcedCoord
-          ? forcedPunish.y
+          ? effectivePunish.y
           : ctx.random(settings.islandSize);
         applyMeteoImpact(ctx, island, x, y, qhakoMode, rpx, rpy);
       }
@@ -1143,19 +1153,21 @@ export function processIslandDisastersAndPrizes(
     const isAEruption =
       qhakoMode && !suppressNatural && (extAEruption.AEruption ?? 0) !== 0;
     if (
-      forcedPunish?.kind === 8 ||
+      effectivePunish?.kind === 8 ||
       isAEruption ||
       (!suppressNatural && ctx.random(1000) < disEruption)
     ) {
       const x = isAEruption
         ? (extAEruption.AEruptionX ?? 0)
-        : forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
-          ? forcedPunish.x
+        : effectivePunish?.kind === 8 &&
+            inBounds(effectivePunish.x, effectivePunish.y)
+          ? effectivePunish.x
           : ctx.random(settings.islandSize);
       const y = isAEruption
         ? (extAEruption.AEruptionY ?? 0)
-        : forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
-          ? forcedPunish.y
+        : effectivePunish?.kind === 8 &&
+            inBounds(effectivePunish.x, effectivePunish.y)
+          ? effectivePunish.y
           : ctx.random(settings.islandSize);
       const suppressedBySchool =
         !isAEruption &&
