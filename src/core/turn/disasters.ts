@@ -1144,19 +1144,12 @@ export function processIslandDisastersAndPrizes(
       if (qhakoMode) {
         island.disasterCount++;
       }
+      // Perl hako-turn.cgi:6368-6378: 制裁7(隕石)は指定座標を使わず1発目からランダム座標へ落下
       let first = true;
       while (first || ctx.random(2) === 0) {
-        const useForcedCoord =
-          first &&
-          effectivePunish?.kind === 7 &&
-          inBounds(effectivePunish.x, effectivePunish.y);
         first = false;
-        const x = useForcedCoord
-          ? effectivePunish.x
-          : ctx.random(settings.islandSize);
-        const y = useForcedCoord
-          ? effectivePunish.y
-          : ctx.random(settings.islandSize);
+        const x = ctx.random(settings.islandSize);
+        const y = ctx.random(settings.islandSize);
         applyMeteoImpact(ctx, island, x, y, qhakoMode, rpx, rpy);
       }
     }

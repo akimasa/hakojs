@@ -2519,6 +2519,54 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     expect(islA.disasterCount).toBe(prevDisasterA);
   });
 
+  it("drops punish=7 (meteor) at random coordinates rather than the specified (x, y) even on the first hit (Perl hako-turn.cgi:6368-6378)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "PunishMeteorRand",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const isl = getIsland(hako, res.id);
+    expect(isl).toBeTruthy();
+    if (!isl) return;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      }
+    }
+    isl.weather = 1114;
+
+    // 指定座標 (4, 4) で制裁7(隕石)を予約し、乱数(islandSize)が (7, 9) を返すように制御する
+    enqueueAdminPunish(hako, isl.id, 7, 4, 4);
+    let meteoCoordCalls = 0;
+    const customRand = (n: number) => {
+      if (n === settings.islandSize) {
+        meteoCoordCalls++;
+        return meteoCoordCalls % 2 === 1 ? 7 : 9;
+      }
+      return n > 0 ? n - 1 : 0;
+    };
+
+    turnMain(hako, { random: customRand });
+
+    expect(isl.lands[4][4].kind).toBe(Island.lands.Plains);
+    expect(isl.lands[7][9].kind).toBe(Island.lands.Sea);
+    const logs = hako.logData.getLog();
+    expect(
+      logs.some(
+        (l) =>
+          l.id === isl.id &&
+          l.log.includes('"disaster.meteoLand"') &&
+          l.log.includes("[7,9]"),
+      ),
+    ).toBe(true);
+  });
+
   it("enforces $HaxesMax=500 retention, $HtopAxes modes, defaultID=>currentID transitions, and none counting", () => {
     const hako = new Hakojima();
     const baseMs = Date.UTC(2026, 11, 8, 0, 0, 0);
