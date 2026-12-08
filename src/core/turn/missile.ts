@@ -1597,11 +1597,13 @@ export function executeQhakoMissileUnified(
 
       // 通常系・バイオ・SPP・GM・MGM・RNG・DM・ST 命中処理
       if (tL === Island.lands.Waste && tLv <= 1) {
+        // Perl hako-turn.cgi:2670-2677, 3110-3119: 荒地着弾ではバイオ弾・ステルス弾を含め nation を占有しない
+        const preservedNation = tLand[tx][ty].nation;
         if (kind === Commands.bioMissile.id) {
           tLand[tx][ty] = {
             kind: Island.lands.Osen,
             value: 1,
-            nation: id !== target ? id : tLand[tx][ty].nation,
+            nation: preservedNation,
           };
           ctx.logEvent(
             {
@@ -1620,7 +1622,7 @@ export function executeQhakoMissileUnified(
           tLand[tx][ty] = {
             kind: Island.lands.Waste,
             value: 1,
-            nation: id !== target ? id : tLand[tx][ty].nation,
+            nation: preservedNation,
           };
         }
         continue;

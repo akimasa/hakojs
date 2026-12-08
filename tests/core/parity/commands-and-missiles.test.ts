@@ -3401,3 +3401,115 @@ describe("qhako parity w2_04: dbase stacking on existing Defence always sets sel
     expect(bombLogs.length).toBe(3);
   });
 });
+
+describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("preserves existing nation on Waste (lv<=1) for PP/normal, Bio, and Stealth missiles while still occupying non-Waste land", async () => {
+    applyRuleset("qhako", {
+      unProtectionTurns: 0,
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      disFire: 0,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disMonster: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WasteAttacker");
+    const idB = await mustCreateIsland(hako, "WasteDefender");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.food = 50000;
+    islA.weapon = 5000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.turnsu = 100;
+    islB.evil = 100;
+
+    // 攻撃島に Lv5 ミサイル基地を配置
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+
+    // 防衛島に防衛施設がないよう平地で初期化し、荒地3種と対照用の平地を配置
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB.lands[4][4] = { kind: LandKind.Waste, value: 0 }; // PP弾 -> nation未占有のまま
+    islB.lands[4][5] = { kind: LandKind.Waste, value: 1, nation: 77 }; // バイオ弾 -> 既存nation(77)保持
+    islB.lands[4][6] = { kind: LandKind.Waste, value: 0, nation: 88 }; // ST弾 -> 既存nation(88)保持
+    islB.lands[4][7] = { kind: LandKind.Plains, value: 0 }; // 対照: 平地へPP弾 -> nation=idA に占有
+
+    // ミサイル誤差抽選(err<=19)のみ 0 を返し、災害・イベント抽選は安全側 (n-1) にする
+    const zeroRand = (n: number) => (n === 7 || n === 19 ? 0 : n - 1);
+
+    // 1T目: PP弾 -> Waste(4,4)
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    islA.weather = 1114;
+    islB.weather = 1114;
+    turnMain(hako, { random: zeroRand });
+    expect(islB.lands[4][4].kind).toBe(LandKind.Waste);
+    expect(islB.lands[4][4].value).toBe(1);
+    expect(islB.lands[4][4].nation).toBeUndefined();
+
+    // 2T目: バイオ弾 -> Waste(4,5)
+    islA.commands[0] = {
+      kind: coms.coms.bioMissile.id,
+      target: idB,
+      x: 4,
+      y: 5,
+      arg: 1,
+    };
+    islA.weather = 1114;
+    islB.weather = 1114;
+    turnMain(hako, { random: zeroRand });
+    expect(islB.lands[4][5].kind).toBe(LandKind.Osen);
+    expect(islB.lands[4][5].value).toBe(1);
+    expect(islB.lands[4][5].nation).toBe(77);
+
+    // 3T目: ステルス弾 -> Waste(4,6)
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 4,
+      y: 6,
+      arg: 1,
+    };
+    islA.weather = 1114;
+    islB.weather = 1114;
+    turnMain(hako, { random: zeroRand });
+    expect(islB.lands[4][6].kind).toBe(LandKind.Waste);
+    expect(islB.lands[4][6].value).toBe(1);
+    expect(islB.lands[4][6].nation).toBe(88);
+
+    // 4T目: 対照 - PP弾 -> Plains(4,7) は通常通り nation = idA に占有される
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 7,
+      arg: 1,
+    };
+    islA.weather = 1114;
+    islB.weather = 1114;
+    turnMain(hako, { random: zeroRand });
+    expect(islB.lands[4][7].kind).toBe(LandKind.Waste);
+    expect(islB.lands[4][7].nation).toBe(idA);
+  });
+});
