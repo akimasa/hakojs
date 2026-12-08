@@ -75,6 +75,64 @@ import {
  * Perl init-game.cgi:301-302 / hako-map.cgi:2820-2823: 意志表示 固定4チェックボックス (@HlabelName[0..3], @HlabelImage[0..3])
  * インデックス0は二値トグル (ON: 拒否 / label00_2.gif, OFF: 許可 / label00_1.gif)
  */
+/**
+ * Perl hako-map.cgi:3342 / hako-main.cgi:1428 準拠:
+ * 育成怪獣設定 (monstersetup) の画像 URL 入力上限 (maxlength=80)
+ */
+export const MONSTER_IMAGE_URL_MAX_LENGTH = 80;
+
+export interface MonsterSetupFormProps {
+  nameLabel: string;
+  imageLabel: string;
+  submitLabel: string;
+  petName: string;
+  petImage: string;
+  saving?: boolean;
+  onPetNameChange: (value: string) => void;
+  onPetImageChange: (value: string) => void;
+  onSubmit: (e: FormEvent) => void;
+}
+
+export function MonsterSetupForm({
+  nameLabel,
+  imageLabel,
+  submitLabel,
+  petName,
+  petImage,
+  saving = false,
+  onPetNameChange,
+  onPetImageChange,
+  onSubmit,
+}: MonsterSetupFormProps) {
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="flex flex-wrap items-center justify-center gap-2 text-sm"
+    >
+      <label>
+        {nameLabel}:{" "}
+        <input
+          type="text"
+          maxLength={32}
+          value={petName}
+          onChange={(e) => onPetNameChange(e.target.value)}
+        />
+      </label>
+      <label>
+        {imageLabel}:{" "}
+        <input
+          type="text"
+          maxLength={MONSTER_IMAGE_URL_MAX_LENGTH}
+          size={30}
+          value={petImage}
+          onChange={(e) => onPetImageChange(e.target.value)}
+        />
+      </label>
+      <input type="submit" value={submitLabel} disabled={saving} />
+    </form>
+  );
+}
+
 export const COMMENT_LABEL_OPTIONS = [
   {
     key: "COMMENT_LABEL0",
@@ -2126,35 +2184,17 @@ export function LoginPage() {
                   );
                 })()}
                 {petSavedMsg && <p className="text-sm">{petSavedMsg}</p>}
-                <form
+                <MonsterSetupForm
+                  nameLabel={locale.ui.loginPage.petMonsterNameLabel}
+                  imageLabel={locale.ui.loginPage.petMonsterImageLabel}
+                  submitLabel={locale.ui.loginPage.petMonsterSave}
+                  petName={petNameInput}
+                  petImage={petImageInput}
+                  saving={petSaving}
+                  onPetNameChange={setPetNameInput}
+                  onPetImageChange={setPetImageInput}
                   onSubmit={handleSavePetMonster}
-                  className="flex flex-wrap items-center justify-center gap-2 text-sm"
-                >
-                  <label>
-                    {locale.ui.loginPage.petMonsterNameLabel}:{" "}
-                    <input
-                      type="text"
-                      maxLength={32}
-                      value={petNameInput}
-                      onChange={(e) => setPetNameInput(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {locale.ui.loginPage.petMonsterImageLabel}:{" "}
-                    <input
-                      type="text"
-                      maxLength={200}
-                      size={30}
-                      value={petImageInput}
-                      onChange={(e) => setPetImageInput(e.target.value)}
-                    />
-                  </label>
-                  <input
-                    type="submit"
-                    value={locale.ui.loginPage.petMonsterSave}
-                    disabled={petSaving}
-                  />
-                </form>
+                />
               </div>
             </>
           )}

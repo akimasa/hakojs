@@ -46,6 +46,8 @@ import {
   COMMENT_LABEL_OPTIONS,
   extractLatestBbsTurn,
   LightweightOwnerSummary,
+  MONSTER_IMAGE_URL_MAX_LENGTH,
+  MonsterSetupForm,
 } from "../../src/web/pages/LoginPage";
 import {
   buildAdminPresentPayload,
@@ -1159,6 +1161,27 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         expect(authWithAnonHtml).toContain('aria-label="発言島"');
         expect(authWithAnonHtml).toContain('value="anon"');
       }
+    });
+  });
+
+  describe("MonsterSetupForm (Perl hako-map.cgi:3342 / hako-main.cgi:1428)", () => {
+    it("sets maxLength=80 on pet monster image URL input", () => {
+      expect(MONSTER_IMAGE_URL_MAX_LENGTH).toBe(80);
+      const html = renderToStaticMarkup(
+        createElement(MonsterSetupForm, {
+          nameLabel: "改名する名前",
+          imageLabel: "画像URL",
+          submitLabel: "実行",
+          petName: "Pochi",
+          petImage: "https://example.com/monster.gif",
+          onPetNameChange: () => {},
+          onPetImageChange: () => {},
+          onSubmit: () => {},
+        }),
+      );
+      expect(html).toContain('maxLength="32"');
+      expect(html).toContain('maxLength="80"');
+      expect(html).not.toContain('maxLength="200"');
     });
   });
 });
