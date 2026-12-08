@@ -199,9 +199,128 @@ export type HomeTableColumnKey =
   | "factory"
   | "comm"
   | "mountain"
+  | "vprizes"
+  | "presents"
   | "owner"
   | "wlPoints"
   | "possess";
+
+/**
+ * Perl hako-top.cgi:472-483 準拠のプレゼント12種アイコン定義 (present[0..11])
+ */
+export const PRESENT_ICON_FILES = [
+  "land30.gif",
+  "land27.gif",
+  "land32.gif",
+  "land29.gif",
+  "land28.gif",
+  "land31.gif",
+  "land33.gif",
+  "land39.gif",
+  "land38.gif",
+  "land40.gif",
+  "monumentM.gif",
+  "monumentP.gif",
+] as const;
+
+/**
+ * Perl init-game.cgi:585 @HprizeV (1..14) 準拠の部門賞名定義
+ */
+export const VPRIZE_NAMES_JA = [
+  "農業王",
+  "工業王",
+  "商業王",
+  "水産王",
+  "森林王",
+  "ミサイル王",
+  "ハリボテ王",
+  "怪獣王",
+  "石油王",
+  "災害王",
+  "船舶王",
+  "記念碑王",
+  "宇宙王",
+  "園芸王",
+] as const;
+
+export const VPRIZE_NAMES_EN = [
+  "Agriculture King",
+  "Industry King",
+  "Commerce King",
+  "Fishery King",
+  "Forest King",
+  "Missile King",
+  "Decoy King",
+  "Monster King",
+  "Oil King",
+  "Disaster King",
+  "Ship King",
+  "Monument King",
+  "Space King",
+  "Gardening King",
+] as const;
+
+export interface PresentIconItem {
+  index: number;
+  icon: string;
+  count: number;
+  alt: string;
+  title: string;
+}
+
+export function getPresentIconItems(
+  presents: readonly number[] | undefined,
+  presentNames?: readonly string[],
+): PresentIconItem[] {
+  if (!presents) return [];
+  const items: PresentIconItem[] = [];
+  for (let i = 0; i < PRESENT_ICON_FILES.length; i++) {
+    const count = presents[i] ?? 0;
+    if (count > 0) {
+      const name = presentNames?.[i];
+      const label = name ? `${name} ×${count}` : String(count);
+      items.push({
+        index: i,
+        icon: PRESENT_ICON_FILES[i],
+        count,
+        alt: label,
+        title: label,
+      });
+    }
+  }
+  return items;
+}
+
+export interface VprizeIconItem {
+  index: number;
+  icon: string;
+  count: number;
+  name: string;
+  title: string;
+}
+
+export function getVprizeIconItems(
+  vprizes: readonly number[] | undefined,
+  isJa: boolean,
+): VprizeIconItem[] {
+  if (!vprizes) return [];
+  const names = isJa ? VPRIZE_NAMES_JA : VPRIZE_NAMES_EN;
+  const items: VprizeIconItem[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const count = vprizes[i] ?? 0;
+    if (count > 0) {
+      const name = names[i];
+      items.push({
+        index: i,
+        icon: `Vprize${i + 1}.gif`,
+        count,
+        name,
+        title: count > 1 ? `${name} ×${count}` : name,
+      });
+    }
+  }
+  return items;
+}
 
 /**
  * Perl hako-top.cgi:294-341 準拠の簡易/詳細一覧の列構成を返す（順位・島名の2列を除く）。
@@ -227,6 +346,8 @@ export function getHomeTableColumns(opts: {
         "factory",
         "comm",
         "mountain",
+        "vprizes",
+        "presents",
         "owner",
         "wlPoints",
         "possess",
@@ -242,6 +363,8 @@ export function getHomeTableColumns(opts: {
       "comm",
       "ocean",
       "protection",
+      "vprizes",
+      "presents",
       "owner",
       "weather",
       "monsters",
@@ -952,8 +1075,12 @@ export function HomePage() {
           ? locale.ui.home.commentUnregistered
           : sourceComment;
       const turnPrizeCount = parsedPrize.turns.length;
-      const vprizeCount = (island.vprizes ?? []).reduce((a, b) => a + b, 0);
-      const presentCount = (island.presents ?? []).reduce((a, b) => a + b, 0);
+      const vprizeItems = isDetail
+        ? getVprizeIconItems(island.vprizes, isJa)
+        : [];
+      const presentItems = isDetail
+        ? getPresentIconItems(island.presents, locale.ui.loginPage.presentNames)
+        : [];
       const islandExt = island as typeof island & {
         turnsu?: number;
         prevRank?: number;
@@ -1032,38 +1159,6 @@ export function HomePage() {
                   {turnPrizeCount > 1 && (
                     <span className="sr-only">×{turnPrizeCount}</span>
                   )}
-                </span>
-              )}
-              {/* 部門賞アイコン(Vprize1..14.gif)・プレゼント集約 */}
-              {(island.vprizes ?? []).map((cnt, vpIdx) =>
-                cnt > 0 ? (
-                  <span
-                    key={`vp-${island.id}-${vpIdx}`}
-                    className="inline-flex items-center mr-1 text-xs"
-                    title={`Vprize #${vpIdx + 1} ×${cnt}`}
-                  >
-                    <img
-                      src={`/img/Vprize${vpIdx + 1}.gif`}
-                      alt={`Vprize${vpIdx + 1}`}
-                      width={16}
-                      height={16}
-                      className="prize-icon"
-                      onError={(e) => {
-                        e.currentTarget.style.display = "none";
-                      }}
-                    />
-                    {cnt > 1 && <span>×{cnt}</span>}
-                  </span>
-                ) : null,
-              )}
-              {vprizeCount > 0 && (
-                <span className="mr-1 text-xs" title="Department Prizes">
-                  🏅×{vprizeCount}
-                </span>
-              )}
-              {presentCount > 0 && (
-                <span className="mr-1 text-xs" title="Presents">
-                  🎁×{presentCount}
                 </span>
               )}
               {/* 賞アイコンの表示 (prize1..10 + prize11) */}
@@ -1206,6 +1301,54 @@ export function HomePage() {
                   );
                 case "mountain":
                   return <td key={colKey}>{scale.mountain}</td>;
+                case "vprizes":
+                  return (
+                    <td key={colKey} className="center">
+                      {vprizeItems.length > 0
+                        ? vprizeItems.map((vp) => (
+                            <span
+                              key={`vp-${island.id}-${vp.index}`}
+                              className="inline-flex items-center mr-0.5 text-xs"
+                              title={vp.title}
+                            >
+                              <img
+                                src={`/img/${vp.icon}`}
+                                alt={vp.name}
+                                title={vp.title}
+                                width={16}
+                                height={16}
+                                className="prize-icon"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
+                              {vp.count > 1 && <span>×{vp.count}</span>}
+                            </span>
+                          ))
+                        : "　"}
+                    </td>
+                  );
+                case "presents":
+                  return (
+                    <td key={colKey} className="center">
+                      {presentItems.length > 0
+                        ? presentItems.map((item) => (
+                            <img
+                              key={`pre-${island.id}-${item.index}`}
+                              src={`/img/${item.icon}`}
+                              alt={item.alt}
+                              title={item.title}
+                              width={16}
+                              height={16}
+                              className="prize-icon mr-0.5"
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ))
+                        : "　"}
+                    </td>
+                  );
                 case "owner":
                   return <td key={colKey}>{island.ownerName || "-"}</td>;
                 case "wlPoints":
@@ -1666,6 +1809,14 @@ export function HomePage() {
                       );
                     case "mountain":
                       return <th key={colKey}>{locale.ui.home.colMountain}</th>;
+                    case "vprizes":
+                      return (
+                        <th key={colKey}>{isJa ? "部門賞" : "Dept. Prizes"}</th>
+                      );
+                    case "presents":
+                      return (
+                        <th key={colKey}>{isJa ? "プレゼント" : "Presents"}</th>
+                      );
                     case "owner":
                       return <th key={colKey}>{locale.ui.home.colOwner}</th>;
                     case "wlPoints":

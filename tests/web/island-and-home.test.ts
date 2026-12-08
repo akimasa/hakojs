@@ -30,9 +30,12 @@ import {
   formatHomeMonthName,
   getCampPopTrend,
   getHomeTableColumns,
+  getPresentIconItems,
   getTournamentMonsterSelectOptions,
+  getVprizeIconItems,
   isMonsterTournamentGameMode,
   isTournamentCreateBlocked,
+  PRESENT_ICON_FILES,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
@@ -769,13 +772,104 @@ describe("qhako parity: HomePage simple/detail columns alignment (hako-top.cgi)"
       isWar: false,
       isTournament: false,
     });
+    expect(simpleNormal).not.toContain("vprizes");
+    expect(simpleNormal).not.toContain("presents");
     expect(detailCols).toContain("farm");
     expect(detailCols).toContain("factory");
     expect(detailCols).toContain("comm");
     expect(detailCols).toContain("mountain");
+    expect(detailCols).toContain("vprizes");
+    expect(detailCols).toContain("presents");
     expect(detailCols).toContain("owner");
     expect(detailCols).toContain("wlPoints");
     expect(detailCols).toContain("possess");
+    // Perl hako-top.cgi:329-337 順序: mountain -> vprizes -> presents
+    expect(detailCols.indexOf("vprizes")).toBe(
+      detailCols.indexOf("mountain") + 1,
+    );
+    expect(detailCols.indexOf("presents")).toBe(
+      detailCols.indexOf("vprizes") + 1,
+    );
+  });
+
+  it("maps all 12 present slots to Perl hako-top.cgi:472-483 individual icons with count tooltips", () => {
+    expect(PRESENT_ICON_FILES).toEqual([
+      "land30.gif",
+      "land27.gif",
+      "land32.gif",
+      "land29.gif",
+      "land28.gif",
+      "land31.gif",
+      "land33.gif",
+      "land39.gif",
+      "land38.gif",
+      "land40.gif",
+      "monumentM.gif",
+      "monumentP.gif",
+    ]);
+
+    const allPresents = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const items = getPresentIconItems(
+      allPresents,
+      ja.ui.loginPage.presentNames,
+    );
+    expect(items).toHaveLength(12);
+    expect(items.map((item) => item.icon)).toEqual([...PRESENT_ICON_FILES]);
+    expect(items[0]).toEqual({
+      index: 0,
+      icon: "land30.gif",
+      count: 1,
+      alt: "公園 ×1",
+      title: "公園 ×1",
+    });
+    expect(items[10]).toEqual({
+      index: 10,
+      icon: "monumentM.gif",
+      count: 11,
+      alt: "怪獣記念碑 ×11",
+      title: "怪獣記念碑 ×11",
+    });
+    expect(items[11]).toEqual({
+      index: 11,
+      icon: "monumentP.gif",
+      count: 12,
+      alt: "災害の碑 ×12",
+      title: "災害の碑 ×12",
+    });
+
+    // 所持数0のスロットは除外され、名称省略時は所持数のみになる
+    const sparse = getPresentIconItems([0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+    expect(sparse).toEqual([
+      { index: 1, icon: "land27.gif", count: 3, alt: "3", title: "3" },
+      { index: 11, icon: "monumentP.gif", count: 2, alt: "2", title: "2" },
+    ]);
+    expect(getPresentIconItems(undefined)).toEqual([]);
+  });
+
+  it("maps department prizes (Vprize1..14.gif) with localized names and counts", () => {
+    const vprizes = Array(14).fill(0);
+    vprizes[0] = 1;
+    vprizes[13] = 3;
+    const jaItems = getVprizeIconItems(vprizes, true);
+    expect(jaItems).toEqual([
+      {
+        index: 0,
+        icon: "Vprize1.gif",
+        count: 1,
+        name: "農業王",
+        title: "農業王",
+      },
+      {
+        index: 13,
+        icon: "Vprize14.gif",
+        count: 3,
+        name: "園芸王",
+        title: "園芸王 ×3",
+      },
+    ]);
+    const enItems = getVprizeIconItems(vprizes, false);
+    expect(enItems[0].name).toBe("Agriculture King");
+    expect(enItems[1].title).toBe("Gardening King ×3");
   });
 });
 
