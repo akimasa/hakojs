@@ -22,9 +22,36 @@ import {
 } from "../lib/api";
 import { WEATHER_ICON_URLS } from "../lib/landMeta";
 
-function formatRemainingTime(nextTimeMs: number, locale: LocaleBundle): string {
-  let remaining = Math.max(0, nextTimeMs - Date.now());
-  remaining = Math.floor(remaining / 1000);
+/**
+ * Perl hako-top.cgi:70-80 準拠の次回更新時刻・残り秒数の計算と経過時補正。
+ */
+export function computeNextUpdateTime(
+  islandLastTimeMs: number,
+  unitSec: number,
+  nowMs: number = Date.now(),
+): { nextTimeMs: number; remainingSec: number } {
+  const unitMs = unitSec * 1000;
+  let nextTimeMs = islandLastTimeMs + unitMs;
+  let remainingMs = nextTimeMs - nowMs;
+  if (remainingMs < 0) {
+    nextTimeMs += unitMs;
+    if (-remainingMs < unitMs) {
+      remainingMs += unitMs;
+    } else {
+      remainingMs = 0;
+    }
+  }
+  return {
+    nextTimeMs,
+    remainingSec: Math.max(0, Math.floor(remainingMs / 1000)),
+  };
+}
+
+function formatRemainingSeconds(
+  remainingSec: number,
+  locale: LocaleBundle,
+): string {
+  let remaining = Math.max(0, Math.floor(remainingSec));
   const days = Math.floor(remaining / 86400);
   remaining -= days * 86400;
   const hours = Math.floor(remaining / 3600);
@@ -627,6 +654,7 @@ export function HomePage() {
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [logs, setLogs] = useState<LogEntryDto[]>([]);
   const [history, setHistory] = useState<HistoryEntryDto[]>([]);
+  const [nextTimeMs, setNextTimeMs] = useState<number | null>(null);
   const [remainingText, setRemainingText] = useState("");
   const [selectedIslandId, setSelectedIslandId] = useState<string>(
     () => localStorage.getItem("islandid") ?? "",
@@ -796,11 +824,14 @@ export function HomePage() {
   useEffect(() => {
     if (!summary) return;
     const unitSec = summary.effectiveUnitTime ?? summary.settings.unitTime;
-    const nextTimeMs = summary.islandLastTime + unitSec * 1000;
-    setRemainingText(formatRemainingTime(nextTimeMs, locale));
-    const timer = setInterval(() => {
-      setRemainingText(formatRemainingTime(nextTimeMs, locale));
-    }, 1000);
+    const update = () => {
+      const { nextTimeMs: computedNextMs, remainingSec } =
+        computeNextUpdateTime(summary.islandLastTime, unitSec);
+      setNextTimeMs(computedNextMs);
+      setRemainingText(formatRemainingSeconds(remainingSec, locale));
+    };
+    update();
+    const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, [summary, locale]);
 
@@ -969,7 +1000,10 @@ export function HomePage() {
 
   const isJa = locale.code === "ja";
   const unitSec = summary.effectiveUnitTime ?? summary.settings.unitTime;
-  const nextTime = new Date(summary.islandLastTime + unitSec * 1000);
+  const resolvedNextTimeMs =
+    nextTimeMs ??
+    computeNextUpdateTime(summary.islandLastTime, unitSec).nextTimeMs;
+  const nextTime = new Date(resolvedNextTimeMs);
   const showMoneyCol = summary.settings.hideMoneyMode !== 0;
   const normalIslands = summary.islands.filter(
     (i) => !i.isBattleField && i.id <= 90,

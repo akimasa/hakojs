@@ -26,6 +26,7 @@ import {
   buildNewIslandPayload,
   buildTournamentBanner,
   buildUpdateScheduleTimes,
+  computeNextUpdateTime,
   formatCampAlistTsv,
   formatHomeMonthName,
   getCampPopTrend,
@@ -1316,5 +1317,55 @@ describe("HomePage tournament banner & create block (hako-top.cgi / w6_01)", () 
     expect(isTournamentCreateBlocked(true, "qualifying")).toBe(false);
     expect(isTournamentCreateBlocked(true, "idle")).toBe(false);
     expect(isTournamentCreateBlocked(true, undefined)).toBe(false);
+  });
+});
+
+describe("qhako parity: HomePage nextTime overdue recalculation (hako-top.cgi:70-80)", () => {
+  const lastTimeMs = Date.UTC(2026, 11, 8, 12, 0, 0);
+  const unitSec = 3600;
+  const unitMs = unitSec * 1000;
+
+  it("returns scheduled nextTime and remaining seconds before due time", () => {
+    const nowMs = lastTimeMs + 1000 * 1000; // 1000s elapsed, 2600s remaining
+    expect(computeNextUpdateTime(lastTimeMs, unitSec, nowMs)).toEqual({
+      nextTimeMs: lastTimeMs + unitMs,
+      remainingSec: 2600,
+    });
+    // ちょうど予定時刻 ($sec == 0) は加算補正しない
+    expect(
+      computeNextUpdateTime(lastTimeMs, unitSec, lastTimeMs + unitMs),
+    ).toEqual({
+      nextTimeMs: lastTimeMs + unitMs,
+      remainingSec: 0,
+    });
+  });
+
+  it("adds unitTime to both nextTime and remainingSec when overdue by less than 1 unit", () => {
+    const nowMs = lastTimeMs + unitMs + 1000 * 1000; // 1000s overdue (< 3600s)
+    expect(computeNextUpdateTime(lastTimeMs, unitSec, nowMs)).toEqual({
+      nextTimeMs: lastTimeMs + unitMs * 2,
+      remainingSec: 2600,
+    });
+  });
+
+  it("adds unitTime to nextTime and clamps remainingSec to 0 when overdue by 1 unit or more", () => {
+    // ちょうど1単位超過 (-$sec == $HunitTime)
+    expect(
+      computeNextUpdateTime(lastTimeMs, unitSec, lastTimeMs + unitMs * 2),
+    ).toEqual({
+      nextTimeMs: lastTimeMs + unitMs * 2,
+      remainingSec: 0,
+    });
+    // 1単位超の大幅超過
+    expect(
+      computeNextUpdateTime(
+        lastTimeMs,
+        unitSec,
+        lastTimeMs + unitMs * 3 + 500 * 1000,
+      ),
+    ).toEqual({
+      nextTimeMs: lastTimeMs + unitMs * 2,
+      remainingSec: 0,
+    });
   });
 });
