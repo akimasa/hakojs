@@ -1214,6 +1214,33 @@ export interface LocaleBundle {
     rulesPage: {
       title: string;
       loading: string;
+      labels: {
+        tournamentMode: string;
+        warMode: string;
+        survivalMode: string;
+        allyMode: string;
+        allyBbs: string;
+        allyDisp: string;
+        flexTime: string;
+        giveupTurn: string;
+        costChangeName: string;
+        bigcityFood: string;
+        bigcityFoodNormal: string;
+        bigcityFoodTriple: string;
+        bigCityMFlg: string;
+        aidMinPopUnlimited: string;
+        spaceEfficiency: string;
+        spaceIncome: string;
+        dBaseAuto: string;
+        maxExpPoint: string;
+        winMoney: string;
+        winFood: string;
+        winWeapon: string;
+        colonyDelayTurns: string;
+        sSendMonsterDelayTurns: string;
+        sendMonsterDelayTurns: string;
+        disableBuyCommand: string;
+      };
     };
     maintenancePage: {
       title: string;

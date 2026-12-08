@@ -28,8 +28,10 @@ import {
 import coms, { type CommandDef } from "../core/coms";
 import {
   getEffectiveUnitTime,
+  isSurvivalMode,
   isTournamentEntryClosed,
   isTournamentMode,
+  isWarMode,
   TOURNAMENT_DEVELOP_TURNS,
   TOURNAMENT_FIGHT_TURNS,
   TOURNAMENT_FINAL_TURNS,
@@ -87,8 +89,17 @@ import settings, { getEffectiveBaseLevelUp } from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
 import { capAndConvertResources } from "../core/turn/economy";
 import { checkAndAdvanceTurn, debugAdvanceTurn } from "../core/turn/engine";
+import {
+  POSSESS_WIN_FOOD,
+  POSSESS_WIN_MONEY,
+  POSSESS_WIN_WEAPON,
+} from "../core/turn/qhakoCombat";
 import { computeMissileK } from "../core/turn/qhakoMonsters";
-import { syncOceanMap } from "../core/turn/submaps";
+import {
+  SPACE_EFFICIENCY,
+  SPACE_INCOME,
+  syncOceanMap,
+} from "../core/turn/submaps";
 import { type ErrorCode, formatError } from "../i18n";
 import type { GameRepository } from "./db/repository";
 
@@ -3775,6 +3786,21 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             colonyDelayTurns: settings.colonyDelayTurns,
             sSendMonsterDelayTurns: settings.sSendMonsterDelayTurns,
             sendMonsterDelayTurns: settings.sendMonsterDelayTurns,
+            warFlg: isWarMode(hako) ? 1 : 0,
+            survFlg: isSurvivalMode(hako) ? 1 : 0,
+            tournamentMode: isTournamentMode(hako)
+              ? settings.gameMode === "tournament_monster"
+                ? 2
+                : 1
+              : 0,
+            bigcityFood: settings.bigcityFood ?? 0,
+            bigCityMFlg: settings.bigCityMFlg,
+            disableBuyCommand: Boolean(settings.disableBuyCommand),
+            spaceEfficiency: SPACE_EFFICIENCY,
+            spaceIncome: SPACE_INCOME,
+            winMoney: POSSESS_WIN_MONEY,
+            winFood: POSSESS_WIN_FOOD,
+            winWeapon: POSSESS_WIN_WEAPON,
             disasters: {
               earthquake: settings.disEarthquake,
               tsunami: settings.disTsunami,

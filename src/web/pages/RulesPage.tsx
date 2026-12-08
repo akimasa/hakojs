@@ -36,11 +36,18 @@ export interface MonsterCatalogEntry {
   specialLabel: string;
 }
 
+export interface FlexTimeSlotPayload {
+  startHour: number;
+  endHour: number;
+  unitTime: number;
+}
+
 export interface RulesPayload {
   ruleset: string;
   gameMode: string;
   unitTime: number;
   effectiveUnitTime: number;
+  flexTime?: FlexTimeSlotPayload[];
   lastTurn: number;
   repeatTurn: number;
   maxIsland: number;
@@ -64,6 +71,28 @@ export interface RulesPayload {
   treeValue: number;
   oilMoney: number;
   oilRatio: number;
+  allyFlg?: number;
+  allyBbs?: number;
+  allyDisp?: number;
+  disHangen?: number;
+  dBaseAuto?: number;
+  maxExpPoint?: number;
+  costChangeName?: number;
+  giveupTurn?: number;
+  colonyDelayTurns?: number;
+  sSendMonsterDelayTurns?: number;
+  sendMonsterDelayTurns?: number;
+  warFlg?: number;
+  survFlg?: number;
+  tournamentMode?: number;
+  bigcityFood?: number;
+  bigCityMFlg?: number;
+  disableBuyCommand?: boolean;
+  spaceEfficiency?: number;
+  spaceIncome?: number;
+  winMoney?: number;
+  winFood?: number;
+  winWeapon?: number;
   disasters: Record<string, number>;
   monsterName?: string[];
   monumentName?: string[];
@@ -505,6 +534,131 @@ export function MonsterCatalogSection({
   );
 }
 
+export interface RulesPageLabels {
+  tournamentMode: string;
+  warMode: string;
+  survivalMode: string;
+  allyMode: string;
+  allyBbs: string;
+  allyDisp: string;
+  flexTime: string;
+  giveupTurn: string;
+  costChangeName: string;
+  bigcityFood: string;
+  bigcityFoodNormal: string;
+  bigcityFoodTriple: string;
+  bigCityMFlg: string;
+  aidMinPopUnlimited: string;
+  spaceEfficiency: string;
+  spaceIncome: string;
+  dBaseAuto: string;
+  maxExpPoint: string;
+  winMoney: string;
+  winFood: string;
+  winWeapon: string;
+  colonyDelayTurns: string;
+  sSendMonsterDelayTurns: string;
+  sendMonsterDelayTurns: string;
+  disableBuyCommand: string;
+}
+
+export function buildPlayerRuleRows(
+  rules: RulesPayload,
+  isJa: boolean,
+  labels: RulesPageLabels,
+): Array<[string, string | number]> {
+  const tournamentModeVal =
+    rules.tournamentMode ??
+    (rules.gameMode === "tournament_monster"
+      ? 2
+      : rules.gameMode === "tournament"
+        ? 1
+        : 0);
+  const tournamentStr =
+    tournamentModeVal === 2
+      ? isJa
+        ? "ON(怪獣付き)"
+        : "ON (with monsters)"
+      : tournamentModeVal === 1
+        ? "ON"
+        : "OFF";
+  const warStr =
+    (rules.warFlg ?? (rules.gameMode === "war" ? 1 : 0)) ? "ON" : "OFF";
+  const survStr =
+    (rules.survFlg ?? (rules.gameMode === "survival" ? 1 : 0)) ? "ON" : "OFF";
+  const flexStr =
+    rules.flexTime && rules.flexTime.length > 0
+      ? rules.flexTime
+          .map((s) => `${s.startHour}-${s.endHour}h: ${s.unitTime}s`)
+          .join(", ")
+      : "OFF";
+  const bigcityFoodStr = rules.bigcityFood
+    ? labels.bigcityFoodNormal
+    : labels.bigcityFoodTriple;
+  const aidMinPopStr =
+    rules.aidMinPop <= 0 ? labels.aidMinPopUnlimited : rules.aidMinPop;
+  const spaceEff = rules.spaceEfficiency ?? 5;
+  const spaceInc = rules.spaceIncome ?? 5;
+
+  return [
+    ["ruleset", rules.ruleset],
+    ["gameMode", rules.gameMode],
+    [labels.tournamentMode, tournamentStr],
+    [labels.warMode, warStr],
+    [labels.survivalMode, survStr],
+    [labels.allyMode, rules.allyFlg ? "ON" : "OFF"],
+    [
+      labels.allyBbs,
+      rules.allyBbs ? (isJa ? "できる" : "Yes") : isJa ? "できない" : "No",
+    ],
+    [labels.allyDisp, rules.allyDisp ? "ON" : "OFF"],
+    ["unitTime (s)", rules.unitTime],
+    ["effectiveUnitTime (s)", rules.effectiveUnitTime],
+    [labels.flexTime, flexStr],
+    ["lastTurn", rules.lastTurn],
+    ["repeatTurn", rules.repeatTurn],
+    [labels.giveupTurn, rules.giveupTurn ?? 0],
+    ["maxIsland", rules.maxIsland],
+    ["islandSize", rules.islandSize],
+    ["commandMax", rules.commandMax],
+    ["initialMoney", rules.initialMoney],
+    ["initialFood", rules.initialFood],
+    ["maxMoney", rules.maxMoney],
+    ["maxFood", rules.maxFood],
+    ["maxOre", rules.maxOre],
+    ["maxOil", rules.maxOil],
+    ["maxWeapon", rules.maxWeapon],
+    [labels.costChangeName, rules.costChangeName ?? 0],
+    ["unProtectionTurns", rules.unProtectionTurns],
+    ["possessThreshold (%)", rules.possessThreshold],
+    [labels.winMoney, rules.winMoney ?? 99999],
+    [labels.winFood, rules.winFood ?? 99999],
+    [labels.winWeapon, rules.winWeapon ?? 9999],
+    ["survivalInterval", rules.survivalInterval],
+    ["survivalPrize", rules.survivalPrize],
+    ["aidMinPop", aidMinPopStr],
+    ["attackRestrictTurn", rules.attackRestrictTurn],
+    ["turnPrizeUnit", rules.turnPrizeUnit],
+    ["eatenFood", rules.eatenFood],
+    [labels.bigcityFood, bigcityFoodStr],
+    [labels.bigCityMFlg, (rules.bigCityMFlg ?? 1) ? "ON" : "OFF"],
+    ["treeValue", rules.treeValue],
+    ["oilMoney", rules.oilMoney],
+    ["oilRatio", rules.oilRatio],
+    [labels.spaceEfficiency, isJa ? `${spaceEff}倍` : `${spaceEff}x`],
+    [labels.spaceIncome, isJa ? `${spaceInc}億` : spaceInc],
+    [
+      labels.dBaseAuto,
+      (rules.dBaseAuto ?? 1) ? (isJa ? "する" : "Yes") : isJa ? "しない" : "No",
+    ],
+    [labels.maxExpPoint, rules.maxExpPoint ?? 250],
+    [labels.colonyDelayTurns, rules.colonyDelayTurns ?? 0],
+    [labels.sSendMonsterDelayTurns, rules.sSendMonsterDelayTurns ?? 0],
+    [labels.sendMonsterDelayTurns, rules.sendMonsterDelayTurns ?? 0],
+    [labels.disableBuyCommand, rules.disableBuyCommand ? "ON" : "OFF"],
+  ];
+}
+
 export function RulesPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
@@ -550,35 +704,7 @@ export function RulesPage() {
     return <div>{locale.ui.rulesPage.loading}</div>;
   }
 
-  const rows: Array<[string, string | number]> = [
-    ["ruleset", rules.ruleset],
-    ["gameMode", rules.gameMode],
-    ["unitTime (s)", rules.unitTime],
-    ["effectiveUnitTime (s)", rules.effectiveUnitTime],
-    ["lastTurn", rules.lastTurn],
-    ["repeatTurn", rules.repeatTurn],
-    ["maxIsland", rules.maxIsland],
-    ["islandSize", rules.islandSize],
-    ["commandMax", rules.commandMax],
-    ["initialMoney", rules.initialMoney],
-    ["initialFood", rules.initialFood],
-    ["maxMoney", rules.maxMoney],
-    ["maxFood", rules.maxFood],
-    ["maxOre", rules.maxOre],
-    ["maxOil", rules.maxOil],
-    ["maxWeapon", rules.maxWeapon],
-    ["unProtectionTurns", rules.unProtectionTurns],
-    ["possessThreshold (%)", rules.possessThreshold],
-    ["survivalInterval", rules.survivalInterval],
-    ["survivalPrize", rules.survivalPrize],
-    ["aidMinPop", rules.aidMinPop],
-    ["attackRestrictTurn", rules.attackRestrictTurn],
-    ["turnPrizeUnit", rules.turnPrizeUnit],
-    ["eatenFood", rules.eatenFood],
-    ["treeValue", rules.treeValue],
-    ["oilMoney", rules.oilMoney],
-    ["oilRatio", rules.oilRatio],
-  ];
+  const rows = buildPlayerRuleRows(rules, isJa, locale.ui.rulesPage.labels);
 
   // qhako 固有災害率をマージ表示（/api/rules 返却値を優先）
   const qhakoPreset = RULESET_PRESETS.qhako;

@@ -22,8 +22,8 @@ export const OCEAN_LOG_ID = 888;
 export const SPACE_LOG_ID = 999;
 
 // Perl init-game.cgi:150, 153
-const SPACE_EFFICIENCY = 5;
-const SPACE_INCOME = 5;
+export const SPACE_EFFICIENCY = 5;
+export const SPACE_INCOME = 5;
 
 export interface SpaceSubmapState extends Island.SubmapState {
   solarWindActive?: boolean;

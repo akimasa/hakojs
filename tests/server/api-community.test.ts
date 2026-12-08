@@ -1359,6 +1359,15 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(body.monsterCatalog[35]?.name).toBe("宇宙怪獣(青)");
     expect((body as { disHangen?: number }).disHangen).toBe(1);
     expect(body.disasters.hangen).toBe(1);
+    expect((body as { bigcityFood?: number }).bigcityFood).toBe(
+      settings.bigcityFood ?? 0,
+    );
+    expect((body as { spaceEfficiency?: number }).spaceEfficiency).toBe(5);
+    expect((body as { spaceIncome?: number }).spaceIncome).toBe(5);
+    expect((body as { winMoney?: number }).winMoney).toBe(99999);
+    expect((body as { winFood?: number }).winFood).toBe(99999);
+    expect((body as { winWeapon?: number }).winWeapon).toBe(9999);
+    expect((body as { tournamentMode?: number }).tournamentMode).toBe(1);
     expect(body.tournamentSchedule.length).toBeGreaterThan(0);
     expect(body.tournamentAlist).toContain("ターン\t島数\t進行状態\t更新時間");
   });

@@ -1029,6 +1029,10 @@ export function runAutoMonsterMissile(
 }
 
 // 占有勝敗 (Perl hako-turn.cgi L9875-9925, hako-init.cgi:124,161)
+export const POSSESS_WIN_MONEY = 99999;
+export const POSSESS_WIN_FOOD = 99999;
+export const POSSESS_WIN_WEAPON = 9999;
+
 export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
   const possessThreshold = getEffectivePossessThreshold(hako);
   if (possessThreshold <= 0) return;
@@ -1075,13 +1079,19 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
         if (attacker.evil > 0) {
           attacker.evil = 20000;
         }
-        const rewardMoney = 99999;
+        const rewardMoney = POSSESS_WIN_MONEY;
         attacker.money = Math.min(
           settings.maxMoney,
           attacker.money + rewardMoney,
         );
-        attacker.food = Math.min(settings.maxFood, attacker.food + 99999);
-        attacker.weapon = Math.min(settings.maxWeapon, attacker.weapon + 9999);
+        attacker.food = Math.min(
+          settings.maxFood,
+          attacker.food + POSSESS_WIN_FOOD,
+        );
+        attacker.weapon = Math.min(
+          settings.maxWeapon,
+          attacker.weapon + POSSESS_WIN_WEAPON,
+        );
 
         // 敗北島の武装放棄 (防衛施設・ミサイル基地・土管→花、海底基地→海) + 全マス nation=0 + 国連保護化 (evil=0)
         for (let x = 0; x < settings.islandSize; x++) {

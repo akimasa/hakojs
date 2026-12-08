@@ -8,6 +8,8 @@ import {
 } from "../../src/core/community";
 import { Hakojima } from "../../src/core/Hakojima";
 import { lands as Lands } from "../../src/core/lands";
+import { en } from "../../src/i18n/locales/en";
+import { ja } from "../../src/i18n/locales/ja";
 import {
   resolveSubmapBbsVisibility,
   SubmapBbsSection,
@@ -82,6 +84,7 @@ import {
 } from "../../src/web/pages/RankingPage";
 import {
   AdminSettingsSection,
+  buildPlayerRuleRows,
   formatDisasterRate,
   MonsterCatalogSection,
   TournamentScheduleTable,
@@ -999,6 +1002,99 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(fallbackHtml).toContain("予選期間");
       expect(fallbackHtml).not.toContain('name="ALIST"');
       expect(fallbackHtml).not.toContain("undefined");
+    });
+
+    it("includes bigcityFood, spaceEfficiency/spaceIncome, possess rewards, and all Perl player rules in buildPlayerRuleRows", () => {
+      const payload = {
+        ruleset: "qhako",
+        gameMode: "tournament",
+        unitTime: 21600,
+        effectiveUnitTime: 3600,
+        flexTime: [{ startHour: 0, endHour: 6, unitTime: 3600 }],
+        lastTurn: 300,
+        repeatTurn: 1,
+        maxIsland: 30,
+        islandSize: 20,
+        commandMax: 20,
+        initialMoney: 1000,
+        initialFood: 100,
+        maxMoney: 999999,
+        maxFood: 999999,
+        maxOre: 99999,
+        maxOil: 99999,
+        maxWeapon: 99999,
+        unProtectionTurns: 20,
+        possessThreshold: 30,
+        survivalInterval: 10,
+        survivalPrize: 50000,
+        aidMinPop: 0,
+        attackRestrictTurn: 5,
+        turnPrizeUnit: 10,
+        eatenFood: 0.2,
+        treeValue: 5,
+        oilMoney: 500,
+        oilRatio: 50,
+        allyFlg: 1,
+        allyBbs: 1,
+        allyDisp: 1,
+        giveupTurn: 50,
+        costChangeName: 500,
+        dBaseAuto: 1,
+        maxExpPoint: 250,
+        colonyDelayTurns: 2,
+        sSendMonsterDelayTurns: 1,
+        sendMonsterDelayTurns: 1,
+        warFlg: 0,
+        survFlg: 0,
+        tournamentMode: 1,
+        bigcityFood: 0,
+        bigCityMFlg: 1,
+        disableBuyCommand: false,
+        spaceEfficiency: 5,
+        spaceIncome: 5,
+        winMoney: 99999,
+        winFood: 99999,
+        winWeapon: 9999,
+        disasters: { earthquake: 5 },
+      };
+
+      const jaRows = buildPlayerRuleRows(payload, true, ja.ui.rulesPage.labels);
+      const jaMap = Object.fromEntries(jaRows);
+      expect(jaMap[ja.ui.rulesPage.labels.bigcityFood]).toBe(
+        ja.ui.rulesPage.labels.bigcityFoodTriple,
+      );
+      expect(jaMap[ja.ui.rulesPage.labels.spaceEfficiency]).toBe("5倍");
+      expect(jaMap[ja.ui.rulesPage.labels.spaceIncome]).toBe("5億");
+      expect(jaMap[ja.ui.rulesPage.labels.winMoney]).toBe(99999);
+      expect(jaMap[ja.ui.rulesPage.labels.winFood]).toBe(99999);
+      expect(jaMap[ja.ui.rulesPage.labels.winWeapon]).toBe(9999);
+      expect(jaMap[ja.ui.rulesPage.labels.giveupTurn]).toBe(50);
+      expect(jaMap[ja.ui.rulesPage.labels.costChangeName]).toBe(500);
+      expect(jaMap[ja.ui.rulesPage.labels.dBaseAuto]).toBe("する");
+      expect(jaMap[ja.ui.rulesPage.labels.maxExpPoint]).toBe(250);
+      expect(jaMap[ja.ui.rulesPage.labels.colonyDelayTurns]).toBe(2);
+      expect(jaMap[ja.ui.rulesPage.labels.tournamentMode]).toBe("ON");
+      expect(jaMap.aidMinPop).toBe(ja.ui.rulesPage.labels.aidMinPopUnlimited);
+
+      const jaNormalBigcity = buildPlayerRuleRows(
+        { ...payload, bigcityFood: 1 },
+        true,
+        ja.ui.rulesPage.labels,
+      );
+      expect(
+        Object.fromEntries(jaNormalBigcity)[ja.ui.rulesPage.labels.bigcityFood],
+      ).toBe(ja.ui.rulesPage.labels.bigcityFoodNormal);
+
+      const enRows = buildPlayerRuleRows(
+        payload,
+        false,
+        en.ui.rulesPage.labels,
+      );
+      const enMap = Object.fromEntries(enRows);
+      expect(enMap[en.ui.rulesPage.labels.spaceEfficiency]).toBe("5x");
+      expect(enMap[en.ui.rulesPage.labels.spaceIncome]).toBe(5);
+      expect(enMap[en.ui.rulesPage.labels.winMoney]).toBe(99999);
+      expect(enMap[en.ui.rulesPage.labels.dBaseAuto]).toBe("Yes");
     });
   });
 
