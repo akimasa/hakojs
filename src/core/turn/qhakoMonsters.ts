@@ -91,7 +91,7 @@ function rollMonsterHp(kind: number, random: (n: number) => number): number {
 }
 
 /**
- * スペースいのら(20)による隕石確率加算値 (Meteo += 20) を取得
+ * スペースいのら(20)による隕石確率加算値 (Meteo += 40) を取得
  */
 export function getSpaceInoraMeteoBonus(island: Island.Island): number {
   return (island as QhakoIslandExt).meteo ?? 0;
@@ -412,10 +412,10 @@ function moveMonsterStep(
     lands[x][y] = { kind: destroyKind, value: 0 };
   }
 
-  // スペースいのら(20): 隕石発生率増加（Perl: Meteo += 20）
+  // スペースいのら(20): 隕石発生率増加（Perl hako-turn.cgi:10337-10341 で Meteo += 20 が2回実行されるため計 +40）
   if (curKind === 20) {
     const ext = island as QhakoIslandExt;
-    ext.meteo = (ext.meteo ?? 0) + 20;
+    ext.meteo = (ext.meteo ?? 0) + 40;
   }
 
   // 防衛施設踏破広域自爆（Perl hako-turn.cgi:10343-10347）

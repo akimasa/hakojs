@@ -1586,7 +1586,7 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     );
     expect(spawnedWild).toBe(false);
 
-    // 2) 回復いのら (kind=30, special=9, BHP=5) が HP=1 から全回復(5)すること + スペースいのら Meteo += 20
+    // 2) 回復いのら (kind=30, special=9, BHP=5) が HP=1 から全回復(5)すること + スペースいのら Meteo += 40
     isl.lands[4][4] = {
       kind: LandKind.Monster,
       value: encodeMonsterValue(30, 1),
@@ -1602,8 +1602,8 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     const healedPt = stepHex(4, 4, 2);
     expect(isl.lands[healedPt.sx][healedPt.sy].kind).toBe(LandKind.Monster);
     expect(monsterSpec(isl.lands[healedPt.sx][healedPt.sy].value).hp).toBe(5);
-    // スペースいのら (kind=20, special=7) は Perl L5418-5426 準拠で $monsterMove=2 となり1歩のみ移動して Meteo += 20
-    expect(getSpaceInoraMeteoBonus(isl)).toBe(20);
+    // スペースいのら (kind=20, special=7) は Perl hako-turn.cgi:10337-10341 準拠で $monsterMove=2 となり1歩のみ移動して Meteo += 40
+    expect(getSpaceInoraMeteoBonus(isl)).toBe(40);
 
     // 3) 先移動怪獣 (special == 6) 用関数 processPriorityMonsters
     // monsterSpecial[13] = 6 (イダテン)
