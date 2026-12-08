@@ -5920,3 +5920,236 @@ describe("qhako 5.54 parity (w2_06 renzoku cNo indexing)", () => {
     expect(islA.commands[1].kind).toBe(coms.coms.prepare.id);
   });
 });
+
+describe("qhako 5.54 parity (w2_06 missile terrain replacement preserves nation)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("巨大地形降格・埋立弾(RM/SRM)・LD山着弾・純金の碑化の地形置換時に既存nationを保持する (w2_06)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+      giveupTurn: 999,
+    });
+    const { executeQhakoMissileUnified } = await import(
+      "../../../src/core/turn/missile"
+    );
+    const hako = new Hakojima();
+    hako.islandTurn = 100;
+    const idA = await mustCreateIsland(hako, "NationAttacker");
+    const idB = await mustCreateIsland(hako, "NationTarget");
+    const islA = hako.islands.find((i) => i.id === idA);
+    const islB = hako.islands.find((i) => i.id === idB);
+    if (!islA || !islB) throw new Error("missing island");
+
+    for (const isl of [islA, islB]) {
+      isl.startTurn = 0;
+      isl.money = 100000;
+      isl.food = 100000;
+      isl.weapon = 1000;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      isl.area = 10;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    islA.lands[1][2] = { kind: LandKind.Town, value: 100 };
+    islB.lands[1][2] = { kind: LandKind.Town, value: 100 };
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const makeCtx = () =>
+      ({
+        turn: hako.islandTurn,
+        islands: hako.islands,
+        getIsland: (id: number) => hako.islands.find((i) => i.id === id),
+        random: (n: number) => (n === 7 || n === 19 || n === 4 ? 0 : n - 1),
+        logData: hako.logData,
+        logEvent: () => {},
+        islandMemo: {
+          [idA]: {
+            afMissile: 0,
+            bigmissile: 0,
+            prepare2: 0,
+            weatherAbortRemaining: 3,
+          },
+          [idB]: {
+            afMissile: 0,
+            bigmissile: 0,
+            prepare2: 0,
+            weatherAbortRemaining: 3,
+          },
+        },
+        warMode: false,
+      }) as unknown as Parameters<typeof executeQhakoMissileUnified>[0];
+
+    // 1) 巨大地形4種への通常PPミサイル着弾 -> 通常施設降格時に既存 nation を保持
+    const giantCases = [
+      {
+        x: 4,
+        y: 4,
+        src: LandKind.Megacity,
+        dst: LandKind.Town,
+        dstVal: 190,
+        nation: 7,
+      },
+      {
+        x: 4,
+        y: 6,
+        src: LandKind.MegaFarm,
+        dst: LandKind.Farm,
+        dstVal: 50,
+        nation: 8,
+      },
+      {
+        x: 6,
+        y: 4,
+        src: LandKind.MegaFact,
+        dst: LandKind.Factory,
+        dstVal: 90,
+        nation: 9,
+      },
+      {
+        x: 6,
+        y: 6,
+        src: LandKind.Megatower,
+        dst: LandKind.Tower,
+        dstVal: 190,
+        nation: 10,
+      },
+    ];
+    for (const tc of giantCases) {
+      islB.lands[tc.x][tc.y] = { kind: tc.src, value: 1, nation: tc.nation };
+      executeQhakoMissileUnified(
+        makeCtx(),
+        islA,
+        coms.coms.missilePP.id,
+        idB,
+        tc.x,
+        tc.y,
+        1,
+        coms.coms.missilePP.cost,
+        rpx,
+        rpy,
+      );
+      expect(islB.lands[tc.x][tc.y]).toEqual({
+        kind: tc.dst,
+        value: tc.dstVal,
+        nation: tc.nation,
+      });
+    }
+
+    // 2) 埋立弾 (RM): 海(lv=0, nation=11) -> 浅瀬(lv=1, nation=11) -> 荒地(lv=1, nation=11)
+    islB.lands[8][4] = { kind: LandKind.Sea, value: 0, nation: 11 };
+    executeQhakoMissileUnified(
+      makeCtx(),
+      islA,
+      coms.coms.missileRM.id,
+      idB,
+      8,
+      4,
+      1,
+      coms.coms.missileRM.cost,
+      rpx,
+      rpy,
+    );
+    expect(islB.lands[8][4]).toEqual({
+      kind: LandKind.Sea,
+      value: 1,
+      nation: 11,
+    });
+    executeQhakoMissileUnified(
+      makeCtx(),
+      islA,
+      coms.coms.missileRM.id,
+      idB,
+      8,
+      4,
+      1,
+      coms.coms.missileRM.cost,
+      rpx,
+      rpy,
+    );
+    expect(islB.lands[8][4]).toEqual({
+      kind: LandKind.Waste,
+      value: 1,
+      nation: 11,
+    });
+
+    // 3) 戦争用埋立弾 (SRM): 浅瀬(lv=1, nation=12) -> 荒地(lv=1, nation=12)
+    islB.lands[8][6] = { kind: LandKind.Sea, value: 1, nation: 12 };
+    executeQhakoMissileUnified(
+      makeCtx(),
+      islA,
+      coms.coms.missileSRM.id,
+      idB,
+      8,
+      6,
+      1,
+      coms.coms.missileSRM.cost,
+      rpx,
+      rpy,
+    );
+    expect(islB.lands[8][6]).toEqual({
+      kind: LandKind.Waste,
+      value: 1,
+      nation: 12,
+    });
+
+    // 4) 陸地破壊弾 (LD) 山着弾 -> 荒地(lv=0, nation=13)
+    islB.lands[9][5] = { kind: LandKind.Mountain, value: 50, nation: 13 };
+    executeQhakoMissileUnified(
+      makeCtx(),
+      islA,
+      coms.coms.missileLD.id,
+      idB,
+      9,
+      5,
+      1,
+      coms.coms.missileLD.cost,
+      rpx,
+      rpy,
+    );
+    expect(islB.lands[9][5]).toEqual({
+      kind: LandKind.Waste,
+      value: 0,
+      nation: 13,
+    });
+
+    // 5) 純金の怪獣(kind=31, hp=1, nation=14)撃破 -> 純金の碑(Monument lv=9, nation=14)
+    islB.lands[9][7] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(31, 1),
+      nation: 14,
+    };
+    executeQhakoMissileUnified(
+      makeCtx(),
+      islA,
+      coms.coms.missilePP.id,
+      idB,
+      9,
+      7,
+      1,
+      coms.coms.missilePP.cost,
+      rpx,
+      rpy,
+    );
+    expect(islB.lands[9][7]).toEqual({
+      kind: LandKind.Monument,
+      value: 9,
+      nation: 14,
+    });
+  });
+});

@@ -117,6 +117,19 @@ export function setAegisPool(
   aegisPoolState.set(island, { turn, remaining: Math.max(0, remaining) });
 }
 
+function replaceLandPreservingNation(
+  prev: Island.Land,
+  kind: Island.lands,
+  value: number,
+  extra?: Pick<Island.Land, "kind2" | "value2">,
+): Island.Land {
+  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
+  if (prev.nation !== undefined) {
+    next.nation = prev.nation;
+  }
+  return next;
+}
+
 export function clearTrumpCancelled(island: Island.Island): void {
   trumpCancelledState.delete(island);
 }
@@ -1432,10 +1445,12 @@ export function executeQhakoMissileUnified(
         );
         const warped = resolveWarpProjectileTarget(ctx, tLv, rpx, rpy);
         if (warped) {
-          warped.targetIsland.lands[warped.wx][warped.wy] = {
-            kind: Island.lands.Sea,
-            value: 0,
-          };
+          warped.targetIsland.lands[warped.wx][warped.wy] =
+            replaceLandPreservingNation(
+              warped.targetIsland.lands[warped.wx][warped.wy],
+              Island.lands.Sea,
+              0,
+            );
         }
         continue;
       }
@@ -1446,9 +1461,17 @@ export function executeQhakoMissileUnified(
           settings.disFallBorder > 0 ? settings.disFallBorder : 100;
         if (tIsland.area < areaLimit && tL === Island.lands.Sea && tLv <= 1) {
           if (tLv === 0) {
-            tLand[tx][ty] = { kind: Island.lands.Sea, value: 1 };
+            tLand[tx][ty] = replaceLandPreservingNation(
+              tLand[tx][ty],
+              Island.lands.Sea,
+              1,
+            );
           } else {
-            tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+            tLand[tx][ty] = replaceLandPreservingNation(
+              tLand[tx][ty],
+              Island.lands.Waste,
+              1,
+            );
             tIsland.area++;
           }
           ctx.logEvent(
@@ -1471,12 +1494,24 @@ export function executeQhakoMissileUnified(
       // 戦争用埋立弾 (SRM): 段階埋立
       if (kind === Commands.missileSRM.id) {
         if (tL === Island.lands.Sea && tLv > 0) {
-          tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Waste,
+            1,
+          );
           tIsland.area++;
         } else if (isSeaKind(tL)) {
-          tLand[tx][ty] = { kind: Island.lands.Sea, value: 1 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Sea,
+            1,
+          );
         } else {
-          tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Waste,
+            1,
+          );
         }
         ctx.logEvent(
           {
@@ -1539,7 +1574,11 @@ export function executeQhakoMissileUnified(
             landKind: tL,
             landValue: tLv,
           });
-          tLand[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Waste,
+            0,
+          );
           continue;
         }
         if (tL === Island.lands.KInora) {
@@ -1777,7 +1816,11 @@ export function executeQhakoMissileUnified(
           }
 
           if (mSpec.kind === 31) {
-            tLand[tx][ty] = { kind: Island.lands.Monument, value: 9 };
+            tLand[tx][ty] = replaceLandPreservingNation(
+              tLand[tx][ty],
+              Island.lands.Monument,
+              9,
+            );
             ctx.logEvent(
               {
                 v: 1,
@@ -1903,14 +1946,30 @@ export function executeQhakoMissileUnified(
         tL === Island.lands.Megatower
       ) {
         if (tL === Island.lands.MegaFact) {
-          tLand[tx][ty] = { kind: Island.lands.Factory, value: 90 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Factory,
+            90,
+          );
         } else if (tL === Island.lands.MegaFarm) {
-          tLand[tx][ty] = { kind: Island.lands.Farm, value: 50 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Farm,
+            50,
+          );
         } else if (tL === Island.lands.Megacity) {
-          tLand[tx][ty] = { kind: Island.lands.Town, value: 190 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Town,
+            190,
+          );
           boat += 300;
         } else {
-          tLand[tx][ty] = { kind: Island.lands.Tower, value: 190 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Tower,
+            190,
+          );
         }
         emitDetailLog({
           v: 1,
@@ -1968,12 +2027,12 @@ export function executeQhakoMissileUnified(
             } else if (p < 30) {
               tIsland.food = Math.min(settings.maxFood, tIsland.food + 10000);
             } else if (p < 45) {
-              tLand[tx][ty] = {
-                kind: Island.lands.Flower,
-                value: ctx.random(13) + 1,
-                kind2: Island.lands.Sea,
-                value2: 0,
-              };
+              tLand[tx][ty] = replaceLandPreservingNation(
+                tLand[tx][ty],
+                Island.lands.Flower,
+                ctx.random(13) + 1,
+                { kind2: Island.lands.Sea, value2: 0 },
+              );
               replaced = true;
             } else if (p < 60) {
               const extTarget = tIsland as Island.Island & { meteo?: number };
@@ -1994,24 +2053,24 @@ export function executeQhakoMissileUnified(
             } else if (p < 88) {
               ctx.islandMemo[target].prepare2 += 10;
             } else if (p < 98) {
-              tLand[tx][ty] = {
-                kind: Island.lands.Monster,
-                value: encodeMonsterValue(21, 5),
-                kind2: Island.lands.Sea,
-                value2: 0,
-              };
+              tLand[tx][ty] = replaceLandPreservingNation(
+                tLand[tx][ty],
+                Island.lands.Monster,
+                encodeMonsterValue(21, 5),
+                { kind2: Island.lands.Sea, value2: 0 },
+              );
               replaced = true;
             } else {
               const gDhp = settings.monsterDHP[31] ?? 2;
               const gHp =
                 (settings.monsterBHP[31] ?? 2) +
                 (gDhp > 0 ? ctx.random(gDhp) : 0);
-              tLand[tx][ty] = {
-                kind: Island.lands.Monster,
-                value: encodeMonsterValue(31, gHp),
-                kind2: Island.lands.Sea,
-                value2: 0,
-              };
+              tLand[tx][ty] = replaceLandPreservingNation(
+                tLand[tx][ty],
+                Island.lands.Monster,
+                encodeMonsterValue(31, gHp),
+                { kind2: Island.lands.Sea, value2: 0 },
+              );
               replaced = true;
             }
           }
@@ -2132,7 +2191,11 @@ export function executeQhakoMissileUnified(
           } else {
             island.presents[7] = (island.presents[7] ?? 0) + 1;
           }
-          tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
+          tLand[tx][ty] = replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Waste,
+            1,
+          );
         }
         if (tNumber === 14) {
           ctx.islandMemo[id].monstersend2 =

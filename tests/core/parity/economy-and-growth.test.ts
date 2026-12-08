@@ -1965,3 +1965,99 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
     expect(formatLogText(goldEntries[0].log, en)).toContain("$600M");
   });
 });
+
+describe("qhako 5.54 parity (w3_02 giant terrain degeneration preserves nation)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("巨大地形4種の悪条件退化(growth.ts)およびペア崩壊退化(merge.ts)で既存nationを保持する (w3_02)", async () => {
+    applyRuleset("qhako");
+    const { maintainMegaAndHugeFacilities } = await import(
+      "../../../src/core/turn/merge"
+    );
+    const hako = new Hakojima();
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1) growth.ts による悪条件退化 (MegaFact / MegaFarm / Megacity / Megatower)
+    const cases = [
+      {
+        src: LandKind.MegaFact,
+        expectedKind: LandKind.Factory,
+        expectedValue: 90,
+      },
+      {
+        src: LandKind.MegaFarm,
+        expectedKind: LandKind.Farm,
+        expectedValue: 50,
+      },
+      {
+        src: LandKind.Megacity,
+        expectedKind: LandKind.Town,
+        expectedValue: 190,
+      },
+      {
+        src: LandKind.Megatower,
+        expectedKind: LandKind.Tower,
+        expectedValue: 190,
+      },
+    ];
+
+    for (const tc of cases) {
+      const isl = await createCleanIsland(hako, `MegaNation_${tc.src}`);
+      isl.food = 0; // 食料不足で localPop1 < -1 を引き起こす
+      isl.hospital = 0;
+      isl.lands[4][4] = { kind: tc.src, value: 1, nation: 7 };
+      // 周囲に汚染を置いて環境悪化させ、確実に退化条件を満たす
+      isl.lands[4][3] = { kind: LandKind.Osen, value: 5 };
+      isl.lands[5][4] = { kind: LandKind.Osen, value: 5 };
+      isl.lands[3][4] = { kind: LandKind.Osen, value: 5 };
+
+      const ctx = makeMockCtx(hako, isl, (n) => (n > 0 ? n - 1 : 0));
+      processEachHex(ctx, isl, rpx, rpy);
+
+      expect(isl.lands[4][4]).toEqual({
+        kind: tc.expectedKind,
+        value: tc.expectedValue,
+        nation: 7,
+      });
+    }
+
+    // 2) merge.ts によるペア崩壊退化でも nation が保持される
+    const islPair = await createCleanIsland(hako, "MegaPairNation");
+    islPair.lands[2][2] = { kind: LandKind.Megacity, value: 1, nation: 9 };
+    islPair.lands[5][5] = { kind: LandKind.MegaFact, value: 1, nation: 10 };
+    islPair.lands[8][8] = { kind: LandKind.MegaFarm, value: 1, nation: 11 };
+    islPair.lands[10][10] = { kind: LandKind.Megatower, value: 1, nation: 12 };
+
+    maintainMegaAndHugeFacilities(islPair);
+
+    expect(islPair.lands[2][2]).toEqual({
+      kind: LandKind.Town,
+      value: 190,
+      nation: 9,
+    });
+    expect(islPair.lands[5][5]).toEqual({
+      kind: LandKind.Factory,
+      value: 90,
+      nation: 10,
+    });
+    expect(islPair.lands[8][8]).toEqual({
+      kind: LandKind.Farm,
+      value: 50,
+      nation: 11,
+    });
+    expect(islPair.lands[10][10]).toEqual({
+      kind: LandKind.Tower,
+      value: 190,
+      nation: 12,
+    });
+  });
+});

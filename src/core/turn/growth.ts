@@ -65,6 +65,19 @@ function countAroundWithExactValue(
   return count;
 }
 
+function replaceLandPreservingNation(
+  prev: Island.Land,
+  kind: Island.lands,
+  value: number,
+  extra?: Pick<Island.Land, "kind2" | "value2">,
+): Island.Land {
+  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
+  if (prev.nation !== undefined) {
+    next.nation = prev.nation;
+  }
+  return next;
+}
+
 function isGiantPairTerrain(kind: Island.lands): boolean {
   return (
     kind === Island.lands.Megacity ||
@@ -203,7 +216,11 @@ export function triggerHexFire(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
         }
       } else if (
         fire2 + fire3 > 0 &&
@@ -236,7 +253,11 @@ export function triggerHexFire(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Sea,
+            0,
+          );
         }
       } else if (landKind === Island.lands.Oil) {
         if ((island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0) {
@@ -272,7 +293,11 @@ export function triggerHexFire(
           },
           id,
         );
-        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Sea,
+          0,
+        );
       } else {
         ctx.logEvent(
           {
@@ -285,7 +310,11 @@ export function triggerHexFire(
           },
           id,
         );
-        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Waste,
+          0,
+        );
         if (
           landKind === Island.lands.Fire &&
           (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
@@ -342,7 +371,11 @@ export function triggerHexFire(
         },
         id,
       );
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
     }
   }
 }
@@ -413,7 +446,11 @@ export function processEachHex(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Monster, value: monLv };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Monster,
+            monLv,
+          );
         } else {
           cell.value = Math.min(200, lv + ctx.random(20));
         }
@@ -423,11 +460,19 @@ export function processEachHex(
         }
       } else if (landKind === Island.lands.Plains) {
         if (ctx.random(5) === 0) {
-          island.lands[x][y] = { kind: Island.lands.Town, value: 1 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Town,
+            1,
+          );
         }
       } else if (landKind === Island.lands.Waste) {
         if (ctx.random(2) === 0) {
-          island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Plains,
+            0,
+          );
         }
       }
     }
@@ -579,12 +624,20 @@ export function processEachHex(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Slum, value: lv };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Slum,
+            lv,
+          );
           island.disasterCount++;
           continue;
         }
         if (landKind === Island.lands.Slum && lv >= 130) {
-          island.lands[x][y] = { kind: Island.lands.Town, value: lv };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Town,
+            lv,
+          );
           continue;
         }
         if (
@@ -592,7 +645,11 @@ export function processEachHex(
           preHexEvents.unemployment === 0 &&
           ctx.random(3) === 0
         ) {
-          island.lands[x][y] = { kind: Island.lands.Town, value: lv };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Town,
+            lv,
+          );
           continue;
         }
         if (
@@ -611,10 +668,11 @@ export function processEachHex(
             Island.lands.Forest,
             7,
           );
-          island.lands[x][y] = {
-            kind: Island.lands.Osen,
-            value: hasForest ? 1 : ctx.random(3) + 1,
-          };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Osen,
+            hasForest ? 1 : ctx.random(3) + 1,
+          );
           island.disasterCount++;
           ctx.logEvent(
             {
@@ -701,13 +759,29 @@ export function processEachHex(
           (localPop1 < r1 || localPop2 < r2 || localPop3 < r2)
         ) {
           if (landKind === Island.lands.MegaFact) {
-            island.lands[x][y] = { kind: Island.lands.Factory, value: 90 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Factory,
+              90,
+            );
           } else if (landKind === Island.lands.MegaFarm) {
-            island.lands[x][y] = { kind: Island.lands.Farm, value: 50 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Farm,
+              50,
+            );
           } else if (landKind === Island.lands.Megacity) {
-            island.lands[x][y] = { kind: Island.lands.Town, value: 190 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Town,
+              190,
+            );
           } else if (landKind === Island.lands.Megatower) {
-            island.lands[x][y] = { kind: Island.lands.Tower, value: 190 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Tower,
+              190,
+            );
           }
           landKind = island.lands[x][y].kind;
           lv = island.lands[x][y].value;
@@ -727,7 +801,11 @@ export function processEachHex(
         if (localPop1 < 0) {
           lv -= ctx.random(-localPop1) + 1;
           if (landKind === Island.lands.Oil && lv < 35) {
-            island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Sea,
+              0,
+            );
             continue;
           }
           if (
@@ -735,7 +813,11 @@ export function processEachHex(
               landKind === Island.lands.Slum) &&
             lv <= 0
           ) {
-            island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Plains,
+              0,
+            );
             continue;
           }
         } else {
@@ -770,7 +852,11 @@ export function processEachHex(
       // 海底農場維持費 (Perl L4966-4973)
       island.money -= Math.trunc(lv / 5);
       if (island.money < 0) {
-        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Sea,
+          0,
+        );
         island.money = 0;
         continue;
       }
@@ -799,7 +885,11 @@ export function processEachHex(
       // 平地
       if (ctx.random(5) === 0 && countGrow(island.lands, x, y)) {
         // 周りに農場、町があれば、ここも町になる
-        island.lands[x][y] = { kind: Island.lands.Town, value: 1 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Town,
+          1,
+        );
       }
     } else if (qhakoMode && landKind === Island.lands.Sea && lv >= 10) {
       // 養殖場成長/減衰 (Perl hako-turn.cgi:5044-5055)
@@ -857,10 +947,11 @@ export function processEachHex(
         const bhp = settings.monsterBHP[31] ?? 1;
         const dhp = settings.monsterDHP[31] ?? 3;
         const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
-        island.lands[x][y] = {
-          kind: Island.lands.Monster,
-          value: 3100 + hp,
-        };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Monster,
+          3100 + hp,
+        );
         ctx.logEvent(
           {
             v: 1,
@@ -932,7 +1023,11 @@ export function processEachHex(
         seaAround(island.lands, x, y, 7, false) === 0 &&
         ctx.random(3) === 0
       ) {
-        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Waste,
+          0,
+        );
         island.disasterCount++;
         ctx.logEvent(
           {
@@ -980,7 +1075,11 @@ export function processEachHex(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            1,
+          );
         } else {
           island.lands[x][y].value = nextVal;
         }
@@ -994,7 +1093,11 @@ export function processEachHex(
     ) {
       // 海底消防署(7)・海底デストラップ(6)の維持費5億＆不足時海化 (Perl L5257-5264)
       if (island.money < 5) {
-        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Sea,
+          0,
+        );
         continue;
       }
       island.money -= 5;
@@ -1014,7 +1117,11 @@ export function processEachHex(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Sea,
+            0,
+          );
         }
         // 2) 最後の1油田でのみ全油田分の収益を一括加算し1行だけ公開ログ出力
         oilFlag--;
@@ -1074,7 +1181,11 @@ export function processEachHex(
           id,
         );
         if (ctx.random(1000) < settings.oilRatio) {
-          island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Sea,
+            0,
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -1188,7 +1299,11 @@ export function processEachHex(
       if (landKind === Island.lands.Fire) {
         // 消防署維持費3億＆不足時荒地化＆1%で S消防署(lv=10)発展 (Perl L5265-5272)
         if (island.money < 3) {
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
           continue;
         }
         island.money -= 3;
@@ -1203,7 +1318,11 @@ export function processEachHex(
       ) {
         // 風車・警察署・病院の維持費5億＆不足時荒地化 (Perl L5342-5349)
         if (island.money < 5) {
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
           continue;
         }
         island.money -= 5;
@@ -1215,7 +1334,11 @@ export function processEachHex(
           pop3 > 2 &&
           ctx.random(5) === 0
         ) {
-          island.lands[x][y] = { kind: Island.lands.Tcity, value: 200 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Tcity,
+            200,
+          );
           landKind = Island.lands.Tcity;
           lv = 200;
           // Perl hako-turn.cgi:5356: MAX商業ビル → 商業都市発展ログ
@@ -1233,7 +1356,11 @@ export function processEachHex(
       } else if (landKind === Island.lands.Tcity) {
         // 商業都市 → 商業ビル退化 (Perl L5360-5369)
         if (island.pop < 7000 || (pop3 < -3 && ctx.random(5) === 0)) {
-          island.lands[x][y] = { kind: Island.lands.Tower, value: 200 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Tower,
+            200,
+          );
           landKind = Island.lands.Tower;
           lv = 200;
           // Perl hako-turn.cgi:5366: 商業都市 → 商業ビル退化ログ
@@ -1282,7 +1409,11 @@ export function processEachHex(
           id,
         );
         if (ctx.random(1000) < settings.oilRatio) {
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -1304,7 +1435,11 @@ export function processEachHex(
         if (ctx.random(3) === 0) {
           island.lands[x][y].value--;
           if (island.lands[x][y].value <= 0) {
-            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Waste,
+              0,
+            );
           }
         }
       }

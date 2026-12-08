@@ -20,6 +20,19 @@ function oppositeDir(dir: number): number {
   return dir < 4 ? dir + 3 : dir - 3;
 }
 
+function replaceLandPreservingNation(
+  prev: Island.Land,
+  kind: Island.lands,
+  value: number,
+  extra?: Pick<Island.Land, "kind2" | "value2">,
+): Island.Land {
+  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
+  if (prev.nation !== undefined) {
+    next.nation = prev.nation;
+  }
+  return next;
+}
+
 function isGiantPairKind(kind: Island.lands): boolean {
   return (
     kind === Island.lands.Megacity ||
@@ -113,21 +126,30 @@ export function maintainFujiAround(lands: Island.Land[][]): void {
         for (let dir = 3; dir <= 4; dir++) {
           const { sx, sy } = stepHex(x, y, dir);
           if (inBounds(sx, sy)) {
-            lands[sx][sy] = {
-              kind: Island.lands.Fuji,
-              value: dir - 2,
-            };
+            lands[sx][sy] = replaceLandPreservingNation(
+              lands[sx][sy],
+              Island.lands.Fuji,
+              dir - 2,
+            );
           }
         }
       } else if (cell.value === 1) {
         const { sx, sy } = stepHex(x, y, 6);
         if (!inBounds(sx, sy) || lands[sx][sy].kind !== Island.lands.Fuji) {
-          lands[x][y] = { kind: Island.lands.Waste, value: 1 };
+          lands[x][y] = replaceLandPreservingNation(
+            lands[x][y],
+            Island.lands.Waste,
+            1,
+          );
         }
       } else if (cell.value === 2) {
         const { sx, sy } = stepHex(x, y, 1);
         if (!inBounds(sx, sy) || lands[sx][sy].kind !== Island.lands.Fuji) {
-          lands[x][y] = { kind: Island.lands.Waste, value: 1 };
+          lands[x][y] = replaceLandPreservingNation(
+            lands[x][y],
+            Island.lands.Waste,
+            1,
+          );
         }
       }
     }
@@ -155,13 +177,29 @@ export function maintainMegaAndHugeFacilities(
         if (cell.value >= 1 && cell.value <= 6) {
           if (!checkMegaAround(lands, x, y, cell.kind, cell.value)) {
             if (cell.kind === Island.lands.Megacity) {
-              lands[x][y] = { kind: Island.lands.Town, value: 190 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Town,
+                190,
+              );
             } else if (cell.kind === Island.lands.Megatower) {
-              lands[x][y] = { kind: Island.lands.Tower, value: 190 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Tower,
+                190,
+              );
             } else if (cell.kind === Island.lands.MegaFact) {
-              lands[x][y] = { kind: Island.lands.Factory, value: 90 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Factory,
+                90,
+              );
             } else if (cell.kind === Island.lands.MegaFarm) {
-              lands[x][y] = { kind: Island.lands.Farm, value: 50 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Farm,
+                50,
+              );
             }
           }
         }
@@ -170,7 +208,11 @@ export function maintainMegaAndHugeFacilities(
         let collapsed = false;
         if (cell.value < 50) {
           if (countAround(lands, x, y, Island.lands.Hugecity, 7) < 7) {
-            lands[x][y] = { kind: Island.lands.Monument, value: cell.value };
+            lands[x][y] = replaceLandPreservingNation(
+              lands[x][y],
+              Island.lands.Monument,
+              cell.value,
+            );
             collapsed = true;
           }
         } else {
@@ -188,13 +230,29 @@ export function maintainMegaAndHugeFacilities(
           }
           if (!hasCenter) {
             if (cell.value < 60) {
-              lands[x][y] = { kind: Island.lands.Town, value: 200 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Town,
+                200,
+              );
             } else if (cell.value < 70) {
-              lands[x][y] = { kind: Island.lands.Factory, value: 100 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Factory,
+                100,
+              );
             } else if (cell.value < 80) {
-              lands[x][y] = { kind: Island.lands.Tower, value: 200 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Tower,
+                200,
+              );
             } else {
-              lands[x][y] = { kind: Island.lands.Farm, value: 50 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Farm,
+                50,
+              );
             }
             collapsed = true;
           }
@@ -282,10 +340,11 @@ export function mergeGiantFacilities(
         island.tower > 450 &&
         randomFn(4) === 0
       ) {
-        lands[x][y] = {
-          kind: Island.lands.Hugecity,
-          value: center.value,
-        };
+        lands[x][y] = replaceLandPreservingNation(
+          lands[x][y],
+          Island.lands.Hugecity,
+          center.value,
+        );
         for (const n of perlNeighbors) {
           const districtVal =
             n.kind === Island.lands.MegaFact
@@ -295,10 +354,11 @@ export function mergeGiantFacilities(
                 : n.kind === Island.lands.MegaFarm
                   ? 80
                   : 50;
-          lands[n.sx][n.sy] = {
-            kind: Island.lands.Hugecity,
-            value: districtVal,
-          };
+          lands[n.sx][n.sy] = replaceLandPreservingNation(
+            lands[n.sx][n.sy],
+            Island.lands.Hugecity,
+            districtVal,
+          );
         }
         // Perl hako-turn.cgi:5182: 超巨大都市発展ログ
         options?.ctx?.logEvent(
@@ -343,12 +403,17 @@ export function mergeGiantFacilities(
             legacyNeighbors.push({ sx, sy });
           }
           if (allLegacyReady) {
-            lands[x][y] = {
-              kind: Island.lands.Hugecity,
-              value: Math.max(1000, totalPop),
-            };
+            lands[x][y] = replaceLandPreservingNation(
+              lands[x][y],
+              Island.lands.Hugecity,
+              Math.max(1000, totalPop),
+            );
             for (const n of legacyNeighbors) {
-              lands[n.sx][n.sy] = { kind: Island.lands.Plains, value: 0 };
+              lands[n.sx][n.sy] = replaceLandPreservingNation(
+                lands[n.sx][n.sy],
+                Island.lands.Plains,
+                0,
+              );
             }
             options?.ctx?.logEvent(
               {
@@ -430,16 +495,18 @@ export function mergeGiantFacilities(
             const roll = randomFn(mergeDenom);
             if (roll === 0 || (!strictPerl && roll >= mergeDenom)) {
               const opp = oppositeDir(dir);
-              lands[x][y] = {
-                kind: spec.mergedKind,
-                value: dir,
-                value2: dir,
-              };
-              lands[sx][sy] = {
-                kind: spec.mergedKind,
-                value: opp,
-                value2: opp,
-              };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                spec.mergedKind,
+                dir,
+                { value2: dir },
+              );
+              lands[sx][sy] = replaceLandPreservingNation(
+                lands[sx][sy],
+                spec.mergedKind,
+                opp,
+                { value2: opp },
+              );
               options?.ctx?.logEvent(
                 {
                   v: 1,
@@ -469,16 +536,18 @@ export function mergeGiantFacilities(
           );
           if (partner && randomFn(mergeDenom) >= mergeDenom) {
             const opp = oppositeDir(partner.dir);
-            lands[x][y] = {
-              kind: spec.mergedKind,
-              value: partner.dir,
-              value2: partner.dir,
-            };
-            lands[partner.sx][partner.sy] = {
-              kind: spec.mergedKind,
-              value: opp,
-              value2: opp,
-            };
+            lands[x][y] = replaceLandPreservingNation(
+              lands[x][y],
+              spec.mergedKind,
+              partner.dir,
+              { value2: partner.dir },
+            );
+            lands[partner.sx][partner.sy] = replaceLandPreservingNation(
+              lands[partner.sx][partner.sy],
+              spec.mergedKind,
+              opp,
+              { value2: opp },
+            );
             mergedCount++;
             break;
           }
