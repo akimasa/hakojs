@@ -67,13 +67,18 @@ import {
 } from "../../src/web/pages/ProfilesPage";
 import {
   classifyFightLog,
+  FightViewMatchGroups,
+  formatFightRoundLabel,
   formatMonsterKillBreakdown,
   formatShipSinkBreakdown,
+  groupMatchRecordsByRound,
   normalizePrizeMoneyRows,
   normalizeShipSinkRows,
   type RankingData,
+  resolveFightRound,
   SHIP_NAMES_EN,
   SHIP_NAMES_JA,
+  type TournamentMatchRecord,
 } from "../../src/web/pages/RankingPage";
 import {
   AdminSettingsSection,
@@ -1182,6 +1187,98 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(html).toContain('maxLength="32"');
       expect(html).toContain('maxLength="80"');
       expect(html).not.toContain('maxLength="200"');
+    });
+  });
+
+  describe("FightViewMain round grouping (Perl hako-map.cgi:3386-3409)", () => {
+    it("groups multi-round matchRecords by round and renders round headers", () => {
+      const records: TournamentMatchRecord[] = [
+        {
+          turn: 82,
+          phase: "final",
+          round: 99,
+          winnerId: 1,
+          winnerName: "Alpha",
+          loserId: 2,
+          loserName: "Beta",
+          outcome: "win",
+        },
+        {
+          turn: 62,
+          phase: "battle",
+          round: 1,
+          winnerId: 1,
+          winnerName: "Alpha",
+          loserId: 4,
+          loserName: "Delta",
+          outcome: "win",
+        },
+        {
+          turn: 62,
+          phase: "battle",
+          round: 1,
+          winnerId: 2,
+          winnerName: "Beta",
+          loserId: 3,
+          loserName: "Gamma",
+          outcome: "win",
+        },
+        {
+          turn: 48,
+          phase: "qualifying",
+          round: 0,
+          winnerId: 0,
+          winnerName: "",
+          loserId: 5,
+          loserName: "Epsilon",
+          outcome: "lose_out",
+        },
+      ];
+
+      expect(resolveFightRound({ ...records[0], round: undefined })).toBe(99);
+      expect(resolveFightRound({ ...records[3], round: undefined })).toBe(0);
+      expect(formatFightRoundLabel(0, true)).toBe("予選落ち");
+      expect(formatFightRoundLabel(1, true)).toBe("1回戦");
+      expect(formatFightRoundLabel(99, true)).toBe("決勝戦");
+      expect(formatFightRoundLabel(0, false)).toBe("Qualifying Out");
+      expect(formatFightRoundLabel(2, false)).toBe("Round 2");
+      expect(formatFightRoundLabel(99, false)).toBe("Final");
+
+      const groups = groupMatchRecordsByRound(records);
+      expect(groups.map((g) => g.round)).toEqual([99, 1, 0]);
+      expect(groups[0]?.records).toHaveLength(1);
+      expect(groups[1]?.records).toHaveLength(2);
+      expect(groups[2]?.records).toHaveLength(1);
+
+      const htmlJa = renderToStaticMarkup(
+        createElement(FightViewMatchGroups, {
+          matchRecords: records,
+          loserMapIds: [2, 3],
+          isJa: true,
+          formatIslandName: (name) => `${name}島`,
+          onSelectLoserMap: () => {},
+        }),
+      );
+      expect(htmlJa).toContain("決勝戦");
+      expect(htmlJa).toContain("1回戦");
+      expect(htmlJa).toContain("予選落ち");
+      expect(htmlJa.indexOf("決勝戦")).toBeLessThan(htmlJa.indexOf("1回戦"));
+      expect(htmlJa.indexOf("1回戦")).toBeLessThan(htmlJa.indexOf("予選落ち"));
+      expect(htmlJa).toContain("Alpha島");
+      expect(htmlJa).toContain("Epsilon島");
+
+      const htmlEn = renderToStaticMarkup(
+        createElement(FightViewMatchGroups, {
+          matchRecords: records,
+          loserMapIds: [],
+          isJa: false,
+          formatIslandName: (name) => name,
+          onSelectLoserMap: () => {},
+        }),
+      );
+      expect(htmlEn).toContain("Final");
+      expect(htmlEn).toContain("Round 1");
+      expect(htmlEn).toContain("Qualifying Out");
     });
   });
 });

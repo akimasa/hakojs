@@ -64,12 +64,19 @@ export interface RankingData {
 export interface TournamentMatchRecord {
   turn: number;
   phase: string;
+  round?: number;
   winnerId: number;
   winnerName: string;
   loserId: number;
   loserName: string;
+  outcome?: string;
   kind?: "match" | "bye" | "qualifying_out" | "consolation" | "sink";
   note?: string;
+}
+
+export interface TournamentRoundGroup {
+  round: number;
+  records: TournamentMatchRecord[];
 }
 
 export interface TournamentFightData {
@@ -327,6 +334,149 @@ export function classifyFightLog(log: string): {
     badgeEn: "Match",
     colorClass: "bg-[#dcfce7] text-[#166534]",
   };
+}
+
+/**
+ * Perl hako-map.cgi:3400-3405 準拠:
+ * レコードの round 番号 (0=予選落ち, 1..N=N回戦, 99=決勝戦) を解決する。
+ */
+export function resolveFightRound(record: TournamentMatchRecord): number {
+  if (typeof record.round === "number") {
+    return record.round;
+  }
+  if (
+    record.phase === "qualifying" ||
+    record.kind === "qualifying_out" ||
+    record.outcome === "lose_out"
+  ) {
+    return 0;
+  }
+  if (record.phase === "final") {
+    return 99;
+  }
+  return 1;
+}
+
+/**
+ * Perl hako-map.cgi:3403 準拠:
+ * ($line == 0) ? "予選落ち" : ($line == 99) ? "決勝戦" : $line."回戦"
+ */
+export function formatFightRoundLabel(round: number, isJa: boolean): string {
+  if (round === 0) {
+    return isJa ? "予選落ち" : "Qualifying Out";
+  }
+  if (round === 99) {
+    return isJa ? "決勝戦" : "Final";
+  }
+  return isJa ? `${round}回戦` : `Round ${round}`;
+}
+
+/**
+ * 対戦記録を round ごとにグループ化する（出現順＝最新ラウンド優先を維持）。
+ */
+export function groupMatchRecordsByRound(
+  records: TournamentMatchRecord[],
+): TournamentRoundGroup[] {
+  const groups: TournamentRoundGroup[] = [];
+  const byRound = new Map<number, TournamentRoundGroup>();
+  for (const record of records) {
+    const round = resolveFightRound(record);
+    let group = byRound.get(round);
+    if (!group) {
+      group = { round, records: [] };
+      byRound.set(round, group);
+      groups.push(group);
+    }
+    group.records.push(record);
+  }
+  return groups;
+}
+
+export function FightViewMatchGroups({
+  matchRecords,
+  loserMapIds,
+  isJa,
+  formatIslandName,
+  onSelectLoserMap,
+}: {
+  matchRecords: TournamentMatchRecord[];
+  loserMapIds: number[];
+  isJa: boolean;
+  formatIslandName: (name: string) => string;
+  onSelectLoserMap: (loserId: number) => void;
+}) {
+  const groups = groupMatchRecordsByRound(matchRecords);
+  return (
+    <div className="space-y-4">
+      {groups.map((group) => (
+        <div key={`round-${group.round}`} className="space-y-1">
+          <hr />
+          <h3 className="text-base font-bold">
+            {formatFightRoundLabel(group.round, isJa)}
+          </h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Turn</th>
+                <th>{isJa ? "フェーズ" : "Phase"}</th>
+                <th>{isJa ? "種別" : "Type"}</th>
+                <th>{isJa ? "勝者 / 対象" : "Winner / Island"}</th>
+                <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {group.records.map((m, idx) => {
+                const kindLabel =
+                  m.kind === "bye" || m.outcome === "bye"
+                    ? isJa
+                      ? "不戦勝"
+                      : "Bye"
+                    : m.kind === "qualifying_out" || m.outcome === "lose_out"
+                      ? isJa
+                        ? "予選落ち"
+                        : "Qualifying Out"
+                      : m.kind === "consolation" || m.outcome === "consolation"
+                        ? isJa
+                          ? "敗者復活"
+                          : "Consolation"
+                        : m.kind === "sink" || m.outcome === "opponent_sunk"
+                          ? isJa
+                            ? "相手沈没"
+                            : "Opponent Sunk"
+                          : isJa
+                            ? "対戦"
+                            : "Match";
+                return (
+                  <tr key={`tf-${group.round}-${m.turn}-${m.loserId}-${idx}`}>
+                    <td>T{m.turn}</td>
+                    <td>{m.phase}</td>
+                    <td className="text-xs">{kindLabel}</td>
+                    <td>
+                      {m.winnerName ? formatIslandName(m.winnerName) : "-"}
+                    </td>
+                    <td>
+                      {m.loserId > 0 && loserMapIds.includes(m.loserId) ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectLoserMap(m.loserId)}
+                        >
+                          {formatIslandName(m.loserName)}
+                        </button>
+                      ) : m.loserName ? (
+                        formatIslandName(m.loserName)
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function RankingPage() {
@@ -665,76 +815,20 @@ export function RankingPage() {
         ) : (
           <div className="space-y-3">
             {fights.matchRecords.length > 0 && (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Turn</th>
-                    <th>{isJa ? "フェーズ" : "Phase"}</th>
-                    <th>{isJa ? "種別" : "Type"}</th>
-                    <th>{isJa ? "勝者 / 対象" : "Winner / Island"}</th>
-                    <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {fights.matchRecords.map((m, idx) => {
-                    const kindLabel =
-                      m.kind === "bye"
-                        ? isJa
-                          ? "不戦勝"
-                          : "Bye"
-                        : m.kind === "qualifying_out"
-                          ? isJa
-                            ? "予選落ち"
-                            : "Qualifying Out"
-                          : m.kind === "consolation"
-                            ? isJa
-                              ? "敗者復活"
-                              : "Consolation"
-                            : m.kind === "sink"
-                              ? isJa
-                                ? "相手沈没"
-                                : "Opponent Sunk"
-                              : isJa
-                                ? "対戦"
-                                : "Match";
-                    return (
-                      <tr key={`tf-${m.turn}-${m.loserId}-${idx}`}>
-                        <td>T{m.turn}</td>
-                        <td>{m.phase}</td>
-                        <td className="text-xs">{kindLabel}</td>
-                        <td>
-                          {m.winnerName
-                            ? locale.format.islandName(m.winnerName)
-                            : "-"}
-                        </td>
-                        <td>
-                          {m.loserId > 0 &&
-                          fights.loserMapIds.includes(m.loserId) ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                fetch(`/api/tournament/fight-map/${m.loserId}`)
-                                  .then((r) => (r.ok ? r.json() : null))
-                                  .then((snap) => {
-                                    if (snap)
-                                      setSelectedMap(snap as FightMapSnap);
-                                  })
-                                  .catch(() => {});
-                              }}
-                            >
-                              {locale.format.islandName(m.loserName)}
-                            </button>
-                          ) : m.loserName ? (
-                            locale.format.islandName(m.loserName)
-                          ) : (
-                            "-"
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <FightViewMatchGroups
+                matchRecords={fights.matchRecords}
+                loserMapIds={fights.loserMapIds}
+                isJa={isJa}
+                formatIslandName={locale.format.islandName}
+                onSelectLoserMap={(loserId) => {
+                  fetch(`/api/tournament/fight-map/${loserId}`)
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((snap) => {
+                      if (snap) setSelectedMap(snap as FightMapSnap);
+                    })
+                    .catch(() => {});
+                }}
+              />
             )}
 
             {fights.logs.length > 0 && (

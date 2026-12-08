@@ -2375,7 +2375,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             round: t.round,
             pairs: t.pairs,
             logs: t.logs,
-            matchRecords: t.matchRecords ?? [],
+            matchRecords: (t.matchRecords ?? []).map((m) => ({
+              ...m,
+              round:
+                typeof m.round === "number"
+                  ? m.round
+                  : m.phase === "qualifying"
+                    ? 0
+                    : m.phase === "final"
+                      ? 99
+                      : Math.max(1, t.round || 1),
+            })),
             loserMapIds: Object.keys(t.loserMaps ?? {}).map((k) => Number(k)),
           },
           200,

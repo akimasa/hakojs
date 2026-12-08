@@ -560,6 +560,7 @@ export function processGameModePreSort(
     const remainingBeforeMatch = activeBeforeMatch.length;
     const isFinalMatch =
       tournament.phase === "final" || remainingBeforeMatch <= 2;
+    const matchRound = isFinalMatch ? 99 : Math.max(1, tournament.round);
     const roundLabel = getNextRoundLabel(
       tournament.round,
       remainingBeforeMatch,
@@ -587,6 +588,7 @@ export function processGameModePreSort(
         pushMatchRecord(tournament.matchRecords, {
           turn: hako.islandTurn,
           phase: tournament.phase,
+          round: matchRound,
           winnerId: a.id,
           winnerName: a.name,
           loserId: -1,
@@ -623,6 +625,7 @@ export function processGameModePreSort(
           pushMatchRecord(tournament.matchRecords, {
             turn: hako.islandTurn,
             phase: tournament.phase,
+            round: matchRound,
             winnerId: survivor.id,
             winnerName: survivor.name,
             loserId: -2,
@@ -676,6 +679,7 @@ export function processGameModePreSort(
       pushMatchRecord(tournament.matchRecords, {
         turn: hako.islandTurn,
         phase: tournament.phase,
+        round: matchRound,
         winnerId: winner.id,
         winnerName: winner.name,
         loserId: loser.id,
@@ -714,6 +718,7 @@ export function processGameModePreSort(
         pushMatchRecord(tournament.matchRecords, {
           turn: hako.islandTurn,
           phase: tournament.phase,
+          round: matchRound,
           winnerId: consolationIsland.id,
           winnerName: consolationIsland.name,
           loserId: 0,
@@ -829,6 +834,7 @@ function processTournamentPostSort(
       pushMatchRecord(tournament.matchRecords, {
         turn: hako.islandTurn,
         phase: "qualifying",
+        round: 0,
         winnerId: 0,
         winnerName: "",
         loserId: loser.id,

@@ -1672,6 +1672,17 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
         (h) => h.log.includes("T1") && h.log.includes("優勝！！"),
       ),
     ).toBe(true);
+    // matchRecords に round (1回戦=1, 決勝戦=99) が記録される
+    expect(
+      hako.community.tournament.matchRecords?.some(
+        (m) => m.round === 1 && m.phase === "battle",
+      ),
+    ).toBe(true);
+    expect(
+      hako.community.tournament.matchRecords?.some(
+        (m) => m.round === 99 && m.phase === "final",
+      ),
+    ).toBe(true);
   });
 
   it("fixes queries.ts disHangen===2, cumulative allex, possess/winP/loseP, and tourist Warp/WarpR/Missile masking", async () => {

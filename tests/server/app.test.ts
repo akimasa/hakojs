@@ -912,6 +912,15 @@ describe("Hono API routes", () => {
     const { app, hako } = setupServer();
     hako.community.tournament.matchRecords = [
       {
+        turn: 20,
+        phase: "final",
+        round: 99,
+        winnerId: 1,
+        winnerName: "Alpha",
+        loserId: 3,
+        loserName: "Gamma",
+      },
+      {
         turn: 10,
         phase: "battle",
         winnerId: 1,
@@ -931,10 +940,12 @@ describe("Hono API routes", () => {
     const fightsRes = await app.request("/api/tournament/fights");
     expect(fightsRes.status).toBe(200);
     const fightsBody = (await fightsRes.json()) as {
-      matchRecords: Array<{ loserId: number }>;
+      matchRecords: Array<{ loserId: number; round?: number }>;
       loserMapIds: number[];
     };
-    expect(fightsBody.matchRecords).toHaveLength(1);
+    expect(fightsBody.matchRecords).toHaveLength(2);
+    expect(fightsBody.matchRecords[0]?.round).toBe(99);
+    expect(fightsBody.matchRecords[1]?.round).toBe(1);
     expect(fightsBody.loserMapIds).toContain(2);
 
     const mapRes = await app.request("/api/tournament/fight-map/2");

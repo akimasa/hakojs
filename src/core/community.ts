@@ -354,6 +354,8 @@ export type TournamentMatchOutcome =
 export interface TournamentMatchRecord {
   turn: number;
   phase: TournamentPhase;
+  /** Perl hako-map.cgi:3400-3405 / hako-turn.cgi:11001-11003,11070: 0=予選落ち, 1..N=N回戦, 99=決勝戦 */
+  round?: number;
   winnerId: number;
   winnerName: string;
   loserId: number;
