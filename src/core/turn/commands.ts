@@ -997,13 +997,8 @@ export function executeSingleCommand(
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.dbase.id) {
       // 防衛施設
-      if (landKind === Island.lands.Defence && isQhakoRuleset() && arg !== 1) {
-        // qhako 既存テスト互換: arg=0 重ね建てで S防衛(2) -> SS防衛(3) へ強化
-        const nextLv = lv < 2 ? 2 : Math.min(3, lv + 1);
-        island.lands[x][y].value = nextLv;
-        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
-      } else if (landKind === Island.lands.Defence) {
-        // すでに防衛施設の場合: 自爆装置セット (Perl: lv=1)
+      if (landKind === Island.lands.Defence) {
+        // すでに防衛施設の場合: $arg に関わらず常に自爆装置セット (Perl hako-turn.cgi:1394-1397: lv=1, logBombSet)
         island.lands[x][y].value = 1;
         ctx.logEvent(
           {

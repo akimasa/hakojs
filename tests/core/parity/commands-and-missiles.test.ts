@@ -3344,3 +3344,60 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     expect(allLogs.some((l) => l.includes('"pirateSurrender"'))).toBe(true);
   });
 });
+
+describe("qhako parity w2_04: dbase stacking on existing Defence always sets self-destruct", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("sets Defence value=1 and emits dbaseSelfDestructSet for arg=0, 1, 2 on existing Defence (including S/ST)", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DbaseBombSet");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    isl.food = 50000;
+
+    // それぞれ爆風が干渉しない座標に既存防衛施設 (通常0 / S2 / ST10) を配置
+    isl.lands[1][1] = { kind: LandKind.Defence, value: 0 };
+    isl.lands[1][10] = { kind: LandKind.Defence, value: 2 };
+    isl.lands[10][1] = { kind: LandKind.Defence, value: 10 };
+
+    // arg=0, 2, 1 のいずれで重ね建てしても S/SS 強化ではなく自爆セット (value=1) になり、growth で自爆海化する
+    isl.commands[0] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 1,
+      y: 10,
+      arg: 2,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 10,
+      y: 1,
+      arg: 1,
+    };
+
+    for (let t = 0; t < 3; t++) {
+      isl.weather = 1114;
+      turnMain(hako, { random: safeRandom });
+    }
+
+    expect(isl.lands[1][1].kind).toBe(LandKind.Sea);
+    expect(isl.lands[1][10].kind).toBe(LandKind.Sea);
+    expect(isl.lands[10][1].kind).toBe(LandKind.Sea);
+
+    const bombLogs = hako.logData
+      .getLog()
+      .filter((entry) => entry.log.includes('"command.dbaseSelfDestructSet"'));
+    expect(bombLogs.length).toBe(3);
+  });
+});

@@ -19,7 +19,7 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     resetSettingsToDefaults();
   });
 
-  it("upgrades Defence to S(2)/SS(3), rejects Fire stacking per Perl, awards space prize(bit9) and 1.5M expo(bit10)", async () => {
+  it("sets Defence self-destruct on dbase stacking per Perl, rejects Fire stacking, awards space prize(bit9) and 1.5M expo(bit10)", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const id = await mustCreateIsland(hako, "DetailIsl");
@@ -29,7 +29,8 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
 
     isl.money = 80000;
     isl.food = 100000;
-    isl.lands[2][2] = { kind: LandKind.Defence, value: 0 };
+    // 自爆の爆風が (2,3) 消防署や大都市群に届かない離れた座標に防衛施設を配置
+    isl.lands[10][10] = { kind: LandKind.Defence, value: 0 };
     isl.lands[2][3] = { kind: LandKind.Fire, value: 5 };
     isl.lands[2][4] = { kind: LandKind.Monument, value: 18 }; // Rocket Lv7
     // 150万人 (pop >= 15000) を満たす大都市15マスを配置 (Perl仕様: Bigcity=1000/マス)
@@ -43,25 +44,18 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     isl.commands[0] = {
       kind: coms.coms.dbase.id,
       target: id,
-      x: 2,
-      y: 2,
+      x: 10,
+      y: 10,
       arg: 0,
     };
     isl.commands[1] = {
-      kind: coms.coms.dbase.id,
-      target: id,
-      x: 2,
-      y: 2,
-      arg: 0,
-    };
-    isl.commands[2] = {
       kind: coms.coms.fireStation.id,
       target: id,
       x: 2,
       y: 3,
       arg: 0,
     };
-    isl.commands[3] = {
+    isl.commands[2] = {
       kind: coms.coms.rocket.id,
       target: id,
       x: 2,
@@ -75,7 +69,8 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
       turnMain(hako, { random: safeRandom });
     }
 
-    expect(isl.lands[2][2].value).toBe(3); // SS防衛
+    // Perl hako-turn.cgi:1394-1397: 既存防衛施設への dbase 重ね建ては arg に関わらず自爆セット -> 同ターン自爆で海化
+    expect(isl.lands[10][10].kind).toBe(LandKind.Sea);
     expect(isl.lands[2][3].value).toBe(5); // Perl準拠: 既存消防署への重ね建ては logLandFail で拒否
     const parsed = parsePrize(isl.prize);
     expect((parsed.flags & (1 << 9)) !== 0).toBe(true); // 宇宙賞
