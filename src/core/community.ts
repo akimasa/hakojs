@@ -630,7 +630,8 @@ export function recordAccessStat(
   if (!stats.byIp) stats.byIp = {};
   incrementCappedRecord(stats.byIp, ipVal || "none", 200);
 
-  const normalizedHost = meta?.host ? normalizeAccessHost(meta.host) : "";
+  const rawHostVal = meta?.host ? meta.host.trim().slice(0, 120) : "";
+  const normalizedHost = rawHostVal ? normalizeAccessHost(rawHostVal) : "";
   if (!stats.byHost) stats.byHost = {};
   incrementCappedRecord(stats.byHost, normalizedHost || "none", 200);
 
@@ -689,7 +690,7 @@ export function recordAccessStat(
     category,
     at: now,
     ...(ipVal ? { ip: ipVal } : {}),
-    ...(normalizedHost ? { host: normalizedHost } : {}),
+    ...(rawHostVal ? { host: rawHostVal } : {}),
     ...(uaVal ? { userAgent: uaVal } : {}),
     ...(refererVal ? { referer: refererVal } : {}),
     ...(islandIdValue !== undefined ? { islandId: islandIdValue } : {}),

@@ -884,7 +884,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     };
     expect(authJson.authenticated).toBe(true);
     expect(authJson.recent.some((r) => r.ua === "ParityAgent/1.0")).toBe(true);
-    expect(authJson.recent.some((r) => r.host === "*.example.ne.jp")).toBe(
+    expect(authJson.recent.some((r) => r.host === "sub.example.ne.jp")).toBe(
       true,
     );
 

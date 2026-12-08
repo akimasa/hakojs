@@ -2250,7 +2250,25 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     expect(hako.community.accessStats.recent[0]?.userAgent).toBe(
       "Mozilla/5.0 TestBrowser",
     );
-    expect(hako.community.accessStats.recent[0]?.host).toBe("*.ocn.ne.jp");
+    expect(hako.community.accessStats.recent[0]?.host).toBe(
+      "p1234.tokyo.ocn.ne.jp",
+    );
+
+    // YahooBB も集計(byHost)のみ正規化し、recent には生ホスト名を保存する
+    recordAccessStat(
+      hako,
+      "/api/island/5/login",
+      {
+        method: "POST",
+        ip: "203.0.113.11",
+        host: "YahooBB219001002003.bbtec.net",
+      },
+      utcMs + 1000,
+    );
+    expect(hako.community.accessStats.byHost?.["YahooBB***.bbtec.net"]).toBe(1);
+    expect(hako.community.accessStats.recent[0]?.host).toBe(
+      "YahooBB219001002003.bbtec.net",
+    );
 
     // 90日上限検証
     for (let d = 0; d < 95; d++) {
