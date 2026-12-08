@@ -292,9 +292,17 @@ export function getSpaceCellMeta(
   }
 
   if (kind === Lands.SpaceSatellite) {
-    const rawIdx = value >= 1000 ? Math.floor(value / 1000) : value;
+    // Perl hako-map.cgi:1766-1774 / submaps.ts:
+    // hakojs 標準は value=satIdx(0..4), value2=EN。Perl 形式 (value>=1000) 互換も維持する
+    const isPerlEncoded = value >= 1000;
+    const rawIdx = isPerlEncoded ? Math.floor(value / 1000) : value;
     const satIdx = Math.max(0, Math.min(4, rawIdx));
-    const energy = value >= 1000 ? value % 1000 : 0;
+    const energy =
+      cell.value2 !== undefined
+        ? cell.value2
+        : isPerlEncoded
+          ? value % 1000
+          : 0;
     const satName = (isJa ? SAT_NAMES_JA : SAT_NAMES_EN)[satIdx];
     return {
       image: `/img/cosmo${20 + satIdx}.gif`,

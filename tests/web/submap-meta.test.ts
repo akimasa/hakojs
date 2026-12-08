@@ -347,4 +347,48 @@ describe("submapMeta", () => {
     );
     expect(satWithDis.alt).toContain("(不満頂点)");
   });
+
+  it("displays SpaceSatellite energy (EN) from value2 including satIdx === 0 and preserves Perl >=1000 compatibility", () => {
+    // 気象衛星 (satIdx === 0) で value2=85 が正しく表示される
+    const weatherJa = getSpaceCellMeta(
+      { kind: Lands.SpaceSatellite, value: 0, value2: 85 },
+      ja,
+      islandNames,
+    );
+    expect(weatherJa.image).toBe("/img/cosmo20.gif");
+    expect(weatherJa.alt).toBe("気象衛星 (85EN)");
+
+    const weatherEn = getSpaceCellMeta(
+      { kind: Lands.SpaceSatellite, value: 0, value2: 85 },
+      en,
+      islandNames,
+    );
+    expect(weatherEn.alt).toBe("Weather Satellite (85EN)");
+
+    // 他種別衛星・所有者・不満度との組み合わせ、EN=0 の境界値
+    const milWithOwnerAndDis = getSpaceCellMeta(
+      { kind: Lands.SpaceSatellite, value: 3, value2: 100, nation: 1, dis: 50 },
+      ja,
+      islandNames,
+    );
+    expect(milWithOwnerAndDis.image).toBe("/img/cosmo23.gif");
+    expect(milWithOwnerAndDis.alt).toBe("軍事衛星 (100EN) (テスト島)(不満)");
+
+    const zeroEn = getSpaceCellMeta(
+      { kind: Lands.SpaceSatellite, value: 1, value2: 0 },
+      ja,
+      islandNames,
+    );
+    expect(zeroEn.image).toBe("/img/cosmo21.gif");
+    expect(zeroEn.alt).toBe("観測衛星 (0EN)");
+
+    // Perl 形式 (value >= 1000, value2 なし) の互換維持
+    const perlCompat = getSpaceCellMeta(
+      { kind: Lands.SpaceSatellite, value: 2060, nation: 2 },
+      ja,
+      islandNames,
+    );
+    expect(perlCompat.image).toBe("/img/cosmo22.gif");
+    expect(perlCompat.alt).toBe("迎撃衛星 (60EN) (Sample Island)");
+  });
 });
