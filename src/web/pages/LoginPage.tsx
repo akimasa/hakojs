@@ -682,7 +682,7 @@ export function LoginPage() {
           settings.islandSize,
           commandsMap.selltree.id,
           Math.random,
-          arg > 0 ? arg : undefined,
+          arg,
         );
       } else if (autoKind === commandsMap.autoDelete.id) {
         result = applyAutoDeleteCommand(

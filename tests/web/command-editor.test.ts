@@ -237,6 +237,55 @@ describe("commandEditor", () => {
     expect(formatted).toContain("[2]土管(地下)建設");
   });
 
+  it("targets only lv <= 1 forests when applyAutoCutCommand receives arg 0 (w4_05)", () => {
+    const size = 3;
+    const grid: LandCell[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => ({ kind: Lands.Plains, value: 0 })),
+    );
+    grid[0][0] = { kind: Lands.Forest, value: 0 };
+    grid[0][1] = { kind: Lands.Forest, value: 1 };
+    grid[1][0] = { kind: Lands.Forest, value: 2 };
+    grid[1][1] = { kind: Lands.Forest, value: 5 };
+
+    const base = makeSlots([], 6);
+    const cut0 = applyAutoCutCommand(
+      base,
+      0,
+      grid,
+      size,
+      coms.coms.selltree.id,
+      () => 0.5,
+      0,
+    );
+    const targeted0 = cut0.commands.filter(
+      (c) => c.kind === coms.coms.selltree.id,
+    );
+    expect(targeted0).toHaveLength(2);
+    expect(targeted0).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ x: 0, y: 0 }),
+        expect.objectContaining({ x: 0, y: 1 }),
+      ]),
+    );
+    expect(targeted0.some((c) => c.x === 1 && c.y === 0)).toBe(false);
+    expect(targeted0.some((c) => c.x === 1 && c.y === 1)).toBe(false);
+
+    const cut2 = applyAutoCutCommand(
+      base,
+      0,
+      grid,
+      size,
+      coms.coms.selltree.id,
+      () => 0.5,
+      2,
+    );
+    const targeted2 = cut2.commands.filter(
+      (c) => c.kind === coms.coms.selltree.id,
+    );
+    expect(targeted2).toHaveLength(3);
+    expect(targeted2.some((c) => c.x === 1 && c.y === 1)).toBe(false);
+  });
+
   it("includes Phase 6 P and Y shortcut key mappings", () => {
     expect(SHORTCUT_KEY_TO_COMMAND_ID.P).toBe(20);
     expect(SHORTCUT_KEY_TO_COMMAND_ID.Y).toBe(57);
