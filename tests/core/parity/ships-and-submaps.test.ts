@@ -3037,3 +3037,55 @@ describe("SpaceDefence interception center at aim coordinates (w2_09)", () => {
     expect(hako.spaceMap.grid[impact.sx][impact.sy].kind).toBe(LandKind.Sea);
   });
 });
+
+describe("spaceLaunch overwriting SpaceSatellite (w2_09)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("decrements owner satellite count and derives dissatisfaction from dis rather than fuel value2", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "LaunchSat");
+    const islA = mustGetIsland(hako, idA);
+    islA.money = 50000;
+    islA.prize = formatPrize({
+      turns: [],
+      flags: 512,
+      monsters: 0,
+      monstersMask: 0n,
+    });
+    islA.satellites[2] = 1;
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+
+    // 衛星セル: value2=100(燃料), dis=50(不満度)
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceSatellite,
+      value: 2000,
+      value2: 100,
+      dis: 50,
+      nation: idA,
+    };
+
+    const res = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      {
+        kind: coms.coms.spaceLaunch.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 1,
+      },
+      coms.coms.spaceLaunch.cost,
+    );
+    expect(res).toBe(1);
+    expect(islA.satellites[2]).toBe(0);
+    expect(hako.spaceMap.grid[4][4]).toEqual({
+      kind: LandKind.SpaceUnit,
+      value: 0,
+      value2: 20, // Math.max(0, 50 - 30); 燃料100から-30(70)にならないこと
+      nation: idA,
+    });
+  });
+});

@@ -1404,10 +1404,12 @@ export function executeSpaceCommand(
       return 0;
     }
     if (dest.kind !== Island.lands.SpaceUnit) {
+      // Perl hako-turn.cgi:3869-3880,3997-3999: 衛星上書き時は衛星保有数を減算し、燃料ではなく不満度(getSpaceDis)から-30する
+      decrementSatelliteOwner(ctx, dest.nation, dest);
       space.grid[x][y] = {
         kind: Island.lands.SpaceUnit,
         value: 0,
-        value2: Math.max(0, (dest.value2 ?? 0) - 30),
+        value2: Math.max(0, getSpaceDis(dest) - 30),
         nation: island.id,
       };
     } else if (dest.value === 0) {
