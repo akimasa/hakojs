@@ -4130,3 +4130,60 @@ describe("qhako parity w4_03: ship attack (order==4) uses MONSTER_DESTROY terrai
     });
   });
 });
+
+describe("qhako 5.54 parity (shipBuild silent return 0 on missing port or unsuitable terrain)", () => {
+  it("returns 0 without emitting any log when no port is within 2 hexes or terrain is unsuitable (Perl hako-turn.cgi:1728, 1770-1772)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipSilent");
+    const isl = mustGetIsland(hako, id);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.money = 10000;
+    const ctx = makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0));
+
+    // 1) 港なし（浅瀬だが周囲2ヘクスに港がない）-> ログを出さず return 0
+    isl.lands[5][5] = { kind: LandKind.Sea, value: 1 };
+    const logCountBeforeNoPort = hako.logData.getLog().length;
+    const noPortRes = executeShipCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.shipBuild.id, target: id, x: 5, y: 5, arg: 0 },
+      500,
+    );
+    expect(noPortRes).toBe(0);
+    expect(hako.logData.getLog().length).toBe(logCountBeforeNoPort);
+    expect(isl.lands[5][5]).toEqual({ kind: LandKind.Sea, value: 1 });
+    expect(isl.money).toBe(10000);
+
+    // 2) 港あり・不適地形（平地 / 深海 Sea lv=0 / 油田）-> いずれもログを出さず return 0
+    isl.lands[2][2] = { kind: LandKind.Port, value: 40 };
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[3][2] = { kind: LandKind.Sea, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.Oil, value: 0 };
+
+    const logCountBeforeBadTerrain = hako.logData.getLog().length;
+    for (const [tx, ty] of [
+      [2, 3],
+      [3, 2],
+      [3, 3],
+    ] as const) {
+      const res = executeShipCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.shipBuild.id, target: id, x: tx, y: ty, arg: 0 },
+        500,
+      );
+      expect(res).toBe(0);
+    }
+    expect(hako.logData.getLog().length).toBe(logCountBeforeBadTerrain);
+    expect(isl.lands[2][3]).toEqual({ kind: LandKind.Plains, value: 0 });
+    expect(isl.lands[3][2]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(isl.lands[3][3]).toEqual({ kind: LandKind.Oil, value: 0 });
+    expect(isl.money).toBe(10000);
+  });
+});

@@ -790,16 +790,8 @@ export function executeShipCommand(
 
   // 造船 (Perl hako-turn.cgi:1725-1775: 周囲2ヘクスに港、初期HP=1/防御指令、追加資源消費なし)
   if (kind === Commands.shipBuild.id) {
+    // Perl hako-turn.cgi:1728: 周囲2マスに港がない場合はログを出さずサイレント中止
     if (countAround(island.lands, x, y, Island.lands.Port, 19) === 0) {
-      ctx.logData.logLandFail({
-        id: island.id,
-        name: island.name,
-        comId: kind,
-        landKind: cell.kind,
-        landValue: cell.value,
-        point: [x, y],
-        turn: ctx.turn,
-      });
       return 0;
     }
 
@@ -840,15 +832,7 @@ export function executeShipCommand(
       // Perl: アップグレード時は既存の landValue (指令・HP・所属) を引き継ぐ
       nextValue = cell.value;
     } else {
-      ctx.logData.logLandFail({
-        id: island.id,
-        name: island.name,
-        comId: kind,
-        landKind: cell.kind,
-        landValue: cell.value,
-        point: [x, y],
-        turn: ctx.turn,
-      });
+      // Perl hako-turn.cgi:1770-1772: 不適地形時はログを出さずサイレント中止
       return 0;
     }
 
