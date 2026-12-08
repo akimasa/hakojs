@@ -3120,45 +3120,6 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             });
           }
         }
-        for (const line of hako.oceanMap.bbs) {
-          const parsed = parseBbsEntry(line);
-          if (!parsed) continue;
-          const visible = canViewBbsEntry(parsed, 0, {
-            isOwner: false,
-            isAdmin: isMaster,
-            viewerIslandId: verifiedViewerId,
-            viewerAlly,
-          });
-          const isSecret =
-            parsed.postType === "secret" || parsed.postType === "ally_secret";
-          if (!visible) {
-            entries.push({
-              source: "Ocean",
-              turn: 0,
-              isRecent: false,
-              secret: true,
-              masked: true,
-              raw: "1<<0>->- 極秘 -",
-            });
-            continue;
-          }
-          const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
-          const visibleSpeakerName =
-            parsed.postType === "anon" && !isMaster
-              ? "匿名"
-              : parsed.speakerName || undefined;
-          entries.push({
-            source: "Ocean",
-            turn: parsed.turn,
-            isRecent: parsed.turn >= recentThreshold,
-            secret: isSecret,
-            masked: false,
-            postType: parsed.postType,
-            speakerName: visibleSpeakerName,
-            speakerIslandId: parsed.speakerIslandId || undefined,
-            raw: maskedLine,
-          });
-        }
         for (const line of hako.spaceMap.bbs) {
           const parsed = parseBbsEntry(line);
           if (!parsed) continue;
@@ -3188,6 +3149,45 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               : parsed.speakerName || undefined;
           entries.push({
             source: "Space",
+            turn: parsed.turn,
+            isRecent: parsed.turn >= recentThreshold,
+            secret: isSecret,
+            masked: false,
+            postType: parsed.postType,
+            speakerName: visibleSpeakerName,
+            speakerIslandId: parsed.speakerIslandId || undefined,
+            raw: maskedLine,
+          });
+        }
+        for (const line of hako.oceanMap.bbs) {
+          const parsed = parseBbsEntry(line);
+          if (!parsed) continue;
+          const visible = canViewBbsEntry(parsed, 0, {
+            isOwner: false,
+            isAdmin: isMaster,
+            viewerIslandId: verifiedViewerId,
+            viewerAlly,
+          });
+          const isSecret =
+            parsed.postType === "secret" || parsed.postType === "ally_secret";
+          if (!visible) {
+            entries.push({
+              source: "Ocean",
+              turn: 0,
+              isRecent: false,
+              secret: true,
+              masked: true,
+              raw: "1<<0>->- 極秘 -",
+            });
+            continue;
+          }
+          const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
+          const visibleSpeakerName =
+            parsed.postType === "anon" && !isMaster
+              ? "匿名"
+              : parsed.speakerName || undefined;
+          entries.push({
+            source: "Ocean",
             turn: parsed.turn,
             isRecent: parsed.turn >= recentThreshold,
             secret: isSecret,

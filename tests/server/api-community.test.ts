@@ -2923,4 +2923,37 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
 
     repo.close();
   });
+
+  it("/api/lbbs returns entries in Island -> Space -> Ocean order (Perl lbbslist.cgi parity)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    const app = createApp(hako, repo);
+    const idA = await mustCreateIsland(hako, "OrderIsl", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) return;
+    islA.bbs[0] = "0>10：Guest>Island post";
+    hako.oceanMap.bbs = ["0>11：Sailor>Ocean post"];
+    hako.spaceMap.bbs = ["0>12：Astro>Space post"];
+    repo.saveAll(hako);
+
+    const res = await app.request("/api/lbbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      entries: Array<{ source: string }>;
+      submaps: Array<{ source: string; id: number }>;
+    };
+    expect(body.entries.map((e) => e.source)).toEqual([
+      "OrderIsl",
+      "Space",
+      "Ocean",
+    ]);
+    expect(body.submaps.map((s) => s.source)).toEqual(["Space", "Ocean"]);
+
+    repo.close();
+  });
 });
