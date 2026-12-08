@@ -4129,6 +4129,118 @@ describe("qhako parity w4_03: ship attack (order==4) uses MONSTER_DESTROY terrai
       value: 0,
     });
   });
+
+  it("clamps HcomShip (shipOrder) arg >= 4 to 4 and arg < 0 to 0 (Perl hako-turn.cgi:3311-3316 / w2_07)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ClampShipA");
+    const idB = await mustCreateIsland(hako, "ClampShipB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.money = 10000;
+
+    const resetShip = (order: number) => {
+      islA.lands[3][3] = {
+        kind: LandKind.AegisShip,
+        value: encodeShipValue(order, 4, idA),
+        kind2: LandKind.Sea,
+        value2: 0,
+      };
+    };
+
+    const logged: Array<{ event: unknown; mode?: string }> = [];
+    const ctx = makeSubmapCtx(hako, () => 0);
+    ctx.logEvent = (event, _id, _targetId, mode) => {
+      logged.push({ event, mode });
+    };
+
+    // arg = 5 -> order = 4（arg = 4 と同等に処理されコスト消費・機密ログ出力）
+    resetShip(2);
+    const moneyBefore5 = islA.money;
+    const res5 = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idA, x: 3, y: 3, arg: 5 },
+      100,
+    );
+    expect(res5).toBe(0);
+    expect(shipSpec(islA.lands[3][3].value).order).toBe(4);
+    expect(islA.money).toBe(moneyBefore5 - 100);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.mode).toBe("secret");
+
+    // 既に order = 4 の船に arg = 5 を指定した場合は同一指令として中止（資金非消費・ログなし）
+    const moneyBeforeSame = islA.money;
+    const resSame = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idA, x: 3, y: 3, arg: 5 },
+      100,
+    );
+    expect(resSame).toBe(0);
+    expect(shipSpec(islA.lands[3][3].value).order).toBe(4);
+    expect(islA.money).toBe(moneyBeforeSame);
+    expect(logged).toHaveLength(1);
+
+    // arg = 8 も後方互換特例なしで 4 にクランプ
+    resetShip(1);
+    const res8 = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idA, x: 3, y: 3, arg: 8 },
+      100,
+    );
+    expect(res8).toBe(0);
+    expect(shipSpec(islA.lands[3][3].value).order).toBe(4);
+
+    // arg = 7 + 他島指定でも非Perl派遣せず、ターゲット島の該当マスに船が無いため中止
+    resetShip(2);
+    const moneyBefore7 = islA.money;
+    const res7Foreign = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idB, x: 3, y: 3, arg: 7 },
+      100,
+    );
+    expect(res7Foreign).toBe(0);
+    expect(islA.lands[3][3].kind).toBe(LandKind.AegisShip);
+    expect(shipSpec(islA.lands[3][3].value).order).toBe(2);
+    expect(islA.money).toBe(moneyBefore7);
+
+    // 他島滞在中の自船に対して arg = 7 を指定した場合は 4 にクランプ
+    islB.lands[5][5] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(1, 4, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const res7OnB = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idB, x: 5, y: 5, arg: 7 },
+      100,
+    );
+    expect(res7OnB).toBe(0);
+    expect(shipSpec(islB.lands[5][5].value).order).toBe(4);
+
+    // arg < 0 -> order = 0 にクランプ
+    resetShip(2);
+    const resNeg = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idA, x: 3, y: 3, arg: -3 },
+      100,
+    );
+    expect(resNeg).toBe(0);
+    expect(shipSpec(islA.lands[3][3].value).order).toBe(0);
+  });
 });
 
 describe("qhako 5.54 parity (shipBuild silent return 0 on missing port or unsuitable terrain)", () => {

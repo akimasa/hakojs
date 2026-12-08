@@ -600,11 +600,11 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     estimateIsland(islA);
     expect(islA.pop).toBe(basePop + 40);
 
-    // 攻撃制限ターン経過後に艦船派遣(指令7) -> 宇宙入植(143)
+    // 攻撃制限ターン経過後に船指令変更(arg=7はPerl準拠で4へクランプ) -> 宇宙入植(143)
     hako.islandTurn = 20;
     islA.commands[0] = {
       kind: coms.coms.shipOrder.id,
-      target: idB,
+      target: idA,
       x: 0,
       y: 0,
       arg: 7,
@@ -629,10 +629,11 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     };
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
 
-    const shippedToB = islB.lands.some((col) =>
-      col.some((c) => c.kind === LandKind.FishSShip),
-    );
-    expect(shippedToB).toBe(true);
+    const shipOnA = islA.lands
+      .flat()
+      .find((c) => c.kind === LandKind.FishSShip);
+    expect(shipOnA).toBeDefined();
+    expect(Math.floor((shipOnA?.value ?? 0) / 10000)).toBe(4);
     expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.SpaceCity);
     expect(hako.spaceMap.grid[4][4].nation).toBe(idA);
   });

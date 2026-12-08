@@ -859,44 +859,6 @@ export function executeShipCommand(
 
   // 艦船指令変更 (Perl hako-turn.cgi:3296-3320: 他島滞在中の自船も対象、コスト消費、機密ログ)
   if (kind === Commands.shipOrder.id) {
-    // 後方互換: 指令7 + 他島指定 -> 自島の艦船を他島の外周海マスへ派遣
-    if (
-      arg === 7 &&
-      command.target > 0 &&
-      command.target !== island.id &&
-      isShipKind(cell.kind)
-    ) {
-      const spec = shipSpec(cell.value);
-      if (spec.ownerId !== island.id) return 0;
-      const tIsland = ctx.getIsland(command.target);
-      if (tIsland) {
-        const { sx, sy } = shipAppear(tIsland.lands, ctx.random(4));
-        const dst = tIsland.lands[sx][sy];
-        const shipKind = cell.kind;
-        tIsland.lands[sx][sy] = {
-          kind: shipKind,
-          value: encodeShipValue(1, spec.hp, spec.ownerId),
-          kind2: dst.kind,
-          value2: dst.value,
-        };
-        restoreUnderTerrain(island.lands, x, y);
-        island.money -= cost;
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.shipEvent",
-            island: island.name,
-            eventKey: "dispatched",
-            shipKind,
-            point: [sx, sy],
-          },
-          island.id,
-          tIsland.id,
-        );
-        return 0;
-      }
-    }
-
     // Perl hako-turn.cgi:3298-3299 準拠: ターゲット島が存在しない場合は自島フォールバックせず中止
     const tIsland = command.target > 0 ? ctx.getIsland(command.target) : island;
     if (!tIsland) return 0;
@@ -905,9 +867,8 @@ export function executeShipCommand(
     const spec = shipSpec(tCell.value);
     if (spec.ownerId !== island.id) return 0;
 
-    // 指令 0..4（および後方互換の 8=帰還）
-    const nextOrder =
-      arg === 8 ? 8 : arg < 0 ? 0 : arg > 4 ? 4 : Math.trunc(arg);
+    // Perl hako-turn.cgi:3311-3315 準拠: arg < 0 -> 0, arg >= 4 -> 4
+    const nextOrder = arg < 0 ? 0 : arg >= 4 ? 4 : Math.trunc(arg);
     if (spec.order === nextOrder) return 0;
 
     tCell.value = encodeShipValue(nextOrder, spec.hp, spec.ownerId);
