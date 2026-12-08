@@ -4058,3 +4058,75 @@ describe("qhako parity w3_02: unclamped ship upkeep in processEachHex propagates
     expect(islWithShip.money).toBe(islNoShip.money - 50);
   });
 });
+
+describe("qhako parity w4_03: ship attack (order==4) uses MONSTER_DESTROY terrain on monster kill", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("leaves Island.lands.Osen when AegisShip kills Devil Inora (mKind===10) and Sea for Sea Inora (mKind===9) (Perl hako-turn.cgi:10506)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipDestroyTerrainIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.evil = 100;
+    isl.turnsu = 100;
+    isl.money = 10000;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    // 1) AegisShip (order=4, matk=1) の隣接マスにデビルいのら (mKind=10, HP=1) を配置
+    isl.lands[3][3] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(4, 4, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const devilPt = stepHex(3, 3, 1);
+    isl.lands[devilPt.sx][devilPt.sy] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(10, 1),
+    };
+
+    // 2) AegisShip (order=4, matk=1) の隣接マスにシーいのら (mKind=9, HP=1) を配置
+    isl.lands[9][9] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(4, 4, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const seaPt = stepHex(9, 9, 1);
+    isl.lands[seaPt.sx][seaPt.sy] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 1),
+    };
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 移動先を海以外にする必要はないが、攻撃対象マスが踏まれる前に攻撃が実行される
+    const ctx = makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0));
+    processQhakoShips(ctx, isl, rpx, rpy);
+
+    // デビルいのら (mKind===10) 撃破跡地は汚染土壌 (Osen, value=0)
+    expect(isl.lands[devilPt.sx][devilPt.sy]).toEqual({
+      kind: LandKind.Osen,
+      value: 0,
+    });
+    // シーいのら (mKind===9) 撃破跡地は海 (Sea, value=0)
+    expect(isl.lands[seaPt.sx][seaPt.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+    });
+  });
+});

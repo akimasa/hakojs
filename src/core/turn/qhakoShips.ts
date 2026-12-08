@@ -14,6 +14,7 @@ import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings, { isDisasterHalvingTurn } from "../settings";
 import { createIslandMemo, type TurnContext } from "./context";
 import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
+import { MONSTER_DESTROY } from "./qhakoMonsters";
 
 // Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
 export const COM_SPECIAL_SPP = 200;
@@ -1075,9 +1076,11 @@ function runShipActionStep(
             );
           } else {
             // Perl hako-turn.cgi:10504-10508: 対怪獣攻撃による消滅は討伐賞ビットを付与せずログ出力のみ
-            const destroySea = isSeaMonsterKind(mSpec.kind);
+            // 跡地は $HmonsterDestroy[$mKind] を参照（デビルいのら mKind===10 は Osen）
+            const destroyKind =
+              MONSTER_DESTROY[mSpec.kind] ?? Island.lands.Waste;
             lands[pt.sx][pt.sy] = {
-              kind: destroySea ? Island.lands.Sea : Island.lands.Waste,
+              kind: destroyKind,
               value: 0,
             };
             ctx.logEvent(
