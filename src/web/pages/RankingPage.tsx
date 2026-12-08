@@ -38,6 +38,8 @@ export interface ShipSinkDetail {
 }
 
 export interface RankingData {
+  turn?: number;
+  startTurn?: number;
   monsterKills: MonsterKillRow[];
   vprizes: Array<{
     id: number;
@@ -241,16 +243,28 @@ export function formatShipSinkBreakdown(
   return formatBreakdown(row.breakdown);
 }
 
+export function sortMonsterKillRows(
+  rows: ReadonlyArray<MonsterKillRow>,
+): MonsterKillRow[] {
+  // Perl ranking.cgi:261: 同点時は配列順 ($a <=> $b) を維持
+  return [...rows].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+}
+
+export function sortVprizeRows(
+  rows: RankingData["vprizes"],
+): RankingData["vprizes"] {
+  // Perl ranking.cgi:331: 同点時は rankPoint ではなく配列順 ($a <=> $b) を維持
+  return [...rows].sort((a, b) => b.total - a.total);
+}
+
 export function normalizePrizeMoneyRows(data: RankingData): PrizeMoneyDetail[] {
   const list = data.prizeMoneyRanking ?? data.prizeMoneyDetails;
   if (list) {
-    return [...list]
-      .filter((r) => r.total > 0)
-      .sort((a, b) => b.total - a.total);
+    // Perl ranking.cgi:297, 540-578: 0円でも活動中の島は除外せず、同点時は配列順を維持
+    return [...list].sort((a, b) => b.total - a.total);
   }
   return Object.entries(data.prizeMoney ?? {})
     .map(([id, amount]) => ({ id: Number(id), total: amount }))
-    .filter((r) => r.total > 0)
     .sort((a, b) => b.total - a.total);
 }
 
@@ -259,6 +273,7 @@ export function normalizeShipSinkRows(
 ): Array<ShipSinkDetail & { resolvedCount: number | null }> {
   const list = data.shipSinkRanking ?? data.shipSinkDetails;
   if (list) {
+    // Perl ranking.cgi:376, 654-676: 0ptでも活動中の島は除外せず、同点時は配列順を維持
     return list
       .map((r) => {
         const shipSum = (r.byShip ?? []).reduce((a, b) => a + b, 0);
@@ -272,12 +287,7 @@ export function normalizeShipSinkRows(
               : null;
         return { ...r, resolvedCount };
       })
-      .filter((r) => (r.points ?? 0) > 0 || (r.resolvedCount ?? 0) > 0)
-      .sort(
-        (a, b) =>
-          (b.points ?? 0) - (a.points ?? 0) ||
-          (b.resolvedCount ?? 0) - (a.resolvedCount ?? 0),
-      );
+      .sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
   }
   // Fallback: data.shipSinks stores points (not count), so never misdisplay points as sunk count
   return Object.entries(data.shipSinks ?? {})
@@ -286,8 +296,27 @@ export function normalizeShipSinkRows(
       points,
       resolvedCount: null as number | null,
     }))
-    .filter((r) => (r.points ?? 0) > 0)
     .sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+}
+
+export function RankingTurnFooter({
+  turn,
+  startTurn,
+  isJa,
+}: {
+  turn?: number;
+  startTurn?: number;
+  isJa: boolean;
+}) {
+  if (turn === undefined) return null;
+  const fromTurn = startTurn ?? 1;
+  return (
+    <p className="text-xs text-[#666666] mt-2">
+      {isJa
+        ? `${turn}ターン時点(${fromTurn}ターンからデータを取得)`
+        : `As of Turn ${turn} (data from Turn ${fromTurn})`}
+    </p>
+  );
 }
 
 export function classifyFightLog(log: string): {
@@ -529,13 +558,9 @@ export function RankingPage() {
       r.ext?.some((v) => v > 0) ||
       (r.breakdown && Object.keys(r.breakdown).length > 0),
   );
-  const monsterKillsSorted = [...data.monsterKills].sort(
-    (a, b) => (b.points ?? 0) - (a.points ?? 0) || b.count - a.count,
-  );
+  const monsterKillsSorted = sortMonsterKillRows(data.monsterKills);
 
-  const vprizesSorted = [...data.vprizes].sort(
-    (a, b) => b.total - a.total || b.rankPoint - a.rankPoint,
-  );
+  const vprizesSorted = sortVprizeRows(data.vprizes);
 
   const maxPopSorted = [...data.maxPop].sort((a, b) => b.pop - a.pop);
 
@@ -872,6 +897,12 @@ export function RankingPage() {
           </div>
         )}
       </section>
+
+      <RankingTurnFooter
+        turn={data.turn}
+        startTurn={data.startTurn}
+        isJa={isJa}
+      />
     </div>
   );
 }

@@ -100,6 +100,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const res = await app.request("/api/ranking?startTurn=10");
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
+      turn: number;
       startTurn: number;
       monsterKills: Array<{
         id: number;
@@ -123,8 +124,13 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       maxPop: Array<{ id: number; turn: number }>;
     };
 
+    expect(body.turn).toBe(20);
     expect(body.startTurn).toBe(10);
     expect(body.monsterKills[0]?.id).toBe(idA);
+    // 0pt活動中島(idB)も各ランキングから除外されず返却される
+    expect(body.monsterKills.some((r) => r.id === idB && r.points === 0)).toBe(
+      true,
+    );
     expect(body.monsterKills[0]?.count).toBe(2);
     expect(body.monsterKills[0]?.points).toBe(23);
     expect(Object.keys(body.monsterKills[0]?.breakdown ?? {}).length).toBe(2);
@@ -140,9 +146,16 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(body.shipSinkDetails[0]?.breakdown.海賊船).toBe(1);
     expect(body.shipSinkDetails[0]?.breakdown.幽霊船).toBe(1);
 
-    // prizeMoneyDetails matches prizeMoneyRanking
+    expect(
+      body.shipSinkDetails.some((r) => r.id === idB && r.points === 0),
+    ).toBe(true);
+
+    // prizeMoneyDetails matches prizeMoneyRanking (0円活動中島も返却)
     expect(body.prizeMoneyDetails[0]?.total).toBe(400);
     expect(body.prizeMoneyDetails[0]?.breakdown.monster).toBe(400);
+    expect(
+      body.prizeMoneyDetails.some((r) => r.id === idB && r.total === 0),
+    ).toBe(true);
 
     // maxPop before startTurn=10 excluded
     expect(body.maxPop.some((m) => m.id === idA)).toBe(false);

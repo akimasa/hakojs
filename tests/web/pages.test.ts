@@ -85,9 +85,12 @@ import {
   normalizePrizeMoneyRows,
   normalizeShipSinkRows,
   type RankingData,
+  RankingTurnFooter,
   resolveFightRound,
   SHIP_NAMES_EN,
   SHIP_NAMES_JA,
+  sortMonsterKillRows,
+  sortVprizeRows,
   type TournamentMatchRecord,
 } from "../../src/web/pages/RankingPage";
 import {
@@ -136,8 +139,11 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       };
 
       const prizes = normalizePrizeMoneyRows(data);
-      expect(prizes).toHaveLength(1);
+      // Perl ranking.cgi:540-578: 0円でも活動中の島は除外せず表示
+      expect(prizes).toHaveLength(2);
       expect(prizes[0]?.total).toBe(5000);
+      expect(prizes[1]?.id).toBe(2);
+      expect(prizes[1]?.total).toBe(0);
 
       const ships = normalizeShipSinkRows(data);
       expect(ships).toHaveLength(1);
@@ -212,6 +218,53 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(
         classifyFightLog("T150 [battle] Qux 勝利(相手沈没) -> 決勝").tag,
       ).toBe("sink");
+    });
+
+    it("includes 0pt active islands, preserves Perl array-order tie-breaks, and renders turn footer", () => {
+      // 同点時は count / rankPoint / resolvedCount ではなく配列順を維持 (Perl ranking.cgi:261, 331, 376)
+      const mkSorted = sortMonsterKillRows([
+        { id: 1, name: "First", count: 1, points: 10 },
+        { id: 2, name: "Second", count: 5, points: 10 },
+        { id: 3, name: "Zero", count: 0, points: 0 },
+      ]);
+      expect(mkSorted.map((r) => r.id)).toEqual([1, 2, 3]);
+
+      const vpSorted = sortVprizeRows([
+        { id: 10, name: "First", total: 2, rankPoint: 50 },
+        { id: 20, name: "Second", total: 2, rankPoint: 999 },
+        { id: 30, name: "Zero", total: 0, rankPoint: 100 },
+      ]);
+      expect(vpSorted.map((r) => r.id)).toEqual([10, 20, 30]);
+
+      const shipRows = normalizeShipSinkRows({
+        monsterKills: [],
+        vprizes: [],
+        maxPop: [],
+        shipSinkRanking: [
+          { id: 1, name: "First", points: 6, count: 1 },
+          { id: 2, name: "Second", points: 6, count: 3 },
+          { id: 3, name: "Zero", points: 0, count: 0 },
+        ],
+      });
+      expect(shipRows.map((r) => r.id)).toEqual([1, 2, 3]);
+
+      const footerJa = renderToStaticMarkup(
+        createElement(RankingTurnFooter, {
+          turn: 120,
+          startTurn: 10,
+          isJa: true,
+        }),
+      );
+      expect(footerJa).toContain("120ターン時点(10ターンからデータを取得)");
+
+      const footerEn = renderToStaticMarkup(
+        createElement(RankingTurnFooter, {
+          turn: 120,
+          startTurn: 10,
+          isJa: false,
+        }),
+      );
+      expect(footerEn).toContain("As of Turn 120 (data from Turn 10)");
     });
   });
 
