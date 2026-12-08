@@ -883,7 +883,9 @@ export function executeQhakoCombatCommand(
     return 1;
   }
 
-  // 怪獣操作 (70) / ST怪獣操作 (71)
+  // 怪獣操作 (70) / ST怪獣操作 (71) (Perl hako-turn.cgi:3263-3295)
+  // コマンドフェイズでは manipulate 方向フラグ設定・資金消費・ログ出力のみ行い、
+  // 実移動は成長フェイズ (qhakoMonsters.ts) に委ねる
   if (
     kind === Commands.manipulateMonster.id ||
     kind === Commands.manipulateMonsterST.id
@@ -897,53 +899,10 @@ export function executeQhakoCombatCommand(
       arg = 6;
     }
 
-    // 対象島の既存怪獣を指定座標(tx,ty)または方角(arg)へ操縦（失敗時は資金先引きしない）
-    let srcX = x;
-    let srcY = y;
-    if (
-      !inBounds(srcX, srcY) ||
-      tIsland.lands[srcX][srcY].kind !== Island.lands.Monster
-    ) {
-      const found = findMonsterOnIsland(tIsland.lands);
-      if (
-        !found ||
-        tIsland.lands[found.mx][found.my].kind !== Island.lands.Monster
-      ) {
-        return 0;
-      }
-      srcX = found.mx;
-      srcY = found.my;
-    }
-    const mCell = tIsland.lands[srcX][srcY];
-    let destX = command.tx ?? -1;
-    let destY = command.ty ?? -1;
-    if (!inBounds(destX, destY) || (destX === srcX && destY === srcY)) {
-      const nextPt = stepHex(srcX, srcY, arg);
-      destX = nextPt.sx;
-      destY = nextPt.sy;
-    }
-    if (!inBounds(destX, destY)) {
-      return 0;
-    }
-    const destCell = tIsland.lands[destX][destY];
-    if (
-      isSeaKind(destCell.kind) ||
-      destCell.kind === Island.lands.Mountain ||
-      destCell.kind === Island.lands.Hugecity ||
-      destCell.kind === Island.lands.Monster ||
-      destCell.kind === Island.lands.KInora
-    ) {
-      return 0;
-    }
+    (tIsland as Island.Island & { manipulate?: number }).manipulate = arg;
     if (!isDelayed) {
       island.money -= cost;
     }
-    (tIsland as Island.Island & { manipulate?: number }).manipulate = arg;
-    tIsland.lands[destX][destY] = {
-      kind: Island.lands.Monster,
-      value: mCell.value,
-    };
-    tIsland.lands[srcX][srcY] = { kind: Island.lands.Waste, value: 0 };
 
     // command.sendMonster の誤用を解消し、ST怪獣操作は機密＋遅延の2本立て（遅延ログに攻撃側 id を残さない）
     if (kind === Commands.manipulateMonsterST.id) {

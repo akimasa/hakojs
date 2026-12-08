@@ -2814,3 +2814,119 @@ describe("Ashura (kind=19) special randomization timing and per-turn granularity
     expect(settings.monsterSpecial[19]).toBe(before);
   });
 });
+
+describe("manipulateMonster / manipulateMonsterST command-phase parity (Perl hako-turn.cgi:3263-3295)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("sets manipulate direction without immediate teleport so monster moves only once in growth phase, and clamps arg to 1..6", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ManipSrc");
+    const idB = await mustCreateIsland(hako, "ManipDst");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    hako.islandTurn = 50;
+    for (const isl of [islA, islB]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1111;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+        }
+      }
+      isl.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    }
+
+    // 普通怪獣 (kind=1, special=0, HP=5) を (5,5) に配置
+    islB.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+
+    // arg=2 (東方向 x+1) で怪獣操作 -> コマンドフェイズでは即時移動せず、成長フェイズで (6,5) へ1歩のみ移動
+    islA.commands[0] = {
+      kind: coms.coms.manipulateMonster.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 2,
+    };
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    expect(islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(islB.lands[6][5].kind).toBe(LandKind.Monster);
+    expect(islB.lands[7][5].kind).toBe(LandKind.Plains);
+
+    // arg=0 は 1 に、arg=9 は 6 にクランプされ、怪獣不在・移動先閉塞でも成立してログ出力・ターン消費する
+    islB.lands[6][5] = { kind: LandKind.Plains, value: 0 }; // 怪獣不在
+    islA.commands[0] = {
+      kind: coms.coms.manipulateMonster.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.prepare.id,
+      target: idA,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    islA.lands[2][2] = { kind: LandKind.Waste, value: 0 };
+    turnMain(hako, { random: safeRand });
+
+    // return 1 でターン消費したため後続の prepare は未実行のまま
+    expect(islA.lands[2][2].kind).toBe(LandKind.Waste);
+    const logs1 = hako.logData
+      .getIslandLogs(idA, true, hako.islandTurn)
+      .map((e) => parseLogEvent(e.log));
+    expect(
+      logs1.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.eventKey === "manipulateMonster" &&
+          ev.amount === 1,
+      ),
+    ).toBe(true);
+
+    // ST怪獣操作 arg=9 -> 6 にクランプされ、移動先が山で塞がっていても成立する
+    islB.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(0, 5),
+    };
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        islB.lands[4 + dx][4 + dy] = { kind: LandKind.Mountain, value: 0 };
+      }
+    }
+    islA.commands[0] = {
+      kind: coms.coms.manipulateMonsterST.id,
+      target: idB,
+      x: 4,
+      y: 4,
+      arg: 9,
+    };
+    turnMain(hako, { random: safeRand });
+
+    const logs2 = hako.logData
+      .getIslandLogs(idA, true, hako.islandTurn)
+      .map((e) => parseLogEvent(e.log));
+    expect(
+      logs2.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.eventKey === "manipulateMonsterST" &&
+          ev.amount === 6,
+      ),
+    ).toBe(true);
+  });
+});

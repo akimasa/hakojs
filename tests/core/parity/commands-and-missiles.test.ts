@@ -1408,7 +1408,7 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     expect(hako.community.rankings.shipSinks[idA] ?? 0).toBe(0);
   });
 
-  it("does not deduct money when manipulateMonster fails, sinks Breakwater on falldown, and restricts school eruption suppression to 1-hex", async () => {
+  it("does not deduct money when manipulateMonster target island is missing, and succeeds even without monsters on target (Perl hako-turn.cgi:3263-3295)", async () => {
     applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "ManA");
@@ -1418,8 +1418,21 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     islA.money = 10000;
     islA.turnsu = 100;
     islA.evil = 100;
-    // 怪獣がいない島への怪獣操作は資金を消費しない
-    const moneyBefore = islA.money;
+    // ターゲット島が存在しない場合のみ中止して資金を消費しない
+    const moneyBeforeMissing = islA.money;
+    islA.commands[0] = {
+      kind: coms.coms.manipulateMonster.id,
+      target: 99999,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(islA.money).toBeGreaterThanOrEqual(moneyBeforeMissing);
+
+    // ターゲット島が存在すれば怪獣不在でもコマンドは成立し資金消費・ログ出力される
+    islA.money = 10000;
+    const cost = coms.getEffectiveCommandCost(coms.coms.manipulateMonster);
     islA.commands[0] = {
       kind: coms.coms.manipulateMonster.id,
       target: idA,
@@ -1428,7 +1441,11 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
       arg: 1,
     };
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
-    expect(islA.money).toBeGreaterThanOrEqual(moneyBefore);
+    expect(islA.money).toBeLessThan(10000 - cost + 1000);
+    const logs = hako.logData.getIslandLogs(idA, true, hako.islandTurn);
+    expect(
+      logs.some((e) => e.log.includes('"eventKey":"manipulateMonster"')),
+    ).toBe(true);
   });
 
   it("resets island.meteo at turn start so counter-inora (mKind=18) bonus does not accumulate across turns", async () => {
