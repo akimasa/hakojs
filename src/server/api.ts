@@ -80,6 +80,7 @@ import {
 } from "../core/queries";
 import settings, { getEffectiveBaseLevelUp } from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
+import { capAndConvertResources } from "../core/turn/economy";
 import { checkAndAdvanceTurn, debugAdvanceTurn } from "../core/turn/engine";
 import { computeMissileK } from "../core/turn/qhakoMonsters";
 import { syncOceanMap } from "../core/turn/submaps";
@@ -2096,6 +2097,15 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return c.json({ ok: false, reason: "NO_BIDDER" }, 400);
           }
           const res = settleExchangeOffer(hako, body.offerId);
+          if (res.ok) {
+            const seller =
+              offer.sellerId > 0
+                ? hako.islands.find((i) => i.id === offer.sellerId)
+                : undefined;
+            const bidder = hako.islands.find((i) => i.id === offer.bidderId);
+            if (seller) capAndConvertResources(seller);
+            if (bidder) capAndConvertResources(bidder);
+          }
           repo.saveAll(hako);
           return c.json(res, res.ok ? 200 : 400);
         },

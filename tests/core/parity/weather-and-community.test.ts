@@ -3863,3 +3863,94 @@ describe("qhako Wave 4 parity: independent gameModeFlags across snapshot/missile
     expect(warSummary.settings.sBaseLevelUp).toEqual([20, 60, 120, 200, 250]);
   });
 });
+
+describe("settleExchangeOffer resource overflow auto-conversion (w6_06)", () => {
+  it("does not clamp received resources immediately so capAndConvertResources converts overflow to money for seller, buyer, and merchant trades", async () => {
+    applyRuleset("qhako");
+    const { capAndConvertResources } = await import(
+      "../../../src/core/turn/economy"
+    );
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "OverflowSeller",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "OverflowBuyer",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const seller = getIsland(hako, rA.id);
+    const buyer = getIsland(hako, rB.id);
+    if (!seller || !buyer) return;
+
+    hako.community.settingsOverrides = {
+      exchangeAutoMode: true,
+    };
+
+    // 1) 島同士取引: 売り手が oil 上限超過、買い手が weapon 上限超過
+    seller.money = 1000;
+    seller.weapon = 100;
+    seller.oil = settings.maxOil - 20;
+    buyer.money = 1000;
+    buyer.oil = 100;
+    buyer.weapon = settings.maxWeapon - 30;
+
+    const offer = createExchangeOffer(
+      hako,
+      seller.id,
+      "weapon",
+      100,
+      "oil",
+      100,
+    );
+    expect(bidExchangeOffer(hako, offer.id, buyer.id, 100).ok).toBe(true);
+    expect(settleExchangeOffer(hako, offer.id)).toEqual({
+      ok: true,
+      reason: "SETTLED",
+    });
+
+    // settleExchangeOffer 直後は上限切り捨てされない
+    expect(seller.oil).toBe(settings.maxOil + 80);
+    expect(buyer.weapon).toBe(settings.maxWeapon + 70);
+
+    // 直後の capAndConvertResources で超過分が資金へ自動換金される (oil×2, weapon×6)
+    capAndConvertResources(seller);
+    capAndConvertResources(buyer);
+    expect(seller.oil).toBe(settings.maxOil);
+    expect(seller.money).toBe(1000 + 80 * 2);
+    expect(buyer.weapon).toBe(settings.maxWeapon);
+    expect(buyer.money).toBe(1000 + 70 * 6);
+
+    // 2) 商人取引: 買い手が ore 上限超過 -> capAndConvertResources で超過分×1 換金
+    buyer.money = 2000;
+    buyer.ore = settings.maxOre - 50;
+    const npcOfferId = hako.community.nextOfferId++;
+    hako.community.offers.push({
+      id: npcOfferId,
+      sellerId: -1,
+      sellResource: "ore",
+      sellAmount: 200,
+      wantResource: "money",
+      wantAmount: 100,
+      bidStage: 1,
+      bidderId: buyer.id,
+      bidAmount: 100,
+      expireTurn: hako.islandTurn + 1,
+      npc: "鉱石組合",
+    });
+    expect(settleExchangeOffer(hako, npcOfferId)).toEqual({
+      ok: true,
+      reason: "SETTLED",
+    });
+    expect(buyer.ore).toBe(settings.maxOre + 150);
+    expect(buyer.money).toBe(1900);
+
+    capAndConvertResources(buyer);
+    expect(buyer.ore).toBe(settings.maxOre);
+    expect(buyer.money).toBe(1900 + 150);
+  });
+});

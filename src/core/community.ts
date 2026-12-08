@@ -732,14 +732,6 @@ export function recordPrizeMoney(
   rankings.prizeMoney[islandId] = (rankings.prizeMoney[islandId] ?? 0) + val;
 }
 
-function getResourceCap(key: ResourceKey): number {
-  if (key === "money") return settings.maxMoney;
-  if (key === "food") return settings.maxFood;
-  if (key === "ore") return settings.maxOre;
-  if (key === "oil") return settings.maxOil;
-  return settings.maxWeapon;
-}
-
 /**
  * Perl hako-make.cgi:859-913 準拠の管理人プレゼント（資金・食料＋任意ログ）。
  * マイナス値も許容し、[0, max] にクランプして発見の記録へ出力する。
@@ -1732,25 +1724,17 @@ export function settleExchangeOffer(
   }
 
   // 資源交換の履行 (Perl exchange.cgi:573-604: 商人取引は常時自動、島同士は autoMode 時のみ自動決済)
+  // 上限クランプせず加算し、直後の capAndConvertResources (Perl hako-turn.cgi:6915-6934) で超過分を資金へ自動換金する
   if (seller) {
     if (autoMode) {
       seller[offer.sellResource] -= offer.sellAmount;
-      seller[offer.wantResource] = Math.min(
-        getResourceCap(offer.wantResource),
-        seller[offer.wantResource] + offer.bidAmount,
-      );
+      seller[offer.wantResource] += offer.bidAmount;
       bidder[offer.wantResource] -= offer.bidAmount;
-      bidder[offer.sellResource] = Math.min(
-        getResourceCap(offer.sellResource),
-        bidder[offer.sellResource] + offer.sellAmount,
-      );
+      bidder[offer.sellResource] += offer.sellAmount;
     }
   } else {
     bidder[offer.wantResource] -= offer.bidAmount;
-    bidder[offer.sellResource] = Math.min(
-      getResourceCap(offer.sellResource),
-      bidder[offer.sellResource] + offer.sellAmount,
-    );
+    bidder[offer.sellResource] += offer.sellAmount;
   }
 
   hako.logData.pushEvent(
