@@ -1877,13 +1877,13 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
 
     const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
 
-    // 1) コロニー落し遅延登録: arg が非0 (例: 2) でも arg=0 にリセットされ、executeTurn = turn + settings.colonyDelayTurns
+    // 1) コロニー落し遅延登録: arg が非0 (1,2以外の例: 3) でも arg=0 にリセットされ、executeTurn = turn + settings.colonyDelayTurns
     islA.commands[0] = {
       kind: coms.coms.colonyDrop.id,
       target: idB,
       x: 5,
       y: 5,
-      arg: 2,
+      arg: 3,
     };
     // 同時に B島で SSS2 (arg=2, target=idB) を予約
     islB.commands[0] = {
@@ -2670,6 +2670,90 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
 
     expect(isSss1Active(islA)).toBe(true);
     expect((islA as typeof islA & { Crime?: number }).Crime).toBe(1);
+  });
+
+  it("activates SSS1 (arg=1) and SSS2 (arg=2) on self island regardless of target value (Perl hako-turn.cgi:2073-2083)", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SssAnyTargetA");
+    const idB = await mustCreateIsland(hako, "SssAnyTargetB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    for (const isl of [islA, islB]) {
+      isl.money = 200000;
+      isl.food = 50000;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1111;
+      isl.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    }
+
+    // 1) arg=1 + target=idB (他島指定) でも自島に SSS1 即時発動・Crime=1
+    islA.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRand });
+    expect((islA as { Crime?: number }).Crime).toBe(1);
+    const sss1Logs = hako.logData
+      .getLog()
+      .filter((e) => e.turn === hako.islandTurn)
+      .map((e) => parseLogEvent(e.log));
+    expect(
+      sss1Logs.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.eventKey === "sss1" &&
+          ev.island === islA.name,
+      ),
+    ).toBe(true);
+    expect(hako.delayedCommands).toHaveLength(0);
+
+    // 2) arg=2 + target=idB (他島指定) でも自島に SSS2 が1ターン遅延登録され次ターン発動
+    islA.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    turnMain(hako, { random: safeRand });
+    expect(
+      hako.delayedCommands.some(
+        (d) =>
+          d.kind === coms.coms.colonyDrop.id &&
+          d.islandId === idA &&
+          d.arg === 2,
+      ),
+    ).toBe(true);
+
+    // 次ターンに遅延実行で自島に SSS2 発動・Crime=1
+    islA.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRand });
+    expect((islA as { Crime?: number }).Crime).toBe(1);
+    const sss2Logs = hako.logData
+      .getLog()
+      .filter((e) => e.turn === hako.islandTurn)
+      .map((e) => parseLogEvent(e.log));
+    expect(
+      sss2Logs.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.eventKey === "sss2" &&
+          ev.island === islA.name,
+      ),
+    ).toBe(true);
   });
 
   it("uses slideBackWeatherAborted and returns 0 on colonyDrop weather abort so subsequent command runs and colonyDrop retries next turn (Perl hako-turn.cgi:2142-2149)", async () => {

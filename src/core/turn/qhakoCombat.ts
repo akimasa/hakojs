@@ -221,8 +221,7 @@ export function executeQhakoCombatCommand(
   const isTargetCombatCmd =
     kind === Commands.spyAgent.id ||
     kind === Commands.recon.id ||
-    (kind === Commands.colonyDrop.id &&
-      !((arg === 1 || arg === 2) && target === id)) ||
+    (kind === Commands.colonyDrop.id && !(arg === 1 || arg === 2)) ||
     kind === Commands.sendSMonster.id ||
     kind === Commands.manipulateMonster.id ||
     kind === Commands.manipulateMonsterST.id;
@@ -554,8 +553,8 @@ export function executeQhakoCombatCommand(
 
   // コロニー落し (65)
   if (kind === Commands.colonyDrop.id) {
-    // arg === 1: 自島 SSS1 即時発動 (Perl L2073-2078)
-    if (arg === 1 && target === id && !isDelayed) {
+    // arg === 1: 自島 SSS1 即時発動 (Perl L2073-2078: target に依らず自島発動)
+    if (arg === 1 && !isDelayed) {
       setSss1Active(island, true, turn);
       // Perl hako-turn.cgi:2076: SSS1 発動時は副作用として犯罪多発 (Crime = 1) を設定
       (island as Island.Island & { Crime?: number }).Crime = 1;
@@ -571,8 +570,8 @@ export function executeQhakoCombatCommand(
       );
       return 1;
     }
-    // arg === 2: 自島 SSS2 1ターン後発動 (Perl L2079-2083, L4598-4603)
-    if (arg === 2 && target === id) {
+    // arg === 2: 自島 SSS2 1ターン後発動 (Perl L2079-2083, L4598-4603: target に依らず自島発動)
+    if (arg === 2) {
       if (!isDelayed) {
         island.money -= cost;
         ctx.enqueueDelayedCommand({
