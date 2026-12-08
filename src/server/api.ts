@@ -3202,14 +3202,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           } else if (!hasResourceGift) {
             return c.json(apiErr("INVALID_COMMAND"), 400);
           }
-          // Perl hako-make.cgi:895, 935-936: メッセージ省略時や slot 指定のみでも常に発見の記録へ履歴を残す
+          // Perl hako-make.cgi:2121-2124: $log が空文字の場合は logHistory に何も出力しない
           const customLog = sanitizeControlText(body.log ?? "").trim();
-          pushHistory(
-            hako,
-            customLog
-              ? `${isl.name}島${customLog}`
-              : `${isl.name}島にプレゼントが贈られました。`,
-          );
+          if (customLog !== "") {
+            pushHistory(hako, `${isl.name}島${customLog}`);
+          }
           repo.saveIslandAndHistory(hako, isl);
           return c.json(
             {

@@ -1886,7 +1886,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       expect.objectContaining({ islandId: idA, kind: 5, x: 0, y: 0 }),
     ]);
 
-    // 3) /maintenance/present always records history (omitted log & slot-only gift)
+    // 3) /maintenance/present does not record history when log is omitted or empty (Perl hako-make.cgi:2121-2124)
     const histBefore = hako.history.length;
     const resGiftNoLog = await app.request("/api/maintenance/present", {
       method: "POST",
@@ -1898,7 +1898,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       }),
     });
     expect(resGiftNoLog.status).toBe(200);
-    expect(hako.history.length).toBe(histBefore + 1);
+    expect(hako.history.length).toBe(histBefore);
 
     const slotOnlyGift = await app.request("/api/maintenance/present", {
       method: "POST",
@@ -1911,7 +1911,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       }),
     });
     expect(slotOnlyGift.status).toBe(200);
-    expect(hako.history.length).toBe(histBefore + 2);
+    expect(hako.history.length).toBe(histBefore);
 
     // 4) specialPassword + password mismatch on /island/:id/change does NOT max out money/food
     const moneyBefore = islA.money;
@@ -2304,6 +2304,65 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     expect(res8.status).toBe(200);
     expect(islA.lands[7][8].kind).toBe(LandKind.Mountain);
     expect(islA.disasterCount).toBe(2);
+
+    repo.close();
+  });
+
+  it("does not append history when /api/maintenance/present log is empty or omitted, and appends when provided (Perl hako-make.cgi:2121-2124)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+    const idA = await mustCreateIsland(hako, "SilentGift", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) throw new Error("island missing");
+
+    const histBefore = hako.history.length;
+
+    // 1) log: "" (空文字) -> 履歴は増えない
+    const resEmpty = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        money: 200,
+        log: "",
+      }),
+    });
+    expect(resEmpty.status).toBe(200);
+    expect(hako.history.length).toBe(histBefore);
+
+    // 2) log 未指定 -> 履歴は増えない
+    const resOmitted = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        food: 100,
+      }),
+    });
+    expect(resOmitted.status).toBe(200);
+    expect(hako.history.length).toBe(histBefore);
+
+    // 3) メッセージ指定あり -> `${isl.name}島${customLog}` が履歴へ追加される
+    const resWithLog = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        money: 300,
+        log: "に運営から感謝の贈り物がありました。",
+      }),
+    });
+    expect(resWithLog.status).toBe(200);
+    expect(hako.history.length).toBe(histBefore + 1);
+    expect(hako.history.at(-1)?.log).toBe(
+      "SilentGift島に運営から感謝の贈り物がありました。",
+    );
 
     repo.close();
   });
