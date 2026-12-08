@@ -14,6 +14,7 @@ import settings, {
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import { executeSingleCommand } from "../../../src/core/turn/commands";
+import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
 import {
   isSss1Active,
@@ -2669,5 +2670,75 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
 
     expect(isSss1Active(islA)).toBe(true);
     expect((islA as typeof islA & { Crime?: number }).Crime).toBe(1);
+  });
+
+  it("uses slideBackWeatherAborted and returns 0 on colonyDrop weather abort so subsequent command runs and colonyDrop retries next turn (Perl hako-turn.cgi:2142-2149)", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0, colonyDelayTurns: 3 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ColonyWeatherA");
+    const idB = await mustCreateIsland(hako, "ColonyWeatherB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.food = 50000;
+    islA.weapon = 500;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.prize = formatPrize({ ...parsePrize(islA.prize), flags: 512 });
+    islA.satellites[3] = 0; // 軍事衛星なし
+    islA.orderFlags = ORDER_FLAG_KEEP_WEATHER_ABORT;
+    islA.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islA.lands[4][4] = { kind: LandKind.Waste, value: 0 };
+    islA.weather = 1111;
+
+    islB.money = 50000;
+    islB.food = 50000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB.weather = 5555; // 標的島が天候不順 (today=5 > 1)
+
+    islA.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.prepare.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    // 同一ターンで colonyDrop は戻されつつターン消費せず後続の prepare が実行される
+    expect(islA.lands[4][4].kind).toBe(LandKind.Plains);
+    expect(islA.commands[0]?.kind).toBe(coms.coms.colonyDrop.id);
+    expect(
+      hako.delayedCommands.some(
+        (d) =>
+          d.islandId === idA &&
+          d.target === idB &&
+          d.kind === coms.coms.colonyDrop.id,
+      ),
+    ).toBe(false);
+
+    // 次ターンに標的島が晴れになれば戻された colonyDrop が再実行されて遅延登録される
+    islB.weather = 1111;
+    turnMain(hako, { random: safeRand });
+    expect(
+      hako.delayedCommands.some(
+        (d) =>
+          d.islandId === idA &&
+          d.target === idB &&
+          d.kind === coms.coms.colonyDrop.id,
+      ),
+    ).toBe(true);
   });
 });

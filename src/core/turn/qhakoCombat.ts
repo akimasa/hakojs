@@ -17,10 +17,7 @@ import { parsePrize } from "../prize";
 import settings from "../settings";
 import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
-import {
-  ORDER_FLAG_AUTO_MONSTER_MISSILE,
-  ORDER_FLAG_KEEP_WEATHER_ABORT,
-} from "./economy";
+import { ORDER_FLAG_AUTO_MONSTER_MISSILE } from "./economy";
 import {
   executeQhakoMissileUnified,
   isSss1Active,
@@ -29,6 +26,7 @@ import {
   setSss2ActiveTurn,
   superDamageQhako,
 } from "./missile";
+import { slideBackWeatherAborted } from "./qhakoCommands";
 
 export { isSss1Active, isSss2ActiveTurn };
 
@@ -665,27 +663,8 @@ export function executeQhakoCombatCommand(
           },
           id,
         );
-        const memo = ctx.islandMemo[id];
-        if (
-          (island.orderFlags & ORDER_FLAG_KEEP_WEATHER_ABORT) !== 0 &&
-          memo &&
-          memo.weatherAbortRemaining > 0
-        ) {
-          memo.weatherAbortRemaining--;
-          island.commands.unshift({
-            kind,
-            target,
-            x,
-            y,
-            arg,
-            tx: command.tx,
-            ty: command.ty,
-          });
-          if (island.commands.length > settings.commandMax) {
-            island.commands.length = settings.commandMax;
-          }
-          return 1;
-        }
+        // Perl hako-turn.cgi:2144-2148: order&512 ならフラグ付き命令戻しして return 0 で後続コマンドを実行
+        slideBackWeatherAborted(ctx, island, command);
         return 0;
       }
 
