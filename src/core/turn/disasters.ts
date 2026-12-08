@@ -82,7 +82,6 @@ function applyMeteoImpact(
   x: number,
   y: number,
   qhakoMode: boolean,
-  allowWarp: boolean,
   rpx: number[],
   rpy: number[],
 ): void {
@@ -171,8 +170,9 @@ function applyMeteoImpact(
       },
       id,
     );
-  } else if (allowWarp && qhakoMode && landKind === Island.lands.Warp) {
-    // Perl hako-turn.cgi:6415-6421, 10812-10891: 転移先島でも通常隕石着弾ルールを適用
+  } else if (qhakoMode && landKind === Island.lands.Warp) {
+    // Perl hako-turn.cgi:6415-6421, 10885-10888 (sub warp $z==12):
+    // 転移先解決後は迎撃（防衛施設・イージス艦）や山→荒地特例を行わず無条件で深海化
     const warped = resolveWarpProjectileTarget(ctx, lv, rpx, rpy);
     if (warped) {
       ctx.logEvent(
@@ -186,16 +186,10 @@ function applyMeteoImpact(
         id,
         warped.targetIsland.id,
       );
-      applyMeteoImpact(
-        ctx,
-        warped.targetIsland,
-        warped.wx,
-        warped.wy,
-        qhakoMode,
-        false,
-        rpx,
-        rpy,
-      );
+      warped.targetIsland.lands[warped.wx][warped.wy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+      };
     }
     return;
   } else if (landKind === Island.lands.Monster) {
@@ -1136,7 +1130,7 @@ export function processIslandDisastersAndPrizes(
         const y = useForcedCoord
           ? forcedPunish.y
           : ctx.random(settings.islandSize);
-        applyMeteoImpact(ctx, island, x, y, qhakoMode, true, rpx, rpy);
+        applyMeteoImpact(ctx, island, x, y, qhakoMode, rpx, rpy);
       }
     }
 

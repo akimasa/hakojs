@@ -26,6 +26,7 @@ import {
 import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import { applyQhakoIncome } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
+import { getAegisPool, setAegisPool } from "../../../src/core/turn/missile";
 import {
   applyMonsterSei,
   executePetMonsterCommand,
@@ -2200,7 +2201,7 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
     }
   });
 
-  it("applies normal meteor impact rules (Mountain -> Waste, S/SS Defence intercept) at warp destination island", async () => {
+  it("unconditionally turns warp meteor destination into deep sea without Defence/Aegis intercept or Mountain->Waste exception (Perl hako-turn.cgi:6415-6421, 10885-10888)", async () => {
     applyRuleset("qhako", { unProtectionTurns: 0 });
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "WarpSrc");
@@ -2211,6 +2212,7 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
     islA.turnsu = 100;
     islB.evil = 100;
     islB.turnsu = 100;
+    islB.money = 10000;
 
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
@@ -2229,10 +2231,14 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
 
     // islA (0,0) に islB 行きの Warp を配置
     islA.lands[0][0] = { kind: LandKind.Warp, value: idB };
-    // islB (0,0) に山を配置（WarpR なし -> ランダムフォールバックで (0,0) に着弾させる）
-    islB.lands[0][0] = { kind: LandKind.Mountain, value: 0 };
 
-    // 1) 転移先が山 -> 海ではなく荒地 (Waste) になる
+    // 1) 転移先が山（kind2/value2 付き）でも山→荒地特例を適用せず無条件で深海化し kind2/value2 もクリア
+    islB.lands[0][0] = {
+      kind: LandKind.Mountain,
+      value: 5,
+      kind2: LandKind.Town,
+      value2: 30,
+    };
     const ctx1 = makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0));
     processIslandDisastersAndPrizes(
       ctx1,
@@ -2242,12 +2248,22 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
       { kind: 7, x: 0, y: 0 },
       true,
     );
-    expect(islB.lands[0][0].kind).toBe(LandKind.Waste);
+    expect(islB.lands[0][0]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(islB.lands[0][0].kind2).toBeUndefined();
+    expect(islB.lands[0][0].value2).toBeUndefined();
+    expect(islA.lands[0][0]).toEqual({ kind: LandKind.Warp, value: idB });
 
-    // 2) 転移先の周囲2hexに S防衛施設 (Defence lv=2) がある場合 -> 迎撃されて着弾先は無傷
-    islB.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    // 2) 転移先の周囲2hexに S防衛施設 (Defence lv=2) とイージス艦があっても迎撃されず無条件で深海化
+    islB.lands[0][0] = {
+      kind: LandKind.Mountain,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 1,
+    };
     islB.lands[1][0] = { kind: LandKind.Defence, value: 2 };
     const ctx2 = makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0));
+    setAegisPool(islB, ctx2.turn, 10);
+    const moneyBefore = islB.money;
     processIslandDisastersAndPrizes(
       ctx2,
       islA,
@@ -2256,7 +2272,12 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
       { kind: 7, x: 0, y: 0 },
       true,
     );
-    expect(islB.lands[0][0]).toEqual({ kind: LandKind.Town, value: 50 });
+    expect(islB.lands[0][0]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(islB.lands[0][0].kind2).toBeUndefined();
+    expect(islB.lands[0][0].value2).toBeUndefined();
+    // 迎撃処理が走らないためイージス艦プールも資金も消費されない
+    expect(getAegisPool(islB, ctx2.turn)).toBe(10);
+    expect(islB.money).toBe(moneyBefore);
   });
 
   it("excludes satellites from evaluateDepartmentPrizes Space King during solar wind and does not force-downgrade heavy rain with weather satellite", async () => {
