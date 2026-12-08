@@ -654,6 +654,27 @@ export function buildOwnerProfileLink(
   };
 }
 
+export function formatTournamentOpponentLabel(params: {
+  phase?: string;
+  opponentId?: number | null;
+  opponentStatus?: "finished" | "bye" | "tbd" | "matched";
+  opponentName?: string;
+  locale: Pick<LocaleBundle, "code" | "format">;
+}): string {
+  const isJa = params.locale.code === "ja";
+  if (params.opponentStatus === "finished" || params.phase === "finished") {
+    return isJa ? "- 終了 -" : "- Finished -";
+  }
+  if (params.opponentStatus === "bye" || params.opponentId === -1) {
+    return isJa ? "- 不戦勝 -" : "- Bye -";
+  }
+  const trimmedName = params.opponentName?.trim();
+  if (trimmedName) {
+    return params.locale.format.islandName(trimmedName);
+  }
+  return isJa ? "- 未定 -" : "- TBD -";
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
@@ -1264,7 +1285,17 @@ export function HomePage() {
               switch (colKey) {
                 case "opponent":
                   return (
-                    <td key={colKey}>{island.tournamentOpponentName || "-"}</td>
+                    <td key={colKey}>
+                      {isTournamentMode
+                        ? formatTournamentOpponentLabel({
+                            phase: summary?.tournament?.phase,
+                            opponentId: island.tournamentOpponentId,
+                            opponentStatus: island.tournamentOpponentStatus,
+                            opponentName: island.tournamentOpponentName,
+                            locale,
+                          })
+                        : "-"}
+                    </td>
                   );
                 case "ocean":
                   return (

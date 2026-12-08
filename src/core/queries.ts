@@ -409,6 +409,27 @@ export function getIslandsCamouflagedSummary(
       opponentId !== undefined && opponentId > 0
         ? getIsland(hako, opponentId)
         : undefined;
+    // Perl hako-top.cgi:521-531: phase=finished -> 終了, fight_id=-1 -> 不戦勝, 相手未定 -> 未定, 決定 -> 相手島名
+    let tournamentOpponentStatus: Island.TournamentOpponentStatus;
+    let tournamentOpponentId: number | null;
+    let tournamentOpponentName: string;
+    if (tournament.phase === "finished") {
+      tournamentOpponentStatus = "finished";
+      tournamentOpponentId = null;
+      tournamentOpponentName = "";
+    } else if (opponentId === -1) {
+      tournamentOpponentStatus = "bye";
+      tournamentOpponentId = -1;
+      tournamentOpponentName = "";
+    } else if (opponent) {
+      tournamentOpponentStatus = "matched";
+      tournamentOpponentId = opponent.id;
+      tournamentOpponentName = opponent.name;
+    } else {
+      tournamentOpponentStatus = "tbd";
+      tournamentOpponentId = null;
+      tournamentOpponentName = "";
+    }
     const metrics = computeIslandMetrics(island, hako.spaceMap);
     const oceanPos = oceanCoords.get(island.id);
     // Perl hako-top.cgi:516: 獲得経験値は基地現在値合計ではなく累積値 $island->{'allex'}
@@ -466,7 +487,9 @@ export function getIslandsCamouflagedSummary(
       monsterCount,
       warExp,
       allex: island.allex,
-      tournamentOpponentName: opponent?.name ?? "",
+      tournamentOpponentId,
+      tournamentOpponentStatus,
+      tournamentOpponentName,
       militaryPower:
         settings.hideMoneyMode === 1 ? metrics.militaryPower : undefined,
       shipCount: metrics.shipCount,

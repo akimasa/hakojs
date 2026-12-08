@@ -282,6 +282,8 @@ export interface CamouflagedIsland {
   } | null;
 }
 
+export type TournamentOpponentStatus = "finished" | "bye" | "tbd" | "matched";
+
 export interface IslandSummary {
   rank: number;
   name: string;
@@ -328,6 +330,8 @@ export interface IslandSummary {
   presents?: number[];
   monsterCount?: number;
   warExp?: number;
+  tournamentOpponentId?: number | null;
+  tournamentOpponentStatus?: TournamentOpponentStatus;
   tournamentOpponentName?: string;
   fogActive?: boolean;
   militaryPower?: number;

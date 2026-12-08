@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import coms from "../../src/core/coms";
+import Hakojima from "../../src/core/Hakojima";
+import * as Island from "../../src/core/Island";
 import { lands as Lands } from "../../src/core/lands";
+import { getSummary } from "../../src/core/queries";
 import { en } from "../../src/i18n/locales/en";
 import { ja } from "../../src/i18n/locales/ja";
 import { CommandListPanel } from "../../src/web/components/CommandListPanel";
@@ -30,6 +33,7 @@ import {
   computeNextUpdateTime,
   formatCampAlistTsv,
   formatHomeMonthName,
+  formatTournamentOpponentLabel,
   getCampPopTrend,
   getHomeTableColumns,
   getPresentIconItems,
@@ -1411,5 +1415,171 @@ describe("qhako parity: HomePage owner name profile links (hako-top.cgi:542-547,
     expect(
       parseProfileTargetIslandId(new URLSearchParams("island=-3")),
     ).toBeNull();
+  });
+});
+
+describe("qhako parity: tournament opponent column status labels (hako-top.cgi:521-531)", () => {
+  it("formats finished, bye, tbd, and matched states in Japanese and English", () => {
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "finished",
+        opponentStatus: "finished",
+        opponentId: null,
+        opponentName: "",
+        locale: ja,
+      }),
+    ).toBe("- 終了 -");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "finished",
+        opponentStatus: "finished",
+        opponentId: null,
+        opponentName: "",
+        locale: en,
+      }),
+    ).toBe("- Finished -");
+
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "battle",
+        opponentStatus: "bye",
+        opponentId: -1,
+        opponentName: "",
+        locale: ja,
+      }),
+    ).toBe("- 不戦勝 -");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "battle",
+        opponentStatus: "bye",
+        opponentId: -1,
+        opponentName: "",
+        locale: en,
+      }),
+    ).toBe("- Bye -");
+
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "qualifying",
+        opponentStatus: "tbd",
+        opponentId: null,
+        opponentName: "",
+        locale: ja,
+      }),
+    ).toBe("- 未定 -");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "qualifying",
+        opponentStatus: "tbd",
+        opponentId: null,
+        opponentName: "",
+        locale: en,
+      }),
+    ).toBe("- TBD -");
+
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "battle",
+        opponentStatus: "matched",
+        opponentId: 2,
+        opponentName: "ライバル",
+        locale: ja,
+      }),
+    ).toBe("ライバル島");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: "battle",
+        opponentStatus: "matched",
+        opponentId: 2,
+        opponentName: "Rival",
+        locale: en,
+      }),
+    ).toBe("Rival Island");
+  });
+
+  it("returns tournamentOpponentStatus/Id/Name from getSummary for matched, bye, tbd, and finished phases", () => {
+    const hako = new Hakojima();
+    const makeIsland = (id: number, name: string) => {
+      const isl = new Island.Island();
+      isl.id = id;
+      isl.name = name;
+      return isl;
+    };
+    hako.islands = [
+      makeIsland(1, "アルファ"),
+      makeIsland(2, "ベータ"),
+      makeIsland(3, "ガンマ"),
+      makeIsland(4, "デルタ"),
+    ];
+
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.round = 1;
+    hako.community.tournament.pairs = [
+      { islandAId: 1, islandBId: 2 },
+      { islandAId: 3, islandBId: -1 },
+    ];
+
+    const battleSummary = getSummary(hako);
+    const byId = new Map(battleSummary.islands.map((i) => [i.id, i]));
+
+    // 決定済み
+    expect(byId.get(1)?.tournamentOpponentStatus).toBe("matched");
+    expect(byId.get(1)?.tournamentOpponentId).toBe(2);
+    expect(byId.get(1)?.tournamentOpponentName).toBe("ベータ");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: battleSummary.tournament.phase,
+        opponentId: byId.get(1)?.tournamentOpponentId,
+        opponentStatus: byId.get(1)?.tournamentOpponentStatus,
+        opponentName: byId.get(1)?.tournamentOpponentName,
+        locale: ja,
+      }),
+    ).toBe("ベータ島");
+
+    // 不戦勝 (fight_id === -1)
+    expect(byId.get(3)?.tournamentOpponentStatus).toBe("bye");
+    expect(byId.get(3)?.tournamentOpponentId).toBe(-1);
+    expect(byId.get(3)?.tournamentOpponentName).toBe("");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: battleSummary.tournament.phase,
+        opponentId: byId.get(3)?.tournamentOpponentId,
+        opponentStatus: byId.get(3)?.tournamentOpponentStatus,
+        opponentName: byId.get(3)?.tournamentOpponentName,
+        locale: ja,
+      }),
+    ).toBe("- 不戦勝 -");
+
+    // 未定 (ペア未割当)
+    expect(byId.get(4)?.tournamentOpponentStatus).toBe("tbd");
+    expect(byId.get(4)?.tournamentOpponentId).toBeNull();
+    expect(byId.get(4)?.tournamentOpponentName).toBe("");
+    expect(
+      formatTournamentOpponentLabel({
+        phase: battleSummary.tournament.phase,
+        opponentId: byId.get(4)?.tournamentOpponentId,
+        opponentStatus: byId.get(4)?.tournamentOpponentStatus,
+        opponentName: byId.get(4)?.tournamentOpponentName,
+        locale: ja,
+      }),
+    ).toBe("- 未定 -");
+
+    // 終了 (phase === "finished") はペアが残っていても最優先で "- 終了 -"
+    hako.community.tournament.phase = "finished";
+    const finishedSummary = getSummary(hako);
+    for (const item of finishedSummary.islands) {
+      expect(item.tournamentOpponentStatus).toBe("finished");
+      expect(item.tournamentOpponentId).toBeNull();
+      expect(item.tournamentOpponentName).toBe("");
+      expect(
+        formatTournamentOpponentLabel({
+          phase: finishedSummary.tournament.phase,
+          opponentId: item.tournamentOpponentId,
+          opponentStatus: item.tournamentOpponentStatus,
+          opponentName: item.tournamentOpponentName,
+          locale: ja,
+        }),
+      ).toBe("- 終了 -");
+    }
   });
 });
