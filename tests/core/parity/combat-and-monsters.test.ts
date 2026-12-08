@@ -2237,23 +2237,26 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
     expect(hako.delayedCommands).toHaveLength(0);
   });
 
-  it("allows resource aid (aidOre/aidOil/aidWeapon) to BattleField and logs aid even when stock is 0", async () => {
+  it("blocks resource aid (aidOre/aidOil/aidWeapon) to BattleField (Perl hako-turn.cgi:893-919) and logs aid to normal island even when stock is 0", async () => {
     applyRuleset("qhako", { aidMinPop: 10 });
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "AidSender");
+    const idB = await mustCreateIsland(hako, "AidReceiver");
     const bfRes = createBattleField(hako, "AidBF");
     expect(bfRes.ok).toBe(true);
     if (!bfRes.ok) return;
     const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
     const bf = getIsland(hako, bfRes.id);
 
     islA.pop = 200;
     islA.ore = 10;
-    islA.oil = 0; // 在庫 0 でも援助ログを出力する
+    islA.oil = 0; // 在庫 0 でも通常島への援助ログを出力する
     islA.weapon = 5;
+    const bOreBefore = islB.ore;
+    const bOilBefore = islB.oil;
+    const bWeaponBefore = islB.weapon;
     const bfOreBefore = bf.ore;
-    const bfOilBefore = bf.oil;
-    const bfWeaponBefore = bf.weapon;
 
     islA.commands[0] = {
       kind: coms.coms.aidOre.id,
@@ -2263,15 +2266,22 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
       arg: 4,
     };
     islA.commands[1] = {
+      kind: coms.coms.aidOre.id,
+      target: islB.id,
+      x: 0,
+      y: 0,
+      arg: 4,
+    };
+    islA.commands[2] = {
       kind: coms.coms.aidOil.id,
-      target: bf.id,
+      target: islB.id,
       x: 0,
       y: 0,
       arg: 3,
     };
-    islA.commands[2] = {
+    islA.commands[3] = {
       kind: coms.coms.aidWeapon.id,
-      target: bf.id,
+      target: islB.id,
       x: 0,
       y: 0,
       arg: 2,
@@ -2279,9 +2289,12 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
 
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
 
-    expect(bf.ore).toBe(bfOreBefore + 4);
-    expect(bf.oil).toBe(bfOilBefore);
-    expect(bf.weapon).toBe(bfWeaponBefore + 2);
+    // BF宛の資源援助は Perl hako-turn.cgi:906-918 により拒否される
+    expect(bf.ore).toBe(bfOreBefore);
+    // 通常島宛は資源移動＋在庫0でも援助ログ出力
+    expect(islB.ore).toBe(bOreBefore + 4);
+    expect(islB.oil).toBe(bOilBefore);
+    expect(islB.weapon).toBe(bWeaponBefore + 2);
 
     const aidEvents = hako.logData
       .getLog()

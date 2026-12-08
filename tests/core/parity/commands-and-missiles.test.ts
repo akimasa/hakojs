@@ -23,6 +23,7 @@ import { turnMain } from "../../../src/core/turn/engine";
 import {
   isTrumpCancelled,
   resolveWarpProjectileTarget,
+  setSss2ActiveTurn,
   superDamageQhako,
   wideDamageQhako,
 } from "../../../src/core/turn/missile";
@@ -3529,5 +3530,160 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
     turnMain(hako, { random: zeroRand });
     expect(islB.lands[4][7].kind).toBe(LandKind.Waste);
     expect(islB.lands[4][7].nation).toBe(idA);
+  });
+
+  it("logs Hatkturn/SSS2/BF cancellations, includes aidOre/aidOil/aidWeapon in target guards, and applies SSS2 without self-target exclusion (Perl hako-turn.cgi:886-919, w2_03)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 10,
+      unProtectionTurns: 0,
+      aidMinPop: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "GuardA");
+    const idB = await mustCreateIsland(hako, "GuardB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    const clearToBasic = (isl: typeof islA) => {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      isl.lands[1][2] = { kind: LandKind.Farm, value: 50 };
+      isl.lands[2][2] = { kind: LandKind.Base, value: 200 };
+      isl.money = 10000;
+      isl.food = 10000;
+      isl.ore = 500;
+      isl.oil = 500;
+      isl.weapon = 500;
+      isl.evil = 100;
+      isl.turnsu = 100;
+      isl.weather = 1114;
+    };
+    clearToBasic(islA);
+    clearToBasic(islB);
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1) 攻撃制限 (Hatkturn) 中止時に command.cancel.noTargetPeople ログを出力
+    hako.islandTurn = 5;
+    islA.startTurn = 0;
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 1,
+      y: 1,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRand });
+    const logsAtk = hako.logData.getLog();
+    expect(
+      logsAtk.some(
+        (l) =>
+          l.id === idA &&
+          l.log.includes('"command.cancel.noTargetPeople"') &&
+          l.log.includes(`"comId":${coms.coms.missileNM.id}`),
+      ),
+    ).toBe(true);
+
+    // 2) SSS2 防壁: 自島撃ち(id === target)でも除外されず sss2Blocked ログを出力してターン消費
+    hako.islandTurn = 50;
+    islA.weather = 1114;
+    islB.weather = 1114;
+    setSss2ActiveTurn(islA, hako.islandTurn + 1);
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idA,
+      x: 1,
+      y: 1,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.prepare.id,
+      target: 0,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    islA.lands[3][3] = { kind: LandKind.Waste, value: 0 };
+    turnMain(hako, { random: safeRand });
+    expect(
+      hako.logData
+        .getLog()
+        .some(
+          (l) => l.turn === hako.islandTurn && l.log.includes('"sss2Blocked"'),
+        ),
+    ).toBe(true);
+    // ターン消費 (return 1) のため後続の整地は実行されない
+    expect(islA.lands[3][3].kind).toBe(LandKind.Waste);
+
+    // 3) SSS2 防壁は aidOre / aidOil / aidWeapon にも適用され sss2Blocked ログ出力＆資源未移動
+    islA.weather = 1114;
+    islB.weather = 1114;
+    setSss2ActiveTurn(islB, hako.islandTurn + 1);
+    const oreBeforeA = islA.ore;
+    const oreBeforeB = islB.ore;
+    islA.commands[0] = {
+      kind: coms.coms.aidOre.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 50,
+    };
+    turnMain(hako, { random: safeRand });
+    expect(islA.ore).toBe(oreBeforeA);
+    expect(islB.ore).toBe(oreBeforeB);
+    expect(
+      hako.logData
+        .getLog()
+        .some(
+          (l) => l.turn === hako.islandTurn && l.log.includes('"sss2Blocked"'),
+        ),
+    ).toBe(true);
+
+    // 4) Battle Field 非許可コマンド (aidOil / aidWeapon 含む) 中止時に command.cancel.noTargetPeople ログ出力
+    islA.weather = 1114;
+    islB.weather = 1114;
+    islB.isBattleField = true;
+    const oilBeforeA = islA.oil;
+    const oilBeforeB = islB.oil;
+    islA.commands[0] = {
+      kind: coms.coms.aidOil.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 50,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.aidWeapon.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 50,
+    };
+    turnMain(hako, { random: safeRand });
+    expect(islA.oil).toBe(oilBeforeA);
+    expect(islB.oil).toBe(oilBeforeB);
+    const logsBf = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn && l.id === idA);
+    expect(
+      logsBf.some(
+        (l) =>
+          l.log.includes('"command.cancel.noTargetPeople"') &&
+          l.log.includes(`"comId":${coms.coms.aidOil.id}`),
+      ),
+    ).toBe(true);
+    expect(
+      logsBf.some(
+        (l) =>
+          l.log.includes('"command.cancel.noTargetPeople"') &&
+          l.log.includes(`"comId":${coms.coms.aidWeapon.id}`),
+      ),
+    ).toBe(true);
   });
 });

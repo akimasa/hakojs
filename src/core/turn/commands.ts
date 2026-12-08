@@ -175,6 +175,9 @@ function isTargetCommand(kind: number): boolean {
     kind === C.shipOrderAll.id ||
     kind === C.money.id ||
     kind === C.food.id ||
+    kind === C.aidOre.id ||
+    kind === C.aidOil.id ||
+    kind === C.aidWeapon.id ||
     kind === C.aidPresent.id ||
     kind === C.emigration.id ||
     kind === C.monsEnsei.id ||
@@ -416,18 +419,47 @@ export function executeSingleCommand(
       isAttackRestrictCommand(kind) &&
       turn - island.startTurn <= settings.attackRestrictTurn
     ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
       return 0;
     }
 
-    if (isTargetCommand(kind) && target > 0 && id !== target) {
+    if (isTargetCommand(kind) && target > 0) {
       const tIsland = ctx.getIsland(target);
       if (tIsland && isSss2ActiveTurn(tIsland, turn)) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "sss2Blocked",
+            island: tIsland.name,
+            point,
+          },
+          tIsland.id,
+          id,
+        );
         return 1;
       }
       if (
         (Boolean(tIsland?.isBattleField) || target > 90) &&
         !isBattleFieldAllowedCommand(kind)
       ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "command.cancel.noTargetPeople",
+            island: name,
+            comId: kind,
+          },
+          id,
+        );
         return 0;
       }
     }
