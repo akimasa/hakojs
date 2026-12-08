@@ -81,13 +81,22 @@ export function getSpaceDis(cell: Island.Land): number {
     : (cell.value2 ?? 0);
 }
 
+/**
+ * 宇宙セルの不満度をクランプせずそのまま設定する。
+ * Perl hako-turn.cgi では宇宙コマンド実行時は即時 0 クランプを行わず、
+ * ターン処理の spaceEstimate 末尾 (L9086-9090) で [0, 200] に正規化する。
+ */
+function setSpaceDisRaw(cell: Island.Land, value: number): void {
+  if (cell.kind === Island.lands.SpaceSatellite) {
+    cell.dis = value;
+  } else {
+    cell.value2 = value;
+  }
+}
+
 function setSpaceDis(cell: Island.Land, value: number): void {
   const clamped = Math.max(0, Math.min(200, value));
-  if (cell.kind === Island.lands.SpaceSatellite) {
-    cell.dis = clamped;
-  } else {
-    cell.value2 = clamped;
-  }
+  setSpaceDisRaw(cell, clamped);
 }
 
 function decrementSatelliteOwner(
@@ -1132,7 +1141,7 @@ export function executeSpaceCommand(
                 settings.maxExpPoint,
                 baseCell.value + expGain,
               );
-              baseCell.value2 = Math.max(0, (baseCell.value2 ?? 0) - 6);
+              baseCell.value2 = (baseCell.value2 ?? 0) - 6;
             }
             (island as SpaceIslandExt).displus = 200;
             island.allex += expGain;
@@ -1188,7 +1197,7 @@ export function executeSpaceCommand(
             } else {
               dest.value2 = curFuel;
               // Perl hako-turn.cgi:3747: 宇宙衛星も非破壊被弾時に不満度 +8
-              setSpaceDis(dest, getSpaceDis(dest) + 8);
+              setSpaceDisRaw(dest, getSpaceDis(dest) + 8);
               if (ctx.random(5) === 0) {
                 decrementSatelliteOwner(ctx, dest.nation, dest);
                 dest.nation = 0;
@@ -1214,7 +1223,7 @@ export function executeSpaceCommand(
           const baseCell = space.grid[base.bx][base.by];
           if (baseCell.kind === Island.lands.SpaceBase) {
             baseCell.value = Math.min(settings.maxExpPoint, baseCell.value + 2);
-            baseCell.value2 = Math.max(0, (baseCell.value2 ?? 0) - 6);
+            baseCell.value2 = (baseCell.value2 ?? 0) - 6;
             island.allex += 2;
           }
         }
@@ -1290,9 +1299,9 @@ export function executeSpaceCommand(
           incrementSatelliteOwner(island, dest);
         }
         dest.nation = island.id;
-        setSpaceDis(dest, getSpaceDis(dest) - 20);
+        setSpaceDisRaw(dest, getSpaceDis(dest) - 20);
       } else {
-        setSpaceDis(dest, getSpaceDis(dest) + 20);
+        setSpaceDisRaw(dest, getSpaceDis(dest) + 20);
       }
       ctx.logEvent(
         {
@@ -1458,16 +1467,16 @@ export function executeSpaceCommand(
       space.grid[x][y] = {
         kind: Island.lands.SpaceUnit,
         value: 0,
-        value2: Math.max(0, getSpaceDis(dest) - 30),
+        value2: getSpaceDis(dest) - 30,
         nation: island.id,
       };
     } else if (dest.value === 0) {
       dest.value = 1;
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
+      dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else {
       dest.value = 10;
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
+      dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     }
   } else if (
@@ -1478,12 +1487,12 @@ export function executeSpaceCommand(
       space.grid[x][y] = {
         kind: Island.lands.SpaceCity,
         value: 1,
-        value2: Math.max(0, (dest.value2 ?? 0) - 30),
+        value2: (dest.value2 ?? 0) - 30,
         nation: island.id,
       };
     } else if (dest.kind === Island.lands.SpaceCity) {
       dest.value = Math.min(200, dest.value + 30);
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
+      dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else {
       return 0;
@@ -1491,13 +1500,13 @@ export function executeSpaceCommand(
   } else if (kind === Commands.spaceFarm.id) {
     if (dest.kind === Island.lands.SpaceFarm) {
       dest.value = Math.min(50, dest.value + 5);
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
+      dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else if (isBuildBase) {
       space.grid[x][y] = {
         kind: Island.lands.SpaceFarm,
         value: 10,
-        value2: Math.max(0, (dest.value2 ?? 0) - 30),
+        value2: (dest.value2 ?? 0) - 30,
         nation: island.id,
       };
     } else {
@@ -1506,13 +1515,13 @@ export function executeSpaceCommand(
   } else if (kind === Commands.spaceFactory.id) {
     if (dest.kind === Island.lands.SpaceFactory) {
       dest.value = Math.min(100, dest.value + 10);
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
+      dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else if (isBuildBase) {
       space.grid[x][y] = {
         kind: Island.lands.SpaceFactory,
         value: 30,
-        value2: Math.max(0, (dest.value2 ?? 0) - 30),
+        value2: (dest.value2 ?? 0) - 30,
         nation: island.id,
       };
     } else {
@@ -1524,13 +1533,13 @@ export function executeSpaceCommand(
     }
     if (dest.kind === Island.lands.SpaceBase) {
       dest.value = Math.min(settings.maxExpPoint, dest.value + 4);
-      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
+      dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else if (isBuildBase) {
       space.grid[x][y] = {
         kind: Island.lands.SpaceBase,
         value: 0,
-        value2: Math.max(0, (dest.value2 ?? 0) - 30),
+        value2: (dest.value2 ?? 0) - 30,
         nation: island.id,
       };
     } else {
@@ -1541,7 +1550,7 @@ export function executeSpaceCommand(
       space.grid[x][y] = {
         kind: Island.lands.SpaceDefence,
         value: 0,
-        value2: Math.max(0, (dest.value2 ?? 0) - 30),
+        value2: (dest.value2 ?? 0) - 30,
         nation: island.id,
       };
     } else {
@@ -1556,7 +1565,7 @@ export function executeSpaceCommand(
       // 追加建設: 燃料 +75 (上限200) & 不満度 -30
       const prevNation = dest.nation ?? 0;
       dest.value2 = Math.min(200, (dest.value2 ?? 0) + 75);
-      setSpaceDis(dest, getSpaceDis(dest) - 30);
+      setSpaceDisRaw(dest, getSpaceDis(dest) - 30);
       dest.nation = island.id;
       if (prevNation !== island.id) {
         decrementSatelliteOwner(ctx, prevNation, dest);
@@ -1569,7 +1578,7 @@ export function executeSpaceCommand(
         kind: Island.lands.SpaceSatellite,
         value: satIdx,
         value2: 100, // 衛星EN (初期100)
-        dis: Math.max(0, getSpaceDis(dest) - 30),
+        dis: getSpaceDis(dest) - 30,
         nation: island.id,
       };
     } else {
@@ -1760,7 +1769,7 @@ export function spaceEstimate(
           di -= 15;
         }
         if (cell.nation === owner.id) {
-          setSpaceDis(cell, getSpaceDis(cell) + di);
+          setSpaceDisRaw(cell, getSpaceDis(cell) + di);
         }
       }
 

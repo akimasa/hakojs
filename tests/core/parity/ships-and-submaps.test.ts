@@ -3312,7 +3312,7 @@ describe("qhako parity w2_10: SpaceSatellite new build subtracts 30 from existin
       nation: id,
     });
 
-    // 3) 不満度 20 の SpaceUnit 上に新規建設 -> 下限 0 クランプ
+    // 3) 不満度 20 の SpaceUnit 上に新規建設 -> 即時 0 クランプせず -10 を保持 (Perl hako-turn.cgi:3997)
     hako.spaceMap.grid[4][4] = {
       kind: LandKind.SpaceUnit,
       value: 10,
@@ -3332,7 +3332,7 @@ describe("qhako parity w2_10: SpaceSatellite new build subtracts 30 from existin
       coms.coms.satWeather.cost,
     );
     expect(resClamp).toBe(1);
-    expect(hako.spaceMap.grid[4][4].dis).toBe(0);
+    expect(hako.spaceMap.grid[4][4].dis).toBe(-10);
   });
 });
 
@@ -4558,5 +4558,131 @@ describe("qhako parity w2_09: space missile preserves value2 (dis) on completed 
       value2: 0,
       nation: 0,
     });
+  });
+});
+
+describe("qhako parity w2_09: space command dissatisfaction subtraction omits immediate 0-clamp", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("allows negative dis right after space commands and normalizes to >= 0 at turn end (Perl hako-turn.cgi:3755,3770,3857,3997,9086)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceDisNeg");
+    const otherId = await mustCreateIsland(hako, "SpaceDisOther");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 100000;
+    isl.pop = 500;
+    const p = parsePrize(isl.prize);
+    p.flags |= 512; // 宇宙開発許可
+    isl.prize = formatPrize(p);
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    hako.spaceMap.solarWindTurn = 9999;
+
+    // 宇宙工場（基地・衛星建設の前提）
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceFactory,
+      value: 30,
+      value2: 10,
+      nation: id,
+    };
+
+    const ctx = makeSubmapCtx(hako, () => 0);
+    ctx.islandMemo[id] = { ...createIslandMemo(), oldPop: 1000 }; // damage = 500 (>= 400 -> di += 12)
+
+    // ターン開始時の spaceEstimate(0) を先に実行（実ターン順: estimate(0) -> コマンド -> estimate(1)）
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceCity,
+      value: 20,
+      value2: 10,
+      nation: id,
+    };
+    spaceEstimate(ctx, hako, 0, () => 0);
+
+    // 1) 宇宙建設系 (spaceCity): 10 - 30 = -20 (即時 0 クランプなし)
+    expect(
+      executeSpaceCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.spaceCity.id, target: id, x: 2, y: 2, arg: 1 },
+        coms.coms.spaceCity.cost,
+      ),
+    ).toBe(1);
+    expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBe(-20);
+
+    // 2) 宇宙衛星追加建設: dis 5 - 30 = -25 (即時 0 クランプなし)
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      value2: 100,
+      dis: 5,
+      nation: id,
+    };
+    expect(
+      executeSpaceCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.satWeather.id, target: id, x: 3, y: 3, arg: 1 },
+        coms.coms.satWeather.cost,
+      ),
+    ).toBe(1);
+    expect(getSpaceDis(hako.spaceMap.grid[3][3])).toBe(-25);
+
+    // 3) 宇宙占領成功: 5 - 20 = -15 (即時 0 クランプなし)
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      value2: 5,
+      nation: otherId,
+    };
+    expect(
+      executeSpaceCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.spaceOccupy.id, target: id, x: 4, y: 4, arg: 0 },
+        coms.coms.spaceOccupy.cost,
+      ),
+    ).toBe(1);
+    expect(getSpaceDis(hako.spaceMap.grid[4][4])).toBe(-15);
+
+    // 4) 宇宙ミサイル基地 (SpaceBase) が施設に命中: 2 - 6 = -4 (即時 0 クランプなし)
+    // random(2) === 1 で50%外れ判定を通過させ、err=1 の spaceMissileGM で (6,6) に確定命中させる
+    const hitCtx = makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0));
+    hako.spaceMap.grid[5][5] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      value2: 2,
+      nation: id,
+    };
+    hako.spaceMap.grid[6][6] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      value2: 0,
+      nation: otherId,
+    };
+    expect(
+      executeSpaceCommand(
+        hitCtx,
+        isl,
+        { kind: coms.coms.spaceMissileGM.id, target: id, x: 6, y: 6, arg: 1 },
+        coms.coms.spaceMissileGM.cost,
+      ),
+    ).toBe(1);
+    expect(getSpaceDis(hako.spaceMap.grid[5][5])).toBe(-4);
+
+    // 5) ターン末処理 (spaceEstimate mode=1):
+    //    spop=20, pop=500 >= spop*5 (+0), spaceHasFarm=0 (+4), damage=500 (+12) => di = +16
+    //    負値のまま di (+16) が加算された上で最終的に [0, 200] へ正規化される:
+    //    - (2,2) SpaceCity: -20 + 16 = -4 -> 0 に正規化
+    //    - (3,3) SpaceSatellite: -25 + 16 = -9 -> 0 に正規化
+    //    - (4,4) SpaceFarm: -15 + 16 = 1 (即時 0 クランプしていれば 0 + 16 = 16)
+    //    - (5,5) SpaceBase: (4,4) の SpaceFarm 走査で spaceHasFarm=1 になるため di=+12、
+    //      -4 + 12 = 8 (即時 0 クランプしていれば 0 + 12 = 12)
+    spaceEstimate(ctx, hako, 1, () => 0);
+    expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBe(0);
+    expect(getSpaceDis(hako.spaceMap.grid[3][3])).toBe(0);
+    expect(getSpaceDis(hako.spaceMap.grid[4][4])).toBe(1);
+    expect(getSpaceDis(hako.spaceMap.grid[5][5])).toBe(8);
   });
 });

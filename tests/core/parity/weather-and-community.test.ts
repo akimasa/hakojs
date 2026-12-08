@@ -636,7 +636,8 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         100,
       );
       expect(hako.spaceMap.grid[2][2].value).toBe(10);
-      expect(hako.spaceMap.grid[2][2].value2).toBe(0);
+      // Perl hako-turn.cgi:3997: コマンド実行直後は 0 クランプせず 20 - 30 = -10 を保持
+      expect(hako.spaceMap.grid[2][2].value2).toBe(-10);
 
       // 2. SFood (spaceFood): 即時 spaceDissatisfaction -= 6 を行わず comsfood のみ記録
       isl.spaceDissatisfaction = 50;
