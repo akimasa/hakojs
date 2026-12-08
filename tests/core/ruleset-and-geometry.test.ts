@@ -49,14 +49,55 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
     expect(settings.islandSize).toBe(16);
     expect(settings.commandMax).toBe(30);
     expect(settings.monumentImage.length).toBe(19);
-    expect(settings.monumentImage.slice(0, 3)).toEqual([
+    expect(settings.monumentImage.slice(0, 10)).toEqual([
       "monument0.gif",
-      "monument1.gif",
-      "monument2.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monumentP.gif",
+      "monumentG.gif",
     ]);
     expect(isValidRuleset("classic")).toBe(true);
     expect(isValidRuleset("qhako")).toBe(true);
     expect(isValidRuleset("other")).toBe(false);
+  });
+
+  it("aligns qhako monumentImage[0..9] and [0..18] with Perl 5.54 @HmonumentImage", () => {
+    const expectedQhakoMonuments = [
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monument0.gif",
+      "monumentP.gif",
+      "monumentG.gif",
+      "monumentM.gif",
+      "monument3.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+      "monument4.gif",
+    ];
+    expect(defaultSettings.monumentImage.slice(0, 10)).toEqual(
+      expectedQhakoMonuments.slice(0, 10),
+    );
+    expect(settings.monumentImage).toEqual(expectedQhakoMonuments);
+    // 0..7 はすべて monument0.gif 基準
+    for (let i = 0; i <= 7; i++) {
+      expect(settings.monumentImage[i]).toBe("monument0.gif");
+    }
+    expect(settings.monumentImage[8]).toBe("monumentP.gif");
+    expect(settings.monumentImage[9]).toBe("monumentG.gif");
   });
 
   it("switches ruleset presets cleanly and resets to defaults", () => {

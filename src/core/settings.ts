@@ -545,8 +545,8 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     ],
     monumentImage: [
       "monument0.gif",
-      "monument1.gif",
-      "monument2.gif",
+      "monument0.gif",
+      "monument0.gif",
       "monument0.gif",
       "monument0.gif",
       "monument0.gif",
