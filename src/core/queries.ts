@@ -25,7 +25,11 @@ import { camouflageLands, computeIslandMetrics, expToLevel } from "./hex";
 import * as Island from "./Island";
 import { maskBbsForViewer } from "./islandActions";
 import * as lib from "./lib";
-import settings, { isQhakoRuleset } from "./settings";
+import settings, {
+  getEffectiveBaseLevelUp,
+  getEffectiveSBaseLevelUp,
+  isQhakoRuleset,
+} from "./settings";
 import { getSeasonMonth, parseWeather, WEATHER_FOG } from "./weather";
 
 export interface ExtendedIslandSummary extends Island.IslandSummary {
@@ -545,8 +549,8 @@ export function getSummary(hako: Hakojima) {
       unitTime: settings.unitTime,
       unitTree: settings.unitTree,
       costChangeName: settings.costChangeName,
-      baseLevelUp: settings.baseLevelUp,
-      sBaseLevelUp: settings.sBaseLevelUp,
+      baseLevelUp: getEffectiveBaseLevelUp(settings, hako),
+      sBaseLevelUp: getEffectiveSBaseLevelUp(settings, hako),
       maxIsland: getEffectiveMaxIsland(hako),
       hideMoneyMode: settings.hideMoneyMode,
       useLbbs: settings.useLbbs,

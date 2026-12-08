@@ -618,6 +618,43 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
     expect(adminVisitHtml).toContain("<td>99P</td>");
   });
 
+  it("computes fallback missileK in IslandHeader using war-mode baseLevelUp/sBaseLevelUp", () => {
+    const warSettings = {
+      ...baseSettings,
+      gameMode: "war" as const,
+      baseLevelUp: [10, 30, 50, 70, 100, 150, 200, 250],
+      sBaseLevelUp: [20, 60, 120, 200, 250],
+    };
+    const html = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 1,
+          name: "WarIsl",
+          rank: 1,
+          rankPoint: 10,
+          turnsu: 5,
+          pop: 500,
+          money: 1000,
+          food: 500,
+          area: 20,
+          farm: 5,
+          factory: 5,
+          mountain: 2,
+          weather: 1114,
+          lands: [
+            [
+              { kind: Lands.Base, value: 250 },
+              { kind: Lands.Sbase, value: 250 },
+            ],
+          ],
+        },
+        settings: warSettings,
+      }),
+    );
+    // 戦争モード: Base(250)=Lv9 + Sbase(250)=Lv6 => 15
+    expect(html).toContain("<td>15</td>");
+  });
+
   it("shows 海(島名) / 海(所属不明) for ocean Sea cells with nation > 0", () => {
     const nameMap = new Map<number, string>([[2, "テスト"]]);
     expect(

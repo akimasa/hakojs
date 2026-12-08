@@ -78,7 +78,7 @@ import {
   pushHistory,
   toPublicMoney,
 } from "../core/queries";
-import settings from "../core/settings";
+import settings, { getEffectiveBaseLevelUp } from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
 import { checkAndAdvanceTurn, debugAdvanceTurn } from "../core/turn/engine";
 import { computeMissileK } from "../core/turn/qhakoMonsters";
@@ -1303,6 +1303,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             topIds,
             islands: scoredIslands,
             turn: hako.islandTurn,
+            baseLevelUp: getEffectiveBaseLevelUp(settings, hako),
             logs: getSubmapRecentLogs(hako, "space"),
           },
           200,

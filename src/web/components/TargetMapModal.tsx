@@ -608,6 +608,8 @@ export function TargetMapModal({
                 }
                 topOwnerIds={new Set(spaceData.topIds)}
                 showBottomNavi={true}
+                baseLevelUp={settings.baseLevelUp}
+                sBaseLevelUp={settings.sBaseLevelUp}
                 onSelectCell={(x, y, _, anchor) => {
                   onPickPoint(x, y);
                   const resolved = resolveTargetMapPick(

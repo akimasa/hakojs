@@ -17,6 +17,11 @@ export interface SubmapCellMeta {
   tileClass: string;
 }
 
+export interface SpaceCellMetaOptions {
+  baseLevelUp?: number[];
+  sBaseLevelUp?: number[];
+}
+
 const SAT_NAMES_JA: readonly string[] = [
   "気象衛星",
   "観測衛星",
@@ -148,6 +153,7 @@ export function getSpaceCellMeta(
   cell: SubmapCell,
   locale: LocaleBundle,
   islandNameMap?: ReadonlyMap<number, string>,
+  options?: SpaceCellMetaOptions,
 ): SubmapCellMeta {
   const { kind, value, nation } = cell;
   const isJa = locale.code === "ja";
@@ -256,10 +262,11 @@ export function getSpaceCellMeta(
 
   if (kind === Lands.SpaceBase) {
     const level = expToLevel(
-      Lands.Base,
+      Lands.SpaceBase,
       value,
-      DEFAULT_BASE_LEVEL_UP,
-      DEFAULT_SBASE_LEVEL_UP,
+      options?.baseLevelUp ?? DEFAULT_BASE_LEVEL_UP,
+      options?.sBaseLevelUp ?? DEFAULT_SBASE_LEVEL_UP,
+      false,
     );
     return {
       image: "/img/cosmo12.gif",

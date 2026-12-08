@@ -49,6 +49,7 @@ export interface SpaceData {
   islands: SpaceIslandInfo[];
   logs?: LogEntryDto[];
   turn: number;
+  baseLevelUp?: number[];
 }
 
 export interface SpaceTopRankEntry {
@@ -111,6 +112,9 @@ export function SpacePage() {
   const isJa = localeCode === "ja";
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<SpaceData | null>(null);
+  const [summaryBaseLevelUp, setSummaryBaseLevelUp] = useState<
+    number[] | undefined
+  >(undefined);
   const [recentLogs, setRecentLogs] = useState<LogEntryDto[]>([]);
   const [bbsName, setBbsName] = useState(
     () => localStorage.getItem("lbbs_name") ?? "",
@@ -134,10 +138,17 @@ export function SpacePage() {
     !Number.isNaN(parsedOwnId) && parsedOwnId > 0 ? parsedOwnId : null;
 
   const load = useCallback(async () => {
-    const [res, logsRes] = await Promise.all([
+    const [res, logsRes, summaryRes] = await Promise.all([
       apiClient.api.space.$get(),
       apiClient.api.history.logs.$post({ json: {} }),
+      apiClient.api.islands.$get(),
     ]);
+    if (summaryRes.ok) {
+      const summary = await summaryRes.json();
+      if (Array.isArray(summary.settings?.baseLevelUp)) {
+        setSummaryBaseLevelUp(summary.settings.baseLevelUp);
+      }
+    }
     if (res.ok) {
       const json = (await res.json()) as SpaceData;
       setData(json);
@@ -525,6 +536,7 @@ export function SpacePage() {
         ownIslandId={ownIslandId}
         highlightedIslandId={highlightedIslandId}
         topOwnerIds={highlightedIslandId ? undefined : effectiveHighlightSet}
+        baseLevelUp={summaryBaseLevelUp ?? data.baseLevelUp}
       />
 
       <MapStatsTable

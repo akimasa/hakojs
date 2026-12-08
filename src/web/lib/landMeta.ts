@@ -1,5 +1,9 @@
 import { bigMonsterSpec, shipSpec } from "../../core/hex";
 import { expToLevel, lands as Lands } from "../../core/lands";
+import {
+  getEffectiveBaseLevelUp,
+  getEffectiveSBaseLevelUp,
+} from "../../core/settings";
 import type { LocaleBundle } from "../../i18n";
 import type { LandCell, SummarySettings } from "./api";
 
@@ -351,8 +355,9 @@ export function getLandMeta(
     const level = expToLevel(
       Lands.Base,
       value,
-      settings.baseLevelUp,
-      settings.sBaseLevelUp,
+      getEffectiveBaseLevelUp(settings),
+      getEffectiveSBaseLevelUp(settings),
+      false,
     );
     return {
       image: "/img/land9.gif",
@@ -401,8 +406,9 @@ export function getLandMeta(
     const level = expToLevel(
       Lands.Sbase,
       value,
-      settings.baseLevelUp,
-      settings.sBaseLevelUp,
+      getEffectiveBaseLevelUp(settings),
+      getEffectiveSBaseLevelUp(settings),
+      false,
     );
     return {
       image: "/img/land12.gif",

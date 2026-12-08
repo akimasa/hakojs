@@ -520,4 +520,57 @@ describe("Undersea city and farm rendering (Sea + kind2=Town/Farm)", () => {
     expect(seaFarmEn.alt).toBe("Undersea Farm (20000)");
     expect(seaFarmEn.alt).toBe(oilFarmEn.alt);
   });
+
+  it("uses war-mode baseLevelUp and sBaseLevelUp in getLandMeta for Base (Lv9) and Sbase (Lv6)", () => {
+    const warSettings: SummarySettings = {
+      ...mockSettings,
+      gameMode: "war",
+      baseLevelUp: [10, 30, 50, 70, 100, 150, 200, 250],
+      sBaseLevelUp: [20, 60, 120, 200, 250],
+    };
+
+    // 通常モードでは exp=250 -> ミサイル基地 Lv6 / 海底基地 Lv4
+    expect(
+      getLandMeta({ kind: Lands.Base, value: 250 }, mockSettings, ja).alt,
+    ).toContain("レベル 6");
+    expect(
+      getLandMeta({ kind: Lands.Sbase, value: 250 }, mockSettings, ja).alt,
+    ).toContain("レベル 4");
+
+    // 戦争モードテーブルでは exp=250 -> ミサイル基地 Lv9 / 海底基地 Lv6、exp=10/20 -> Lv2
+    expect(
+      getLandMeta({ kind: Lands.Base, value: 250 }, warSettings, ja).alt,
+    ).toContain("レベル 9");
+    expect(
+      getLandMeta({ kind: Lands.Base, value: 10 }, warSettings, ja).alt,
+    ).toContain("レベル 2");
+    expect(
+      getLandMeta({ kind: Lands.Sbase, value: 250 }, warSettings, ja).alt,
+    ).toContain("レベル 6");
+    expect(
+      getLandMeta({ kind: Lands.Sbase, value: 20 }, warSettings, ja).alt,
+    ).toContain("レベル 2");
+
+    // gameMode が "normal" でもサマリから戦争用テーブルが渡されていれば反映される
+    const overrideWarTableSettings: SummarySettings = {
+      ...mockSettings,
+      gameMode: "normal",
+      baseLevelUp: [10, 30, 50, 70, 100, 150, 200, 250],
+      sBaseLevelUp: [20, 60, 120, 200, 250],
+    };
+    expect(
+      getLandMeta(
+        { kind: Lands.Base, value: 250 },
+        overrideWarTableSettings,
+        ja,
+      ).alt,
+    ).toContain("レベル 9");
+    expect(
+      getLandMeta(
+        { kind: Lands.Sbase, value: 250 },
+        overrideWarTableSettings,
+        ja,
+      ).alt,
+    ).toContain("レベル 6");
+  });
 });

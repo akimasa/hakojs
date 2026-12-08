@@ -250,4 +250,30 @@ describe("submapMeta", () => {
     expect(legacy.symbol).toBe("K(15)");
     expect(legacy.alt).toContain("15");
   });
+
+  it("computes SpaceBase level using passed baseLevelUp option (war mode Lv9 vs normal Lv6)", () => {
+    const warBaseLevelUp = [10, 30, 50, 70, 100, 150, 200, 250];
+    const normalMax = getSpaceCellMeta(
+      { kind: Lands.SpaceBase, value: 250, nation: 1 },
+      ja,
+      islandNames,
+    );
+    expect(normalMax.alt).toContain("Lv6/経験値 250");
+
+    const warMax = getSpaceCellMeta(
+      { kind: Lands.SpaceBase, value: 250, nation: 1 },
+      ja,
+      islandNames,
+      { baseLevelUp: warBaseLevelUp },
+    );
+    expect(warMax.alt).toContain("Lv9/経験値 250");
+
+    const warLv2 = getSpaceCellMeta(
+      { kind: Lands.SpaceBase, value: 10, nation: 1 },
+      ja,
+      islandNames,
+      { baseLevelUp: warBaseLevelUp },
+    );
+    expect(warLv2.alt).toContain("Lv2/経験値 10");
+  });
 });

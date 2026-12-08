@@ -1,4 +1,8 @@
 import { expToLevel, lands as Lands } from "../../core/lands";
+import {
+  getEffectiveBaseLevelUp,
+  getEffectiveSBaseLevelUp,
+} from "../../core/settings";
 import { parseWeather } from "../../core/weather";
 import type { PublicMoney } from "../../i18n";
 import { useI18n } from "../i18n/I18nContext";
@@ -67,15 +71,31 @@ function computeMilitaryStats(
   ) {
     let calcK = 0;
     let calcExp = 0;
-    const baseTable = settings?.baseLevelUp ?? [20, 60, 120, 200, 250];
-    const sbaseTable = settings?.sBaseLevelUp ?? [50, 200, 250];
+    const baseTable = settings
+      ? getEffectiveBaseLevelUp(settings)
+      : [20, 60, 120, 200, 250];
+    const sbaseTable = settings
+      ? getEffectiveSBaseLevelUp(settings)
+      : [50, 200, 250];
     for (const col of island.lands) {
       for (const cell of col) {
         if (cell.kind === Lands.Base) {
-          calcK += expToLevel(Lands.Base, cell.value, baseTable, sbaseTable);
+          calcK += expToLevel(
+            Lands.Base,
+            cell.value,
+            baseTable,
+            sbaseTable,
+            false,
+          );
           calcExp += cell.value;
         } else if (cell.kind === Lands.Sbase) {
-          calcK += expToLevel(Lands.Sbase, cell.value, baseTable, sbaseTable);
+          calcK += expToLevel(
+            Lands.Sbase,
+            cell.value,
+            baseTable,
+            sbaseTable,
+            false,
+          );
           calcExp += cell.value;
         } else if (cell.kind === Lands.Defence && cell.value === 3) {
           calcK += 1;

@@ -3834,4 +3834,32 @@ describe("qhako Wave 4 parity: independent gameModeFlags across snapshot/missile
     const bf = getIsland(hako, bfRes.id);
     expect(bf?.weather).toBe(14);
   });
+
+  it("returns war-mode baseLevelUp and sBaseLevelUp in getSummary when war mode is active", () => {
+    applyRuleset("qhako", { gameMode: "normal" });
+    const hako = new Hakojima();
+
+    const normalSummary = getSummary(hako);
+    expect(normalSummary.settings.baseLevelUp).toEqual([20, 60, 120, 200, 250]);
+    expect(normalSummary.settings.sBaseLevelUp).toEqual([50, 200, 250]);
+
+    // 独立フラグ (settingsOverrides.gameModeFlags.war) 有効時
+    hako.community.settingsOverrides = { gameModeFlags: { war: true } };
+    const overrideWarSummary = getSummary(hako);
+    expect(overrideWarSummary.settings.baseLevelUp).toEqual([
+      10, 30, 50, 70, 100, 150, 200, 250,
+    ]);
+    expect(overrideWarSummary.settings.sBaseLevelUp).toEqual([
+      20, 60, 120, 200, 250,
+    ]);
+
+    // settings.gameMode = "war" 有効時
+    hako.community.settingsOverrides = undefined;
+    settings.gameMode = "war";
+    const warSummary = getSummary(hako);
+    expect(warSummary.settings.baseLevelUp).toEqual([
+      10, 30, 50, 70, 100, 150, 200, 250,
+    ]);
+    expect(warSummary.settings.sBaseLevelUp).toEqual([20, 60, 120, 200, 250]);
+  });
 });

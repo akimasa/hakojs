@@ -79,6 +79,8 @@ interface SubmapGridProps {
   isCellClickable?: (cell: SubmapCell) => boolean;
   showBottomNavi?: boolean;
   turn?: number;
+  baseLevelUp?: number[];
+  sBaseLevelUp?: number[];
 }
 
 const EMPTY_NAME_MAP: ReadonlyMap<number, string> = new Map();
@@ -95,6 +97,8 @@ export function SubmapGrid({
   isCellClickable,
   showBottomNavi = true,
   turn,
+  baseLevelUp,
+  sBaseLevelUp,
 }: SubmapGridProps) {
   const { locale } = useI18n();
   const [naviText, setNaviText] = useState("");
@@ -187,7 +191,10 @@ export function SubmapGrid({
               {Array.from({ length: size }, (_, x) => {
                 const cell = grid[x]?.[y] ?? { kind: 0, value: 0 };
                 const meta = isSpace
-                  ? getSpaceCellMeta(cell, locale, islandNameMap)
+                  ? getSpaceCellMeta(cell, locale, islandNameMap, {
+                      baseLevelUp,
+                      sBaseLevelUp,
+                    })
                   : getOceanCellMeta(cell, islandNameMap, locale, turn);
                 const tooltip = `(${x}, ${y}) ${meta.alt}`;
                 const clickable =
