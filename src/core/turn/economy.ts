@@ -239,13 +239,20 @@ export function applyQhakoIncome(
   const agRoll = randomFn(1000);
   let harvestMult = 1;
   let harvestEvent: QhakoEconomyMeta["harvestEvent"];
-  if (agRoll < 10 && weather.whp > 1 && weather.whp < 8) {
+  const vgHarvest = settings.disVGHarvest;
+  const gHarvest = settings.disGHarvest;
+  const bHarvest = settings.disBHarvest;
+  if (agRoll < vgHarvest && weather.whp > 1 && weather.whp < 8) {
     harvestMult = 4;
     harvestEvent = "greatHarvest";
-  } else if (agRoll < 60 && weather.whp > 1 && weather.whp < 8) {
+  } else if (
+    agRoll < vgHarvest + gHarvest &&
+    weather.whp > 1 &&
+    weather.whp < 8
+  ) {
     harvestMult = 2;
     harvestEvent = "goodHarvest";
-  } else if (agRoll < 100) {
+  } else if (agRoll < vgHarvest + gHarvest + bHarvest) {
     harvestMult = 0;
     harvestEvent = "badHarvest";
   }

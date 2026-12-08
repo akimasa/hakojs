@@ -325,7 +325,7 @@ export function evaluateIslandOpinions(
     opinions.push("lowForest");
   } else if (forestRate < 4 && rand(3) === 0) {
     opinions.push("lowForestProtest");
-  } else if (seaRate > 50) {
+  } else if (seaRate > settings.disKLimit) {
     opinions.push("highSea");
   }
 

@@ -21,13 +21,9 @@ import type { TurnContext } from "./context";
 export const OCEAN_LOG_ID = 888;
 export const SPACE_LOG_ID = 999;
 
-// Perl init-game.cgi:150, 294, 317-318, 322
+// Perl init-game.cgi:150, 153
 const SPACE_EFFICIENCY = 5;
 const SPACE_INCOME = 5;
-const DIS_SPACE_HUGE_METEO = 25;
-const DIS_SPACE_MONSTER_WITH = 30000;
-const DIS_SPACE_MONSTER_NONE = 10000;
-const DIS_SEA_MONSTER = 8000;
 
 export interface SpaceSubmapState extends Island.SubmapState {
   solarWindActive?: boolean;
@@ -665,7 +661,11 @@ export function processOceanTurn(
     const cell = ocean.grid[x][y];
     if (cell.kind === Island.lands.Sea) {
       // Perl hako-turn.cgi:9322-9331: 各海マスごとに 1/$HdisSeaMonster (1/8000) で海域怪獣出現（HP 3倍）
-      if (settings.disMonster > 0 && random(DIS_SEA_MONSTER) === 1) {
+      if (
+        settings.disMonster > 0 &&
+        settings.disSeaMonster > 0 &&
+        random(settings.disSeaMonster) === 1
+      ) {
         const mKind = random(2) === 0 ? 9 : 21;
         const bhp = settings.monsterBHP[mKind] ?? 3;
         const dhp = settings.monsterDHP[mKind] ?? 2;
@@ -1926,8 +1926,8 @@ export function spaceHex(
   const spaceArea = space.area ?? 0;
   const monsterSpawnDenom =
     (space.spaceMonsterCount ?? 0) > 0
-      ? DIS_SPACE_MONSTER_WITH
-      : DIS_SPACE_MONSTER_NONE;
+      ? settings.disSpaceMonster1
+      : settings.disSpaceMonster2;
 
   // ランダム順走査 (Perl L9147)
   const coords: Array<[number, number]> = [];
@@ -1980,10 +1980,11 @@ export function spaceHex(
 
     if (cell.kind === Island.lands.SpaceCity) {
       // Perl L9166-9197: 宇宙怪獣出現 (spaceArea / 30000 or 10000) or 宇宙都市成長
-      const monRoll = random(monsterSpawnDenom);
+      const monRoll = monsterSpawnDenom > 0 ? random(monsterSpawnDenom) : 0;
       if (
         !solarWind &&
         settings.disMonster > 0 &&
+        monsterSpawnDenom > 0 &&
         spaceArea > 0 &&
         monRoll >= 1 &&
         monRoll <= spaceArea
@@ -2076,7 +2077,7 @@ export function spaceHex(
       cell.kind === Island.lands.SpaceFactory &&
       (cell.value2 ?? 0) > 30 &&
       !solarWind &&
-      random(1000000) < spaceArea * DIS_SPACE_HUGE_METEO
+      random(1000000) < spaceArea * settings.disSHugeMeteo
     ) {
       // Perl init-game.cgi:294, hako-turn.cgi:9247-9252: 宇宙巨大隕石 (25 * area)
       ctx.logEvent(

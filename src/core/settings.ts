@@ -44,6 +44,7 @@ export interface Settings {
   lbbsMax: number; // ローカル掲示板行数
   lbbsAuth: number; // ローカル掲示板のパスワード認証 (0:無, 1:有) ($HlbbsAuth)
   lbbsAnon: number; // ローカル掲示板の匿名発言許可 (0:禁止, 1:許可) ($HlbbsAnon)
+  lbbsSpeaker: number; // ローカル掲示板の発言者名表示 (0:表示しない, 1:表示する) ($HlbbsSpeaker)
   lipdisp: number; // ローカル掲示板IP表示 (0:しない, 1:する) ($Hlipdisp)
   allyFlg: number; // 陣営機能 (0:無効, 1:有効) ($Hallyflg)
   allyBbs: number; // 同陣営内極秘通信の認証観光閲覧 (0:無効, 1:有効) ($Hallybbs)
@@ -112,10 +113,21 @@ export interface Settings {
   disMeteo: number; // 隕石
   disHugeMeteo: number; // 巨大隕石
   disEruption: number; // 噴火
-  disAEruption?: number; // 再噴火 ($HdisAEruption=4)
+  disAEruption: number; // 再噴火 ($HdisAEruption=4)
   disFire: number; // 火災
   disMaizo: number; // 埋蔵金
-  disCrime?: number; // 犯罪発生率 ($HdisCrime=10)
+  disAkasio: number; // 赤潮 ($HdisAkasio=30)
+  disVGHarvest: number; // 大豊作 ($HdisVGHarvest=10)
+  disGHarvest: number; // 豊作 ($HdisGHarvest=50)
+  disBHarvest: number; // 凶作 ($HdisBHarvest=40)
+  disPirate: number; // 海賊船 ($HdisPirate=20)
+  disTreasureS: number; // 宝船 ($HdisTreasureS=1)
+  disTinka: number; // 温泉による地盤沈下(0.01%単位) ($HdisTinka=9)
+  disKLimit: number; // 海底系限界値(%) ($HdisKLimit=50)
+  disPollution: number; // 公害(人口1万人当たり0.01%単位) ($HdisPollution=1)
+  maxdisPollution: number; // 公害最大(0.1%単位) ($HmaxdisPollution=24)
+  disCrime: number; // 犯罪発生率(0.01%単位) ($HdisCrime=10)
+  disSHugeMeteo: number; // 宇宙工場1つあたり巨大隕石発生率(0.0001%単位×開発面積) ($HdisSHugeMeteo=25)
 
   // 地盤沈下
   disFallBorder: number; // 安全限界の広さ(Hex数)
@@ -128,6 +140,10 @@ export interface Settings {
   disMonsBorder4: number; // 人口基準4(怪獣レベル4)
   disMonsBorder5: number; // 人口基準5(怪獣レベル5)
   disMonster: number; // 単位面積あたりの出現率(0.01%単位)
+  disMonsterU: number; // 単位面積あたりの埋め立ていのら・海風船出現値 ($HdisMonsterU=20000)
+  disSpaceMonster1: number; // 宇宙での怪獣出現値(怪獣有り) ($HdisSpaceMonster1=30000)
+  disSpaceMonster2: number; // 宇宙での怪獣出現値(怪獣無し) ($HdisSpaceMonster2=10000)
+  disSeaMonster: number; // 海域での怪獣出現値 ($HdisSeaMonster=8000)
   monsterLevel: number[]; // 各基準において出てくる怪獣の番号の最大値
   monsterLevels: number[][]; // 各基準において出てくる怪獣IDホワイトリスト (@HmonsterL1..L5)
   monsterName: string[]; // 怪獣の名前（0は人造）
@@ -220,12 +236,30 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     logOmit2: 0,
     lbbsAuth: 0,
     lbbsAnon: 1,
+    lbbsSpeaker: 1,
     lipdisp: 0,
     allyFlg: 0,
     allyBbs: 0,
     allyDisp: 0,
     disHangen: 0,
     disHugeMeteo: 5,
+    disAEruption: 4,
+    disAkasio: 30,
+    disVGHarvest: 10,
+    disGHarvest: 50,
+    disBHarvest: 40,
+    disPirate: 20,
+    disTreasureS: 1,
+    disTinka: 9,
+    disKLimit: 50,
+    disPollution: 1,
+    maxdisPollution: 24,
+    disCrime: 10,
+    disSHugeMeteo: 25,
+    disMonsterU: 20000,
+    disSpaceMonster1: 30000,
+    disSpaceMonster2: 10000,
+    disSeaMonster: 8000,
     bigcityFood: 0,
     bigCityMFlg: 1,
     guestPassword: "guest",
@@ -312,14 +346,30 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     logOmit2: 1,
     lbbsAuth: 1,
     lbbsAnon: 0,
+    lbbsSpeaker: 1,
     lipdisp: 0,
     allyFlg: 0,
     allyBbs: 0,
     allyDisp: 1,
     disHangen: 0,
+    disAkasio: 30,
+    disVGHarvest: 10,
+    disGHarvest: 50,
+    disBHarvest: 40,
+    disPirate: 20,
+    disTreasureS: 1,
+    disTinka: 9,
+    disKLimit: 50,
+    disPollution: 1,
+    maxdisPollution: 24,
     disCrime: 10,
+    disSHugeMeteo: 25,
     disHugeMeteo: 4,
     disAEruption: 4,
+    disMonsterU: 20000,
+    disSpaceMonster1: 30000,
+    disSpaceMonster2: 10000,
+    disSeaMonster: 8000,
     bigcityFood: 0,
     bigCityMFlg: 1,
     guestPassword: "guest",
@@ -535,7 +585,7 @@ const rawPartial = rawSettings as Partial<Settings>;
 const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
   ? rawPartial.ruleset
   : "classic";
-const defaultSettings: Settings = {
+export const defaultSettings: Settings = {
   logOmit2: 1,
   topAxes: 1,
   bigCityMFlg: 1,

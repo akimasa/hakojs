@@ -26,13 +26,16 @@ import { getIsland, getSummary } from "../../src/core/queries";
 import settings, {
   applyRuleset,
   applySettingsOverrides,
+  defaultSettings,
   getRuleset,
   isQhakoRuleset,
   isValidRuleset,
   resetSettingsToDefaults,
 } from "../../src/core/settings";
 import { loadSnapshot, serializeSnapshot } from "../../src/core/snapshot";
+import { applyQhakoIncome } from "../../src/core/turn/economy";
 import { turnMain } from "../../src/core/turn/engine";
+import { encodeWeather, evaluateIslandOpinions } from "../../src/core/weather";
 import { mustCreateIsland } from "../helpers/core";
 
 describe("Phase 0: settings, ruleset presets, and secret password hashing", () => {
@@ -81,6 +84,91 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
     resetSettingsToDefaults();
     expect(getRuleset()).toBe("qhako");
     expect(settings.debug).toBe(0);
+  });
+
+  it("exposes Perl 5.54 defaults for lbbsSpeaker and qhako disaster rates and supports overrides", async () => {
+    // Perl init-game.cgi:99, 270-322 準拠デフォルト値
+    expect(defaultSettings.lbbsSpeaker).toBe(1);
+    expect(defaultSettings.disAkasio).toBe(30);
+    expect(defaultSettings.disVGHarvest).toBe(10);
+    expect(defaultSettings.disGHarvest).toBe(50);
+    expect(defaultSettings.disBHarvest).toBe(40);
+    expect(defaultSettings.disAEruption).toBe(4);
+    expect(defaultSettings.disPirate).toBe(20);
+    expect(defaultSettings.disTreasureS).toBe(1);
+    expect(defaultSettings.disTinka).toBe(9);
+    expect(defaultSettings.disKLimit).toBe(50);
+    expect(defaultSettings.disPollution).toBe(1);
+    expect(defaultSettings.maxdisPollution).toBe(24);
+    expect(defaultSettings.disCrime).toBe(10);
+    expect(defaultSettings.disSHugeMeteo).toBe(25);
+    expect(defaultSettings.disMonsterU).toBe(20000);
+    expect(defaultSettings.disSpaceMonster1).toBe(30000);
+    expect(defaultSettings.disSpaceMonster2).toBe(10000);
+    expect(defaultSettings.disSeaMonster).toBe(8000);
+
+    // オーバーライドとリセット検証
+    applySettingsOverrides({
+      lbbsSpeaker: 0,
+      disAkasio: 0,
+      disVGHarvest: 500,
+      disGHarvest: 0,
+      disBHarvest: 0,
+      disAEruption: 0,
+      disPirate: 50,
+      disTreasureS: 5,
+      disTinka: 0,
+      disKLimit: 20,
+      disPollution: 3,
+      maxdisPollution: 40,
+      disCrime: 0,
+      disSHugeMeteo: 100,
+      disMonsterU: 5000,
+      disSpaceMonster1: 15000,
+      disSpaceMonster2: 5000,
+      disSeaMonster: 2000,
+    });
+    expect(settings.lbbsSpeaker).toBe(0);
+    expect(settings.disAkasio).toBe(0);
+    expect(settings.disVGHarvest).toBe(500);
+    expect(settings.disPirate).toBe(50);
+    expect(settings.disTreasureS).toBe(5);
+    expect(settings.disKLimit).toBe(20);
+    expect(settings.disPollution).toBe(3);
+    expect(settings.maxdisPollution).toBe(40);
+    expect(settings.disSHugeMeteo).toBe(100);
+    expect(settings.disMonsterU).toBe(5000);
+    expect(settings.disSpaceMonster1).toBe(15000);
+    expect(settings.disSpaceMonster2).toBe(5000);
+    expect(settings.disSeaMonster).toBe(2000);
+
+    // オーバーライドされた設定が実処理に反映されることを検証
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "OverrideTest", "pw");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+    isl.weather = encodeWeather(1, 1, 1, 4); // whp = 4 (1 < whp < 8)
+    // agRoll = 200 は既定(disVGHarvest=10)なら通常だが、500オーバーライド時は大豊作になる
+    const eco = applyQhakoIncome(isl, () => 200);
+    expect(eco.harvestEvent).toBe("greatHarvest");
+
+    // disKLimit=20 オーバーライド時は seaRate=25 で highSea 意見が発生
+    const opinions = evaluateIslandOpinions(isl, {
+      forestRate: 50,
+      seaRate: 25,
+      random: () => 1,
+    });
+    expect(opinions).toContain("highSea");
+
+    // summary.settings にも lbbsSpeaker が反映される
+    expect(getSummary(hako).settings.lbbsSpeaker).toBe(0);
+
+    resetSettingsToDefaults();
+    expect(settings.lbbsSpeaker).toBe(1);
+    expect(settings.disVGHarvest).toBe(10);
+    expect(settings.disKLimit).toBe(50);
+    expect(settings.disSeaMonster).toBe(8000);
   });
 
   it("verifies masterPassword and specialPassword in both plaintext and pbkdf2: hash formats", async () => {

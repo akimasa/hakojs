@@ -605,6 +605,7 @@ export function getSummary(hako: Hakojima) {
       lbbsMax: settings.lbbsMax,
       lbbsAuth: settings.lbbsAuth,
       lbbsAnon: settings.lbbsAnon,
+      lbbsSpeaker: settings.lbbsSpeaker,
       allyFlg: isAllyFeatureEnabled(hako) ? 1 : 0,
       allyDisp: isAllyDispEnabled(hako) ? 1 : 0,
       disHangen: settings.disHangen,

@@ -55,6 +55,7 @@ const mockSettings: SummarySettings = {
   lbbsMax: 10,
   lbbsAuth: 1,
   lbbsAnon: 0,
+  lbbsSpeaker: 1,
   allyFlg: 0,
   allyDisp: 0,
   disHangen: 0,

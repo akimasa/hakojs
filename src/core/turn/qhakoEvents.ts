@@ -179,7 +179,10 @@ export function evaluatePreHexQhakoEvents(
     Pollution?: number;
   };
   const disHalfPre = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
-  const polRatePre = Math.min(24, island.pop * 0.001 * disHalfPre);
+  const polRatePre = Math.min(
+    settings.maxdisPollution,
+    settings.disPollution * island.pop * 0.001 * disHalfPre,
+  );
   let pollution = extIsland.Pollution === 1;
   if (
     !pollution &&
@@ -324,7 +327,10 @@ export function processQhakoDisastersAndEvents(
   const handledInGrowth = Boolean(preHexState?.handledInGrowth);
 
   // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: growth.ts 経由時は単一ループ内で処理済み）
-  const polRate = Math.min(24, island.pop * 0.001 * disHalf);
+  const polRate = Math.min(
+    settings.maxdisPollution,
+    settings.disPollution * island.pop * 0.001 * disHalf,
+  );
   const pollutionTriggered = handledInGrowth
     ? false
     : preHexState
@@ -601,7 +607,10 @@ export function processQhakoDisastersAndEvents(
           10,
           HEX_RANGE_2,
         );
-        if (nearbyOnsen > 0 && ctx.random(10000) < nearbyOnsen * 9) {
+        if (
+          nearbyOnsen > 0 &&
+          ctx.random(10000) < nearbyOnsen * settings.disTinka
+        ) {
           lands[px][py] = { kind: Island.lands.Sea, value: 1 };
           island.disasterCount++;
           logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
@@ -623,7 +632,7 @@ export function processQhakoDisastersAndEvents(
       }
     }
   }
-  const baseAkasio = 30 * disHalf;
+  const baseAkasio = settings.disAkasio * disHalf;
   const disAkasio = winter
     ? 0
     : (island.satellites[0] ?? 0) > 0
@@ -665,12 +674,12 @@ export function processQhakoDisastersAndEvents(
     const py = rpy[i];
     const cell = lands[px][py];
     if (
-      kaiteiRate > 50 &&
+      kaiteiRate > settings.disKLimit &&
       (cell.kind === Island.lands.Oil ||
         cell.kind === Island.lands.Sbase ||
         cell.kind === Island.lands.SMonument)
     ) {
-      const ks = Math.min(30, kaiteiRate - 50);
+      const ks = Math.min(30, kaiteiRate - settings.disKLimit);
       if (ctx.random(1000) < ks) {
         lands[px][py] = {
           kind: Island.lands.Monster,
@@ -694,7 +703,8 @@ export function processQhakoDisastersAndEvents(
       cell.value <= 1 &&
       island.pop >= settings.disMonsBorder1
     ) {
-      const r = ctx.random(20000);
+      if (settings.disMonsterU <= 0) continue;
+      const r = ctx.random(settings.disMonsterU);
       if (r === 0 && !(isSurvivalMode(ctx.hako) && settings.disMonster === 0)) {
         const bhp = settings.monsterBHP[16] ?? 3;
         const dhp = settings.monsterDHP[16] ?? 2;

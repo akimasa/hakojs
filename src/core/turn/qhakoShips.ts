@@ -1655,7 +1655,7 @@ export function processQhakoShips(
 
     // 2. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
     if (treasureCount === 0) {
-      if (ctx.random(1000) < 1 + titanicCount * 0.4) {
+      if (ctx.random(1000) < settings.disTreasureS + titanicCount * 0.4) {
         const { sx, sy } = shipAppear(lands, ctx.random(4));
         const dst = lands[sx][sy];
         const tHp = getShipMeta(Island.lands.TreasureS)?.hp ?? 1;
@@ -1683,7 +1683,7 @@ export function processQhakoShips(
     // 3. 海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定＆派遣キュー処理
     // Perl hako-turn.cgi:58, 6278-6326 準拠: disPirate=20 (災害半減期は /2), (< disPirate + fish*0.1), 冬季流氷差し替え廃止
     const effectiveDisPirate =
-      DIS_PIRATE * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
+      settings.disPirate * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
     const pirateRange = hadTreasureAtStart ? 500 : 1000;
     const fishship = fishShipCount < 10 ? 0 : fishShipCount;
     let shipRoll = ctx.random(pirateRange);
