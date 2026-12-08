@@ -7,12 +7,22 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router";
 import { lands as Lands } from "../../core/lands";
-import { type BbsPostType, parseBbsLine } from "../components/LocalBbs";
+import type { BbsPostType } from "../components/LocalBbs";
 import { LogList } from "../components/LogList";
 import { MapStatsTable } from "../components/MapStatsTable";
+import {
+  resolveSubmapBbsVisibility,
+  SubmapBbsSection,
+  type SubmapBbsSettings,
+} from "../components/SubmapBbsSection";
 import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type LogEntryDto } from "../lib/api";
+import {
+  apiClient,
+  getCachedSettings,
+  type LogEntryDto,
+  saveCachedSettings,
+} from "../lib/api";
 
 export interface SpaceIslandInfo {
   id: number;
@@ -137,6 +147,15 @@ export function SpacePage() {
   );
   const [deleteIdx, setDeleteIdx] = useState(0);
   const [bbsStatus, setBbsStatus] = useState<string | null>(null);
+  const [bbsSettings, setBbsSettings] = useState<SubmapBbsSettings>(() => {
+    const cached = getCachedSettings();
+    return {
+      useLbbs: cached?.useLbbs ?? 1,
+      lbbsAuth: cached?.lbbsAuth ?? 1,
+      lbbsAnon: cached?.lbbsAnon ?? 0,
+    };
+  });
+  const bbsVisibility = resolveSubmapBbsVisibility(bbsSettings);
 
   const highlightParam = Number.parseInt(searchParams.get("space") ?? "", 10);
   const highlightedIslandId =
@@ -153,9 +172,15 @@ export function SpacePage() {
     ]);
     if (summaryRes.ok) {
       const summary = await summaryRes.json();
+      saveCachedSettings(summary.settings);
       if (Array.isArray(summary.settings?.baseLevelUp)) {
         setSummaryBaseLevelUp(summary.settings.baseLevelUp);
       }
+      setBbsSettings({
+        useLbbs: summary.settings.useLbbs,
+        lbbsAuth: summary.settings.lbbsAuth,
+        lbbsAnon: summary.settings.lbbsAnon,
+      });
     }
     if (res.ok) {
       const json = (await res.json()) as SpaceData;
@@ -174,6 +199,12 @@ export function SpacePage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!bbsVisibility.showAnonOption && bbsPostType === "anon") {
+      setBbsPostType("public");
+    }
+  }, [bbsPostType, bbsVisibility.showAnonOption]);
 
   const spaceStats = useMemo(() => {
     if (!data) return null;
@@ -261,8 +292,12 @@ export function SpacePage() {
 
   async function handlePostBbs(e: FormEvent) {
     e.preventDefault();
+    const effectivePostType: BbsPostType =
+      bbsVisibility.showAnonOption && bbsPostType === "anon"
+        ? "anon"
+        : "public";
     const effectiveName =
-      bbsPostType === "anon" && !bbsName.trim()
+      effectivePostType === "anon" && !bbsName.trim()
         ? isJa
           ? "匿名"
           : "Anon"
@@ -276,12 +311,15 @@ export function SpacePage() {
       body: JSON.stringify({
         name: effectiveName,
         message: bbsMessage,
-        postType: bbsPostType,
+        postType: effectivePostType,
         foreignerId:
-          !Number.isNaN(parsedIslandId) && parsedIslandId > 0
+          bbsVisibility.showAuthFields &&
+          !Number.isNaN(parsedIslandId) &&
+          parsedIslandId > 0
             ? parsedIslandId
             : undefined,
-        password: bbsPassword || undefined,
+        password:
+          bbsVisibility.showAuthFields && bbsPassword ? bbsPassword : undefined,
       }),
     });
     const body = (await res.json().catch(() => ({}))) as {
@@ -395,10 +433,6 @@ export function SpacePage() {
     const scoreB = b.spaceScore ?? spaceStats.occupancy.get(b.id)?.total ?? 0;
     return scoreB - scoreA || a.id - b.id;
   });
-
-  const formattedBbs = data.spaceMap.bbs
-    .map((line, idx) => ({ raw: line, parsed: parseBbsLine(line), idx }))
-    .filter((item) => item.raw && item.raw !== "0>>");
 
   const toggleHighlight = (id: number) => {
     const next = new URLSearchParams(searchParams);
@@ -619,136 +653,27 @@ export function SpacePage() {
         </section>
       )}
 
-      <hr className="my-3" />
-      <h2>{isJa ? "宇宙掲示板" : "Space BBS"}</h2>
-      <form
+      <SubmapBbsSection
+        variant="space"
+        bbs={data.spaceMap.bbs}
+        islands={data.islands}
+        settings={bbsSettings}
+        bbsName={bbsName}
+        bbsMessage={bbsMessage}
+        bbsPostType={bbsPostType}
+        bbsIslandId={bbsIslandId}
+        bbsPassword={bbsPassword}
+        deleteIdx={deleteIdx}
+        bbsStatus={bbsStatus}
+        onChangeName={setBbsName}
+        onChangeMessage={setBbsMessage}
+        onChangePostType={setBbsPostType}
+        onChangeIslandId={setBbsIslandId}
+        onChangePassword={setBbsPassword}
+        onChangeDeleteIdx={setDeleteIdx}
         onSubmit={handlePostBbs}
-        className="flex flex-wrap items-center gap-2 mb-2 text-xs"
-      >
-        <select
-          value={bbsIslandId}
-          onChange={(e) => setBbsIslandId(e.target.value)}
-          aria-label={isJa ? "発言島" : "Island"}
-        >
-          <option value="">{isJa ? "(観光者)" : "(Visitor)"}</option>
-          {data.islands.map((isl) => (
-            <option key={`sp-bbs-isl-${isl.id}`} value={String(isl.id)}>
-              {locale.format.islandName(isl.name)}
-            </option>
-          ))}
-        </select>
-        <input
-          type="password"
-          placeholder={locale.ui.loginPage.passwordField}
-          value={bbsPassword}
-          onChange={(e) => setBbsPassword(e.target.value)}
-          className="w-28"
-        />
-        <select
-          value={bbsPostType}
-          onChange={(e) => setBbsPostType(e.target.value as BbsPostType)}
-          aria-label={isJa ? "種別" : "Type"}
-        >
-          <option value="public">{isJa ? "公開" : "Public"}</option>
-          <option value="anon">{isJa ? "匿名" : "Anonymous"}</option>
-        </select>
-        <input
-          type="text"
-          placeholder={locale.ui.bbs.nameCol}
-          value={bbsName}
-          onChange={(e) => setBbsName(e.target.value)}
-          className="w-28"
-        />
-        <input
-          type="text"
-          placeholder={locale.ui.bbs.messageCol}
-          value={bbsMessage}
-          onChange={(e) => setBbsMessage(e.target.value)}
-          className="w-60"
-        />
-        <button type="submit" className="classic-btn">
-          {locale.ui.bbs.postButton}
-        </button>
-        {formattedBbs.length > 0 && (
-          <span className="inline-flex items-center gap-1 ml-2">
-            <select
-              value={deleteIdx}
-              onChange={(e) => setDeleteIdx(Number(e.target.value))}
-              aria-label={isJa ? "削除行番号" : "Delete row"}
-            >
-              {formattedBbs.map((item) => (
-                <option key={`sp-del-${item.idx}`} value={item.idx}>
-                  #{item.idx + 1}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="classic-btn"
-              onClick={() => void handleDeleteBbs()}
-            >
-              {locale.ui.bbs.deleteButton}
-            </button>
-          </span>
-        )}
-      </form>
-      {bbsStatus && <div className="text-xs my-1">{bbsStatus}</div>}
-      <div className="space-y-1 text-sm">
-        {formattedBbs.length === 0 ? (
-          <div className="text-xs text-[#666666]">
-            {locale.ui.bbs.emptyEntry}
-          </div>
-        ) : (
-          formattedBbs.map(({ raw, parsed, idx }) => (
-            <div
-              key={`space-bbs-${idx}`}
-              className="border-b border-[#ddeeee] py-0.5"
-            >
-              <span className="text-xs font-mono text-[#666666] mr-1.5">
-                [{idx + 1}]
-              </span>
-              {parsed ? (
-                <span>
-                  {parsed.postType === "anon" && (
-                    <span className="mr-1 text-xs px-1 bg-[#e2e8f0] text-[#334155] rounded">
-                      {isJa ? "匿名" : "Anon"}
-                    </span>
-                  )}
-                  <span
-                    className={
-                      parsed.isOwner
-                        ? "font-bold text-[#1d4ed8]"
-                        : "font-semibold"
-                    }
-                  >
-                    {parsed.name}
-                  </span>
-                  {" > "}
-                  <span>{parsed.message}</span>
-                  {parsed.speakerName && (
-                    <span className="ml-1.5 text-xs text-[#666666]">
-                      (
-                      {parsed.speakerIslandId > 0 ? (
-                        <Link
-                          to={`/island/${parsed.speakerIslandId}`}
-                          className="underline"
-                        >
-                          {parsed.speakerName}
-                        </Link>
-                      ) : (
-                        parsed.speakerName
-                      )}
-                      )
-                    </span>
-                  )}
-                </span>
-              ) : (
-                <span>{raw}</span>
-              )}
-            </div>
-          ))
-        )}
-      </div>
+        onDelete={() => void handleDeleteBbs()}
+      />
     </div>
   );
 }

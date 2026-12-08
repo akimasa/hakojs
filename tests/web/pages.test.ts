@@ -1,13 +1,19 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { SHIP_RANKING_POINTS } from "../../src/core/community";
 import { lands as Lands } from "../../src/core/lands";
+import {
+  resolveSubmapBbsVisibility,
+  SubmapBbsSection,
+} from "../../src/web/components/SubmapBbsSection";
 import {
   getSpaceCellBorderClass,
   getSpaceCellBorderKind,
 } from "../../src/web/components/SubmapGrid";
 import { resolveTargetMapPick } from "../../src/web/components/TargetMapModal";
+import { I18nProvider } from "../../src/web/i18n/I18nContext";
 import {
   buildDerivedAnalyzerStats,
   isSafeHttpUrl,
@@ -937,6 +943,140 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         }),
       );
       expect(htmlBattle).toContain("怪獣バトル対戦中！！");
+    });
+  });
+
+  describe("SubmapBbsSection (Ocean/Space BBS settings parity w4_10)", () => {
+    const baseProps = {
+      bbs: ["0<テスト島,1<0>10：テスト>こんにちは"],
+      islands: [{ id: 1, name: "テスト島" }],
+      bbsName: "",
+      bbsMessage: "",
+      bbsPostType: "public" as const,
+      bbsIslandId: "",
+      bbsPassword: "",
+      deleteIdx: 0,
+      bbsStatus: null,
+      onChangeName: () => {},
+      onChangeMessage: () => {},
+      onChangePostType: () => {},
+      onChangeIslandId: () => {},
+      onChangePassword: () => {},
+      onChangeDeleteIdx: () => {},
+      onSubmit: () => {},
+      onDelete: () => {},
+    };
+
+    function renderSubmapBbs(
+      variant: "ocean" | "space",
+      settings: { useLbbs: number; lbbsAuth: number; lbbsAnon: number },
+    ): string {
+      return renderToStaticMarkup(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(
+            I18nProvider,
+            null,
+            createElement(SubmapBbsSection, {
+              ...baseProps,
+              variant,
+              settings,
+            }),
+          ),
+        ),
+      );
+    }
+
+    it("resolves visibility flags accurately from useLbbs / lbbsAuth / lbbsAnon", () => {
+      expect(
+        resolveSubmapBbsVisibility({ useLbbs: 0, lbbsAuth: 1, lbbsAnon: 1 }),
+      ).toEqual({
+        showBbsSection: false,
+        showAuthFields: false,
+        showAnonOption: false,
+        showPostTypeSelect: false,
+        showDeleteControls: false,
+      });
+
+      expect(
+        resolveSubmapBbsVisibility({ useLbbs: 1, lbbsAuth: 0, lbbsAnon: 1 }),
+      ).toEqual({
+        showBbsSection: true,
+        showAuthFields: false,
+        showAnonOption: false,
+        showPostTypeSelect: false,
+        showDeleteControls: false,
+      });
+
+      expect(
+        resolveSubmapBbsVisibility({ useLbbs: 1, lbbsAuth: 1, lbbsAnon: 0 }),
+      ).toEqual({
+        showBbsSection: true,
+        showAuthFields: true,
+        showAnonOption: false,
+        showPostTypeSelect: true,
+        showDeleteControls: true,
+      });
+
+      expect(
+        resolveSubmapBbsVisibility({ useLbbs: 1, lbbsAuth: 1, lbbsAnon: 1 }),
+      ).toEqual({
+        showBbsSection: true,
+        showAuthFields: true,
+        showAnonOption: true,
+        showPostTypeSelect: true,
+        showDeleteControls: true,
+      });
+    });
+
+    it("toggles Ocean/Space BBS section, auth fields, and anon option according to settings", () => {
+      for (const variant of ["ocean", "space"] as const) {
+        const heading = variant === "ocean" ? "海域掲示板" : "宇宙掲示板";
+
+        // useLbbs === 0 -> 掲示板セクション全体を非表示
+        const hiddenHtml = renderSubmapBbs(variant, {
+          useLbbs: 0,
+          lbbsAuth: 1,
+          lbbsAnon: 1,
+        });
+        expect(hiddenHtml).toBe("");
+
+        // lbbsAuth === 0 -> パスワード・発言島・種別・削除欄を非表示にした簡易フォーム
+        const simpleHtml = renderSubmapBbs(variant, {
+          useLbbs: 1,
+          lbbsAuth: 0,
+          lbbsAnon: 1,
+        });
+        expect(simpleHtml).toContain(heading);
+        expect(simpleHtml).not.toContain('type="password"');
+        expect(simpleHtml).not.toContain('aria-label="発言島"');
+        expect(simpleHtml).not.toContain('value="anon"');
+        expect(simpleHtml).not.toContain('aria-label="削除行番号"');
+
+        // lbbsAuth === 1, lbbsAnon === 0 -> 認証欄表示・匿名オプション非表示
+        const authNoAnonHtml = renderSubmapBbs(variant, {
+          useLbbs: 1,
+          lbbsAuth: 1,
+          lbbsAnon: 0,
+        });
+        expect(authNoAnonHtml).toContain(heading);
+        expect(authNoAnonHtml).toContain('type="password"');
+        expect(authNoAnonHtml).toContain('aria-label="発言島"');
+        expect(authNoAnonHtml).toContain('value="public"');
+        expect(authNoAnonHtml).not.toContain('value="anon"');
+        expect(authNoAnonHtml).toContain('aria-label="削除行番号"');
+
+        // lbbsAuth === 1, lbbsAnon === 1 -> 認証欄・匿名オプション両方表示
+        const authWithAnonHtml = renderSubmapBbs(variant, {
+          useLbbs: 1,
+          lbbsAuth: 1,
+          lbbsAnon: 1,
+        });
+        expect(authWithAnonHtml).toContain('type="password"');
+        expect(authWithAnonHtml).toContain('aria-label="発言島"');
+        expect(authWithAnonHtml).toContain('value="anon"');
+      }
     });
   });
 });
