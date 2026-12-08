@@ -2544,7 +2544,7 @@ describe("qhako parity w1_04: special command COM_SPECIAL_SPP (200)", () => {
       logData: hako.logData,
       islandMemo: { [id]: createIslandMemo() },
       getIsland: (gid) => hako.islands.find((i) => i.id === gid),
-      random: () => 1,
+      random: (n) => (n === 8 ? 0 : 1),
       logEvent: () => {},
       pushHistoryEvent: () => {},
       logPrize: () => {},
@@ -2555,7 +2555,7 @@ describe("qhako parity w1_04: special command COM_SPECIAL_SPP (200)", () => {
     const res1 = executeCommand(ctx, isl, [], []);
     expect(res1).toBe(0);
     expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
-    expect(isl.money).toBe(10000 - coms.coms.missileSPP.cost * 2);
+    expect(isl.money).toBe(10000 - coms.coms.missileSPP.cost * 5);
 
     // 2回目: ターン非消費だったため同一ターンで後続の植林が実行され、ターン消費 (1) を返す
     const res2 = executeCommand(ctx, isl, [], []);

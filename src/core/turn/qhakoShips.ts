@@ -404,7 +404,16 @@ export function executeSpecialSppCommand(
       remainingArg--;
       island.money -= sppCost;
 
-      const cell = island.lands[x][y];
+      // Perl hako-turn.cgi:2223-2224, 2413-2418: SPP 誤差着弾 (err=8; r=7 は中心0扱い)
+      let r = ctx.random(8);
+      if (r === 7) r = 0;
+      const pt = stepHex(x, y, r);
+      if (!inBounds(pt.sx, pt.sy)) {
+        continue;
+      }
+      const tx = pt.sx;
+      const ty = pt.sy;
+      const cell = island.lands[tx][ty];
       if (cell.kind === Island.lands.Monster) {
         const mSpec = monsterSpec(cell.value);
         const mSpecial = settings.monsterSpecial[mSpec.kind] ?? 0;
@@ -420,7 +429,7 @@ export function executeSpecialSppCommand(
           cell.value = encodeMonsterValue(mSpec.kind, nextHp);
         } else {
           const destroySea = isSeaMonsterKind(mSpec.kind);
-          island.lands[x][y] = {
+          island.lands[tx][ty] = {
             kind: destroySea ? Island.lands.Sea : Island.lands.Waste,
             value: 0,
           };
@@ -432,7 +441,6 @@ export function executeSpecialSppCommand(
           parsed = addMonsterPrize(parsed, mSpec.kind);
           island.prize = formatPrize(parsed);
           ctx.recordMonsterKill?.(island.id, island.id, mSpec.kind);
-          return 0;
         }
       } else if (isShipKind(cell.kind)) {
         const sSpec = shipSpec(cell.value);
@@ -441,7 +449,7 @@ export function executeSpecialSppCommand(
           cell.value = encodeShipValue(sSpec.order, nextHp, sSpec.ownerId);
         } else {
           const sunkKind = cell.kind;
-          restoreUnderTerrain(island.lands, x, y);
+          restoreUnderTerrain(island.lands, tx, ty);
           ctx.addShipSink?.(island.id, 1, sunkKind, true);
           if (sunkKind === Island.lands.Pirate && ctx.random(5) === 0) {
             ext.ghost = island.id;
@@ -453,15 +461,11 @@ export function executeSpecialSppCommand(
               island: island.name,
               eventKey: "sunk",
               shipKind: sunkKind,
-              point: [x, y],
+              point: [tx, ty],
             },
             island.id,
           );
-          return 0;
         }
-      } else {
-        // 目標が既に存在しない場合は発射終了
-        return 0;
       }
     }
   }

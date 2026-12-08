@@ -883,7 +883,7 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     expect(isl.commands[0].kind).toBe(COM_SPECIAL_SPP);
     expect(isl.commands[1].kind).toBe(COM_SPECIAL_SPP);
 
-    const { ctx } = makeTestCtx(hako, 10, (n) => (n > 1 ? 1 : 0));
+    const { ctx } = makeTestCtx(hako, 10, (n) => (n === 8 ? 0 : n > 1 ? 1 : 0));
     // 1つ目の SpecialSPP を実行 -> ターン非消費(0)で撃破
     const ret1 = executeSpecialSppCommand(ctx, isl, isl.commands[0]);
     expect(ret1).toBe(0);
@@ -909,6 +909,56 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
       arg: 5,
     });
     expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+  });
+
+  it("applies SPP scatter err=8 (r=0/7 center, r=1..6 adjacent hex) in executeSpecialSppCommand (Perl hako-turn.cgi:2223-2224, 2413-2418)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SppScatterIsl");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 10;
+    isl.money = 5000;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    const cx = 5;
+    const cy = 5;
+    const adj1 = stepHex(cx, cy, 1);
+    // 中心(5,5)と周囲dir=1にそれぞれ海獣(HP=2)を配置
+    isl.lands[cx][cy] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+    isl.lands[adj1.sx][adj1.sy] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+    (isl as QhakoShipIslandExt).monsship = 5;
+
+    // 1発目: r=1 (周囲dir=1へ着弾), 2発目: r=2 (空海に逸弾→継続), 3発目: r=7 (中心0扱い)
+    const rolls = [1, 2, 7];
+    let rollIdx = 0;
+    const { ctx } = makeTestCtx(hako, 10, (n) =>
+      n === 8 ? (rolls[rollIdx++] ?? 0) : 1,
+    );
+
+    const ret = executeSpecialSppCommand(ctx, isl, {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: cx,
+      y: cy,
+      arg: 3,
+    });
+    expect(ret).toBe(0);
+    // 中心は r=7 の1発のみ命中 -> HP 2 -> 1
+    expect(monsterSpec(isl.lands[cx][cy].value).hp).toBe(1);
+    // 周囲dir=1は r=1 の1発が命中 -> HP 2 -> 1
+    expect(monsterSpec(isl.lands[adj1.sx][adj1.sy].value).hp).toBe(1);
   });
 
   it("moves ships in specified direction via $HcomShipM (ID 82) with turn consumption", async () => {
