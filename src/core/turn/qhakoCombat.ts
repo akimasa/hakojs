@@ -210,6 +210,7 @@ export function executeQhakoCombatCommand(
   rpx: number[],
   rpy: number[],
   isDelayed = false,
+  cNo = 0,
 ): number | null {
   const Commands = coms.coms;
   const { kind, target, x, y } = command;
@@ -970,6 +971,7 @@ export function executeQhakoCombatCommand(
     cost,
     rpx,
     rpy,
+    cNo,
   );
 }
 

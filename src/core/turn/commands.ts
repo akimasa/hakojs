@@ -334,7 +334,7 @@ export function executeCommand(
     target: 0,
   });
 
-  return executeSingleCommand(ctx, island, command, rpx, rpy);
+  return executeSingleCommand(ctx, island, command, rpx, rpy, false, cNo);
 }
 
 export function executeSingleCommand(
@@ -344,6 +344,7 @@ export function executeSingleCommand(
   rpx: number[],
   rpy: number[],
   isDelayed = false,
+  cNo = 0,
 ): number {
   const Commands = coms.coms;
 
@@ -1430,6 +1431,7 @@ export function executeSingleCommand(
       cost,
       rpx,
       rpy,
+      cNo,
     );
   }
 
@@ -1757,6 +1759,7 @@ export function executeSingleCommand(
       rpx,
       rpy,
       isDelayed,
+      cNo,
     );
     if (combatResult !== null) {
       return combatResult;

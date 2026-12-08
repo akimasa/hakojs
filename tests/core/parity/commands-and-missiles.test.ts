@@ -5719,3 +5719,204 @@ describe("qhako 5.54 parity (missile inner loop strict cost check >)", () => {
     }
   });
 });
+
+describe("qhako 5.54 parity (w2_06 renzoku cNo indexing)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("連続発射(renzoku)がコマンド0固定ではなくcNo位置の次コマンドを参照・消費する (w2_06)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+      giveupTurn: 999,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 100;
+    const idA = await mustCreateIsland(hako, "RenzokuA");
+    const idB = await mustCreateIsland(hako, "RenzokuB");
+    const islA = hako.islands.find((i) => i.id === idA);
+    const islB = hako.islands.find((i) => i.id === idB);
+    if (!islA || !islB) throw new Error("missing island");
+    islA.startTurn = 0;
+    islB.startTurn = 0;
+
+    for (const isl of [islA, islB]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    }
+
+    // 攻撃島: 天候悪化 (today=4 > 1) + 天候中止戻し (512) + ロケット台(lv=12) + Lv5基地(exp=200)
+    islA.weather = 4444;
+    islA.orderFlags = 512;
+    islA.lands[2][2] = { kind: LandKind.Monument, value: 12 };
+    islA.lands[3][3] = { kind: LandKind.Base, value: 200 };
+    islA.lands[1][1] = { kind: LandKind.Town, value: 100 };
+
+    // 対象島: 存続用の町と着弾目標2地点 (5,5), (9,9) にそれぞれ平地を配置
+    islB.lands[1][1] = { kind: LandKind.Town, value: 100 };
+    islB.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    islB.lands[9][9] = { kind: LandKind.Plains, value: 0 };
+
+    // commands[0]: ロケット打ち上げ (天候不順で commands[0] に戻され、cNo=1 へスキップ)
+    // commands[1]: PPミサイル(arg=1) -> (5,5)
+    // commands[2]: PPミサイル(arg=1) -> (9,9) (連続発射で cNo=1 から参照・消費されるべき)
+    // commands[3]: 防衛施設建設 (連続発射対象外かつミサイル後の同ターン継続対象外なので消費されずに残るべき)
+    islA.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: idA,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[2] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 9,
+      y: 9,
+      arg: 1,
+    };
+    islA.commands[3] = {
+      kind: coms.coms.dbase.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    // 誤差0で狙った地点に命中させ、災害等は起こらない乱数
+    const hitExactRandom = (n: number) => (n === 7 || n === 19 ? 0 : n - 1);
+    turnMain(hako, { random: hitExactRandom });
+
+    // 両方の PP ミサイルが連続発射され2発命中している
+    expect(islA.missileA).toBe(2);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(islB.lands[9][9].kind).toBe(LandKind.Waste);
+
+    // commands[0] のロケット打ち上げは壊されず残り、commands[1] には元の commands[3] (防衛施設建設) が詰まる
+    expect(islA.commands[0].kind).toBe(coms.coms.monument.id);
+    expect(islA.commands[1].kind).toBe(coms.coms.dbase.id);
+  });
+
+  it("cNo > 0 のとき commands[0] にミサイルがあっても cNo 位置の非ミサイルを見て連続発射しない (w2_06)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+      giveupTurn: 999,
+    });
+    const { executeQhakoMissileUnified } = await import(
+      "../../../src/core/turn/missile"
+    );
+    const hako = new Hakojima();
+    hako.islandTurn = 100;
+    const idA = await mustCreateIsland(hako, "RenzokuGuardA");
+    const idB = await mustCreateIsland(hako, "RenzokuGuardB");
+    const islA = hako.islands.find((i) => i.id === idA);
+    const islB = hako.islands.find((i) => i.id === idB);
+    if (!islA || !islB) throw new Error("missing island");
+    islA.startTurn = 0;
+    islB.startTurn = 0;
+
+    for (const isl of [islA, islB]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    }
+    islA.lands[3][3] = { kind: LandKind.Base, value: 200 };
+    islB.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    islB.lands[9][9] = { kind: LandKind.Plains, value: 0 };
+
+    // commands[0] は別用途の PP、cNo=1 の次コマンドは整地（非ミサイル）
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 9,
+      y: 9,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.prepare.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const ctx = {
+      turn: hako.islandTurn,
+      islands: hako.islands,
+      getIsland: (id: number) => hako.islands.find((i) => i.id === id),
+      random: (n: number) => (n === 7 || n === 19 ? 0 : n - 1),
+      logData: hako.logData,
+      logEvent: () => {},
+      islandMemo: {
+        [idA]: {
+          afMissile: 0,
+          bigmissile: 0,
+          prepare2: 0,
+          weatherAbortRemaining: 3,
+        },
+        [idB]: {
+          afMissile: 0,
+          bigmissile: 0,
+          prepare2: 0,
+          weatherAbortRemaining: 3,
+        },
+      },
+      warMode: false,
+    } as unknown as Parameters<typeof executeQhakoMissileUnified>[0];
+
+    executeQhakoMissileUnified(
+      ctx,
+      islA,
+      coms.coms.missilePP.id,
+      idB,
+      5,
+      5,
+      1,
+      coms.coms.missilePP.cost,
+      rpx,
+      rpy,
+      1,
+    );
+
+    // cNo=1 の次コマンド(prepare)を見るため連続発射は発動せず1発のみ、commands[0] も未消費
+    expect(islA.missileA).toBe(1);
+    expect(islB.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(islB.lands[9][9].kind).toBe(LandKind.Plains);
+    expect(islA.commands[0].kind).toBe(coms.coms.missilePP.id);
+    expect(islA.commands[1].kind).toBe(coms.coms.prepare.id);
+  });
+});

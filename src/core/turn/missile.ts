@@ -748,6 +748,7 @@ export function executeQhakoMissileUnified(
   initialCost: number,
   rpx: number[],
   rpy: number[],
+  cNo = 0,
 ): number {
   const Commands = coms.coms;
   const id = island.id;
@@ -897,10 +898,10 @@ export function executeQhakoMissileUnified(
     rouryoku = 9;
   }
 
-  // 連続発射判定（NM / PP）
+  // 連続発射判定（NM / PP）(Perl hako-turn.cgi:2242-2249: $comArray->[$cNo] を参照)
   let renzoku = 0;
   if (kind === Commands.missilePP.id || kind === Commands.missileNM.id) {
-    const nextPeek = island.commands[0];
+    const nextPeek = island.commands[cNo];
     if (
       nextPeek &&
       (nextPeek.kind === Commands.missilePP.id ||
@@ -1087,7 +1088,11 @@ export function executeQhakoMissileUnified(
         mslogCtW = 0;
         mslogCtD = 0;
 
-        const nextCmd = island.commands.shift();
+        const [nextCmd] = island.commands.splice(cNo, 1);
+        if (!nextCmd) {
+          renzoku = 0;
+          break;
+        }
         island.commands.push({
           kind: Commands.donothing.id,
           x: 0,
@@ -1095,10 +1100,6 @@ export function executeQhakoMissileUnified(
           arg: 0,
           target: 0,
         });
-        if (!nextCmd) {
-          renzoku = 0;
-          break;
-        }
 
         kind = nextCmd.kind;
         target = nextCmd.target;
@@ -1181,7 +1182,7 @@ export function executeQhakoMissileUnified(
           return 1;
         }
 
-        const peekAfter = island.commands[0];
+        const peekAfter = island.commands[cNo];
         renzoku =
           peekAfter &&
           (peekAfter.kind === Commands.missilePP.id ||
@@ -2315,6 +2316,7 @@ export function executeMissileCommand(
   cost: number,
   rpx: number[],
   rpy: number[],
+  cNo = 0,
 ): number {
   if (isQhakoRuleset()) {
     return executeQhakoMissileUnified(
@@ -2328,6 +2330,7 @@ export function executeMissileCommand(
       cost,
       rpx,
       rpy,
+      cNo,
     );
   }
 
