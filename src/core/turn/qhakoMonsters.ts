@@ -1222,16 +1222,16 @@ export function processQhakoMonsters(
         clearKInoraMultiHex(island, x, y);
 
         if (countAround(lands, jx, jy, Island.lands.KInora, 7) === 0) {
-          // Perl L10146: $lv < 10000 (limit === 0) のとき他島へ飛来し、飛来後は limit = 5
+          // Perl L10146-10167: $lv < 10000 (limit === 0) のとき全島からランダム1抽出し、
+          // 自島・途上国/国連保護国・配置不可なら再抽選せず自島内ジャンプへフォールバック
           if (bSpec.limit === 0 && hako.islands.length > 1) {
-            const eligible = hako.islands.filter(
-              (isl) =>
-                isl.id !== island.id &&
-                !isUnderUnProtection(isl) &&
-                countAround(isl.lands, jx, jy, Island.lands.KInora, 7) === 0,
-            );
-            if (eligible.length > 0) {
-              const nextIsland = eligible[ctx.random(eligible.length)];
+            const picked = hako.islands[ctx.random(hako.islands.length)];
+            if (
+              picked &&
+              picked.id !== island.id &&
+              !isUnderUnProtection(picked) &&
+              countAround(picked.lands, jx, jy, Island.lands.KInora, 7) === 0
+            ) {
               ctx.logEvent(
                 {
                   v: 1,
@@ -1241,19 +1241,19 @@ export function processQhakoMonsters(
                   point: [x, y],
                 },
                 island.id,
-                nextIsland.id,
+                picked.id,
               );
               ctx.logEvent(
                 {
                   v: 1,
                   kind: "qhako.event",
                   eventKey: "kinoraArrive",
-                  island: nextIsland.name,
+                  island: picked.name,
                   point: [jx, jy],
                 },
-                nextIsland.id,
+                picked.id,
               );
-              spawnKInoraMultiHex(nextIsland, jx, jy, 5, remainHp);
+              spawnKInoraMultiHex(picked, jx, jy, 5, remainHp);
               continue;
             }
           }

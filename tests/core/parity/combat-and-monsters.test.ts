@@ -2352,7 +2352,7 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
 
     // 3) limit===0 で他島(islB)へ飛来し limit=5、kinoraFly + kinoraArrive ログが出力される
     const { ctx: ctxFly, events: evFly } = makeTestCtx(hako, 11, (n) =>
-      n === settings.islandSize ? 6 : 0,
+      n === settings.islandSize ? 6 : n === hako.islands.length ? 1 : 0,
     );
     processQhakoMonsters(ctxFly, hako, islA, rpx, rpy);
     expect(islB.lands[6][6].kind).toBe(LandKind.KInora);
@@ -4587,5 +4587,117 @@ describe("w3_05: Monster battle ongoing recovery (sp === 11) prioritizes defende
     expect(expRecoverEvents[0]?.island).toBe(islA.name);
     expect(expRecoverEvents[0]?.monsterName).toBe("ExpHealer");
     expect(expRecoverEvents[0]?.amount).toBe(5);
+  });
+});
+
+describe("w4_02: KInora cross-island flight single random draw parity (hako-turn.cgi:10146-10167)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("falls back to self-island jump without re-drawing when a UN-protected island or self island is drawn", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 100 });
+    const hako = new Hakojima();
+    const idSelf = await mustCreateIsland(hako, "KinoraSelf");
+    const idProtected = await mustCreateIsland(hako, "KinoraProtected");
+    const idEligible = await mustCreateIsland(hako, "KinoraEligible");
+    const islSelf = getIsland(hako, idSelf);
+    const islProtected = getIsland(hako, idProtected);
+    const islEligible = getIsland(hako, idEligible);
+
+    // 自島・通常他島は保護対象外、保護国は途上国 (turnsu + evil < 100)
+    islSelf.turnsu = 100;
+    islSelf.evil = 100;
+    islProtected.turnsu = 10;
+    islProtected.evil = 10;
+    islEligible.turnsu = 100;
+    islEligible.evil = 100;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islSelf.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islProtected.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islEligible.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1) 保護国 (index 1) がランダム抽出された場合、islEligible へ再抽選せず自島内ジャンプへフォールバック
+    spawnKInoraMultiHex(islSelf, 3, 3, 0, 20);
+    const { ctx: ctxProt, events: evProt } = makeTestCtx(hako, 20, (n) =>
+      n === settings.islandSize ? 8 : n === hako.islands.length ? 1 : 0,
+    );
+    processQhakoMonsters(ctxProt, hako, islSelf, rpx, rpy);
+
+    expect(islSelf.lands[8][8].kind).toBe(LandKind.KInora);
+    expect(bigMonsterSpec(islSelf.lands[8][8].value).limit).toBe(0);
+    expect(
+      islProtected.lands.some((col) =>
+        col.some((c) => c.kind === LandKind.KInora),
+      ),
+    ).toBe(false);
+    expect(
+      islEligible.lands.some((col) =>
+        col.some((c) => c.kind === LandKind.KInora),
+      ),
+    ).toBe(false);
+    expect(
+      evProt.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraJump",
+      ),
+    ).toBe(true);
+    expect(
+      evProt.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          (e.eventKey === "kinoraFly" || e.eventKey === "kinoraArrive"),
+      ),
+    ).toBe(false);
+
+    // 2) 自島 (index 0) がランダム抽出された場合も再抽選せず自島内ジャンプへフォールバック
+    const { ctx: ctxSelf, events: evSelf } = makeTestCtx(hako, 21, (n) =>
+      n === settings.islandSize ? 4 : n === hako.islands.length ? 0 : 0,
+    );
+    processQhakoMonsters(ctxSelf, hako, islSelf, rpx, rpy);
+
+    expect(islSelf.lands[4][4].kind).toBe(LandKind.KInora);
+    expect(
+      islEligible.lands.some((col) =>
+        col.some((c) => c.kind === LandKind.KInora),
+      ),
+    ).toBe(false);
+    expect(
+      evSelf.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraJump",
+      ),
+    ).toBe(true);
+    expect(
+      evSelf.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraFly",
+      ),
+    ).toBe(false);
+
+    // 3) 飛来可能な通常他島 (index 2) がランダム抽出された場合は正常に他島へ飛来する
+    const { ctx: ctxFly, events: evFly } = makeTestCtx(hako, 22, (n) =>
+      n === settings.islandSize ? 7 : n === hako.islands.length ? 2 : 0,
+    );
+    processQhakoMonsters(ctxFly, hako, islSelf, rpx, rpy);
+
+    expect(islEligible.lands[7][7].kind).toBe(LandKind.KInora);
+    expect(bigMonsterSpec(islEligible.lands[7][7].value).limit).toBe(5);
+    expect(
+      islSelf.lands.some((col) => col.some((c) => c.kind === LandKind.KInora)),
+    ).toBe(false);
+    expect(
+      evFly.some((e) => e.kind === "qhako.event" && e.eventKey === "kinoraFly"),
+    ).toBe(true);
+    expect(
+      evFly.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraArrive",
+      ),
+    ).toBe(true);
   });
 });
