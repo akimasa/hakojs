@@ -1964,6 +1964,36 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
     );
     expect(formatLogText(goldEntries[0].log, en)).toContain("$600M");
   });
+
+  it("computes Casino income using randomFn(150) - 50 at bounds 0 (-50) and 149 (+99) (Perl hako-turn.cgi:5332-5335)", async () => {
+    const hako = new Hakojima();
+
+    // randomFn(150) === 0 => -50
+    const islMin = await createCleanIsland(hako, "CasinoMinIsl");
+    islMin.lands[2][2] = { kind: LandKind.Casino, value: 0 };
+    estimateIsland(islMin);
+    islMin.money = 100;
+    const minArgs: number[] = [];
+    applyQhakoIncome(islMin, (n) => {
+      minArgs.push(n);
+      return n === 150 ? 0 : 999;
+    });
+    expect(minArgs).toContain(150);
+    expect(islMin.money).toBe(50);
+
+    // randomFn(150) === 149 => +99
+    const islMax = await createCleanIsland(hako, "CasinoMaxIsl");
+    islMax.lands[2][2] = { kind: LandKind.Casino, value: 0 };
+    estimateIsland(islMax);
+    islMax.money = 100;
+    const maxArgs: number[] = [];
+    applyQhakoIncome(islMax, (n) => {
+      maxArgs.push(n);
+      return n === 150 ? 149 : 999;
+    });
+    expect(maxArgs).toContain(150);
+    expect(islMax.money).toBe(199);
+  });
 });
 
 describe("qhako 5.54 parity (w3_02 giant terrain degeneration preserves nation)", () => {
