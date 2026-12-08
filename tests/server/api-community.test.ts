@@ -1317,7 +1317,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     const badBody = (await badAuthRes.json()) as { adminSettings?: unknown };
     expect(badBody.adminSettings).toBeUndefined();
 
-    // 管理人パスワード認証時は運用設定 (debug, logMax, topLogTurn, backupTurn, backupTimes, historyMax) を返却
+    // 管理人パスワード認証時は運用設定 (debug, logMax, topLogTurn, backupTurn, backupTimes, historyMax, weatherMax, lipdisp, lbbsAuth, lbbsAnon, lbbsSpeaker) を返却
     const authRes = await app.request("/api/rules", {
       headers: { "x-admin-password": settings.masterPassword },
     });
@@ -1330,6 +1330,11 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         backupTurn: number;
         backupTimes: number;
         historyMax: number;
+        weatherMax: number;
+        lipdisp: number;
+        lbbsAuth: number;
+        lbbsAnon: number;
+        lbbsSpeaker: number;
       };
     };
     expect(authBody.adminSettings).toEqual({
@@ -1339,7 +1344,13 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       backupTurn: settings.backupTurn,
       backupTimes: settings.backupTimes,
       historyMax: settings.historyMax,
+      weatherMax: settings.weatherMax,
+      lipdisp: settings.lipdisp,
+      lbbsAuth: settings.lbbsAuth,
+      lbbsAnon: settings.lbbsAnon,
+      lbbsSpeaker: settings.lbbsSpeaker,
     });
+    expect(authBody.adminSettings?.weatherMax).toBe(400);
     expect(body.monsterBorders).toHaveLength(5);
     expect(body.monsterLevels).toHaveLength(5);
     expect(body.monsterCatalog).toHaveLength(36);

@@ -40,6 +40,7 @@ export interface Settings {
   logMax: number; // ログ保持ターン数
   logOmit2: 0 | 1 | 2; // 整地ログを1本化するか (0:しない, 1:座標あり, 2:座標なし) ($HlogOmit2)
   historyMax: number; // 発見ログ保持行数
+  weatherMax: number; // 天気ログ保持行数 ($HWeatherMax)
   useLbbs: number; // ローカル掲示板を使用するかどうか（0:使用しない、1:使用する）
   lbbsMax: number; // ローカル掲示板行数
   lbbsAuth: number; // ローカル掲示板のパスワード認証 (0:無, 1:有) ($HlbbsAuth)
@@ -592,6 +593,7 @@ export const defaultSettings: Settings = {
   axesMax: 500,
   refererHide: true,
   turnPrizeVarious: 20,
+  weatherMax: 400,
   ...structuredClone(rawPartial),
   ...structuredClone(RULESET_PRESETS[initialRuleset]),
   ruleset: initialRuleset,

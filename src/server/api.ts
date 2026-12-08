@@ -3821,6 +3821,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                     backupTurn: settings.backupTurn,
                     backupTimes: settings.backupTimes,
                     historyMax: settings.historyMax,
+                    weatherMax: settings.weatherMax,
+                    lipdisp: settings.lipdisp,
+                    lbbsAuth: settings.lbbsAuth,
+                    lbbsAnon: settings.lbbsAnon,
+                    lbbsSpeaker: settings.lbbsSpeaker,
                   },
                 }
               : {}),

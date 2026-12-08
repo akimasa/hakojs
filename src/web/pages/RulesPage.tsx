@@ -9,6 +9,11 @@ export interface AdminSettingsPayload {
   backupTurn: number;
   backupTimes: number;
   historyMax: number;
+  weatherMax: number;
+  lipdisp: number;
+  lbbsAuth: number;
+  lbbsAnon: number;
+  lbbsSpeaker: number;
 }
 
 export interface MonsterLevelEntry {
@@ -310,6 +315,32 @@ export function AdminSettingsSection({
     [
       isJa ? "発見ログ保持行数 (historyMax)" : "History Max Rows (historyMax)",
       adminSettings.historyMax,
+    ],
+    [
+      isJa ? "天気ログ保持行数 (weatherMax)" : "Weather Max Rows (weatherMax)",
+      adminSettings.weatherMax,
+    ],
+    [
+      isJa ? "IP表示 (lipdisp)" : "IP Display (lipdisp)",
+      adminSettings.lipdisp ? "ON (1)" : "OFF (0)",
+    ],
+    [
+      isJa
+        ? "ローカル掲示板パスワード認証 (lbbsAuth)"
+        : "Local BBS Auth (lbbsAuth)",
+      adminSettings.lbbsAuth ? "ON (1)" : "OFF (0)",
+    ],
+    [
+      isJa
+        ? "ローカル掲示板匿名発言 (lbbsAnon)"
+        : "Local BBS Anonymous (lbbsAnon)",
+      adminSettings.lbbsAnon ? "ON (1)" : "OFF (0)",
+    ],
+    [
+      isJa
+        ? "ローカル掲示板発言者名表示 (lbbsSpeaker)"
+        : "Local BBS Speaker (lbbsSpeaker)",
+      adminSettings.lbbsSpeaker ? "ON (1)" : "OFF (0)",
     ],
   ];
   return (

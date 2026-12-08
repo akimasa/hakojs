@@ -835,12 +835,19 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
             backupTurn: 4,
             backupTimes: 6,
             historyMax: 150,
+            weatherMax: 400,
+            lipdisp: 0,
+            lbbsAuth: 1,
+            lbbsAnon: 0,
+            lbbsSpeaker: 1,
           },
         }),
       );
       expect(adminHtml).toContain("ON (1)");
+      expect(adminHtml).toContain("OFF (0)");
       expect(adminHtml).toContain("12");
       expect(adminHtml).toContain("150");
+      expect(adminHtml).toContain("400");
 
       const monHtml = renderToStaticMarkup(
         createElement(MonsterCatalogSection, {
