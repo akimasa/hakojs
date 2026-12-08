@@ -12,7 +12,7 @@ import {
   processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
-import { encodeShipValue, monsterSpec } from "../../../src/core/hex";
+import { encodeShipValue, monsterSpec, shipSpec } from "../../../src/core/hex";
 import {
   checkPassLocalBbs,
   createBattleField,
@@ -2410,5 +2410,75 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     }
     expect(stdCommands.prepare).toBeDefined();
     expect(stdCommands.scity).toBeDefined();
+  });
+
+  it("sets initial HP to 1 (Perl $HshipHP[6]=1) when a shipwrecked fishing boat becomes a GhostShip in a typhoon", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "TyphoonGhost",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    const size = settings.islandSize;
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    // 小型・中型漁船を配置（下層地形 kind2/value2 も保持されることを確認）
+    isl.lands[2][2] = {
+      kind: lands.FishSShip,
+      value: encodeShipValue(0, 1, isl.id),
+      kind2: lands.Sea,
+      value2: 1,
+    };
+    isl.lands[4][4] = {
+      kind: lands.FishMShip,
+      value: encodeShipValue(0, 2, isl.id),
+      kind2: lands.Sea,
+      value2: 0,
+    };
+
+    const ctx: TurnContext = {
+      turn: 5, // 5月（冬季以外）
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: () => 0, // random(10)===0(難破) & random(20)===0(幽霊船化)
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processIslandDisastersAndPrizes(
+      ctx,
+      isl,
+      rpx,
+      rpy,
+      { kind: 5, x: 0, y: 0 },
+      true,
+    );
+
+    expect(isl.lands[2][2].kind).toBe(lands.GhostShip);
+    expect(isl.lands[2][2].value).toBe(encodeShipValue(0, 1, 0));
+    expect(shipSpec(isl.lands[2][2].value).hp).toBe(1);
+    expect(isl.lands[2][2].kind2).toBe(lands.Sea);
+    expect(isl.lands[2][2].value2).toBe(1);
+
+    expect(isl.lands[4][4].kind).toBe(lands.GhostShip);
+    expect(isl.lands[4][4].value).toBe(encodeShipValue(0, 1, 0));
+    expect(shipSpec(isl.lands[4][4].value).hp).toBe(1);
+    expect(isl.lands[4][4].kind2).toBe(lands.Sea);
+    expect(isl.lands[4][4].value2).toBe(0);
   });
 });

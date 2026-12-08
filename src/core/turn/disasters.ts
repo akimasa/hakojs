@@ -3,7 +3,6 @@ import {
   chkAroundEX,
   countAround,
   encodeMonsterValue,
-  encodeShipValue,
   estimateIsland,
   HEX_RANGE_2,
   HEX_RANGE_3,
@@ -33,6 +32,7 @@ import {
   spawnKInoraMultiHex,
   spawnMissileOverloadMonster,
 } from "./qhakoMonsters";
+import { createGhostShipCell } from "./qhakoShips";
 import { getEarthAttackCount } from "./submaps";
 
 // Perl init-game.cgi:305-337: 5段階怪獣出現ホワイトリスト
@@ -1013,12 +1013,10 @@ export function processIslandDisastersAndPrizes(
               id,
             );
             if (ctx.random(20) === 0) {
-              lands[x][y] = {
-                kind: Island.lands.GhostShip,
-                value: encodeShipValue(0, 5, 0),
-                kind2: lands[x][y].kind2 ?? Island.lands.Sea,
-                value2: lands[x][y].value2 ?? 0,
-              };
+              lands[x][y] = createGhostShipCell(
+                lands[x][y].kind2 ?? Island.lands.Sea,
+                lands[x][y].value2 ?? 0,
+              );
             } else {
               lands[x][y] = {
                 kind: lands[x][y].kind2 ?? Island.lands.Sea,
