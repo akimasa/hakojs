@@ -709,7 +709,7 @@ export function processEachHex(
           localPop1 += 2;
           localPop2 += 1;
         } else if (nCell.kind === Island.lands.School) {
-          // 学校（スラム打消し）
+          // 学校 (Perl hako-turn.cgi:4935-4951: $count = -1 でも if($count) が真のため -3 ペナルティが発動)
           localPop1 += 2;
           localPop2 += 2;
           slumFlag = -1;
@@ -719,7 +719,7 @@ export function processEachHex(
           localPop1 -= 15;
         }
       }
-      if (slumFlag > 0) {
+      if (slumFlag !== 0) {
         localPop1 -= 3;
         localPop2 -= 3;
         localPop3 -= 3;

@@ -331,12 +331,14 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       isl.food = 5000;
       isl.weather = 2224;
 
-      // 周囲1hexに森・学校を配置した都市(110)が第2段階成長する
+      // 周囲1hexに森2・学校1を配置した都市(110)が第2段階成長する (Perl: 森+2, 学校+2, slumFlag=-1で-3 => localPop2=+1)
       isl.lands[5][5] = { kind: LandKind.Town, value: 110 };
       const n1 = stepHex(5, 5, 1);
       const n2 = stepHex(5, 5, 2);
+      const n3 = stepHex(5, 5, 3);
       isl.lands[n1.sx][n1.sy] = { kind: LandKind.Forest, value: 10 };
       isl.lands[n2.sx][n2.sy] = { kind: LandKind.School, value: 0 };
+      isl.lands[n3.sx][n3.sy] = { kind: LandKind.Forest, value: 10 };
 
       // 周囲1hexにスラムがある町(50)と汚染土壌がある町(50)
       isl.lands[10][10] = { kind: LandKind.Town, value: 50 };
@@ -1993,6 +1995,61 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
     });
     expect(maxArgs).toContain(150);
     expect(islMax.money).toBe(199);
+  });
+
+  it("applies -3 slum penalty whenever slumFlag !== 0 including School adjacency (Perl hako-turn.cgi:4935-4951)", async () => {
+    const hako = new Hakojima();
+    const { rpx, rpy } = makeAllPointArrays();
+
+    const runSingleTown = async (
+      name: string,
+      townLv: number,
+      neighbors: Array<{ dir: number; kind: LandKind; value: number }>,
+    ) => {
+      const isl = await createCleanIsland(hako, name);
+      isl.money = 5000;
+      isl.food = 5000;
+      isl.weather = 2224;
+      isl.lands[5][5] = { kind: LandKind.Town, value: townLv };
+      for (const nb of neighbors) {
+        const pos = stepHex(5, 5, nb.dir);
+        isl.lands[pos.sx][pos.sy] = { kind: nb.kind, value: nb.value };
+      }
+      // random(n) returns n - 1 so growth equals localPop1 (for lv < 100) or localPop2 (for 100 <= lv < 130)
+      const ctx = makeMockCtx(hako, isl, (n) => (n > 0 ? n - 1 : 0));
+      processEachHex(ctx, isl, rpx, rpy);
+      return isl.lands[5][5].value;
+    };
+
+    // 1. 学校もスラムも非近接: slumFlag === 0 => localPop1 = 10 => 50 + (10 - 1) + 1 = 60
+    const noAdj = await runSingleTown("NoAdjIsl", 50, []);
+    expect(noAdj).toBe(60);
+
+    // 2. 学校非近接 + スラム近接: slumFlag === 1 !== 0 => localPop1 = 10 - 3 = 7 => 50 + (7 - 1) + 1 = 57
+    const slumOnly = await runSingleTown("SlumOnlyIsl", 50, [
+      { dir: 1, kind: LandKind.Slum, value: 50 },
+    ]);
+    expect(slumOnly).toBe(57);
+
+    // 3. 学校近接のみ (スラムなし): slumFlag === -1 !== 0 => localPop1 = 10 + 2 - 3 = 9 => 50 + (9 - 1) + 1 = 59
+    const schoolOnly = await runSingleTown("SchoolOnlyIsl", 50, [
+      { dir: 1, kind: LandKind.School, value: 0 },
+    ]);
+    expect(schoolOnly).toBe(59);
+
+    // 4. 学校 + スラム両方近接: slumFlag === -1 !== 0 (-3 は1回のみ) => localPop1 = 10 + 2 - 3 = 9 => 59
+    const schoolAndSlum = await runSingleTown("SchoolAndSlumIsl", 50, [
+      { dir: 1, kind: LandKind.Slum, value: 50 },
+      { dir: 2, kind: LandKind.School, value: 0 },
+    ]);
+    expect(schoolAndSlum).toBe(59);
+
+    // 5. 第2段階成長 (lv=110): 森1(+1) + 学校1(+2, slumFlag=-1 => -3) => localPop2 = 0 で成長しない
+    const stage2Blocked = await runSingleTown("Stage2SchoolIsl", 110, [
+      { dir: 1, kind: LandKind.Forest, value: 10 },
+      { dir: 2, kind: LandKind.School, value: 0 },
+    ]);
+    expect(stage2Blocked).toBe(110);
   });
 });
 
