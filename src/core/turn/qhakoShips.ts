@@ -11,7 +11,7 @@ import {
 } from "../hex";
 import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
-import settings from "../settings";
+import settings, { isDisasterHalvingTurn } from "../settings";
 import type { TurnContext } from "./context";
 
 // Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
@@ -1488,7 +1488,9 @@ export function processQhakoShips(
   }
 
   // 3. 海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定＆派遣キュー処理
-  // Perl hako-turn.cgi:6278-6326 準拠: disPirate=20 (< 20 + fish*0.1), 冬季流氷差し替え廃止
+  // Perl hako-turn.cgi:58, 6278-6326 準拠: disPirate=20 (災害半減期は /2), (< disPirate + fish*0.1), 冬季流氷差し替え廃止
+  const effectiveDisPirate =
+    DIS_PIRATE * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
   const pirateRange = treasureCount > 0 ? 500 : 1000;
   const fishship = fishShipCount < 10 ? 0 : fishShipCount;
   let shipRoll = ctx.random(pirateRange);
@@ -1500,7 +1502,7 @@ export function processQhakoShips(
     (ext.couplerock ?? 0);
 
   do {
-    const naturalTrigger = shipRoll < DIS_PIRATE + fishship * 0.1;
+    const naturalTrigger = shipRoll < effectiveDisPirate + fishship * 0.1;
     shipRoll = pirateRange; // 自然出現判定は1回のみ
     if (naturalTrigger || queueTotal() > 0) {
       const { sx, sy } = shipAppear(lands, ctx.random(4));

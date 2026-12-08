@@ -1,12 +1,15 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
+  processAdminPunishQueue,
   processExchangeTurn,
   recordCampShareHistory,
+  recordPrizeMoney,
   updateRankingsOnTurn,
 } from "../community";
 import {
   getEffectiveUnitTime,
   isGameEnded,
+  isTournamentMode,
   processGameModeTurnEnd,
 } from "../gameMode";
 import type Hakojima from "../Hakojima";
@@ -15,7 +18,7 @@ import * as Island from "../Island";
 import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
-import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
+import settings, { isQhakoRuleset } from "../settings";
 import { advanceWeather, getWeatherTurnFlags } from "../weather";
 import { executeCommand, executeSingleCommand } from "./commands";
 import {
@@ -27,23 +30,26 @@ import {
   type TurnContext,
 } from "./context";
 import { processIslandDisastersAndPrizes } from "./disasters";
-import {
-  applyQhakoIncome,
-  capAndConvertResources,
-  getQhakoEconomyMeta,
-} from "./economy";
+import { applyQhakoIncome, capAndConvertResources } from "./economy";
 import { processEachHex } from "./growth";
 import { mergeGiantFacilities } from "./merge";
+import { clearTrumpCancelled } from "./missile";
 import { processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory, runAutoMonsterMissile } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
+  getPreHexQhakoEventState,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
 } from "./qhakoEvents";
-import { processQhakoMonsters } from "./qhakoMonsters";
+import { processPriorityMonsters, processQhakoMonsters } from "./qhakoMonsters";
 import { processQhakoShips } from "./qhakoShips";
-import { processOceanTurn, processSpaceTurn, syncOceanMap } from "./submaps";
+import {
+  oceanMente,
+  processOceanTurn,
+  processSpaceTurn,
+  syncOceanMap,
+} from "./submaps";
 import { processUndergroundEconomy } from "./underground";
 
 export interface TurnOptions {
@@ -123,10 +129,8 @@ function createTurnContext(
     enqueueDelayedCommand: (cmd) => {
       hako.delayedCommands.push(cmd);
     },
-    addPrizeMoney: (islandId, amount) => {
-      if (amount <= 0) return;
-      hako.community.rankings.prizeMoney[islandId] =
-        (hako.community.rankings.prizeMoney[islandId] ?? 0) + amount;
+    addPrizeMoney: (islandId, amount, category = "monster") => {
+      recordPrizeMoney(hako, islandId, category, amount);
     },
     addShipSink: (islandId, count = 1) => {
       if (count <= 0) return;
@@ -222,13 +226,13 @@ function sortIslandsByPop(hako: Hakojima): void {
 }
 
 export function turnMain(hako: Hakojima, options?: TurnOptions): void {
-  // 最終更新時間を flexTime 対応の有効更新間隔で更新
+  // 最終更新時間を flexTime / トーナメントフェーズ (@HtmTime1..3) 対応の有効更新間隔で更新
+  // Perl hako-init.cgi:123: トーナメント時は $HrepeatTurn 無視
   // Perl hako-turn.cgi:19-25: repeatTurn > 1 のときは最終バッチターンでのみ加算
-  const effectiveUnitSec = getEffectiveUnitTime(
-    options?.now ??
-      (hako.islandLastTime > 0 ? hako.islandLastTime : Date.now()),
-  );
-  const repeatTurn = Math.trunc(settings.repeatTurn || 0);
+  const effectiveUnitSec = getEffectiveUnitTime(hako.islandTurn, hako);
+  const repeatTurn = isTournamentMode(hako)
+    ? 0
+    : Math.trunc(settings.repeatTurn || 0);
   if (repeatTurn > 1) {
     if (hako.islandTurn % repeatTurn === repeatTurn - 1) {
       hako.islandLastTime += effectiveUnitSec * 1000;
@@ -242,40 +246,20 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
   hako.logData.beginTurn();
 
-  // Perl hako-turn.cgi:45-62: 災害半減期 ($Hdishangen > 0 かつ百の位が偶数) の一時半減
-  const disHalving = isDisasterHalvingTurn(hako.islandTurn);
-  const savedDisRates = disHalving
-    ? {
-        disEarthquake: settings.disEarthquake,
-        disTsunami: settings.disTsunami,
-        disTyphoon: settings.disTyphoon,
-        disMeteo: settings.disMeteo,
-        disHugeMeteo: settings.disHugeMeteo,
-        disEruption: settings.disEruption,
-        disFire: settings.disFire,
-        disMonster: settings.disMonster,
-      }
-    : null;
-  if (disHalving) {
-    settings.disEarthquake /= 2;
-    settings.disTsunami /= 2;
-    settings.disTyphoon /= 2;
-    settings.disMeteo /= 2;
-    settings.disHugeMeteo /= 2;
-    settings.disEruption /= 2;
-    settings.disFire /= 2;
-    settings.disMonster /= 2;
-  }
-
+  // Perl hako-turn.cgi:45-62: 災害半減期 ($Hdishangen) は各災害判定箇所
+  // (disasters.ts / growth.ts / qhakoEvents.ts / qhakoShips.ts) で isDisasterHalvingTurn(ctx.turn) により1回だけ適用する
   try {
     // 順番決めと座標配列を作る
     const order = randomArray(hako.islands.length);
     const { rpx, rpy } = randomPointArray();
 
-    // islandMemoをリセットして初期化
+    // islandMemoおよびターン限定の一時状態をリセットして初期化
     const islandMemo: Record<number, IslandMemo> = {};
     for (const island of hako.islands) {
       islandMemo[island.id] = createIslandMemo();
+      // Perl: $island->{'Meteo'} はファイルに保存されない1ターン限りの一時値のためターン開始時にリセット
+      (island as Island.Island & { meteo?: number }).meteo = 0;
+      clearTrumpCancelled(island);
     }
 
     const ctx = createTurnContext(
@@ -317,6 +301,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         processUndergroundEconomy(ctx, island);
       } else {
         applyIncome(island);
+      }
+      if (qhakoMode) {
+        // 怪獣先移動 (Perl hako-turn.cgi:727-742: income 末尾・コマンドフェイズ前、Battle Field 含む)
+        processPriorityMonsters(ctx, island, rpx, rpy);
       }
     }
 
@@ -368,20 +356,25 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode) {
         processQhakoShips(ctx, island, rpx, rpy);
         processQhakoMonsters(ctx, hako, island, rpx, rpy);
-        const ecoMeta = getQhakoEconomyMeta(island);
+        const preHexEvents = getPreHexQhakoEventState(island);
         const wFlags = getWeatherTurnFlags(island);
         mergeGiantFacilities(island, {
           random: randomFn,
           propaganda: islandMemo[island.id]?.propaganda === 1,
-          eventBonus: (ecoMeta?.fujiEventBonus ?? 0) > 0,
+          eventBonus: Boolean(preHexEvents?.event),
           hasDisaster: Boolean(
-            wFlags?.floodTriggered || wFlags?.droughtTriggered,
+            wFlags?.floodTriggered ||
+              wFlags?.droughtTriggered ||
+              preHexEvents?.crime,
           ),
         });
       }
     }
 
     // 6. 島全体処理および死滅判定 (Perl hako-turn.cgi:122-140)
+    // 管理人制裁予約キューの消化 (Perl hako-turn.cgi:71 readPunishData → doIslandProcess)
+    processAdminPunishQueue(hako);
+
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && island.predelete) {
@@ -423,11 +416,17 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     }
 
     // 7. 死滅島除外を取引所・海域同期・ランキングの前に実施 (Perl hako-turn.cgi:127-154)
+    const deadIslandIds = hako.islands
+      .filter((island) => islandMemo[island.id]?.dead === 1)
+      .map((island) => island.id);
     hako.islands = hako.islands.filter(
       (island) => islandMemo[island.id]?.dead !== 1,
     );
 
     if (qhakoMode) {
+      for (const deadId of deadIslandIds) {
+        oceanMente(hako, deadId);
+      }
       syncOceanMap(hako);
       processPetMonsterBattles(ctx, hako, randomFn);
       processExchangeTurn(hako);
@@ -479,10 +478,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   } catch (err) {
     hako.logData.resetTurn();
     throw err;
-  } finally {
-    if (savedDisRates) {
-      Object.assign(settings, savedDisRates);
-    }
   }
 }
 
@@ -495,9 +490,11 @@ export function checkAndAdvanceTurn(
   if (isGameEnded(hako)) {
     return false;
   }
-  const unitSec = getEffectiveUnitTime(now);
+  const unitSec = getEffectiveUnitTime(hako.islandTurn, hako);
   if (now - hako.islandLastTime >= unitSec * 1000) {
-    const repeats = Math.max(1, settings.repeatTurn || 1);
+    const repeats = isTournamentMode(hako)
+      ? 1
+      : Math.max(1, settings.repeatTurn || 1);
     for (let r = 0; r < repeats; r++) {
       if (isGameEnded(hako)) break;
       turnMain(hako, { ...options, now });
@@ -512,7 +509,9 @@ export function debugAdvanceTurn(
   options?: TurnOptions,
 ): boolean {
   if (settings.debug && !isGameEnded(hako)) {
-    const repeats = Math.max(1, settings.repeatTurn || 1);
+    const repeats = isTournamentMode(hako)
+      ? 1
+      : Math.max(1, settings.repeatTurn || 1);
     for (let r = 0; r < repeats; r++) {
       if (isGameEnded(hako)) break;
       turnMain(hako, options);

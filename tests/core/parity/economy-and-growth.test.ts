@@ -29,7 +29,7 @@ import {
   ORDER_FLAG_KEEP_WEATHER_ABORT,
   ORDER_FLAG_OIL_MONEY,
 } from "../../../src/core/turn/economy";
-import { checkAndAdvanceTurn } from "../../../src/core/turn/engine";
+import { checkAndAdvanceTurn, turnMain } from "../../../src/core/turn/engine";
 import { processEachHex } from "../../../src/core/turn/growth";
 import {
   calcMegaMergeDenom,
@@ -239,13 +239,14 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(isl.money).toBe(0);
     });
 
-    it("applies Perl Seisei (10=copper, 30=gold, else=coal), cactus (Flower=13), Fuji event+2, and Trump flags", async () => {
+    it("does not add custom Seisei ore/oil/money in economy.ts, and applies cactus (Flower=13), Fuji event+2, and Trump flags", async () => {
       const hako = new Hakojima();
       const isl = await createCleanIsland(hako, "ValIsl");
       isl.pop = 2000;
-      isl.lands[1][1] = { kind: LandKind.Seisei, value: 30 }; // 金: +40億, +3鉱石
-      isl.lands[1][2] = { kind: LandKind.Seisei, value: 10 }; // 銅: +20億, +2鉱石
-      isl.lands[1][3] = { kind: LandKind.Seisei, value: 0 }; // 石炭: +0億, +1鉱石
+      isl.seisei = 41;
+      isl.lands[1][1] = { kind: LandKind.Seisei, value: 30 }; // 精製場収入は growth.ts 側で lv*100
+      isl.lands[1][2] = { kind: LandKind.Seisei, value: 10 };
+      isl.lands[1][3] = { kind: LandKind.Seisei, value: 1 };
       isl.lands[2][1] = { kind: LandKind.Flower, value: 13 }; // サボテン: +12億
       isl.lands[3][3] = { kind: LandKind.Fuji, value: 0 };
       isl.lands[3][4] = { kind: LandKind.Fuji, value: 1 };
@@ -255,7 +256,8 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       isl.money = 0;
 
       const meta = applyQhakoIncome(isl, () => 0);
-      expect(isl.ore).toBe(6); // 3 + 2 + 1
+      expect(isl.ore).toBe(0);
+      expect(isl.oil).toBe(0);
       expect(meta.fujiEventBonus).toBe(6); // 3マス × 2
       expect(meta.trumpFlags[7]).toBe(true);
       expect(meta.trumpFlags[14]).toBe(true);
@@ -394,6 +396,54 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(isl.lands[12][12].kind).toBe(LandKind.Waste);
       expect(isl.commands[0]?.kind).toBe(coms.coms.fireStation.id);
       expect(isl.commands[1]?.kind).toBe(coms.coms.prepare2.id);
+    });
+
+    it("pays Seisei income (lv * 100) with growth.oilIncome log and depletes to Waste on oilRatio", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "SeiseiIsl");
+      isl.money = 0;
+      isl.food = 5000;
+      // 石炭(lv=1 -> 100億), 銅(lv=10 -> 1000億), 金(lv=30 -> 3000億)
+      isl.lands[1][1] = { kind: LandKind.Seisei, value: 1 };
+      isl.lands[1][2] = { kind: LandKind.Seisei, value: 10 };
+      isl.lands[1][3] = { kind: LandKind.Seisei, value: 30 };
+
+      const { rpx, rpy } = makeAllPointArrays();
+      hako.logData.beginTurn();
+      // random(1000)=999 >= oilRatio(40) なので枯渇せず全額収入のみ
+      const ctxKeep = makeMockCtx(hako, isl, () => 999);
+      processEachHex(ctxKeep, isl, rpx, rpy);
+      hako.logData.flushTurn();
+
+      expect(isl.money).toBe(4100); // 100 + 1000 + 3000
+      expect(isl.lands[1][1].kind).toBe(LandKind.Seisei);
+      expect(isl.lands[1][2].kind).toBe(LandKind.Seisei);
+      expect(isl.lands[1][3].kind).toBe(LandKind.Seisei);
+
+      const incomeLogs = hako.logData
+        .getLog()
+        .map((l) => parseLogEvent(l.log))
+        .filter((e) => e?.kind === "growth.oilIncome");
+      const amounts = incomeLogs
+        .map((e) => (e?.kind === "growth.oilIncome" ? e.amount : 0))
+        .sort((a, b) => a - b);
+      expect(amounts).toEqual([100, 1000, 3000]);
+
+      // random(1000)=0 < oilRatio(40) で収入後に枯渇 (Waste 化 + growth.oilDry)
+      hako.logData.beginTurn();
+      const ctxDry = makeMockCtx(hako, isl, () => 0);
+      processEachHex(ctxDry, isl, rpx, rpy);
+      hako.logData.flushTurn();
+
+      expect(isl.money).toBe(8200);
+      expect(isl.lands[1][1]).toEqual({ kind: LandKind.Waste, value: 0 });
+      expect(isl.lands[1][2]).toEqual({ kind: LandKind.Waste, value: 0 });
+      expect(isl.lands[1][3]).toEqual({ kind: LandKind.Waste, value: 0 });
+      const dryLogs = hako.logData
+        .getLog()
+        .map((l) => parseLogEvent(l.log))
+        .filter((e) => e?.kind === "growth.oilDry");
+      expect(dryLogs).toHaveLength(3);
     });
   });
 
@@ -740,6 +790,72 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(isl.lands[2][3].value).toBe(110);
       // 5000 + 200 (gold) - 300 (cost) = 4900
       expect(isl.money).toBe(4900);
+    });
+
+    it("records treasure prizeMoney on prepare maizo and mountain gold vein discovery via turnMain", async () => {
+      const hako = new Hakojima();
+      const isl = await createCleanIsland(hako, "MaizoRankIsl");
+      settings.disMaizo = 1000;
+      isl.money = 5000;
+      isl.food = 5000;
+      isl.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      isl.lands[1][2] = { kind: LandKind.Farm, value: 50 };
+      isl.lands[2][2] = { kind: LandKind.Waste, value: 0 };
+      isl.lands[2][3] = { kind: LandKind.Mountain, value: 100 };
+
+      // 1. 整地で埋蔵金発見 (random(1000)=999 < disMaizo(1000), random(901)=50 -> 150億)
+      isl.commands[0] = {
+        kind: coms.coms.prepare.id,
+        target: isl.id,
+        x: 2,
+        y: 2,
+        arg: 0,
+      };
+      turnMain(hako, {
+        random: (n) => (n === 901 ? 50 : n - 1),
+      });
+      expect(hako.community.rankings.prizeMoney[isl.id]).toBe(150);
+      expect(
+        hako.community.rankings.prizeMoneyDetails?.[isl.id]?.treasure,
+      ).toBe(150);
+
+      // 2. 採掘場整備で金鉱脈発見 (random(250)=249 < disMaizo(1000), random(1001)=300 -> 500億)
+      isl.commands[0] = {
+        kind: coms.coms.mountain.id,
+        target: isl.id,
+        x: 2,
+        y: 3,
+        arg: 1,
+      };
+      turnMain(hako, {
+        random: (n) => (n === 1001 ? 300 : n - 1),
+      });
+      expect(hako.community.rankings.prizeMoney[isl.id]).toBe(650);
+      expect(
+        hako.community.rankings.prizeMoneyDetails?.[isl.id]?.treasure,
+      ).toBe(650);
+
+      // 3. カテゴリ省略時の addPrizeMoney は後方互換で monster カテゴリに加算される
+      isl.money = 20000;
+      isl.weather = 1111;
+      isl.lands[3][3] = { kind: LandKind.Monument, value: 18 };
+      isl.commands[0] = {
+        kind: coms.coms.monument.id,
+        target: isl.id,
+        x: 3,
+        y: 3,
+        arg: 1,
+      };
+      turnMain(hako, {
+        random: (n) => (n === 10 ? 0 : n - 1),
+      });
+      expect(hako.community.rankings.prizeMoneyDetails?.[isl.id]?.monster).toBe(
+        64999,
+      );
+      expect(
+        hako.community.rankings.prizeMoneyDetails?.[isl.id]?.treasure,
+      ).toBe(650);
+      expect(hako.community.rankings.prizeMoney[isl.id]).toBe(650 + 64999);
     });
 
     it("supports propaganda repeat(arg>1), blocks sbase on undersea city/farm, maps present slot 0=Park / 1=Stadium", async () => {

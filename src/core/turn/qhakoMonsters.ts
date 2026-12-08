@@ -568,14 +568,33 @@ export function processPriorityMonsters(
   }
 
   const lands = island.lands;
-  const totalPoints = settings.islandSize * settings.islandSize;
+  const size = settings.islandSize;
+  // Perl hako-turn.cgi:9479-9482 / 728: smons > 0 判定（先移動怪獣がいなければ即終了）
+  let hasPriorityMonster = false;
+  for (let x = 0; x < size && !hasPriorityMonster; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = lands[x][y];
+      if (cell.kind === Island.lands.Monster) {
+        const special =
+          settings.monsterSpecial[monsterSpec(cell.value).kind] ?? 0;
+        if (special === 6 || special === 7) {
+          hasPriorityMonster = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!hasPriorityMonster) {
+    return 0;
+  }
+
+  const totalPoints = size * size;
   const processed = new Set<string>();
   let movedCount = 0;
 
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
-    if (processed.has(`${x},${y}`)) continue;
     const cell = lands[x][y];
     if (cell.kind !== Island.lands.Monster) continue;
 
@@ -583,21 +602,8 @@ export function processPriorityMonsters(
     const special = settings.monsterSpecial[mSpec.kind] ?? 0;
     if (special !== 6 && special !== 7) continue;
 
-    processed.add(`${x},${y}`);
-    const moved = moveMonsterStep(
-      ctx,
-      island,
-      x,
-      y,
-      mSpec.kind,
-      mSpec.hp,
-      0,
-      processed,
-    );
+    moveMonsterStep(ctx, island, x, y, mSpec.kind, mSpec.hp, 0, processed);
     movedCount++;
-    if (moved) {
-      processed.add(`${moved.nx},${moved.ny}`);
-    }
     if (special === 6) {
       break;
     }
@@ -758,17 +764,40 @@ export function processQhakoMonsters(
         missileK >= 30 ? selectMissileOverloadMonsterKind(r) : null;
       if (overloadKind !== null) {
         const hp = rollMonsterHp(overloadKind, (n) => ctx.random(n));
+        const monLv = encodeMonsterValue(overloadKind, hp);
+        const mSpec = monsterSpec(monLv);
         for (let i = 0; i < totalPoints; i++) {
           const px = rpx[i];
           const py = rpy[i];
           const cell = lands[px][py];
           if (overloadKind === 21) {
-            // シーゴースト: 海底都市/海底農場(Oil, lv>=35)に出現
-            if (cell.kind === Island.lands.Oil && cell.value >= 35) {
+            // シーゴースト: 海底都市に出現 (Perl: Oil lv>=35 / hakojs: Sea + kind2=Town)
+            const isOilSeaCity =
+              cell.kind === Island.lands.Oil && cell.value >= 35;
+            const isSubSeaCity =
+              cell.kind === Island.lands.Sea &&
+              cell.kind2 === Island.lands.Town;
+            if (isOilSeaCity || isSubSeaCity) {
+              const logLandKind = isOilSeaCity ? cell.kind : Island.lands.Oil;
+              const logLandVal = isOilSeaCity
+                ? cell.value
+                : Math.max(35, cell.value2 ?? 35);
               lands[px][py] = {
                 kind: Island.lands.Monster,
-                value: encodeMonsterValue(overloadKind, hp),
+                value: monLv,
               };
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "disaster.monsterAppear",
+                  island: island.name,
+                  point: [px, py],
+                  landKind: logLandKind,
+                  landValue: logLandVal,
+                  monsterKind: mSpec.kind,
+                },
+                island.id,
+              );
               break;
             }
           } else if (
@@ -776,10 +805,24 @@ export function processQhakoMonsters(
             cell.kind === Island.lands.Slum ||
             cell.kind === Island.lands.Windmill
           ) {
+            const prevKind = cell.kind;
+            const prevVal = cell.value;
             lands[px][py] = {
               kind: Island.lands.Monster,
-              value: encodeMonsterValue(overloadKind, hp),
+              value: monLv,
             };
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "disaster.monsterAppear",
+                island: island.name,
+                point: [px, py],
+                landKind: prevKind,
+                landValue: prevVal,
+                monsterKind: mSpec.kind,
+              },
+              island.id,
+            );
             break;
           }
         }

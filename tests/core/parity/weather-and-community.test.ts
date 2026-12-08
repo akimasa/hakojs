@@ -600,12 +600,12 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         countAroundEX(grid, 5, 5, Island.lands.Waste, 10, HEX_RANGE_1),
       ).toBe(1);
 
-      // wideDamage: 2hex の艦船・防波堤を保護し、z=1 で2hex荒地を汚染土壌化
+      // wideDamage: 2hex の艦船・防波堤を保護し、z=1 で2hex荒地を汚染土壌化しつつ nation を保持
       const wGrid = makeEmptyGrid();
-      wGrid[5][5] = { kind: Island.lands.Town, value: 50 };
-      wGrid[6][5] = { kind: Island.lands.Breakwater, value: 0 }; // 1hex -> Sea(0)
-      wGrid[7][5] = { kind: Island.lands.Breakwater, value: 0 }; // 2hex -> 保護
-      wGrid[6][6] = { kind: Island.lands.Town, value: 50 }; // 2hex -> Osen(1)
+      wGrid[5][5] = { kind: Island.lands.Town, value: 50, nation: 11 };
+      wGrid[6][5] = { kind: Island.lands.Breakwater, value: 0, nation: 12 }; // 1hex -> Sea(0)
+      wGrid[7][5] = { kind: Island.lands.Breakwater, value: 0, nation: 13 }; // 2hex -> 保護
+      wGrid[6][6] = { kind: Island.lands.Town, value: 50, nation: 14 }; // 2hex -> Osen(1)
       wideDamage({
         id: 1,
         name: "Test",
@@ -615,17 +615,53 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         z: 1,
         logEvent: () => {},
       });
-      expect(wGrid[6][5]).toEqual({ kind: Island.lands.Sea, value: 0 });
+      expect(wGrid[5][5]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 11,
+      });
+      expect(wGrid[6][5]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 12,
+      });
       expect(wGrid[7][5].kind).toBe(Island.lands.Breakwater);
-      expect(wGrid[6][6]).toEqual({ kind: Island.lands.Osen, value: 1 });
+      expect(wGrid[7][5].nation).toBe(13);
+      expect(wGrid[6][6]).toEqual({
+        kind: Island.lands.Osen,
+        value: 1,
+        nation: 14,
+      });
 
-      // SuperDamage: 中心山・1hex深海・2hex浅瀬・3hex荒地
+      // wideDamage (z=0): 2hex荒地化でも nation を保持
+      wGrid[6][6] = { kind: Island.lands.Town, value: 50, nation: 15 };
+      wideDamage({
+        id: 1,
+        name: "Test",
+        lands: wGrid,
+        x: 5,
+        y: 5,
+        z: 0,
+        logEvent: () => {},
+      });
+      expect(wGrid[6][6]).toEqual({
+        kind: Island.lands.Waste,
+        value: 0,
+        nation: 15,
+      });
+
+      // SuperDamage: 中心山・1hex(山->荒地1 / 陸->深海)・2hex浅瀬・3hex荒地で nation を保持
       const sGrid = makeEmptyGrid();
       for (let x = 0; x < settings.islandSize; x++) {
         for (let y = 0; y < settings.islandSize; y++) {
-          sGrid[x][y] = { kind: Island.lands.Plains, value: 0 };
+          sGrid[x][y] = { kind: Island.lands.Plains, value: 0, nation: 20 };
         }
       }
+      sGrid[7][7].nation = 21;
+      sGrid[7][6] = { kind: Island.lands.Mountain, value: 0, nation: 22 }; // 1hex山 -> Waste(1)
+      sGrid[8][7].nation = 23;
+      sGrid[9][7].nation = 24;
+      sGrid[10][7].nation = 25;
       SuperDamage({
         id: 1,
         name: "Colony",
@@ -634,10 +670,31 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         y: 7,
         logEvent: () => {},
       });
-      expect(sGrid[7][7]).toEqual({ kind: Island.lands.Mountain, value: 0 });
-      expect(sGrid[8][7]).toEqual({ kind: Island.lands.Sea, value: 0 });
-      expect(sGrid[9][7]).toEqual({ kind: Island.lands.Sea, value: 1 });
-      expect(sGrid[10][7]).toEqual({ kind: Island.lands.Waste, value: 0 });
+      expect(sGrid[7][7]).toEqual({
+        kind: Island.lands.Mountain,
+        value: 0,
+        nation: 21,
+      });
+      expect(sGrid[7][6]).toEqual({
+        kind: Island.lands.Waste,
+        value: 1,
+        nation: 22,
+      });
+      expect(sGrid[8][7]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 23,
+      });
+      expect(sGrid[9][7]).toEqual({
+        kind: Island.lands.Sea,
+        value: 1,
+        nation: 24,
+      });
+      expect(sGrid[10][7]).toEqual({
+        kind: Island.lands.Waste,
+        value: 0,
+        nation: 25,
+      });
 
       // makeNewLand: qhako 初期農場 (Farm, value=10) が1マス生成される
       let seed = 1;
@@ -1343,5 +1400,64 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     expect(
       Object.keys(hako.community.accessStats.byDate ?? {}).length,
     ).toBeLessThanOrEqual(90);
+  });
+
+  it("executes and drains queued admin punishments during turnMain (Perl readPunishData parity)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res1 = await createNewIsland(hako, {
+      name: "PunishTurnA",
+      password: "pw",
+      password2: "pw",
+    });
+    const res2 = await createNewIsland(hako, {
+      name: "PunishTurnB",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res1.ok && res2.ok).toBe(true);
+    if (!res1.ok || !res2.ok) return;
+
+    const islA = getIsland(hako, res1.id);
+    const islB = getIsland(hako, res2.id);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+    // ターゲット座標を陸地にしておく
+    islA.lands[4][4] = { kind: Island.lands.Plains, value: 0 };
+    islB.lands[5][5] = { kind: Island.lands.Plains, value: 0 };
+    // ランダム災害を抑制するためランダム値を大きく返す
+    const noDisasterRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1) 隕石 (kind=7) と 究想いのら降臨 (kind=10) をキュー予約
+    enqueueAdminPunish(hako, islA.id, 7, 4, 4);
+    enqueueAdminPunish(hako, islB.id, 10, 5, 5);
+    expect(hako.community.punishQueue).toHaveLength(2);
+
+    turnMain(hako, { random: noDisasterRand });
+
+    // キューがターン内で消化・空化される
+    expect(hako.community.punishQueue).toHaveLength(0);
+    // islA: (4,4) が浅瀬化され、災害カウント・ログが記録される
+    expect(islA.lands[4][4]).toEqual({ kind: Island.lands.Sea, value: 1 });
+    expect(islA.disasterCount).toBeGreaterThanOrEqual(1);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.id === islA.id && l.log.includes('"punish_7"')),
+    ).toBe(true);
+    // islB: 究想いのら降臨が国連保護で同ターン即消去されずマップに残る
+    expect(islB.lands[5][5].kind).toBe(Island.lands.KInora);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.id === islB.id && l.log.includes('"punish_10"')),
+    ).toBe(true);
+
+    // 2) 次ターンでは再実行されないこと
+    const prevDisasterA = islA.disasterCount;
+    islA.lands[4][4] = { kind: Island.lands.Plains, value: 0 };
+    turnMain(hako, { random: noDisasterRand });
+    expect(islA.lands[4][4].kind).toBe(Island.lands.Plains);
+    expect(islA.disasterCount).toBe(prevDisasterA);
   });
 });

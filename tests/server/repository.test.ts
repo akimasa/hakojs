@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../src/core/coms";
 import Hakojima from "../../src/core/Hakojima";
+import { estimateIsland } from "../../src/core/hex";
 import { lands as LandKind } from "../../src/core/Island";
 import { createNewIsland } from "../../src/core/islandActions";
 import { getIsland } from "../../src/core/queries";
@@ -526,5 +527,97 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(restoredIsl?.petMonster?.name).toBe("Rex");
     expect(restored.oceanMap.bbs).toEqual(["0>1：Guest>ocean hello"]);
     expect(restored.spaceMap.grid[5][5].kind).toBe(LandKind.SpaceCity);
+  });
+
+  it("persists and recalculates aggregate facility fields on DB load (including legacy meta_json without them)", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "FacilityIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    // Clear map to Sea first for deterministic aggregate assertions
+    for (let x = 0; x < isl.lands.length; x++) {
+      for (let y = 0; y < isl.lands[x].length; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    // Place representative tiles for all aggregate facility fields
+    isl.lands[0][0] = {
+      kind: LandKind.Sea,
+      value: 30,
+      kind2: LandKind.Farm,
+      value2: 12,
+    }; // sfarm: 12 + 3 = 15
+    isl.lands[1][0] = { kind: LandKind.Tower, value: 25 };
+    isl.lands[2][0] = { kind: LandKind.Seisei, value: 18 };
+    isl.lands[3][0] = { kind: LandKind.Bank, value: 0 };
+    isl.lands[4][0] = { kind: LandKind.Port, value: 7 };
+    isl.lands[5][0] = { kind: LandKind.Forest, value: 10 };
+    isl.lands[6][0] = { kind: LandKind.Fire, value: 0 };
+    isl.lands[7][0] = { kind: LandKind.Police, value: 0 };
+    isl.lands[8][0] = { kind: LandKind.Hospital, value: 0 };
+    isl.lands[9][0] = { kind: LandKind.Windmill, value: 0 };
+    isl.lands[10][0] = { kind: LandKind.School, value: 0 };
+    estimateIsland(isl);
+
+    repo.saveAll(hako);
+
+    // 1) Verify meta_json persists all 11 facility fields
+    const row = repo.driver.get<{ meta_json: string }>(
+      "SELECT meta_json FROM islands WHERE id = ?",
+      res.id,
+    );
+    const meta = JSON.parse(row?.meta_json ?? "{}") as Record<string, unknown>;
+    expect(meta.sfarm).toBe(15);
+    expect(meta.tower).toBe(25);
+    expect(meta.seisei).toBe(18);
+    expect(meta.bank).toBe(1);
+    expect(meta.port).toBe(7);
+    expect(meta.forest).toBe(1);
+    expect(meta.fireStation).toBe(1);
+    expect(meta.police).toBe(1);
+    expect(meta.hospital).toBe(1);
+    expect(meta.windmill).toBe(1);
+    expect(meta.school).toBe(1);
+
+    // 2) Verify fresh load restores all aggregate facility fields immediately
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    const restoredIsl = getIsland(restored, res.id);
+    expect(restoredIsl?.sfarm).toBe(15);
+    expect(restoredIsl?.tower).toBe(25);
+    expect(restoredIsl?.seisei).toBe(18);
+    expect(restoredIsl?.bank).toBe(1);
+    expect(restoredIsl?.port).toBe(7);
+    expect(restoredIsl?.forest).toBe(1);
+    expect(restoredIsl?.fireStation).toBe(1);
+    expect(restoredIsl?.police).toBe(1);
+    expect(restoredIsl?.hospital).toBe(1);
+    expect(restoredIsl?.windmill).toBe(1);
+    expect(restoredIsl?.school).toBe(1);
+
+    // 3) Simulate legacy DB row without facility fields in meta_json -> loadInto recalculates via estimateIsland
+    repo.driver.run("UPDATE islands SET meta_json = '{}' WHERE id = ?", res.id);
+    const legacyRestored = new Hakojima();
+    expect(repo.loadInto(legacyRestored)).toBe(true);
+    const legacyIsl = getIsland(legacyRestored, res.id);
+    expect(legacyIsl?.sfarm).toBe(15);
+    expect(legacyIsl?.tower).toBe(25);
+    expect(legacyIsl?.seisei).toBe(18);
+    expect(legacyIsl?.bank).toBe(1);
+    expect(legacyIsl?.port).toBe(7);
+    expect(legacyIsl?.forest).toBe(1);
+    expect(legacyIsl?.fireStation).toBe(1);
+    expect(legacyIsl?.police).toBe(1);
+    expect(legacyIsl?.hospital).toBe(1);
+    expect(legacyIsl?.windmill).toBe(1);
+    expect(legacyIsl?.school).toBe(1);
   });
 });

@@ -3,6 +3,7 @@ import {
   type WorldCommunityState,
 } from "../../core/community";
 import { createSubmap, type Hakojima } from "../../core/Hakojima";
+import { estimateIsland } from "../../core/hex";
 import {
   type Command,
   type DelayedCommand,
@@ -352,6 +353,17 @@ interface IslandMetaJson {
   ore?: number;
   oil?: number;
   weapon?: number;
+  sfarm?: number;
+  tower?: number;
+  seisei?: number;
+  bank?: number;
+  port?: number;
+  forest?: number;
+  fireStation?: number;
+  police?: number;
+  hospital?: number;
+  windmill?: number;
+  school?: number;
   weather?: number;
   weatherHistory?: number[];
   presents?: number[];
@@ -369,6 +381,7 @@ interface IslandMetaJson {
   monsterFeed?: number;
   esa?: number;
   allex?: number;
+  missileA?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -386,6 +399,17 @@ function serializeIslandMeta(island: Island): string {
   if (island.ore) meta.ore = island.ore;
   if (island.oil) meta.oil = island.oil;
   if (island.weapon) meta.weapon = island.weapon;
+  if (island.sfarm) meta.sfarm = island.sfarm;
+  if (island.tower) meta.tower = island.tower;
+  if (island.seisei) meta.seisei = island.seisei;
+  if (island.bank) meta.bank = island.bank;
+  if (island.port) meta.port = island.port;
+  if (island.forest) meta.forest = island.forest;
+  if (island.fireStation) meta.fireStation = island.fireStation;
+  if (island.police) meta.police = island.police;
+  if (island.hospital) meta.hospital = island.hospital;
+  if (island.windmill) meta.windmill = island.windmill;
+  if (island.school) meta.school = island.school;
   if (island.weather !== 1114) meta.weather = island.weather;
   if (island.weatherHistory.length > 0)
     meta.weatherHistory = island.weatherHistory;
@@ -406,6 +430,7 @@ function serializeIslandMeta(island: Island): string {
   if (island.monsterFeed) meta.monsterFeed = island.monsterFeed;
   if (island.esa) meta.esa = island.esa;
   if (island.allex) meta.allex = island.allex;
+  if (island.missileA) meta.missileA = island.missileA;
   return JSON.stringify(meta);
 }
 
@@ -427,6 +452,18 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.ore === "number") island.ore = meta.ore;
     if (typeof meta.oil === "number") island.oil = meta.oil;
     if (typeof meta.weapon === "number") island.weapon = meta.weapon;
+    if (typeof meta.sfarm === "number") island.sfarm = meta.sfarm;
+    if (typeof meta.tower === "number") island.tower = meta.tower;
+    if (typeof meta.seisei === "number") island.seisei = meta.seisei;
+    if (typeof meta.bank === "number") island.bank = meta.bank;
+    if (typeof meta.port === "number") island.port = meta.port;
+    if (typeof meta.forest === "number") island.forest = meta.forest;
+    if (typeof meta.fireStation === "number")
+      island.fireStation = meta.fireStation;
+    if (typeof meta.police === "number") island.police = meta.police;
+    if (typeof meta.hospital === "number") island.hospital = meta.hospital;
+    if (typeof meta.windmill === "number") island.windmill = meta.windmill;
+    if (typeof meta.school === "number") island.school = meta.school;
     if (typeof meta.weather === "number") island.weather = meta.weather;
     if (Array.isArray(meta.weatherHistory))
       island.weatherHistory = meta.weatherHistory;
@@ -450,6 +487,7 @@ function applyIslandMeta(island: Island, raw?: string): void {
       island.monsterFeed = meta.monsterFeed;
     if (typeof meta.esa === "number") island.esa = meta.esa;
     if (typeof meta.allex === "number") island.allex = meta.allex;
+    if (typeof meta.missileA === "number") island.missileA = meta.missileA;
   } catch {
     // ignore malformed meta
   }
@@ -605,6 +643,7 @@ export class GameRepository {
       island.commands = commandsByIsland.get(row.id) ?? [];
       island.bbs = bbsByIsland.get(row.id) ?? [];
       applyIslandMeta(island, row.meta_json);
+      estimateIsland(island);
       return island;
     });
 

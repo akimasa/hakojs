@@ -6,6 +6,7 @@ import {
   processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
+import { monsterSpec } from "../../../src/core/hex";
 import {
   createBattleField,
   createNewIsland,
@@ -23,6 +24,11 @@ import settings, {
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import { resetWorld } from "../../../src/core/snapshot";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import {
   applyQhakoIncome,
   getQhakoEconomyMeta,
@@ -675,9 +681,10 @@ describe("qhako 5.54 parity (agent-01 Group 1: turn phase order, repeatTurn, dis
       logPrize: () => {},
       enqueueDelayedCommand: () => {},
     };
-    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
-
+    // Crime はヘックス成長ループ前 (processEachHex) に判定され、難民 achive はスラム化 (processQhakoDisastersAndEvents) にも引き継がれる
+    processEachHex(ctx, isl, rpx, rpy);
     expect(events).toContain("crime");
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
     expect(isl.lands[5][5].kind).toBe(lands.Slum);
   });
 
@@ -749,8 +756,9 @@ describe("qhako 5.54 parity (agent-01 Group 1: turn phase order, repeatTurn, dis
         },
       },
       getIsland: () => undefined,
-      // random(30)=15 -> addpop = 10 - (15+5) = -10 -> 人口減少 (火災は random(1000)=999 で回避)
-      random: (n: number) => (n === 1000 ? 999 : n === 30 ? 15 : 0),
+      // random(30)=15 -> addpop = 10 - (15+5) = -10 -> 人口減少 (火災・良性イベント・犯罪は高値で回避)
+      random: (n: number) =>
+        n === 1000 || n === 100 || n === 100000 ? n - 1 : n === 30 ? 15 : 0,
       logEvent: () => {},
       pushHistoryEvent: () => {},
       logPrize: () => {},
@@ -949,8 +957,8 @@ describe("qhako 5.54 parity (agent-01 Group 2: economy, growth, events, merge, d
     expect(isl.lands[3][3].value).toBe(15); // 雨天 +5 (重複+6ではない)
     expect(isl.oil).toBe(400); // 油田産出 400
     expect(isl.lands[6][6].kind).toBe(lands.Waste); // 精製場枯渇
-    // 資金: 1000 + 自動伐採(5*200=1000) + 純金の碑(300) = 2300
-    expect(isl.money).toBe(2300);
+    // 資金: 1000 + 自動伐採(5*200=1000) + 純金の碑(300) + 精製場(10*100=1000) = 3300
+    expect(isl.money).toBe(3300);
 
     // 記念碑 1/10000 ゴールドゴースト化
     isl.lands[4][4] = { kind: lands.Monument, value: 0 };
@@ -1132,5 +1140,748 @@ describe("qhako 5.54 parity (agent-01 Group 2: economy, growth, events, merge, d
     expect(islA.presents[11]).toBe(1);
     expect(islA.score).toBe(0);
     expect(islB.score).toBe(0);
+  });
+
+  it("evaluates Crime/event before hex growth loop and applies Crime/event/event2 pop seed modifiers (Perl L4779-4872)", async () => {
+    applyRuleset("qhako", { disCrime: 10 });
+    const hako = new Hakojima();
+
+    const makeCleanIsland = async (name: string) => {
+      const res = await createNewIsland(hako, {
+        name,
+        password: "pw",
+        password2: "pw",
+      });
+      if (!res.ok) throw new Error("failed to create island");
+      const isl = getIsland(hako, res.id);
+      if (!isl) throw new Error("missing island");
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+        }
+      }
+      isl.weather = 2224;
+      isl.food = 5000;
+      isl.money = 5000;
+      isl.pop = 1000;
+      isl.farm = 100; // jobs=1300 -> 失業0
+      isl.police = 1; // デフォルトは犯罪抑止
+      return isl;
+    };
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const makeCtx = (
+      isl: NonNullable<ReturnType<typeof getIsland>>,
+      random: (n: number) => number,
+      propaganda = 0,
+      eventsOut?: string[],
+    ) => ({
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: {
+        [isl.id]: {
+          bigmissile: 0,
+          propaganda,
+          dead: 0,
+          oldPop: isl.pop,
+          prepare2: 0,
+          monstersend: 0,
+          afMissile: 0,
+          prepareCount: 0,
+          weatherAbortRemaining: 10,
+          afEmigra: 0,
+          foilHexes: new Set<string>(),
+        },
+      },
+      getIsland: (id: number) => getIsland(hako, id),
+      random,
+      logEvent: (ev: { kind: string; eventKey?: string }) => {
+        if (eventsOut && ev.kind === "qhako.event" && ev.eventKey) {
+          eventsOut.push(ev.eventKey);
+        }
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    });
+
+    // 1. Crime == 1: pop1 -= random(10)+5, pop2 -= 4, pop3 -= 5
+    // propaganda=0, random(10)=6 -> pop1 = 10 - (6+5) = -1 < 0 -> Town(50) 減少
+    const islCrime = await makeCleanIsland("CrimePop");
+    islCrime.police = 0;
+    islCrime.pop = 5000;
+    islCrime.farm = 0;
+    islCrime.lands[5][5] = { kind: lands.Town, value: 50 };
+    const crimeEvents: string[] = [];
+    processEachHex(
+      makeCtx(
+        islCrime,
+        (n) => {
+          if (n === 100000) return 0; // Crime 発火
+          if (n === 100) return 99; // 良性イベント不発
+          if (n === 10) return 6; // pop1 -= 6+5 = 11 -> pop1 = -1
+          if (n === 1000) return 999; // 火災回避
+          return 0;
+        },
+        0,
+        crimeEvents,
+      ),
+      islCrime,
+      rpx,
+      rpy,
+    );
+    expect(crimeEvents).toContain("crime");
+    expect(islCrime.lands[5][5].value).toBe(49); // 50 - (random(1)+1) = 49
+
+    // Crime 時の pop2 -= 4, pop3 -= 5 検証: propaganda=1 (pop2=4, pop3=4) が Crime で (0, -1) となり都市・大都市が成長しない
+    const islCrimeUrban = await makeCleanIsland("CrimeUrban");
+    islCrimeUrban.police = 0;
+    islCrimeUrban.pop = 5000;
+    islCrimeUrban.farm = 0;
+    islCrimeUrban.lands[5][5] = { kind: lands.Town, value: 110 };
+    islCrimeUrban.lands[8][8] = { kind: lands.Town, value: 150 };
+    processEachHex(
+      makeCtx(
+        islCrimeUrban,
+        (n) => {
+          if (n === 100000) return 0; // Crime 発火
+          if (n === 100) return 99; // 良性イベント不発
+          if (n === 1000) return 999; // 火災回避
+          return n > 0 ? n - 1 : 0;
+        },
+        1, // propaganda=1
+      ),
+      islCrimeUrban,
+      rpx,
+      rpy,
+    );
+    expect(islCrimeUrban.lands[5][5].value).toBe(110);
+    expect(islCrimeUrban.lands[8][8].value).toBe(150);
+
+    // 2. event == 1 (良性イベント): pop1 += 30, pop2 += 5, pop3 += 5
+    // ベース (10, 0, 0) -> (40, 5, 5)
+    const islEvent = await makeCleanIsland("BenignPop");
+    islEvent.lands[3][3] = { kind: lands.Town, value: 50 };
+    islEvent.lands[6][6] = { kind: lands.Town, value: 110 };
+    islEvent.lands[9][9] = { kind: lands.Town, value: 150 };
+    const benignEvents: string[] = [];
+    const evCtx = makeCtx(
+      islEvent,
+      (n) => {
+        if (n === 100) return 0; // 良性イベント発火 & eve=0
+        if (n === 1000) return 999; // 火災回避
+        if (n === 100000) return 99999; // 犯罪回避
+        return n > 0 ? n - 1 : 0;
+      },
+      0,
+      benignEvents,
+    );
+    processEachHex(evCtx, islEvent, rpx, rpy);
+    expect(benignEvents).toContain("giftFound");
+    // pop1=40 -> random(40)=39 -> 50+39+1 = 90
+    expect(islEvent.lands[3][3].value).toBe(90);
+    // pop2=5 -> random(6)=5 -> 110+5 = 115
+    expect(islEvent.lands[6][6].value).toBe(115);
+    // pop3=5 -> random(5)=4 -> 150+4 = 154
+    expect(islEvent.lands[9][9].value).toBe(154);
+
+    // 後続の processQhakoDisastersAndEvents では良性イベントを再発火・二重加算しない
+    const giftCountBefore = benignEvents.filter(
+      (k) => k === "giftFound",
+    ).length;
+    processQhakoDisastersAndEvents(evCtx, islEvent, rpx, rpy);
+    expect(benignEvents.filter((k) => k === "giftFound").length).toBe(
+      giftCountBefore,
+    );
+    expect(islEvent.lands[3][3].value).toBe(90);
+
+    // 3. event2 == 1 (トランプ一致・ボーナス): pop1 += 50, pop2 += 15, pop3 += 10 & 消費後リセット
+    // ベース (10, 0, 0) -> (60, 15, 10)
+    const islEvent2 = await makeCleanIsland("Event2Pop");
+    (islEvent2 as typeof islEvent2 & { event2?: number }).event2 = 1;
+    islEvent2.lands[3][3] = { kind: lands.Town, value: 20 };
+    islEvent2.lands[6][6] = { kind: lands.Town, value: 110 };
+    islEvent2.lands[9][9] = { kind: lands.Town, value: 150 };
+    processEachHex(
+      makeCtx(islEvent2, (n) => {
+        if (n === 100) return 99; // 良性イベント不発
+        if (n === 1000) return 999; // 火災回避
+        if (n === 100000) return 99999; // 犯罪回避
+        return n > 0 ? n - 1 : 0;
+      }),
+      islEvent2,
+      rpx,
+      rpy,
+    );
+    // pop1=60 -> random(60)=59 -> 20+59+1 = 80
+    expect(islEvent2.lands[3][3].value).toBe(80);
+    // pop2=15 -> random(16)=15 -> 110+15 = 125
+    expect(islEvent2.lands[6][6].value).toBe(125);
+    // pop3=10 -> random(10)=9 -> 150+9 = 159
+    expect(islEvent2.lands[9][9].value).toBe(159);
+    // event2 は1ターン消費後にリセットされる
+    expect((islEvent2 as typeof islEvent2 & { event2?: number }).event2).toBe(
+      0,
+    );
+  });
+
+  it("matches Perl Bank income lv*(random(3)+1) without auto-growth/caps and skips income on bailout or bankruptcy (Perl L5244-5256)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "BankParity",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1. applyQhakoIncome では銀行収入を加算せず、銀行 lv の自動増加もしない
+    isl.lands[1][1] = { kind: lands.Bank, value: 50 };
+    isl.lands[1][2] = { kind: lands.Bank, value: 0 };
+    isl.pop = 1000;
+    isl.farm = 100;
+    isl.tower = 0;
+    isl.port = 0;
+    isl.money = 10000;
+    isl.food = 5000;
+    isl.weather = 2224;
+    applyQhakoIncome(isl, () => 500);
+    expect(isl.money).toBe(10000);
+    expect(isl.lands[1][1].value).toBe(50);
+    expect(isl.lands[1][2].value).toBe(0);
+
+    // 2. 通常時は lv * (random(3) + 1) を上限なしで加算、lv=0 は 0、lv 増減なし
+    // 200 * 3 * 5 = 3000 (> 旧島上限2000, 1マス600 > 旧1マス上限500)
+    for (let i = 0; i < 5; i++) {
+      isl.lands[2][i] = { kind: lands.Bank, value: 200 };
+    }
+    isl.lands[1][1] = { kind: lands.Plains, value: 0 };
+    isl.lands[1][2] = { kind: lands.Bank, value: 0 }; // lv=0 -> 収入0
+    isl.money = 1000;
+
+    const makeCtx = (random: (n: number) => number) => ({
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: {
+        [isl.id]: {
+          bigmissile: 0,
+          propaganda: 0,
+          dead: 0,
+          oldPop: 1000,
+          prepare2: 0,
+          monstersend: 0,
+          afMissile: 0,
+          prepareCount: 0,
+          weatherAbortRemaining: 10,
+          afEmigra: 0,
+          foilHexes: new Set<string>(),
+        },
+      },
+      getIsland: (id: number) => getIsland(hako, id),
+      random,
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    });
+
+    processQhakoDisastersAndEvents(
+      makeCtx((n) => (n === 3 ? 2 : n - 1)),
+      isl,
+      rpx,
+      rpy,
+    );
+    expect(isl.money).toBe(1000 + 200 * 3 * 5);
+    for (let i = 0; i < 5; i++) {
+      expect(isl.lands[2][i].value).toBe(200);
+    }
+    expect(isl.lands[1][2].value).toBe(0);
+
+    // 3. 公的資金投入 (lv>=30, random(1000)===0) および倒産 (lv<30, random(1000)===0) 時は銀行収入をスキップ
+    for (let i = 0; i < 5; i++) {
+      isl.lands[2][i] = { kind: lands.Plains, value: 0 };
+    }
+    isl.lands[1][2] = { kind: lands.Plains, value: 0 };
+    isl.lands[4][4] = { kind: lands.Bank, value: 40 }; // 公的資金投入 -> 20
+    isl.lands[5][5] = { kind: lands.Bank, value: 20 }; // 倒産 -> Waste
+    isl.money = 1000;
+
+    processQhakoDisastersAndEvents(
+      makeCtx((n) => (n === 1000 ? 0 : n === 3 ? 2 : n - 1)),
+      isl,
+      rpx,
+      rpy,
+    );
+    expect(isl.lands[4][4]).toEqual({ kind: lands.Bank, value: 20 });
+    expect(isl.lands[5][5]).toEqual({ kind: lands.Waste, value: 0 });
+    expect(isl.money).toBe(1000); // 両マスとも銀行収入は加算されない
+  });
+});
+
+describe("qhako 5.54 parity (flexTime/tournament unitTime args & disHangen single halving + disPirate)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("uses hako.islandTurn modulo @HflexTime in checkAndAdvanceTurn and turnMain", async () => {
+    applyRuleset("qhako", { unitTime: 21600, repeatTurn: 1 });
+    (settings as unknown as { flexTime: number[] }).flexTime = [2, 4, 6];
+
+    const hako = new Hakojima();
+    await createNewIsland(hako, {
+      name: "FlexIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    hako.islandTurn = 0;
+    // 意図的に 3 で割り切れないタイムスタンプ基準にし、now % 3 ではなく islandTurn % 3 が使われることを検証
+    hako.islandLastTime = 1_000_001;
+
+    // turn 0 -> flexTime[0] = 2h (7,200,000 ms)
+    expect(
+      checkAndAdvanceTurn(hako, 1_000_001 + 2 * 3600 * 1000 - 1, {
+        random: () => 999,
+      }),
+    ).toBe(false);
+    expect(
+      checkAndAdvanceTurn(hako, 1_000_001 + 2 * 3600 * 1000, {
+        random: () => 999,
+      }),
+    ).toBe(true);
+    expect(hako.islandTurn).toBe(1);
+    expect(hako.islandLastTime).toBe(1_000_001 + 2 * 3600 * 1000);
+
+    // turn 1 -> flexTime[1] = 4h (14,400,000 ms)
+    const afterTurn1 = hako.islandLastTime;
+    expect(
+      checkAndAdvanceTurn(hako, afterTurn1 + 2 * 3600 * 1000, {
+        random: () => 999,
+      }),
+    ).toBe(false);
+    expect(
+      checkAndAdvanceTurn(hako, afterTurn1 + 4 * 3600 * 1000, {
+        random: () => 999,
+      }),
+    ).toBe(true);
+    expect(hako.islandTurn).toBe(2);
+    expect(hako.islandLastTime).toBe(afterTurn1 + 4 * 3600 * 1000);
+
+    // turn 2 -> flexTime[2] = 6h (21,600,000 ms)
+    const afterTurn2 = hako.islandLastTime;
+    turnMain(hako, { now: afterTurn2 + 6 * 3600 * 1000, random: () => 999 });
+    expect(hako.islandTurn).toBe(3);
+    expect(hako.islandLastTime).toBe(afterTurn2 + 6 * 3600 * 1000);
+
+    // turn 3 -> flexTime[3 % 3] = flexTime[0] = 2h
+    const afterTurn3 = hako.islandLastTime;
+    turnMain(hako, { now: afterTurn3 + 2 * 3600 * 1000, random: () => 999 });
+    expect(hako.islandTurn).toBe(4);
+    expect(hako.islandLastTime).toBe(afterTurn3 + 2 * 3600 * 1000);
+  });
+
+  it("uses @HtmTime1..3 tournament phase unitTime and ignores flexTime/repeatTurn in tournament mode", async () => {
+    applyRuleset("qhako", {
+      gameMode: "tournament",
+      unitTime: 21600,
+      repeatTurn: 3,
+    });
+    (settings as unknown as { flexTime: number[] }).flexTime = [1, 1];
+
+    const hako = new Hakojima();
+    await createNewIsland(hako, {
+      name: "TmIslA",
+      password: "pw",
+      password2: "pw",
+    });
+    await createNewIsland(hako, {
+      name: "TmIslB",
+      password: "pw",
+      password2: "pw",
+    });
+    hako.islandTurn = 10;
+    hako.islandLastTime = 50_000;
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.turnCount = 0;
+
+    // 戦闘フェーズ @HtmTime3 = [8, 0, 8, 0, 8, 0]: turnCount=0 は 8時間
+    expect(
+      checkAndAdvanceTurn(hako, 50_000 + 4 * 3600 * 1000, {
+        random: () => 999,
+      }),
+    ).toBe(false);
+    expect(
+      checkAndAdvanceTurn(hako, 50_000 + 8 * 3600 * 1000, {
+        random: () => 999,
+      }),
+    ).toBe(true);
+    // repeatTurn=3 はトーナメントでは無視され1ターンのみ進む
+    expect(hako.islandTurn).toBe(11);
+    expect(hako.islandLastTime).toBe(50_000 + 8 * 3600 * 1000);
+    expect(hako.community.tournament.turnCount).toBe(1);
+
+    // turnCount=1 は @HtmTime3[1] = 0時間 -> 即座に進行し加算も 0
+    const afterBattle0 = hako.islandLastTime;
+    expect(
+      checkAndAdvanceTurn(hako, afterBattle0, {
+        random: () => 999,
+      }),
+    ).toBe(true);
+    expect(hako.islandTurn).toBe(12);
+    expect(hako.islandLastTime).toBe(afterBattle0);
+    expect(hako.community.tournament.turnCount).toBe(2);
+  });
+
+  it("halves disaster rates exactly once (not 1/4) during disHangen even 100-turn periods", async () => {
+    applyRuleset("qhako", {
+      disHangen: 1,
+      disEarthquake: 100,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+      disFalldown: 0,
+    });
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "SingleHalfIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    const resetMap = () => {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+        }
+      }
+      isl.lands[5][5] = { kind: lands.Town, value: 100 };
+      isl.weather = 1124;
+      isl.money = 5000;
+      isl.food = 5000;
+      isl.disasterCount = 0;
+    };
+
+    // turn=10 (偶数100T期): disEarthquake 100 -> 50 (二重半減の 25 ではない)
+    // random(1000) = 40 は 40 < 50 で地震発火するはず（旧バグの 1/4=25 だと不発だった）
+    resetMap();
+    hako.islandTurn = 9; // turnMain で 10 になる
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 40 : n - 1),
+    });
+    expect(isl.disasterCount).toBeGreaterThanOrEqual(1);
+    expect(settings.disEarthquake).toBe(100);
+
+    // turn=11 (偶数100T期): random(1000) = 60 は 60 < 50 が偽なので不発
+    resetMap();
+    hako.islandTurn = 10; // turnMain で 11 になる
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 60 : n - 1),
+    });
+    expect(isl.disasterCount).toBe(0);
+
+    // turn=110 (奇数100T期): 半減対象外なので disEarthquake=100 のまま random(1000)=60 で発火
+    resetMap();
+    hako.islandTurn = 109; // turnMain で 110 になる
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 60 : n - 1),
+    });
+    expect(isl.disasterCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("halves disPirate (20 -> 10) during disHangen even 100-turn periods", async () => {
+    applyRuleset("qhako", {
+      disHangen: 1,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+      disFalldown: 0,
+    });
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "PirateHangenIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    const resetSeaIsland = () => {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          const isBorder =
+            x === 0 ||
+            y === 0 ||
+            x === settings.islandSize - 1 ||
+            y === settings.islandSize - 1;
+          isl.lands[x][y] = isBorder
+            ? { kind: lands.Sea, value: 0 }
+            : { kind: lands.Plains, value: 0 };
+        }
+      }
+      isl.lands[5][5] = { kind: lands.Town, value: 100 };
+      isl.weather = 1124;
+      isl.money = 5000;
+      isl.food = 5000;
+    };
+
+    const countPirates = () => {
+      let c = 0;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          if (isl.lands[x][y].kind === lands.Pirate) c++;
+        }
+      }
+      return c;
+    };
+
+    // turn=10 (偶数100T期, disHangen=1): disPirate=20 -> 10 なので random(1000)=15 は不発
+    resetSeaIsland();
+    hako.islandTurn = 9;
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 15 : 0),
+    });
+    expect(countPirates()).toBe(0);
+
+    // turn=11 (偶数100T期, disHangen=1): random(1000)=9 (< 10) なら出現する
+    resetSeaIsland();
+    hako.islandTurn = 10;
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 9 : 0),
+    });
+    expect(countPirates()).toBeGreaterThanOrEqual(1);
+
+    // turn=110 (奇数100T期, disHangen=1): 半減なし disPirate=20 なので random(1000)=15 で出現する
+    resetSeaIsland();
+    hako.islandTurn = 109;
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 15 : 0),
+    });
+    expect(countPirates()).toBeGreaterThanOrEqual(1);
+  });
+
+  it("consumes monsEnsei, monstersend..monstersend3, and teruteruReserve in Perl order without infinite loop and spawns monstersend3 on submarine cities", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFalldown: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+    });
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "SendMonIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    // 盤面を初期化し、陸の町6マスと海底都市2種(Sea+kind2=Town, Oil lv>=35)を配置
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    for (let x = 1; x <= 6; x++) {
+      isl.lands[x][1] = { kind: lands.Town, value: 50 };
+    }
+    isl.lands[2][5] = {
+      kind: lands.Sea,
+      value: 0,
+      kind2: lands.Town,
+      value2: 40,
+    };
+    isl.lands[3][5] = { kind: lands.Oil, value: 50 };
+    isl.pop = 300;
+    isl.area = 6;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const memo = createIslandMemo();
+    memo.monsEnsei = 7;
+    memo.monstersend = 1;
+    memo.monstersend1 = 1;
+    memo.monstersend2 = 2;
+    memo.monstersend3 = 2;
+
+    setWeatherTurnFlags(isl, {
+      prevToday: 1,
+      prevWhp: 1,
+      floodTriggered: false,
+      droughtTriggered: false,
+      rainForestGrowth: false,
+      teruteruReserve: 1,
+    });
+
+    const appearLogs: Array<{
+      monsterKind: number;
+      point: [number, number];
+      landKind: number;
+      landValue: number;
+    }> = [];
+    const ctx: TurnContext = {
+      turn: 30,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: memo },
+      getIsland: (id: number) => getIsland(hako, id),
+      random: (n: number) => (n > 0 ? n - 1 : 0),
+      logEvent: (ev) => {
+        if (ev.kind === "disaster.monsterAppear") {
+          appearLogs.push({
+            monsterKind: ev.monsterKind,
+            point: ev.point,
+            landKind: ev.landKind,
+            landValue: ev.landValue,
+          });
+        }
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processIslandDisastersAndPrizes(ctx, isl, rpx, rpy);
+
+    // すべて消費され無限ループしない
+    expect(memo.monsEnsei).toBe(0);
+    expect(memo.monstersend).toBe(0);
+    expect(memo.monstersend1).toBe(0);
+    expect(memo.monstersend2).toBe(0);
+    expect(memo.monstersend3).toBe(0);
+
+    // Perl 順序通りに出現: monsEnsei(7) -> send(0) -> send1(11) -> send2(22)x2 -> send3(25)x2 -> teruteru(28)
+    expect(appearLogs.map((l) => l.monsterKind)).toEqual([
+      7, 0, 11, 22, 22, 25, 25, 28,
+    ]);
+
+    // 海底メカいのら(25)は Sea+kind2=Town と Oil(lv>=35) の両方に出現し、ログは海底都市 (Oil, lv>=35)
+    const subLogs = appearLogs.filter((l) => l.monsterKind === 25);
+    expect(subLogs).toHaveLength(2);
+    expect(subLogs[0]).toMatchObject({
+      point: [2, 5],
+      landKind: lands.Oil,
+      landValue: 40,
+    });
+    expect(subLogs[1]).toMatchObject({
+      point: [3, 5],
+      landKind: lands.Oil,
+      landValue: 50,
+    });
+    expect(isl.lands[2][5].kind).toBe(lands.Monster);
+    expect(monsterSpec(isl.lands[2][5].value).kind).toBe(25);
+    expect(isl.lands[3][5].kind).toBe(lands.Monster);
+    expect(monsterSpec(isl.lands[3][5].value).kind).toBe(25);
+  });
+
+  it("does not hang on turnMain when Trump joker increments monstersend2 and spawns Gluttoness (kind=22)", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFalldown: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "JokerA",
+      password: "pw",
+      password2: "pw",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "JokerB",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!rA.ok || !rB.ok) throw new Error("create island failed");
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) throw new Error("missing island");
+
+    islA.money = 50000;
+    islA.food = 50000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islA.lands[2][2] = { kind: lands.Base, value: 200 };
+    islA.lands[4][4] = { kind: lands.Town, value: 100 };
+    islB.lands[6][6] = { kind: lands.Trump, value: 0 };
+
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: rB.id,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+
+    // random(14) === 13 -> tNumber = 14 (ジョーカー) -> monstersend2++
+    turnMain(hako, {
+      random: (n) => (n === 14 ? 13 : n === 7 ? 0 : Math.max(0, n - 1)),
+    });
+
+    const spawnedGluttoness = islA.lands
+      .flat()
+      .some(
+        (c) => c.kind === lands.Monster && monsterSpec(c.value).kind === 22,
+      );
+    expect(spawnedGluttoness).toBe(true);
   });
 });

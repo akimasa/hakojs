@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
+import { processGameModeTurnEnd } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
 import {
   bigMonsterSpec,
@@ -41,6 +42,7 @@ import {
   MONSTER_L3,
   MONSTER_L4,
   MONSTER_L5,
+  processQhakoMonsters,
   selectMissileOverloadMonsterKind,
   selectWildMonsterKind,
   spawnKInoraMultiHex,
@@ -56,11 +58,13 @@ import {
   executeSpaceCommand,
   getEarthAttackCount,
   isSolarWindActive,
+  oceanMente,
   processOceanTurn,
   processSpaceTurn,
   type SpaceSubmapState,
   spaceEstimate,
   spaceHex,
+  syncOceanMap,
 } from "../../../src/core/turn/submaps";
 import {
   executeUndergroundCommand,
@@ -105,6 +109,115 @@ describe("Agent-05: Chapter 5 (qhakoMonsters & KInora) Perl parity", () => {
     expect(selectMissileOverloadMonsterKind(9985)).toBe(20); // スペースいのら
     expect(selectMissileOverloadMonsterKind(9990)).toBe(18); // 反撃いのら
     expect(selectMissileOverloadMonsterKind(9995)).toBe(17); // タイムボカン
+  });
+
+  it("spawns Sea Ghost (kind=21) on hakojs submarine cities (Sea+kind2=Town and Oil>=35) and logs monsterAppear for all 6 MissileK>=30 monsters", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, disMonster: 5 });
+
+    const cases: Array<{
+      rVal: number;
+      expectedKind: number;
+      seaCityMode?: "sub" | "oil";
+    }> = [
+      { rVal: 9995, expectedKind: 17 }, // タイムボカン
+      { rVal: 9990, expectedKind: 18 }, // 反撃いのら
+      { rVal: 9985, expectedKind: 20 }, // スペースいのら
+      { rVal: 9980, expectedKind: 21, seaCityMode: "sub" }, // シーゴースト (Sea + kind2=Town)
+      { rVal: 9980, expectedKind: 21, seaCityMode: "oil" }, // シーゴースト (Oil lv>=35)
+      { rVal: 9975, expectedKind: 30 }, // 回復いのら
+      { rVal: 9970, expectedKind: 23 }, // カネゴン
+    ];
+
+    for (const tc of cases) {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, `Overload_${tc.expectedKind}`);
+      const isl = mustGetIsland(hako, id);
+      isl.turnsu = 100;
+      isl.evil = 100;
+
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      // MissileK >= 30 を満たすミサイル基地を配置 (Lv5基地: 発射能力5 * 6 = 30)
+      for (let x = 0; x < 6; x++) {
+        isl.lands[x][0] = { kind: LandKind.Base, value: 200 };
+      }
+
+      if (tc.seaCityMode === "sub") {
+        isl.lands[4][4] = {
+          kind: LandKind.Sea,
+          value: 0,
+          kind2: LandKind.Town,
+          value2: 45,
+        };
+      } else if (tc.seaCityMode === "oil") {
+        isl.lands[4][4] = { kind: LandKind.Oil, value: 50 };
+      } else {
+        isl.lands[4][4] = { kind: LandKind.Town, value: 60 };
+      }
+
+      const rpx: number[] = [];
+      const rpy: number[] = [];
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          rpx.push(x);
+          rpy.push(y);
+        }
+      }
+
+      const appearLogs: Array<{
+        monsterKind: number;
+        point: [number, number];
+        landKind: number;
+        landValue: number;
+      }> = [];
+      const ctx: TurnContext = {
+        turn: 50,
+        logData: hako.logData,
+        islandMemo: { [isl.id]: createIslandMemo() },
+        getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+        random: (n) => (n === 10000 ? tc.rVal : 0),
+        logEvent: (ev) => {
+          if (ev.kind === "disaster.monsterAppear") {
+            appearLogs.push({
+              monsterKind: ev.monsterKind,
+              point: ev.point,
+              landKind: ev.landKind,
+              landValue: ev.landValue,
+            });
+          }
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+
+      processQhakoMonsters(ctx, hako, isl, rpx, rpy);
+
+      // 出現ログが必ず1件出力されること
+      expect(appearLogs).toHaveLength(1);
+      expect(appearLogs[0].monsterKind).toBe(tc.expectedKind);
+      expect(appearLogs[0].point).toEqual([4, 4]);
+      if (tc.expectedKind === 21) {
+        expect(appearLogs[0].landKind).toBe(LandKind.Oil);
+        expect(appearLogs[0].landValue).toBeGreaterThanOrEqual(35);
+      } else {
+        expect(appearLogs[0].landKind).toBe(LandKind.Town);
+        expect(appearLogs[0].landValue).toBe(60);
+      }
+
+      // 盤面に該当怪獣が存在すること（移動後を含めて確認）
+      const hasMonster = isl.lands
+        .flat()
+        .some(
+          (c) =>
+            c.kind === LandKind.Monster &&
+            monsterSpec(c.value).kind === tc.expectedKind,
+        );
+      expect(hasMonster).toBe(true);
+    }
   });
 
   it("moves normal monsters (special=0), applies Kanegon/Rich/Devil/Gluttoness/Space/Split/Deathtrap/Manipulate", async () => {
@@ -1175,5 +1288,271 @@ describe("Agent-05: Group 2 - Ocean & Underground/Dokan Perl parity (submaps.ts 
     expect(isl.underground).toHaveLength(5);
     expect(isl.underground[2].x).toBe(2);
     expect(isl.underground[2].y).toBe(2);
+  });
+});
+
+describe("OceanMente & Space missile monster kill displus parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("clears all cells owned by a removed island per Perl OceanMente (oceanMente / syncOceanMap / survival sink)", async () => {
+    applyRuleset("qhako", {
+      gameMode: "survival",
+      survivalStartTurn: 10,
+      survivalInterval: 2,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "OceanKeep");
+    const idB = await mustCreateIsland(hako, "OceanSink");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.pop = 500;
+    islB.pop = 100;
+
+    // 現役島の配置時に nation が設定されていること
+    const placedA = hako.oceanMap.grid
+      .flat()
+      .find((c) => c.kind === LandKind.OceanPlayer && c.value === idA);
+    expect(placedA?.nation).toBe(idA);
+
+    // oceanMente 単体検証: OceanPlayer / OceanIsland / 艦船 / その他施設 (nation一致)
+    for (let x = 0; x < hako.oceanMap.size; x++) {
+      for (let y = 0; y < hako.oceanMap.size; y++) {
+        hako.oceanMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    hako.oceanMap.grid[1][1] = {
+      kind: LandKind.OceanPlayer,
+      value: idB,
+      kind2: LandKind.Base,
+      value2: 5,
+      nation: idB,
+    };
+    hako.oceanMap.grid[1][2] = {
+      kind: LandKind.OceanIsland,
+      value: 3,
+      kind2: LandKind.Farm,
+      value2: 2,
+      nation: idB,
+    };
+    hako.oceanMap.grid[1][3] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(0, 3, idB),
+      kind2: LandKind.Sea,
+      value2: 7,
+      nation: idB,
+    };
+    hako.oceanMap.grid[1][4] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(1, 5, idB),
+      value2: 4,
+    };
+    hako.oceanMap.grid[1][5] = {
+      kind: LandKind.Base,
+      value: 10,
+      kind2: LandKind.Plains,
+      value2: 9,
+      nation: idB,
+    };
+    // 他島(idA)のマスは保持される
+    hako.oceanMap.grid[2][1] = {
+      kind: LandKind.OceanPlayer,
+      value: idA,
+      value2: 5,
+      nation: idA,
+    };
+    hako.oceanMap.grid[2][2] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(0, 3, idA),
+      nation: idA,
+    };
+
+    oceanMente(hako, idB);
+
+    expect(hako.oceanMap.grid[1][1]).toEqual({
+      kind: LandKind.OceanIsland,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[1][2]).toEqual({
+      kind: LandKind.OceanIsland,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[1][3]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[1][4]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[1][5]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[2][1].kind).toBe(LandKind.OceanPlayer);
+    expect(hako.oceanMap.grid[2][1].nation).toBe(idA);
+    expect(hako.oceanMap.grid[2][2].kind).toBe(LandKind.FishSShip);
+
+    // サバイバル沈没 (processGameModeTurnEnd -> clearIslandFromOcean -> oceanMente) 検証
+    hako.oceanMap.grid[4][4] = {
+      kind: LandKind.OceanPlayer,
+      value: idB,
+      kind2: LandKind.Town,
+      value2: 5,
+      nation: idB,
+    };
+    hako.oceanMap.grid[4][5] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 2, idB),
+      value2: 3,
+      nation: idB,
+    };
+    hako.islandTurn = 12;
+    processGameModeTurnEnd(hako, () => 0);
+
+    expect(hako.islands.some((i) => i.id === idB)).toBe(false);
+    expect(hako.oceanMap.grid[4][4]).toEqual({
+      kind: LandKind.OceanIsland,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[4][5]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+
+    // syncOceanMap でも消滅島の nation 所属マス（OceanIsland / 海域施設）が全クリアされる
+    hako.oceanMap.grid[6][6] = {
+      kind: LandKind.OceanIsland,
+      value: 5,
+      kind2: LandKind.Farm,
+      value2: 8,
+      nation: idB,
+    };
+    hako.oceanMap.grid[6][7] = {
+      kind: LandKind.Base,
+      value: 12,
+      kind2: LandKind.Waste,
+      value2: 4,
+      nation: idB,
+    };
+    syncOceanMap(hako, () => 0);
+    expect(hako.oceanMap.grid[6][6]).toEqual({
+      kind: LandKind.OceanIsland,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+    expect(hako.oceanMap.grid[6][7]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+      nation: 0,
+    });
+  });
+
+  it("sets island.displus = 200 when a space missile kills a space monster and applies it in spaceEstimate(mode=1)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceKiller");
+    const isl = mustGetIsland(hako, id) as ReturnType<typeof mustGetIsland> & {
+      displus?: number;
+      spop?: number;
+      spaceHasFarm?: number;
+    };
+    isl.money = 100000;
+    isl.pop = 1000;
+    isl.prize = "512,0,";
+
+    for (let x = 0; x < hako.spaceMap.size; x++) {
+      for (let y = 0; y < hako.spaceMap.size; y++) {
+        hako.spaceMap.grid[x][y] = {
+          kind: LandKind.Sea,
+          value: 0,
+          value2: 0,
+          nation: 0,
+        };
+      }
+    }
+    // 宇宙基地と宇宙都市を配置
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      value2: 20,
+      nation: id,
+    };
+    hako.spaceMap.grid[2][3] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      value2: 50,
+      nation: id,
+    };
+    hako.spaceMap.grid[2][4] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      value2: 0,
+      nation: id,
+    };
+
+    // 1. HP 2 の宇宙怪獣へ命中（未撃破） -> displus は未設定のまま
+    hako.spaceMap.grid[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(0, 2),
+      value2: 0,
+      nation: 0,
+    };
+    const ctx = makeSubmapCtx(hako, (n) => (n === 2 ? 1 : 0));
+    ctx.islandMemo[id].oldPop = 1000;
+
+    const hitRes = executeSpaceCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.spaceMissilePP.id, target: id, x: 5, y: 5, arg: 1 },
+      500,
+    );
+    expect(hitRes).toBe(1);
+    expect(hako.spaceMap.grid[5][5].kind).toBe(LandKind.Monster);
+    expect(isl.displus).toBeUndefined();
+
+    // 2. HP 1 になった宇宙怪獣を撃破 -> displus = 200 が設定される
+    const killRes = executeSpaceCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.spaceMissilePP.id, target: id, x: 5, y: 5, arg: 1 },
+      500,
+    );
+    expect(killRes).toBe(1);
+    expect(hako.spaceMap.grid[5][5].kind).toBe(LandKind.Sea);
+    expect(isl.displus).toBe(200);
+
+    // 3. spaceEstimate(mode=1) で damage = oldPop(1000) - (pop(1000) + displus(200)) = -200 -> di -= 15 が適用され displus が 0 リセットされる
+    isl.spop = 100;
+    isl.spaceHasFarm = 1;
+    spaceEstimate(ctx, hako, 1, () => 0);
+    expect(hako.spaceMap.grid[2][3].value2).toBe(35); // 50 - 15
+    expect(isl.displus).toBe(0);
   });
 });

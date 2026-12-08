@@ -1,4 +1,5 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
+import type { PrizeMoneyCategory } from "../community";
 import type * as Island from "../Island";
 import type Log from "../Log";
 import type { LogMode } from "../Log";
@@ -11,7 +12,10 @@ export interface IslandMemo {
   oldPop: number;
   prepare2: number;
   monstersend: number;
+  monstersend1?: number;
   monstersend2?: number;
+  monstersend3?: number;
+  monsEnsei?: number;
   afMissile: number;
   prepareCount: number;
   weatherAbortRemaining: number;
@@ -42,7 +46,11 @@ export interface TurnContext {
     turnPrize?: number,
   ): void;
   enqueueDelayedCommand(cmd: Omit<Island.DelayedCommand, "id">): void;
-  addPrizeMoney?: (islandId: number, amount: number) => void;
+  addPrizeMoney?: (
+    islandId: number,
+    amount: number,
+    category?: PrizeMoneyCategory,
+  ) => void;
   addShipSink?: (islandId: number, count?: number, shipKind?: number) => void;
 }
 
@@ -54,7 +62,10 @@ export function createIslandMemo(): IslandMemo {
     oldPop: 0,
     prepare2: 0,
     monstersend: 0,
+    monstersend1: 0,
     monstersend2: 0,
+    monstersend3: 0,
+    monsEnsei: 0,
     afMissile: 0,
     prepareCount: 0,
     weatherAbortRemaining: 10,

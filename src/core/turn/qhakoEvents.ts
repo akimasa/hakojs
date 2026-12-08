@@ -61,6 +61,31 @@ interface TurnStartBalance {
   hadSpacePrize: boolean;
 }
 
+export interface PreHexQhakoEventState {
+  crime: boolean;
+  event: boolean;
+  achive: number;
+}
+
+const preHexEventStateStore = new WeakMap<
+  Island.Island,
+  PreHexQhakoEventState
+>();
+
+export function getPreHexQhakoEventState(
+  island: Island.Island,
+): PreHexQhakoEventState | undefined {
+  return preHexEventStateStore.get(island);
+}
+
+function consumePreHexQhakoEventState(
+  island: Island.Island,
+): PreHexQhakoEventState | undefined {
+  const state = preHexEventStateStore.get(island);
+  preHexEventStateStore.delete(island);
+  return state;
+}
+
 const turnStartBalanceStore = new WeakMap<Island.Island, TurnStartBalance>();
 
 export function recordTurnStartBalance(
@@ -101,7 +126,119 @@ function logQhakoEvent(
 }
 
 /**
- * qhako 拡張災害・農業/環境イベント・防災軽減・良性ランダムイベント・機密収支/意見ログ。
+ * Perl hako-turn.cgi:4708-4711, 4779-4829 準拠:
+ * ヘックス成長ループの直前に犯罪多発 (Crime) および良性ランダムイベント (event) を判定し、
+ * 直後の人口タネ値 (pop1/pop2/pop3) 補正および合体・スラム化処理へ引き継ぐ。
+ */
+export function evaluatePreHexQhakoEvents(
+  ctx: TurnContext,
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+): PreHexQhakoEventState {
+  const lands = island.lands;
+  const totalPoints = settings.islandSize * settings.islandSize;
+
+  let slumPop = 0;
+  let fujiCount = 0;
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const cell = lands[x][y];
+      if (cell.kind === Island.lands.Slum) {
+        slumPop += cell.value;
+      } else if (cell.kind === Island.lands.Fuji) {
+        fujiCount++;
+      }
+    }
+  }
+
+  // Perl hako-turn.cgi:4708-4711: (farm + factory + port + mountain + tower) * 13 + achive * 30
+  const jobs =
+    (island.farm +
+      island.factory +
+      island.mountain +
+      island.tower +
+      island.port) *
+    13;
+  const achive = consumeIslandRefugeeAchive(island);
+  const unemployment = Math.max(0, island.pop - jobs + achive * 30);
+  const crimeDenom = island.food < 0 ? 20000 : 100000;
+  const disCrime = settings.disCrime ?? 10;
+
+  // 犯罪多発判定 (Perl hako-turn.cgi:4779-4783)
+  let crime = false;
+  if (
+    island.police === 0 &&
+    ctx.random(crimeDenom) <
+      disCrime * (island.pop + slumPop * 4 + unemployment) * 0.1
+  ) {
+    crime = true;
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "crime");
+  }
+
+  // 良性ランダムイベント判定 (Perl hako-turn.cgi:4784-4829: 5%確率+富士山*2%)
+  let event = false;
+  if (ctx.random(100) < 5 + fujiCount * 2) {
+    event = true;
+    const eve = ctx.random(100);
+    const placeScenicOnSea = (shipKind: Island.lands) => {
+      for (let i = 0; i < totalPoints; i++) {
+        const px = rpx[i];
+        const py = rpy[i];
+        if (
+          lands[px][py].kind === Island.lands.Sea &&
+          lands[px][py].value === 0
+        ) {
+          lands[px][py] = {
+            kind: shipKind,
+            value: encodeShipValue(0, 3, 0),
+            kind2: Island.lands.Sea,
+            value2: 0,
+          };
+          break;
+        }
+      }
+    };
+
+    if (eve < 10) {
+      placeScenicOnSea(Island.lands.WingDragon);
+      logQhakoEvent(ctx, island, "giftFound", 10);
+    } else if (eve < 30) {
+      placeScenicOnSea(Island.lands.IceFloe);
+      logQhakoEvent(ctx, island, "giftFound", 11);
+    } else if (eve < 50) {
+      placeScenicOnSea(Island.lands.CoupleRock);
+      logQhakoEvent(ctx, island, "giftFound", 12);
+    } else if (eve < 52) {
+      logQhakoEvent(ctx, island, "giftFound", 13);
+    } else {
+      let slot = 0;
+      if (eve < 63) slot = 0;
+      else if (eve < 69) slot = 1;
+      else if (eve < 72) slot = 2;
+      else if (eve < 76) slot = 3;
+      else if (eve < 80) slot = 4;
+      else if (eve < 89) slot = 5;
+      else if (eve < 94) slot = 6;
+      else if (eve < 96) slot = 7;
+      else slot = 8;
+      island.presents[slot] = (island.presents[slot] ?? 0) + 1;
+      logQhakoEvent(ctx, island, "giftFound", slot);
+    }
+  }
+
+  const state: PreHexQhakoEventState = {
+    crime,
+    event,
+    achive,
+  };
+  preHexEventStateStore.set(island, state);
+  return state;
+}
+
+/**
+ * qhako 拡張災害・農業/環境イベント・防災軽減・機密収支/意見ログ。
  */
 export function processQhakoDisastersAndEvents(
   ctx: TurnContext,
@@ -229,16 +366,8 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 4. 犯罪・スラム化（Perl hako-turn.cgi:4710, 4779-4783, 4897-4905: 失業者連動）
-  let slumPop = 0;
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      if (lands[x][y].kind === Island.lands.Slum) {
-        slumPop += lands[x][y].value;
-      }
-    }
-  }
-  // Perl hako-turn.cgi:4708-4709: (farm + factory + port + mountain + tower) * 13 + achive * 30
+  // 4. スラム化・スラム復帰（Perl hako-turn.cgi:4897-4905: 犯罪多発判定は growth.ts のヘックスループ前で実施済み）
+  const preHexState = consumePreHexQhakoEventState(island);
   const jobs =
     (island.farm +
       island.factory +
@@ -246,21 +375,13 @@ export function processQhakoDisastersAndEvents(
       island.tower +
       island.port) *
     13;
-  const achive = consumeIslandRefugeeAchive(island);
+  const achive = preHexState
+    ? preHexState.achive
+    : consumeIslandRefugeeAchive(island);
   const unemployment = Math.max(0, island.pop - jobs + achive * 30);
   const crimeDenom = island.food < 0 ? 20000 : 100000;
-  const disCrime = settings.disCrime ?? 10;
   const ecoMeta = getQhakoEconomyMeta(island);
   const towerD = ecoMeta?.towerD ?? 0;
-
-  if (
-    island.police === 0 &&
-    ctx.random(crimeDenom) <
-      disCrime * (island.pop + slumPop * 4 + unemployment) * 0.1
-  ) {
-    island.disasterCount++;
-    logQhakoEvent(ctx, island, "crime");
-  }
 
   for (let i = 0; i < totalPoints; i++) {
     const px = rpx[i];
@@ -288,14 +409,14 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 5. 銀行倒産・公的資金注入（Perl hako-turn.cgi:5244-5256）
+  // 5. 銀行倒産・公的資金注入・銀行収入（Perl hako-turn.cgi:5244-5256）
   for (let i = 0; i < totalPoints; i++) {
     const px = rpx[i];
     const py = rpy[i];
     const cell = lands[px][py];
     if (cell.kind === Island.lands.Bank) {
       if (cell.value >= 30 && ctx.random(1000) === 0) {
-        // 規模30以上は公的資金注入により規模半減で倒産回避
+        // 規模30以上は公的資金注入により規模半減で倒産回避（このターンは銀行収入なし）
         cell.value = Math.trunc(cell.value / 2);
         logQhakoEvent(ctx, island, "bankBailout", cell.value, [px, py]);
         ctx.logData.pushSecret(
@@ -305,9 +426,13 @@ export function processQhakoDisastersAndEvents(
           0,
         );
       } else if (cell.value < 30 && ctx.random(1000) === 0) {
+        // 規模30未満は倒産して荒地化（このターンは銀行収入なし）
         lands[px][py] = { kind: Island.lands.Waste, value: 0 };
         island.disasterCount++;
         logQhakoEvent(ctx, island, "bankruptcy", 0, [px, py]);
+      } else {
+        // 公的資金投入・倒産に該当しない場合のみ銀行収入 lv * (random(3) + 1) を加算
+        island.money += cell.value * (ctx.random(3) + 1);
       }
     }
   }
@@ -537,73 +662,11 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 10. 良性ランダムイベント（Perl hako-turn.cgi:4784-4829: 5%確率+富士山補正・人口ボーナス）
-  let fujiCount = 0;
+  // 10. 博覧会収入（良性ランダムイベントは growth.ts のヘックス成長ループ前に判定済み）
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
-      const cell = lands[x][y];
-      if (cell.kind === Island.lands.Fuji) {
-        fujiCount++;
-      } else if (cell.kind === Island.lands.Expo) {
+      if (lands[x][y].kind === Island.lands.Expo) {
         island.money += 100;
-      }
-    }
-  }
-
-  if (ctx.random(100) < 5 + fujiCount * 2) {
-    const eve = ctx.random(100);
-    const placeScenicOnSea = (shipKind: Island.lands) => {
-      for (let i = 0; i < totalPoints; i++) {
-        const px = rpx[i];
-        const py = rpy[i];
-        if (
-          lands[px][py].kind === Island.lands.Sea &&
-          lands[px][py].value === 0
-        ) {
-          lands[px][py] = {
-            kind: shipKind,
-            value: encodeShipValue(0, 3, 0),
-            kind2: Island.lands.Sea,
-            value2: 0,
-          };
-          break;
-        }
-      }
-    };
-
-    if (eve < 10) {
-      placeScenicOnSea(Island.lands.WingDragon);
-      logQhakoEvent(ctx, island, "giftFound", 10);
-    } else if (eve < 30) {
-      placeScenicOnSea(Island.lands.IceFloe);
-      logQhakoEvent(ctx, island, "giftFound", 11);
-    } else if (eve < 50) {
-      placeScenicOnSea(Island.lands.CoupleRock);
-      logQhakoEvent(ctx, island, "giftFound", 12);
-    } else if (eve < 52) {
-      logQhakoEvent(ctx, island, "giftFound", 13);
-    } else {
-      let slot = 0;
-      if (eve < 63) slot = 0;
-      else if (eve < 69) slot = 1;
-      else if (eve < 72) slot = 2;
-      else if (eve < 76) slot = 3;
-      else if (eve < 80) slot = 4;
-      else if (eve < 89) slot = 5;
-      else if (eve < 94) slot = 6;
-      else if (eve < 96) slot = 7;
-      else slot = 8;
-      island.presents[slot] = (island.presents[slot] ?? 0) + 1;
-      logQhakoEvent(ctx, island, "giftFound", slot);
-    }
-
-    // event=1 人口ボーナス（観光・移民効果）
-    for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      if (lands[px][py].kind === Island.lands.Town) {
-        lands[px][py].value = Math.min(200, lands[px][py].value + 10);
-        break;
       }
     }
   }

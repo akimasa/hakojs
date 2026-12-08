@@ -8,7 +8,7 @@ import {
   wideDamage,
 } from "../hex";
 import * as Island from "../Island";
-import settings, { isQhakoRuleset } from "../settings";
+import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
 import { getWeatherTurnFlags, parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import {
@@ -16,6 +16,7 @@ import {
   ORDER_FLAG_FIRE_AUTO_RECOVER,
   ORDER_FLAG_OIL_MONEY,
 } from "./economy";
+import { evaluatePreHexQhakoEvents } from "./qhakoEvents";
 
 function countAroundWithMinValue(
   lands: Island.Land[][],
@@ -105,6 +106,11 @@ export function processEachHex(
   }
 
   if (qhakoMode) {
+    const isBattleField = Boolean(island.isBattleField) || island.id > 90;
+    // ヘックス成長ループ前に犯罪多発 (Crime) と良性イベント (event) を判定 (Perl hako-turn.cgi:4779-4829)
+    const preHexEvents = isBattleField
+      ? undefined
+      : evaluatePreHexQhakoEvents(ctx, island, rpx, rpy);
     const ecoMeta = getQhakoEconomyMeta(island);
     // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
     // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
@@ -118,11 +124,31 @@ export function processEachHex(
       addpop2 -= 5;
       pop3 -= 5;
     }
+    // 犯罪多発補正 (Perl L4852-4856)
+    if (preHexEvents?.crime) {
+      addpop -= ctx.random(10) + 5;
+      addpop2 -= 4;
+      pop3 -= 5;
+    }
     // 商業過剰補正 (Perl L4857-4862)
     if (ecoMeta && ecoMeta.towerD > 0) {
       addpop -= 3;
       addpop2 -= 1;
       pop3 -= 2;
+    }
+    // 良性イベント補正 (Perl L4863-4867)
+    if (preHexEvents?.event) {
+      addpop += 30;
+      addpop2 += 5;
+      pop3 += 5;
+    }
+    // 人口増イベント2補正: 究想いのら撃破・トランプ一致ボーナス (Perl L4868-4872)
+    const extIsland = island as Island.Island & { event2?: number };
+    if (extIsland.event2 === 1) {
+      addpop += 50;
+      addpop2 += 15;
+      pop3 += 10;
+      extIsland.event2 = 0;
     }
     // 宝船補正 (Perl L4873-4878)
     if (ecoMeta?.hasTreasureShip) {
@@ -635,7 +661,21 @@ export function processEachHex(
           island.lands[x][y].value2 = Math.min(100, subLv + ctx.random(5) + 1);
         }
       } else if (landKind === Island.lands.Seisei) {
-        // 精製場枯渇判定 (Perl hako-turn.cgi:5370-5383; 収入は economy.ts 側で集計)
+        // 精製場収入・枯渇判定 (Perl hako-turn.cgi:5370-5383)
+        const value = lv * 100;
+        island.money = Math.min(settings.maxMoney, island.money + value);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.oilIncome",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+            amount: value,
+          },
+          id,
+        );
         if (ctx.random(1000) < settings.oilRatio) {
           island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
           ctx.logEvent(
@@ -684,8 +724,9 @@ export function processEachHex(
         landKind === Island.lands.Factory;
 
     if (isFireTarget) {
-      // 災害半減期 ($Hdishangen) は engine.ts の turnMain で settings.disFire に反映済み
-      let effDisFire = settings.disFire;
+      // 災害半減期 ($Hdishangen) を反映 (Perl hako-turn.cgi:55)
+      let effDisFire =
+        settings.disFire * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
 
       // 天候倍率 (Perl L5682-5688): 乾燥2倍・雨半減・大雨&高保水1/4
       // random(1000) のまま閾値をスケーリングすることで均一分布互換と既存テスト互換を両立

@@ -11,13 +11,17 @@ import {
 import { createNewIsland } from "../../../src/core/islandActions";
 import { lands as LandKind } from "../../../src/core/lands";
 import { formatPrize, parsePrize } from "../../../src/core/prize";
-import { getIsland } from "../../../src/core/queries";
+import { getCamouflagedIsland, getIsland } from "../../../src/core/queries";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import { turnMain } from "../../../src/core/turn/engine";
-import { wideDamageQhako } from "../../../src/core/turn/missile";
+import {
+  isTrumpCancelled,
+  superDamageQhako,
+  wideDamageQhako,
+} from "../../../src/core/turn/missile";
 import { spawnKInoraMultiHex } from "../../../src/core/turn/qhakoMonsters";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
@@ -820,7 +824,8 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     turnMain(hako, { random: (n) => (n === 1000 ? 500 : safeRandom(n)) });
     expect(isl.lands[2][5]).toEqual({ kind: LandKind.Waste, value: 0 });
 
-    // 資源売却: 数量=arg個、単価 鉱石1/石油2/兵器6
+    // 資源売却: 数量=arg個、単価 鉱石1/石油2/兵器6 (直前に生成した精製場の毎ターン収入を除外)
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
     isl.orderFlags = 1 | 2 | 4;
     isl.ore = 20;
     isl.oil = 20;
@@ -1375,5 +1380,633 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     };
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(islA.money).toBeGreaterThanOrEqual(moneyBefore);
+  });
+
+  it("resets island.meteo at turn start so counter-inora (mKind=18) bonus does not accumulate across turns", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      disMeteo: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "MeteoAtk");
+    const idB = await mustCreateIsland(hako, "MeteoDef");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+    hako.islandTurn = 50;
+    for (const isl of [islA, islB]) {
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.lands[1][1] = { kind: LandKind.Town, value: 50 };
+      isl.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    }
+    islB.lands[9][9] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(18, 5),
+    };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    // Turn 1: 反撃いのら(mKind=18)にPPミサイル命中 -> random(2)===0, random(20)!==0 で meteo += 10
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 9,
+      y: 9,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 2 ? 0 : safeRandom(n)),
+    });
+    expect((islA as { meteo?: number }).meteo).toBe(10);
+
+    // Turn 2: 反撃いのら未発火の通常ターン -> ターン開始時に meteo が 0 にリセットされ引き継がない
+    turnMain(hako, { random: safeRandom });
+    expect((islA as { meteo?: number }).meteo).toBe(0);
+
+    // Turn 3: 再度反撃いのらが発火 -> 累積(20)ではなく 10 のみ加算される
+    islB.lands[9][9] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(18, 5),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 9,
+      y: 9,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 2 ? 0 : safeRandom(n)),
+    });
+    expect((islA as { meteo?: number }).meteo).toBe(10);
+  });
+
+  it("preserves cell nation on wideDamageQhako and superDamageQhako", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "NationKeep");
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    const mockCtx = {
+      logEvent: () => {},
+    } as unknown as Parameters<typeof wideDamageQhako>[0];
+
+    // wideDamageQhako (通常 / 核) で中心・1hex(海系/陸)・2hex(荒地/汚染)の nation を保持
+    isl.lands[5][5] = { kind: LandKind.Town, value: 50, nation: 42 };
+    isl.lands[6][5] = { kind: LandKind.Breakwater, value: 0, nation: 43 };
+    isl.lands[5][6] = { kind: LandKind.Plains, value: 0, nation: 44 };
+    isl.lands[6][6] = { kind: LandKind.Town, value: 50, nation: 45 };
+    wideDamageQhako(mockCtx, isl, 5, 5, false);
+    expect(isl.lands[5][5]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 42,
+    });
+    expect(isl.lands[6][5]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 43,
+    });
+    expect(isl.lands[5][6]).toEqual({
+      kind: LandKind.Sea,
+      value: 1,
+      nation: 44,
+    });
+    expect(isl.lands[6][6]).toEqual({
+      kind: LandKind.Waste,
+      value: 0,
+      nation: 45,
+    });
+
+    // isNuke=true (汚染土壌化) でも nation を保持
+    isl.lands[6][6] = { kind: LandKind.Town, value: 50, nation: 46 };
+    wideDamageQhako(mockCtx, isl, 5, 5, true);
+    expect(isl.lands[6][6]).toEqual({
+      kind: LandKind.Osen,
+      value: 1,
+      nation: 46,
+    });
+
+    // superDamageQhako で中心・1hex(山/陸)・2hex・3hex の nation を保持
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0, nation: 77 };
+      }
+    }
+    const hex1Mountain = stepHex(7, 7, 1);
+    const hex1Plain = stepHex(7, 7, 2);
+    const hex2Plain = stepHex(7, 7, 7);
+    const hex3Plain = stepHex(7, 7, 19);
+    isl.lands[7][7] = { kind: LandKind.Town, value: 50, nation: 51 };
+    isl.lands[hex1Mountain.sx][hex1Mountain.sy] = {
+      kind: LandKind.Mountain,
+      value: 0,
+      nation: 52,
+    };
+    isl.lands[hex1Plain.sx][hex1Plain.sy] = {
+      kind: LandKind.Plains,
+      value: 0,
+      nation: 53,
+    };
+    isl.lands[hex2Plain.sx][hex2Plain.sy] = {
+      kind: LandKind.Plains,
+      value: 0,
+      nation: 54,
+    };
+    isl.lands[hex3Plain.sx][hex3Plain.sy] = {
+      kind: LandKind.Plains,
+      value: 0,
+      nation: 55,
+    };
+
+    superDamageQhako(mockCtx, isl, 7, 7);
+    expect(isl.lands[7][7]).toEqual({
+      kind: LandKind.Mountain,
+      value: 0,
+      nation: 51,
+    });
+    expect(isl.lands[hex1Mountain.sx][hex1Mountain.sy]).toEqual({
+      kind: LandKind.Waste,
+      value: 1,
+      nation: 52,
+    });
+    expect(isl.lands[hex1Plain.sx][hex1Plain.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 53,
+    });
+    expect(isl.lands[hex2Plain.sx][hex2Plain.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 1,
+      nation: 54,
+    });
+    expect(isl.lands[hex3Plain.sx][hex3Plain.sy]).toEqual({
+      kind: LandKind.Waste,
+      value: 0,
+      nation: 55,
+    });
+  });
+});
+
+describe("qhako parity: undersea city/farm protection (destroy, destroy2, dbase, reclaim shallowing, falldown)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("rejects destroy, destroy2, and dbase on undersea city and undersea farm while keeping normal deep sea dbase working", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+      disFalldown: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "UnderseaGuard");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    isl.food = 10000;
+
+    // 海底都市 (1,1), 海底農場 (1,2), 通常深海 (1,3)
+    isl.lands[1][1] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 35,
+    };
+    isl.lands[1][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 10,
+    };
+    isl.lands[1][3] = { kind: LandKind.Sea, value: 0 };
+
+    // 1. destroy / destroy2 / dbase はすべて海底都市・海底農場で失敗しターン消費しない
+    // 最後に通常深海 (1,3) に dbase を建ててターン終了する
+    isl.commands[0] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 1,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 1,
+      y: 2,
+      arg: 1,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.destroy2.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 0,
+    };
+    isl.commands[3] = {
+      kind: coms.coms.destroy2.id,
+      target: id,
+      x: 1,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[4] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 0,
+    };
+    isl.commands[5] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 1,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[6] = {
+      kind: coms.coms.dbase.id,
+      target: id,
+      x: 1,
+      y: 3,
+      arg: 0,
+    };
+
+    turnMain(hako, { random: () => 0 });
+
+    // 海底都市・海底農場は無傷で残存
+    expect(isl.lands[1][1]).toMatchObject({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+    });
+    expect(isl.lands[1][2]).toMatchObject({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 10,
+    });
+    // 通常深海への海底防衛施設建設は成功する
+    expect(isl.lands[1][3]).toMatchObject({
+      kind: LandKind.Oil,
+      value: 5,
+    });
+  });
+
+  it("does not turn adjacent undersea city/farm into shoals during reclaim and reclaim2", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+      disFalldown: 0,
+    });
+
+    for (const cmdId of [coms.coms.reclaim.id, coms.coms.reclaim2.id]) {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, `Rec_${cmdId}`);
+      const isl = mustGetIsland(hako, id);
+      isl.money = 50000;
+      isl.food = 10000;
+
+      // 中心 (5,5) を浅瀬に、周囲6ヘックスを 3陸 + 3海 (海底都市, 海底農場, 通常深海) に配置
+      // seaCount = 中心(1) + 周囲海(3) = 4 <= 4 のため周囲浅瀬化が発動する
+      const cx = 5;
+      const cy = 5;
+      isl.lands[cx][cy] = { kind: LandKind.Sea, value: 1 };
+      const neighbors = [1, 2, 3, 4, 5, 6].map((d) => stepHex(cx, cy, d));
+      isl.lands[neighbors[0].sx][neighbors[0].sy] = {
+        kind: LandKind.Plains,
+        value: 0,
+      };
+      isl.lands[neighbors[1].sx][neighbors[1].sy] = {
+        kind: LandKind.Plains,
+        value: 0,
+      };
+      isl.lands[neighbors[2].sx][neighbors[2].sy] = {
+        kind: LandKind.Plains,
+        value: 0,
+      };
+      isl.lands[neighbors[3].sx][neighbors[3].sy] = {
+        kind: LandKind.Sea,
+        value: 0,
+        kind2: LandKind.Town,
+        value2: 35,
+      };
+      isl.lands[neighbors[4].sx][neighbors[4].sy] = {
+        kind: LandKind.Sea,
+        value: 0,
+        kind2: LandKind.Farm,
+        value2: 10,
+      };
+      isl.lands[neighbors[5].sx][neighbors[5].sy] = {
+        kind: LandKind.Sea,
+        value: 0,
+      };
+
+      isl.commands[0] = {
+        kind: cmdId,
+        target: id,
+        x: cx,
+        y: cy,
+        arg: 0,
+      };
+      isl.commands[1] = {
+        kind: coms.coms.donothing.id,
+        target: id,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+
+      turnMain(hako, { random: () => 0 });
+
+      // 中心は荒地に変化
+      expect(isl.lands[cx][cy].kind).toBe(LandKind.Waste);
+      // 隣接の通常深海は浅瀬 (value=1) になる
+      expect(isl.lands[neighbors[5].sx][neighbors[5].sy]).toMatchObject({
+        kind: LandKind.Sea,
+        value: 1,
+      });
+      // 隣接の海底都市・海底農場は浅瀬化されず value=0 のまま維持される
+      expect(isl.lands[neighbors[3].sx][neighbors[3].sy]).toMatchObject({
+        kind: LandKind.Sea,
+        value: 0,
+        kind2: LandKind.Town,
+      });
+      expect(isl.lands[neighbors[4].sx][neighbors[4].sy]).toMatchObject({
+        kind: LandKind.Sea,
+        value: 0,
+        kind2: LandKind.Farm,
+        value2: 10,
+      });
+    }
+  });
+
+  it("preserves undersea city and undersea farm during falldown while sinking shoals and breakwater", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disFallBorder: 0,
+      disFalldown: 1000,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "FalldownGuard");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    isl.food = 10000;
+
+    // 海底都市 (1,1), 海底農場 (1,2), 浅瀬 (1,3), 防波堤 (1,4)
+    isl.lands[1][1] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 35,
+    };
+    isl.lands[1][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 10,
+    };
+    isl.lands[1][3] = { kind: LandKind.Sea, value: 1 };
+    isl.lands[1][4] = { kind: LandKind.Breakwater, value: 1 };
+    // 地盤沈下発動のため area > disFallBorder(0) を保証
+    isl.lands[6][6] = { kind: LandKind.Plains, value: 0 };
+    isl.area = Math.max(isl.area, 10);
+
+    isl.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    turnMain(hako, { random: () => 0 });
+
+    // 海底都市・海底農場は消滅せず残存する
+    expect(isl.lands[1][1]).toMatchObject({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+    });
+    expect(isl.lands[1][2]).toMatchObject({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 10,
+    });
+    // 浅瀬・防波堤は深海へ沈む
+    expect(isl.lands[1][3]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(isl.lands[1][4]).toEqual({ kind: LandKind.Sea, value: 0 });
+  });
+});
+
+describe("qhako missile renzoku / MissileA / NCM trump & antiNuke parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("consumes weapon only once across renzoku NM/PP chain and accumulates island.missileA on switch and completion", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "RenzokuAtk");
+    const idB = await mustCreateIsland(hako, "RenzokuDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    hako.islandTurn = 50;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islA.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islB.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    // Base Lv5 x 2 (total level 10 >= 2 + 1 switch + 2 rouryoku + 3 = 8)
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    islA.lands[1][2] = { kind: LandKind.Base, value: 200 };
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 1; // NM/PP の兵器消費 1 を 1 回分のみ保有
+    islA.weather = 1114;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.weather = 1114;
+    islB.turnsu = 100;
+    islB.evil = 100;
+
+    // 連続発射: PP(2発) -> NM(3発)
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 2,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 8,
+      y: 8,
+      arg: 3,
+    };
+    islA.commands[2] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    const noDisasterRandom = (n: number) =>
+      n === 7 || n === 19 ? 0 : safeRandom(n);
+    turnMain(hako, { random: noDisasterRandom });
+
+    // 兵器は初回コマンド開始時の1のみ消費され、連続切替時の二重消費は起きない
+    expect(islA.weapon).toBe(0);
+    // 連続切替時 (2) + 発射完了時 (3) = 5 が累積加算される
+    expect(islA.missileA).toBe(5);
+    const ownerView = getCamouflagedIsland(hako, idA, { viewerIslandId: idA });
+    expect(ownerView?.missileA).toBe(5);
+
+    // 次ターンにさらに1発撃つと累積加算される
+    islA.weapon = 1;
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: noDisasterRandom });
+    expect(islA.missileA).toBe(6);
+  });
+
+  it("does not add evil+50 or antiNuke++ on NCM hit, checks only targetMissileK < 30, and resets trumpCancelledState next turn", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "NcmAtk");
+    const idB = await mustCreateIsland(hako, "NcmDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    hako.islandTurn = 50;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islB.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    // NCM は rouryoku=9 のため合計レベル10以上必要 (Base Lv5 x 3 = 15)
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    islA.lands[1][2] = { kind: LandKind.Base, value: 200 };
+    islA.lands[1][3] = { kind: LandKind.Base, value: 200 };
+    // 防御島の MissileK >= 30 (Base Lv5 x 6 = 30) を満たすように配置
+    for (let i = 0; i < 6; i++) {
+      islB.lands[0][2 + i] = { kind: LandKind.Base, value: 200 };
+    }
+    // 核着弾対象 (10,10) と トランプペア用 (4,4)=既開(1), (4,5)=未開(0)
+    islB.lands[10][10] = { kind: LandKind.Town, value: 50 };
+    islB.lands[4][4] = { kind: LandKind.Trump, value: 1 };
+    islB.lands[4][5] = { kind: LandKind.Trump, value: 0 };
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 100;
+    islA.weather = 1114;
+    islA.turnsu = 100;
+    islA.evil = 10;
+    // Perl仕様では antiNuke 値ではなく targetMissileK < 30 のみで判定される
+    islA.antiNuke = 5;
+
+    islB.money = 10000;
+    islB.food = 10000;
+    islB.weather = 1114;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islB.antiNuke = 0;
+
+    // Turn 51: NCM を (10,10) に1発着弾
+    islA.commands[0] = {
+      kind: coms.coms.missileNCM.id,
+      target: idB,
+      x: 10,
+      y: 10,
+      arg: 1,
+    };
+    const hitRandom = (n: number) =>
+      n === 61 || n === 7 || n === 14 ? 0 : safeRandom(n);
+    turnMain(hako, { random: hitRandom });
+
+    // 着弾により (10,10) は深海化
+    expect(islB.lands[10][10]).toEqual({ kind: LandKind.Sea, value: 0 });
+    // evil は開始時の他島攻撃 +30 のみ（着弾時 +50 は加算されない）
+    expect(islA.evil).toBe(40);
+    // antiNuke++ は加算されない
+    expect(islB.antiNuke).toBe(0);
+    // 当該ターン中は trumpCancelledState が有効
+    expect(isTrumpCancelled(islB, hako.islandTurn)).toBe(true);
+
+    // Turn 52: ターン開始時に trumpCancelledState がリセットされ、トランプペア報酬が復活する
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 5,
+      arg: 1,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    const prizeBefore = hako.community.rankings.prizeMoney[idA] ?? 0;
+    turnMain(hako, { random: hitRandom });
+
+    expect(isTrumpCancelled(islB, hako.islandTurn)).toBe(false);
+    expect(isTrumpCancelled(islB)).toBe(false);
+    // トランプ(4,5)が値1でめくられ、(4,4)とペア成立して賞金10000を獲得
+    expect((hako.community.rankings.prizeMoney[idA] ?? 0) - prizeBefore).toBe(
+      10000,
+    );
   });
 });

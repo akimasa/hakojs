@@ -434,19 +434,6 @@ function sanitizeProfileCss(raw: string): string {
   return sanitizeCustomCss(trimmed);
 }
 
-function maskAccessHost(rawHost: string): string {
-  const host = rawHost.trim().slice(0, 120);
-  if (!host) return "";
-  const jpMatch = host.match(/^.+\.([^.]+)\.(ac|ne|go|gr|co|or|ad)\.jp$/i);
-  if (jpMatch) {
-    return `*.${jpMatch[1]}.${jpMatch[2]}.jp`;
-  }
-  if (/^YahooBB\d+\.bbtec\.net$/i.test(host)) {
-    return "YahooBB***.bbtec.net";
-  }
-  return host;
-}
-
 function formatAnalyzerResponse(
   rawStats: AccessLogStats,
   authenticated: boolean,
@@ -1015,26 +1002,21 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           undefined;
         const userAgent = c.req.header("user-agent") ?? undefined;
         const referer = c.req.header("referer") ?? undefined;
-        const rawHost =
-          c.req.header("x-forwarded-host") ??
-          c.req.header("host") ??
-          ip ??
+        // Perl hako-io.cgi:191-196 (axeslog): クライアント側ホスト名（REMOTE_HOST）を優先し、
+        // 空の場合はクライアントIPにフォールバック。サーバー自身の HTTP Host / X-Forwarded-Host は使用しない。
+        const clientHost =
+          c.req.header("x-remote-host")?.trim() ||
+          c.req.header("x-client-host")?.trim() ||
+          c.req.header("remote-host")?.trim() ||
           undefined;
-        const host = rawHost ? maskAccessHost(rawHost) : undefined;
-        recordAccessStat(hako, reqPath, { ip, userAgent, referer });
+        const rawHost = clientHost || ip || undefined;
+        recordAccessStat(hako, reqPath, {
+          ip,
+          host: rawHost,
+          userAgent,
+          referer,
+        });
         const extStats = hako.community.accessStats as ExtendedAccessLogStats;
-        if (host) {
-          if (!extStats.byHost) extStats.byHost = {};
-          if (
-            host in extStats.byHost ||
-            Object.keys(extStats.byHost).length < 200
-          ) {
-            extStats.byHost[host] = (extStats.byHost[host] ?? 0) + 1;
-          }
-          if (extStats.recent[0]) {
-            extStats.recent[0].host = host;
-          }
-        }
         if (userAgent && extStats.recent[0]) {
           extStats.recent[0].ua = extStats.recent[0].userAgent;
         }
@@ -3244,7 +3226,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             ruleset: settings.ruleset,
             gameMode: settings.gameMode,
             unitTime: settings.unitTime,
-            effectiveUnitTime: getEffectiveUnitTime(),
+            effectiveUnitTime: getEffectiveUnitTime(hako.islandTurn, hako),
             flexTime: settings.flexTime,
             lastTurn: settings.lastTurn,
             repeatTurn: settings.repeatTurn,

@@ -1477,4 +1477,109 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     expect(islA.rankPoint).toBe(rankBeforeCup);
     expect(petA.winh).toBe(0);
   });
+
+  it("moves priority monsters (special 6/7) before commands in turnMain and matches Perl smons/break parity", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PriorityMonsIsl");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 100;
+    isl.money = 5000;
+    isl.food = 5000;
+
+    // 盤面をすべて平地にし、中心(6,6)にイダテン(kind=13, special=6)を配置
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    // 人口維持用の町を端へ配置（死滅防止）
+    isl.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(13, 3),
+    };
+    // (6,6) に対して整地コマンドを予約：先移動がコマンドより前に実行されれば
+    // (6,6) は荒地になり、続く整地コマンドが成功して平地に戻る
+    isl.commands[0] = {
+      kind: coms.coms.prepare.id,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 0,
+    };
+
+    // 災害・新規怪獣出現を抑制しつつ、怪獣移動方向は常に1(dir=1)になるランダム関数
+    const detRand = (n: number) => (n === 6 ? 0 : n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: detRand });
+
+    const movedPt = stepHex(6, 6, 1);
+    // 先移動後の跡地(6,6)がコマンドフェイズの整地で平地化されている
+    expect(isl.lands[6][6].kind).toBe(LandKind.Plains);
+    // イダテンは先移動で1歩だけ移動し、同ターンの通常怪獣フェイズでは二重移動しない
+    expect(isl.lands[movedPt.sx][movedPt.sy].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(isl.lands[movedPt.sx][movedPt.sy].value).kind).toBe(13);
+
+    // Perl smons > 0 / special==6 打ち切り / special==7 複数移動パリティ検証
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // (a) 先移動怪獣がいない場合 (smons == 0): 通常怪獣(kind=1)は動かず 0 を返す
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    const { ctx: ctxNone } = makeTestCtx(hako, 20, () => 0);
+    expect(processPriorityMonsters(ctxNone, isl, rpx, rpy)).toBe(0);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+
+    // (b) special == 6 (イダテン) が2体いる場合: 1体移動した時点で打ち切り (Perl `last if ($special == 6)`)
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(13, 3),
+    };
+    isl.lands[10][10] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(13, 3),
+    };
+    const { ctx: ctxSp6 } = makeTestCtx(hako, 21, () => 0);
+    expect(processPriorityMonsters(ctxSp6, isl, rpx, rpy)).toBe(1);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Waste);
+    // 2体目は打ち切りにより元の座標に残る
+    expect(isl.lands[10][10].kind).toBe(LandKind.Monster);
+
+    // (c) special == 7 (ラピットいのら): 打ち切られず複数体移動し、
+    // 走査順で移動先が後続にある場合は追加歩数も移動可能
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(14, 3),
+    };
+    isl.lands[10][10] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(14, 3),
+    };
+    // dir = 4 (右下: x/y増加方向) を選べば rpx/rpy の後続走査で再訪問される
+    const { ctx: ctxSp7 } = makeTestCtx(hako, 22, (n) => (n === 6 ? 3 : 0));
+    const sp7Moves = processPriorityMonsters(ctxSp7, isl, rpx, rpy);
+    expect(sp7Moves).toBeGreaterThanOrEqual(3);
+    expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
+    expect(isl.lands[10][10].kind).toBe(LandKind.Waste);
+  });
 });

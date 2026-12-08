@@ -4,6 +4,7 @@ import {
   encodeMonsterValue,
   getSeaCheckType,
   inBounds,
+  isUnderseaCityOrFarm,
   monsterSpec,
   seaAround,
   stepHex,
@@ -356,10 +357,7 @@ export function executeSingleCommand(
   if (kind === Commands.prepare.id || kind === Commands.prepare2.id) {
     // 整地、地ならし
     const cell = island.lands[x][y];
-    const isUnderseaFacility =
-      isQhakoRuleset() &&
-      landKind === Island.lands.Sea &&
-      (cell.kind2 === Island.lands.Town || cell.kind2 === Island.lands.Farm);
+    const isUnderseaFacility = isQhakoRuleset() && isUnderseaCityOrFarm(cell);
 
     const cannotPrepare = isQhakoRuleset()
       ? (landKind === Island.lands.Sea && !isUnderseaFacility) ||
@@ -425,6 +423,7 @@ export function executeSingleCommand(
     if (ctx.random(1000) < settings.disMaizo) {
       const v = 100 + ctx.random(901);
       island.money += v;
+      ctx.addPrizeMoney?.(id, v, "treasure");
       ctx.logEvent(
         {
           v: 1,
@@ -519,9 +518,10 @@ export function executeSingleCommand(
           const { sx, sy } = stepHex(x, y, i);
           if (
             inBounds(sx, sy) &&
-            island.lands[sx][sy].kind === Island.lands.Sea
+            island.lands[sx][sy].kind === Island.lands.Sea &&
+            !(isQhakoRuleset() && isUnderseaCityOrFarm(island.lands[sx][sy]))
           ) {
-            // 範囲内の場合
+            // 範囲内の場合 (Perl hako-turn.cgi:1057: $HlandSea のみ浅瀬化、海底都市/海底農場($HlandOil)は除外)
             island.lands[sx][sy].value = 1;
           }
         }
@@ -544,7 +544,8 @@ export function executeSingleCommand(
         landKind === Island.lands.Oil ||
         landKind === Island.lands.Monster ||
         landKind === Island.lands.KInora ||
-        getSeaCheckType(landKind) === 2
+        getSeaCheckType(landKind) === 2 ||
+        isUnderseaCityOrFarm(island.lands[x][y])
       : landKind === Island.lands.Sbase ||
         landKind === Island.lands.Oil ||
         landKind === Island.lands.Monster;
@@ -726,6 +727,7 @@ export function executeSingleCommand(
         (isQhakoRuleset() &&
           landKind === Island.lands.Sea &&
           lv === 0 &&
+          !isUnderseaCityOrFarm(island.lands[x][y]) &&
           kind === Commands.dbase.id) ||
         (isQhakoRuleset() &&
           landKind === Island.lands.Base &&
@@ -861,7 +863,11 @@ export function executeSingleCommand(
           },
           id,
         );
-      } else if (isQhakoRuleset() && landKind === Island.lands.Sea) {
+      } else if (
+        isQhakoRuleset() &&
+        landKind === Island.lands.Sea &&
+        !isUnderseaCityOrFarm(island.lands[x][y])
+      ) {
         // qhako: 深海で海底防衛施設 (Oil, value=5)
         island.lands[x][y] = { kind: Island.lands.Oil, value: 5 };
         ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
@@ -1115,6 +1121,7 @@ export function executeSingleCommand(
       // Perl hako-turn.cgi:1601-1605: 金鉱脈発見 (200 + random(1001))
       const v = 200 + ctx.random(1001);
       island.money += v;
+      ctx.addPrizeMoney?.(id, v, "treasure");
       ctx.logEvent(
         {
           v: 1,

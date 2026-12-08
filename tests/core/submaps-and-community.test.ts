@@ -309,7 +309,7 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     i1.food = 50000;
     i2.food = 50000;
     survHako.islandTurn = 1; // 次のターンで Turn=2 になり沈没判定
-    turnMain(survHako, { random: () => 999 });
+    turnMain(survHako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(survHako.islands).toHaveLength(1);
     expect(survHako.community.gameEnded).toBe(true);
     expect(survHako.community.gameWinnerName).toBe("Surv1");

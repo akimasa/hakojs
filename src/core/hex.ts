@@ -179,6 +179,17 @@ export function isSeaKind(kind: number, excludeBreakwater = false): boolean {
   return chk > 0;
 }
 
+/**
+ * hakojs では海底都市 (Sea + kind2=Town)・海底農場 (Sea + kind2=Farm) を
+ * Sea セルの裏地形スロットで保持している (Perl 版では $HlandOil, lv >= 10)。
+ */
+export function isUnderseaCityOrFarm(cell: Island.Land): boolean {
+  return (
+    cell.kind === Island.lands.Sea &&
+    (cell.kind2 === Island.lands.Town || cell.kind2 === Island.lands.Farm)
+  );
+}
+
 export function seaAround(
   land: Island.Land[][],
   x: number,
@@ -1184,7 +1195,8 @@ export function wideDamage(obj: {
           },
           id,
         );
-        lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+        lands[sx][sy].kind = Island.lands.Sea;
+        lands[sx][sy].value = 0;
       } else {
         if (landKind === Island.lands.Monster) {
           logEvent(
@@ -1251,10 +1263,12 @@ export function wideDamage(obj: {
           id,
         );
       }
-      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+      lands[sx][sy].kind = Island.lands.Waste;
+      lands[sx][sy].value = 0;
       // Perl wideDamage: z==1 (核ミサイル等) は2hex圏の荒地を汚染土壌(lv=1)へ
       if (z === 1 && lands[sx][sy].kind === Island.lands.Waste) {
-        lands[sx][sy] = { kind: Island.lands.Osen, value: 1 };
+        lands[sx][sy].kind = Island.lands.Osen;
+        lands[sx][sy].value = 1;
         logEvent(
           {
             v: 1,
@@ -1304,7 +1318,8 @@ export function SuperDamage(obj: {
         },
         id,
       );
-      lands[sx][sy] = { kind: Island.lands.Mountain, value: 0 };
+      lands[sx][sy].kind = Island.lands.Mountain;
+      lands[sx][sy].value = 0;
     } else if (i < HEX_RANGE_1) {
       // 1ヘックス: 山は荒地(lv=1)、それ以外は深海(lv=0)
       logEvent(
@@ -1319,9 +1334,11 @@ export function SuperDamage(obj: {
         id,
       );
       if (landKind === Island.lands.Mountain) {
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 1 };
+        lands[sx][sy].kind = Island.lands.Waste;
+        lands[sx][sy].value = 1;
       } else {
-        lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+        lands[sx][sy].kind = Island.lands.Sea;
+        lands[sx][sy].value = 0;
       }
     } else if (i < HEX_RANGE_2) {
       // 2ヘックス: 深海・山はスキップ、それ以外は浅瀬(lv=1)
@@ -1342,7 +1359,8 @@ export function SuperDamage(obj: {
         },
         id,
       );
-      lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+      lands[sx][sy].kind = Island.lands.Sea;
+      lands[sx][sy].value = 1;
     } else {
       // 3ヘックス: 海系・荒地・山はスキップ、それ以外は荒地(lv=0)
       if (
@@ -1376,7 +1394,8 @@ export function SuperDamage(obj: {
           id,
         );
       }
-      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+      lands[sx][sy].kind = Island.lands.Waste;
+      lands[sx][sy].value = 0;
     }
   }
 }

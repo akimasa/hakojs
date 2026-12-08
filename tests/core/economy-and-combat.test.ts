@@ -46,7 +46,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     islA.food = 5000;
     islA.money = 5000;
 
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(islA.ore).toBeGreaterThan(0);
     expect(islA.oil).toBeGreaterThan(0);
     expect(islA.weapon).toBeGreaterThan(0);
@@ -69,7 +69,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
       arg: 1,
     };
     islA.orderFlags = 1 | 2 | 4; // 生産停止フラグ
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(islA.ore).toBeLessThan(oreBefore);
     expect(islB.oil).toBeGreaterThan(0);
     expect(islA.oil).toBeLessThan(oilBefore);
@@ -98,7 +98,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
       y: 0,
       arg: 10,
     };
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(isl.ore).toBe(10);
 
     isl.commands[0] = {
@@ -108,7 +108,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
       y: 0,
       arg: 4,
     };
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(isl.oil).toBe(4);
 
     isl.commands[0] = {
@@ -118,7 +118,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
       y: 0,
       arg: 2,
     };
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(isl.weapon).toBe(2);
   });
 
@@ -194,7 +194,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
       y: 4,
       arg: 0,
     };
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.Sea);
   });
 
@@ -225,7 +225,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     isl.lands[7][8] = { kind: LandKind.Town, value: 200 };
     isl.lands[8][7] = { kind: LandKind.Town, value: 200 };
 
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: () => 99999 });
     expect(isl.lands[2][2].kind).toBe(LandKind.MegaFact);
     expect(isl.lands[2][4].kind).toBe(LandKind.Megatower);
     expect(isl.lands[2][6].kind).toBe(LandKind.MegaFarm);
@@ -280,8 +280,8 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     };
 
     hako.islandTurn = 18; // 19T目でプレゼント建設、20T目でロケット打上げ＆部門賞
-    turnMain(hako, { random: () => 999 });
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
 
     expect(isl.lands[4][4].kind).toBe(LandKind.Park);
     expect(isl.rocketLevel).toBe(1);
@@ -441,7 +441,7 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     const outerK = stepHex(6, 6, 1);
     isl.lands[outerK.sx][outerK.sy].value = encodeBigMonsterValue(0, 1, 0, 1);
     (isl as { lastKInoraDamageId?: number }).lastKInoraDamageId = id;
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(isl.lands[6][6].kind).toBe(LandKind.Waste);
     const parsed = parsePrize(isl.prize);
     expect(hasMonsterPrize(parsed, 36)).toBe(true);
@@ -474,8 +474,8 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
       y: 0,
       arg: 1, // 2段階目: 海底探査船 (ProbeShip)
     };
-    turnMain(hako, { random: () => 999 });
-    turnMain(hako, { random: () => 999 });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     // 建造された艦船が裏地形(Oil)を保持または移動後にOilを復元
     const builtOrMoved =
       isl.lands[0][0].kind === LandKind.ProbeShip ||

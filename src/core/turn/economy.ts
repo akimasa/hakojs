@@ -87,9 +87,6 @@ function countBonusFacilities(
   hugecityCount: number;
   commerceBonus: number;
   windmillFarmBonus: number;
-  bankDepositInterest: number;
-  seiseiBonusMoney: number;
-  seiseiBonusOre: number;
   fujiEventBonus: number;
   trumpFlags: boolean[];
   hasTreasureShip: boolean;
@@ -101,9 +98,6 @@ function countBonusFacilities(
   let hugecityCount = 0;
   let commerceBonus = 0;
   let windmillFarmBonus = 0;
-  let bankDepositInterest = 0;
-  let seiseiBonusMoney = 0;
-  let seiseiBonusOre = 0;
   let fujiEventBonus = 0;
   const trumpFlags = Array<boolean>(16).fill(false);
   let hasTreasureShip = false;
@@ -136,28 +130,6 @@ function countBonusFacilities(
         (cell.kind === Island.lands.Defence && cell.value === 3)
       ) {
         surfaceMissileK++;
-      } else if (cell.kind === Island.lands.Bank) {
-        // 銀行マス個別預金額(value)に応じた利息計算＆複利成長
-        const deposit = Math.max(0, cell.value);
-        if (deposit > 0) {
-          bankDepositInterest += Math.min(500, deposit * 5);
-          if (cell.value < 200) {
-            cell.value = Math.min(200, cell.value + 1);
-          }
-        } else {
-          bankDepositInterest += Math.min(500, Math.floor(island.money * 0.01));
-        }
-      } else if (cell.kind === Island.lands.Seisei) {
-        // Perl qhako 5.54 (hako-turn.cgi:8741-8748) 準拠: 10=銅, 30=金, 他=石炭
-        if (cell.value === 30) {
-          seiseiBonusMoney += 40;
-          seiseiBonusOre += 3;
-        } else if (cell.value === 10) {
-          seiseiBonusMoney += 20;
-          seiseiBonusOre += 2;
-        } else {
-          seiseiBonusOre += 1;
-        }
       } else if (cell.kind === Island.lands.Casino) {
         // カジノ: Perl原本準拠のランダム収支 (+100〜-50億)
         commerceBonus += randomFn(151) - 50;
@@ -205,9 +177,6 @@ function countBonusFacilities(
     hugecityCount,
     commerceBonus,
     windmillFarmBonus,
-    bankDepositInterest,
-    seiseiBonusMoney,
-    seiseiBonusOre,
     fujiEventBonus,
     trumpFlags,
     hasTreasureShip,
@@ -233,9 +202,6 @@ export function applyQhakoIncome(
     hugecityCount,
     commerceBonus,
     windmillFarmBonus,
-    bankDepositInterest,
-    seiseiBonusMoney,
-    seiseiBonusOre,
     fujiEventBonus,
     trumpFlags,
     hasTreasureShip,
@@ -366,7 +332,6 @@ export function applyQhakoIncome(
           remainingPop = 0;
         }
       }
-      island.ore += seiseiBonusOre;
     }
 
     // 3. 合成石油（Perl L700-705: 地下合成石油が労働30*oilfactory＋鉱石消費で原油生産）
@@ -381,12 +346,6 @@ export function applyQhakoIncome(
         island.oil += oilFactory;
         remainingPop -= oilFactory * 30;
         ugOilProcessedInEconomy = true;
-      }
-      // 地上精製場による原油補助生産（既存経済チェーンとの整合維持）
-      if (island.seisei > 0 && remainingPop > 0) {
-        const seiseiWorkers = Math.min(remainingPop, island.seisei * 10);
-        island.oil += Math.floor(seiseiWorkers / 10);
-        remainingPop -= seiseiWorkers;
       }
     }
 
@@ -407,33 +366,19 @@ export function applyQhakoIncome(
       }
     }
 
-    // 5. 資金生産（残余労働 + 商業施設 + 銀行利息 + 精製場金/銅 + 港 + プレゼント施設）
+    // 5. 資金生産（残余労働 + 商業施設 + 港 + プレゼント施設; 銀行収入は qhakoEvents.ts、精製場収入は growth.ts で Perl 準拠処理）
     const workIncome = Math.trunc(
       Math.min(Math.floor(remainingPop / 10), tower) * weatherFactor,
     );
-    const bankInterest = Math.min(2000, bankDepositInterest);
     island.money = Math.max(
       0,
-      island.money +
-        workIncome +
-        bankInterest +
-        seiseiBonusMoney +
-        island.port * 10 +
-        commerceBonus,
+      island.money + workIncome + island.port * 10 + commerceBonus,
     );
   } else {
     // 農業だけで手一杯の場合（全員野良仕事）
     island.food += Math.trunc(remainingPop * weatherFactor * harvestMult);
     remainingPop = 0;
-    const bankInterest = Math.min(2000, bankDepositInterest);
-    island.money = Math.max(
-      0,
-      island.money +
-        bankInterest +
-        seiseiBonusMoney +
-        island.port * 10 +
-        commerceBonus,
-    );
+    island.money = Math.max(0, island.money + island.port * 10 + commerceBonus);
   }
 
   // 食料消費（Perl hako-turn.cgi:5337: $HbigcityFood==0 のとき大都市1マスあたり400追加消費）

@@ -10,6 +10,7 @@ import {
   HEX_RANGE_4,
   inBounds,
   isSeaKind,
+  isUnderseaCityOrFarm,
   monsterSpec,
   seaAround,
   stepHex,
@@ -17,7 +18,7 @@ import {
 } from "../hex";
 import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
-import settings, { isQhakoRuleset } from "../settings";
+import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
 import { getWeatherTurnFlags, isWinterMonth } from "../weather";
 import type { TurnContext } from "./context";
 import {
@@ -51,10 +52,7 @@ export function processIslandDisastersAndPrizes(
   const winter = qhakoMode && isWinterMonth(ctx.turn);
 
   // Perl hako-turn.cgi:45-62: 災害半減期 ($Hdishangen > 0 かつ floor(turn/100)%2===0)
-  const hangenFactor =
-    qhakoMode && settings.disHangen > 0 && Math.floor(ctx.turn / 100) % 2 === 0
-      ? 0.5
-      : 1;
+  const hangenFactor = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
 
   // Perl hako-turn.cgi:5812-5818: 人工衛星 (eis0/1/2) による災害確率半減 & 冬季台風停止
   const hasEis0 = qhakoMode && (island.satellites[0] ?? 0) > 0;
@@ -394,21 +392,48 @@ export function processIslandDisastersAndPrizes(
       wFlags.teruteruReserve = 0;
     }
 
+    const hasPendingMonsterSend = () =>
+      (memo.monsEnsei ?? 0) > 0 ||
+      memo.monstersend > 0 ||
+      (memo.monstersend1 ?? 0) > 0 ||
+      (memo.monstersend2 ?? 0) > 0 ||
+      (memo.monstersend3 ?? 0) > 0;
+
     do {
       if (
         (rMon < disMonster * island.area && pop >= settings.disMonsBorder1) ||
-        memo.monstersend > 0 ||
+        hasPendingMonsterSend() ||
         teruteruReserve > 0
       ) {
         let kind: number;
         let isHuman = false;
-        if (memo.monstersend > 0) {
-          // 人造
+        if ((memo.monsEnsei ?? 0) > 0) {
+          // S怪獣派遣 (Perl hako-turn.cgi:5993-5997)
+          kind = memo.monsEnsei ?? 0;
+          isHuman = true;
+          memo.monsEnsei = 0;
+        } else if (memo.monstersend > 0) {
+          // 人造: メカいのら (Perl hako-turn.cgi:5998-6002)
           kind = 0;
           isHuman = true;
           memo.monstersend--;
+        } else if ((memo.monstersend1 ?? 0) > 0) {
+          // 人造: メカジラ (Perl hako-turn.cgi:6003-6007)
+          kind = 11;
+          isHuman = true;
+          memo.monstersend1 = (memo.monstersend1 ?? 0) - 1;
+        } else if ((memo.monstersend2 ?? 0) > 0) {
+          // 人造: グラテネスいのら (Perl hako-turn.cgi:6008-6012)
+          kind = 22;
+          isHuman = true;
+          memo.monstersend2 = (memo.monstersend2 ?? 0) - 1;
+        } else if ((memo.monstersend3 ?? 0) > 0) {
+          // 人造: 海底メカいのら (Perl hako-turn.cgi:6013-6017)
+          kind = 25;
+          isHuman = true;
+          memo.monstersend3 = (memo.monstersend3 ?? 0) - 1;
         } else if (teruteruReserve > 0) {
-          // てるてるいのら(28) / 逆さてるてる(29)
+          // てるてるいのら(28) / 逆さてるてる(29) (Perl hako-turn.cgi:6018-6021)
           kind = teruteruReserve === 1 ? 28 : 29;
           teruteruReserve = 0;
         } else if (qhakoMode) {
@@ -441,7 +466,38 @@ export function processIslandDisastersAndPrizes(
         for (let i = 0; i < totalPoints; i++) {
           const bx = rpx[i];
           const by = rpy[i];
-          const cellKind = lands[bx][by].kind;
+          const cell = lands[bx][by];
+          const cellKind = cell.kind;
+          if (kind === 25) {
+            // 海底メカいのら: 海底都市に出現 (Perl hako-turn.cgi:6047-6055)
+            // hakojs では Oil(lv>=35) または Sea(kind2===Town) を海底都市として扱う
+            const isOilSeaCity =
+              cellKind === Island.lands.Oil && cell.value >= 35;
+            const isSubSeaCity =
+              cellKind === Island.lands.Sea && cell.kind2 === Island.lands.Town;
+            if (isOilSeaCity || isSubSeaCity) {
+              const logLandKind = isOilSeaCity ? cellKind : Island.lands.Oil;
+              const logLandVal = isOilSeaCity
+                ? cell.value
+                : Math.max(35, cell.value2 ?? 35);
+              lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
+              const mSpec = monsterSpec(monLv);
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "disaster.monsterAppear",
+                  island: name,
+                  point: [bx, by],
+                  landKind: logLandKind,
+                  landValue: logLandVal,
+                  monsterKind: mSpec.kind,
+                },
+                id,
+              );
+              break;
+            }
+            continue;
+          }
           const canSpawnHere = qhakoMode
             ? cellKind === Island.lands.Town ||
               cellKind === Island.lands.Slum ||
@@ -459,7 +515,7 @@ export function processIslandDisastersAndPrizes(
               isHuman = true;
               continue;
             }
-            const townVal = lands[bx][by].value;
+            const townVal = cell.value;
             lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
             const mSpec = monsterSpec(monLv);
             ctx.logEvent(
@@ -478,11 +534,7 @@ export function processIslandDisastersAndPrizes(
           }
         }
       }
-    } while (
-      memo.monstersend > 0 ||
-      (memo.monstersend2 ?? 0) > 0 ||
-      teruteruReserve > 0
-    );
+    } while (hasPendingMonsterSend() || teruteruReserve > 0);
 
     // 5. 地盤沈下判定
     if (
@@ -536,7 +588,8 @@ export function processIslandDisastersAndPrizes(
         if (sinking[x][y]) {
           lands[x][y] = { kind: Island.lands.Sea, value: 1 };
         } else if (
-          lands[x][y].kind === Island.lands.Sea ||
+          (lands[x][y].kind === Island.lands.Sea &&
+            !(qhakoMode && isUnderseaCityOrFarm(lands[x][y]))) ||
           (qhakoMode && lands[x][y].kind === Island.lands.Breakwater)
         ) {
           lands[x][y] = { kind: Island.lands.Sea, value: 0 };

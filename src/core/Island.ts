@@ -128,6 +128,7 @@ export class Island {
   public monsterFeed: number;
   public esa: number;
   public allex: number; // 育成怪獣の餌ストック
+  public missileA: number; // ミサイル累積発射数
 
   constructor() {
     this.name = "";
@@ -187,6 +188,7 @@ export class Island {
     this.monsterFeed = 0;
     this.esa = 0;
     this.allex = 0;
+    this.missileA = 0;
   }
 }
 

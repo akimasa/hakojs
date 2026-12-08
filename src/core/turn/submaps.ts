@@ -134,8 +134,48 @@ function ensureSpaceEarth(space: Island.SubmapState): {
 }
 
 /**
+ * 共通海域マップ整備 (Perl hako-main.cgi:2332-2351 `sub OceanMente` 準拠)。
+ * 対象島 (islandId) に所属する海域マスをすべて走査し、
+ * OceanPlayer / OceanIsland は無人島(OceanIsland=71)へ戻し、
+ * それ以外（艦船・海域施設など）は海(Sea=0)へ戻した上で、
+ * value / kind2 / value2 / nation をすべて 0 クリアする。
+ */
+export function oceanMente(hako: Hakojima, islandId: number): void {
+  if (!hako.oceanMap?.grid || islandId <= 0) return;
+  const ocean = hako.oceanMap;
+  const size = ocean.size;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = ocean.grid[x]?.[y];
+      if (!cell) continue;
+      const isPlayerOfIsland =
+        cell.kind === Island.lands.OceanPlayer && cell.value === islandId;
+      const isShipOfIsland =
+        cell.kind >= 101 &&
+        cell.kind <= 116 &&
+        shipSpec(cell.value).ownerId === islandId;
+      if (cell.nation === islandId || isPlayerOfIsland || isShipOfIsland) {
+        const nextKind =
+          cell.kind === Island.lands.OceanPlayer ||
+          cell.kind === Island.lands.OceanIsland
+            ? Island.lands.OceanIsland
+            : Island.lands.Sea;
+        ocean.grid[x][y] = {
+          kind: nextKind,
+          value: 0,
+          kind2: Island.lands.Sea,
+          value2: 0,
+          nation: 0,
+        };
+      }
+    }
+  }
+}
+
+/**
  * 共通海域マップ (12x12) を現役島リストと同期する (Perl OceanMente 準拠)。
- * - 消滅・削除島は無人島(71)へ戻し、所属海域船を削除する。
+ * - 消滅・削除島の所属マスを整備し、OceanPlayer / OceanIsland は無人島(71)へ、
+ *   それ以外（艦船・海域施設など）は海(0)へ戻して各値を 0 クリアする。
  * - 新規島は既存無人島(71)をランダム置換して配置する。
  */
 export function syncOceanMap(
@@ -147,20 +187,49 @@ export function syncOceanMap(
   const activeIds = new Set(hako.islands.map((i) => i.id));
   const placedIds = new Set<number>();
 
-  // 1. 消滅・削除した島のプレイヤーマスを無人島(71)へ戻し、所属海域船を削除
+  // 1. 消滅・削除した島の海域マスを Perl OceanMente 仕様で整備
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       const cell = ocean.grid[x][y];
       if (cell.kind === Island.lands.OceanPlayer) {
-        if (activeIds.has(cell.value)) {
-          placedIds.add(cell.value);
+        const playerId = cell.value > 0 ? cell.value : (cell.nation ?? 0);
+        if (playerId > 0 && activeIds.has(playerId)) {
+          placedIds.add(playerId);
+          if (cell.value !== playerId) {
+            cell.value = playerId;
+          }
+          if (cell.nation !== playerId) {
+            cell.nation = playerId;
+          }
         } else {
-          ocean.grid[x][y] = { kind: Island.lands.OceanIsland, value: 0 };
+          ocean.grid[x][y] = {
+            kind: Island.lands.OceanIsland,
+            value: 0,
+            kind2: Island.lands.Sea,
+            value2: 0,
+            nation: 0,
+          };
         }
-      } else if (cell.kind >= 101 && cell.kind <= 116) {
-        const ownerId = shipSpec(cell.value).ownerId;
-        if (ownerId > 0 && !activeIds.has(ownerId)) {
-          ocean.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+      } else {
+        const nationOwner = cell.nation ?? 0;
+        const shipOwner =
+          cell.kind >= 101 && cell.kind <= 116
+            ? shipSpec(cell.value).ownerId
+            : 0;
+        const isDeadNation = nationOwner > 0 && !activeIds.has(nationOwner);
+        const isDeadShip = shipOwner > 0 && !activeIds.has(shipOwner);
+        if (isDeadNation || isDeadShip) {
+          const nextKind =
+            cell.kind === Island.lands.OceanIsland
+              ? Island.lands.OceanIsland
+              : Island.lands.Sea;
+          ocean.grid[x][y] = {
+            kind: nextKind,
+            value: 0,
+            kind2: Island.lands.Sea,
+            value2: 0,
+            nation: 0,
+          };
         }
       }
     }
@@ -206,6 +275,7 @@ export function syncOceanMap(
         kind: Island.lands.OceanPlayer,
         value: island.id,
         value2: 5, // シールド耐久
+        nation: island.id,
       };
       placedIds.add(island.id);
     } else {
@@ -224,6 +294,7 @@ export function syncOceanMap(
           kind: Island.lands.OceanPlayer,
           value: island.id,
           value2: 5,
+          nation: island.id,
         };
         placedIds.add(island.id);
       }
@@ -880,6 +951,7 @@ export function executeSpaceCommand(
               );
               baseCell.value2 = Math.max(0, (baseCell.value2 ?? 0) - 6);
             }
+            (island as SpaceIslandExt).displus = 200;
             island.allex += expGain;
             island.esa = spec.kind;
             const updatedPrize = addMonsterPrize(

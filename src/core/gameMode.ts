@@ -7,6 +7,7 @@ import coms from "./coms";
 import type Hakojima from "./Hakojima";
 import * as Island from "./Island";
 import settings from "./settings";
+import { oceanMente } from "./turn/submaps";
 
 // 簡易トーナメント Perl qhako 5.54 デフォルト定数 (hako-init.cgi:131-148)
 export const TOURNAMENT_QUALIFYING_MAX = 16;
@@ -464,19 +465,7 @@ function pushMatchRecord(
 }
 
 function clearIslandFromOcean(hako: Hakojima, islandId: number): void {
-  if (!hako.oceanMap?.grid) return;
-  for (let x = 0; x < hako.oceanMap.size; x++) {
-    for (let y = 0; y < hako.oceanMap.size; y++) {
-      const cell = hako.oceanMap.grid[x]?.[y];
-      if (
-        cell &&
-        cell.kind === Island.lands.OceanPlayer &&
-        cell.value === islandId
-      ) {
-        hako.oceanMap.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
-      }
-    }
-  }
+  oceanMente(hako, islandId);
 }
 
 function getDevelopEndTurn(round: number): number {

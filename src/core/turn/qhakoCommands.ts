@@ -3,6 +3,7 @@ import {
   encodeMonsterValue,
   getSeaCheckType,
   inBounds,
+  isUnderseaCityOrFarm,
   seaAround,
   stepHex,
   wideDamage,
@@ -250,7 +251,8 @@ export function executeQhakoCommand(
           const { sx, sy } = stepHex(x, y, i);
           if (
             inBounds(sx, sy) &&
-            island.lands[sx][sy].kind === Island.lands.Sea
+            island.lands[sx][sy].kind === Island.lands.Sea &&
+            !isUnderseaCityOrFarm(island.lands[sx][sy])
           ) {
             island.lands[sx][sy].value = 1;
           }
@@ -273,7 +275,8 @@ export function executeQhakoCommand(
       landKind === Island.lands.Oil ||
       landKind === Island.lands.Monster ||
       landKind === Island.lands.KInora ||
-      getSeaCheckType(landKind) === 2
+      getSeaCheckType(landKind) === 2 ||
+      isUnderseaCityOrFarm(cell)
     ) {
       ctx.logData.logLandFail({
         id,

@@ -53,7 +53,7 @@ const SHIP_SINK_EXP = [
 const sss1State = new WeakMap<Island.Island, boolean>();
 const sss1TurnState = new WeakMap<Island.Island, number>();
 const sss2TurnState = new WeakMap<Island.Island, number>();
-const trumpCancelledState = new WeakMap<Island.Island, boolean>();
+const trumpCancelledState = new WeakMap<Island.Island, number>();
 const aegisPoolState = new WeakMap<
   Island.Island,
   { turn: number; remaining: number }
@@ -110,8 +110,17 @@ export function setAegisPool(
   aegisPoolState.set(island, { turn, remaining: Math.max(0, remaining) });
 }
 
-export function isTrumpCancelled(island: Island.Island): boolean {
-  return trumpCancelledState.get(island) ?? false;
+export function clearTrumpCancelled(island: Island.Island): void {
+  trumpCancelledState.delete(island);
+}
+
+export function isTrumpCancelled(
+  island: Island.Island,
+  turn?: number,
+): boolean {
+  const cancelledTurn = trumpCancelledState.get(island);
+  if (cancelledTurn === undefined) return false;
+  return turn === undefined ? true : cancelledTurn === turn;
 }
 
 // Perl hako-turn.cgi L7405-7461: wideDamage (isNuke=true で2hex圏の荒地を汚染土壌化)
@@ -145,7 +154,8 @@ export function wideDamageQhako(
           },
           id,
         );
-        lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+        lands[sx][sy].kind = Island.lands.Sea;
+        lands[sx][sy].value = 0;
       } else {
         if (landKind === Island.lands.Monster) {
           ctx.logEvent(
@@ -171,10 +181,8 @@ export function wideDamageQhako(
             id,
           );
         }
-        lands[sx][sy] = {
-          kind: Island.lands.Sea,
-          value: i === 0 ? 0 : 1,
-        };
+        lands[sx][sy].kind = Island.lands.Sea;
+        lands[sx][sy].value = i === 0 ? 0 : 1;
       }
       continue;
     }
@@ -211,9 +219,8 @@ export function wideDamageQhako(
         id,
       );
     }
-    lands[sx][sy] = isNuke
-      ? { kind: Island.lands.Osen, value: 1 }
-      : { kind: Island.lands.Waste, value: 0 };
+    lands[sx][sy].kind = isNuke ? Island.lands.Osen : Island.lands.Waste;
+    lands[sx][sy].value = isNuke ? 1 : 0;
   }
 }
 
@@ -244,7 +251,8 @@ export function superDamageQhako(
         },
         id,
       );
-      lands[sx][sy] = { kind: Island.lands.Mountain, value: 0 };
+      lands[sx][sy].kind = Island.lands.Mountain;
+      lands[sx][sy].value = 0;
     } else if (i < 7) {
       ctx.logEvent(
         {
@@ -258,9 +266,11 @@ export function superDamageQhako(
         id,
       );
       if (landKind === Island.lands.Mountain) {
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 1 };
+        lands[sx][sy].kind = Island.lands.Waste;
+        lands[sx][sy].value = 1;
       } else {
-        lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+        lands[sx][sy].kind = Island.lands.Sea;
+        lands[sx][sy].value = 0;
       }
     } else if (i < 19) {
       if (
@@ -280,7 +290,8 @@ export function superDamageQhako(
         },
         id,
       );
-      lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+      lands[sx][sy].kind = Island.lands.Sea;
+      lands[sx][sy].value = 1;
     } else {
       if (
         isSeaKind(landKind) ||
@@ -313,7 +324,8 @@ export function superDamageQhako(
           id,
         );
       }
-      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+      lands[sx][sy].kind = Island.lands.Waste;
+      lands[sx][sy].value = 0;
     }
   }
 }
@@ -802,17 +814,13 @@ export function executeQhakoMissileUnified(
     island.weapon -= weaponReq;
   }
 
-  // 核ミサイル反核チェック & 労力9設定
+  // 核ミサイル反核チェック & 労力9設定 (Perl hako-turn.cgi:2251-2257)
   let rouryoku = 0;
   let ncmFired = false;
   if (kind === Commands.missileNCM.id) {
     if (id !== target && !isAntiNukeDisabled()) {
       const targetMissileK = calcMissileCapacity(tIsland);
-      const worldAntiNuke = (ctx.getAllIslands?.() ?? []).reduce(
-        (sum, isl) => sum + isl.antiNuke,
-        0,
-      );
-      if (targetMissileK < 30 || island.antiNuke >= 3 || worldAntiNuke >= 5) {
+      if (targetMissileK < 30) {
         ctx.logEvent(
           {
             v: 1,
@@ -1000,8 +1008,9 @@ export function executeQhakoMissileUnified(
         continue;
       }
 
-      // 連続発射 (NM / PP) 残レベル引き継ぎ
+      // 連続発射 (NM / PP) 残レベル引き継ぎ (Perl hako-turn.cgi:2309-2377)
       if (arg <= 0 && renzoku === 1) {
+        island.missileA += msCt;
         emitSummaryLog();
         msCt = 0;
         mslogCtM = 0;
@@ -1098,11 +1107,6 @@ export function executeQhakoMissileUnified(
             );
             return 1;
           }
-          const nextWe = getMissileWeaponCost(kind);
-          if (island.weapon < nextWe) {
-            return 1;
-          }
-          island.weapon -= nextWe;
         }
 
         const peekAfter = island.commands[0];
@@ -1350,14 +1354,10 @@ export function executeQhakoMissileUnified(
         continue;
       }
 
-      // 核ミサイル (NCM): wideDamage (中心深海・1hex浅瀬・2hex汚染) + trump[15]=1
+      // 核ミサイル (NCM): wideDamage (中心深海・1hex浅瀬・2hex汚染) + trump[15]=1 (Perl hako-turn.cgi:2600-2605)
       if (kind === Commands.missileNCM.id) {
         wideDamageQhako(ctx, tIsland, tx, ty, true);
-        trumpCancelledState.set(tIsland, true);
-        island.evil += 50;
-        if (!isAntiNukeDisabled()) {
-          tIsland.antiNuke++;
-        }
+        trumpCancelledState.set(tIsland, turn);
         continue;
       }
 
@@ -1760,7 +1760,7 @@ export function executeQhakoMissileUnified(
         const tNumber = ctx.random(14) + 1;
         tLand[tx][ty].value = tNumber;
         if (
-          !isTrumpCancelled(tIsland) &&
+          !isTrumpCancelled(tIsland, turn) &&
           tNumber <= 13 &&
           findTrumpPair(tLand, tNumber, tx, ty)
         ) {
@@ -1867,6 +1867,7 @@ export function executeQhakoMissileUnified(
     return 0;
   }
 
+  island.missileA += msCt;
   emitSummaryLog();
 
   // 難民判定

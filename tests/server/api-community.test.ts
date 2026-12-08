@@ -504,7 +504,9 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const { app, repo } = setupServer();
     await app.request("/api/islands", {
       headers: {
-        host: "sub.example.ne.jp",
+        host: "server.hako.example",
+        "x-forwarded-host": "proxy.hako.example",
+        "x-remote-host": "sub.example.ne.jp",
         "x-forwarded-for": "198.51.100.7",
         "user-agent": "ParityAgent/1.0",
         referer: "https://ref.example.com/",
@@ -526,6 +528,8 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(Object.keys(pubJson.byDate).length).toBeGreaterThan(0);
     expect(pubJson.byDay).toEqual(pubJson.byDate);
     expect(pubJson.byHost["*.example.ne.jp"]).toBeGreaterThanOrEqual(1);
+    expect(pubJson.byHost["server.hako.example"]).toBeUndefined();
+    expect(pubJson.byHost["proxy.hako.example"]).toBeUndefined();
     expect(pubJson.byIp).toEqual({});
     expect(pubJson.recent).toEqual([]);
 
@@ -550,6 +554,49 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const reloaded = new Hakojima();
     repo.loadInto(reloaded);
     expect(reloaded.community.accessStats.total).toBeGreaterThanOrEqual(1);
+  });
+
+  it("9. access log records client remote host or falls back to client IP, ignoring HTTP Host/X-Forwarded-Host", async () => {
+    const { app } = setupServer();
+
+    // Case 1: Only HTTP Host / X-Forwarded-Host and client IP -> falls back to client IP
+    await app.request("/api/islands", {
+      headers: {
+        host: "server.hako.example",
+        "x-forwarded-host": "cdn.hako.example",
+        "x-forwarded-for": "203.0.113.42, 10.0.0.1",
+      },
+    });
+
+    // Case 2: Only HTTP Host / X-Forwarded-Host without any client IP/host -> no host recorded
+    await app.request("/api/islands", {
+      headers: {
+        host: "only-server.hako.example",
+        "x-forwarded-host": "only-proxy.hako.example",
+      },
+    });
+
+    const authRes = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(authRes.status).toBe(200);
+    const authJson = (await authRes.json()) as {
+      byHost: Record<string, number>;
+      recent: Array<{ ip?: string; host?: string }>;
+    };
+
+    expect(authJson.byHost["203.0.113.42"]).toBe(1);
+    expect(authJson.byHost["server.hako.example"]).toBeUndefined();
+    expect(authJson.byHost["cdn.hako.example"]).toBeUndefined();
+    expect(authJson.byHost["only-server.hako.example"]).toBeUndefined();
+    expect(authJson.byHost["only-proxy.hako.example"]).toBeUndefined();
+    expect(
+      authJson.recent.some(
+        (r) => r.ip === "203.0.113.42" && r.host === "203.0.113.42",
+      ),
+    ).toBe(true);
   });
 });
 
