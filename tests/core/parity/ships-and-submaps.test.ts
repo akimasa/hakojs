@@ -50,6 +50,7 @@ import {
   selectMissileOverloadMonsterKind,
   selectWildMonsterKind,
   spawnKInoraMultiHex,
+  spawnMissileOverloadMonster,
 } from "../../../src/core/turn/qhakoMonsters";
 import {
   COM_SPECIAL_SPP,
@@ -3376,5 +3377,129 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
     expect(isl.lands[2][2]).toEqual({ kind: LandKind.Town, value: 50 });
     expect(isl.lands[3][3]).toEqual({ kind: LandKind.Forest, value: 10 });
     expect(isl.lands[4][4]).toEqual({ kind: LandKind.Base, value: 0 });
+  });
+});
+
+describe("qhako parity w3_04: MissileK>=30 overload monster UN protection removal", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("spawns MissileK>=30 overload monsters even under UN protection (Perl hako-turn.cgi:6092)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 30, disMonster: 5 });
+
+    const setupIsland = async (name: string, turnsu: number, evil: number) => {
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, name);
+      const isl = mustGetIsland(hako, id);
+      isl.turnsu = turnsu;
+      isl.evil = evil;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      // MissileK >= 30 を満たす基地 6 基 (Lv5 x 6 = 30)
+      for (let x = 0; x < 6; x++) {
+        isl.lands[x][0] = { kind: LandKind.Base, value: 200 };
+      }
+      isl.lands[4][4] = { kind: LandKind.Town, value: 60 };
+
+      const rpx: number[] = [];
+      const rpy: number[] = [];
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          rpx.push(x);
+          rpy.push(y);
+        }
+      }
+      return { hako, isl, rpx, rpy };
+    };
+
+    // 1) turnsu + evil < unProtectionTurns の国連保護期間中でも出現する
+    {
+      const { hako, isl, rpx, rpy } = await setupIsland(
+        "UnProtOverload1",
+        5,
+        10,
+      );
+      const appearedKinds: number[] = [];
+      const ctx: TurnContext = {
+        hako,
+        turn: 10,
+        logData: hako.logData,
+        islandMemo: { [isl.id]: createIslandMemo() },
+        getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+        random: () => 0,
+        logEvent: (ev) => {
+          if (ev.kind === "disaster.monsterAppear") {
+            appearedKinds.push(ev.monsterKind);
+          }
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+      const spawned = spawnMissileOverloadMonster(ctx, isl, 9995, rpx, rpy);
+      expect(spawned).toBe(true);
+      expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+      expect(appearedKinds).toEqual([17]); // タイムボカン
+    }
+
+    // 2) evil === 0 の国連保護中でも出現する（spawnMissileOverloadMonster / processQhakoMonsters 双方）
+    {
+      const { hako, isl, rpx, rpy } = await setupIsland(
+        "UnProtOverload2",
+        100,
+        0,
+      );
+      const appearedKinds: number[] = [];
+      const ctx: TurnContext = {
+        hako,
+        turn: 100,
+        logData: hako.logData,
+        islandMemo: { [isl.id]: createIslandMemo() },
+        getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+        random: (n) => (n === 10000 ? 9990 : 0),
+        logEvent: (ev) => {
+          if (ev.kind === "disaster.monsterAppear") {
+            appearedKinds.push(ev.monsterKind);
+          }
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+      processQhakoMonsters(ctx, hako, isl, rpx, rpy);
+      expect(appearedKinds).toEqual([18]); // 反撃いのらが出現ログに記録される
+    }
+
+    // 3) disMonster === 0 または r <= 9969 では出現しない
+    {
+      applyRuleset("qhako", { unProtectionTurns: 30, disMonster: 0 });
+      const { hako, isl, rpx, rpy } = await setupIsland(
+        "UnProtOverloadZero",
+        5,
+        0,
+      );
+      const ctx: TurnContext = {
+        hako,
+        turn: 10,
+        logData: hako.logData,
+        islandMemo: { [isl.id]: createIslandMemo() },
+        getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+        random: () => 0,
+        logEvent: () => {},
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+      expect(spawnMissileOverloadMonster(ctx, isl, 9995, rpx, rpy)).toBe(false);
+      expect(isl.lands[4][4].kind).toBe(LandKind.Town);
+
+      applyRuleset("qhako", { unProtectionTurns: 30, disMonster: 5 });
+      expect(spawnMissileOverloadMonster(ctx, isl, 9969, rpx, rpy)).toBe(false);
+      expect(isl.lands[4][4].kind).toBe(LandKind.Town);
+    }
   });
 });

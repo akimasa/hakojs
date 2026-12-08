@@ -858,7 +858,7 @@ export function spawnMissileOverloadMonster(
   rpx: number[],
   rpy: number[],
 ): boolean {
-  if (isUnderUnProtection(island) || settings.disMonster <= 0 || r <= 9969) {
+  if (settings.disMonster <= 0 || r <= 9969) {
     return false;
   }
   const missileK = computeMissileK(island, ctx.warMode);
@@ -960,11 +960,7 @@ export function processQhakoMonsters(
 
   // 1. ミサイル過多 (MissileK >= 30) 特殊怪獣6種の出現判定
   // turnMain 経路では disasters.ts が通常怪獣と同一乱数 r を共有して実行する (skipOverloadSpawn: true)
-  if (
-    !options?.skipOverloadSpawn &&
-    !underUnProtection &&
-    settings.disMonster > 0
-  ) {
+  if (!options?.skipOverloadSpawn && settings.disMonster > 0) {
     const r = ctx.random(10000);
     spawnMissileOverloadMonster(ctx, island, r, rpx, rpy);
   }
