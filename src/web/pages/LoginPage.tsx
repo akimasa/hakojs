@@ -1847,6 +1847,7 @@ export function LoginPage() {
         <TargetMapModal
           targetIslandId={target}
           ownIsland={islandData}
+          ownLogs={ownerLogs}
           ownTurn={turn}
           settings={settings}
           commandsMap={commandsMap}

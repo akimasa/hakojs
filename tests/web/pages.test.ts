@@ -18,7 +18,10 @@ import {
   getSpaceCellBorderClass,
   getSpaceCellBorderKind,
 } from "../../src/web/components/SubmapGrid";
-import { resolveTargetMapPick } from "../../src/web/components/TargetMapModal";
+import {
+  resolveTargetMapPick,
+  resolveTargetMapRecentLogs,
+} from "../../src/web/components/TargetMapModal";
 import { I18nProvider } from "../../src/web/i18n/I18nContext";
 import {
   buildDerivedAnalyzerStats,
@@ -405,6 +408,86 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
           isQhako: false,
         }),
       ).toEqual({ x: 7, y: 8, tx: 3, ty: 4 });
+    });
+
+    it("resolves recent logs for TargetMapModal across island, space, ocean, and underground tabs (Perl hako-js.cgi:1797 / hako-map.cgi:3095)", () => {
+      const pubLog = {
+        id: 1,
+        targetId: 1,
+        turn: 10,
+        secret: false,
+        log: "public log",
+      };
+      const secLog = {
+        id: 2,
+        targetId: 1,
+        turn: 10,
+        secret: true,
+        log: "secret log",
+      };
+      const remoteLog = {
+        id: 3,
+        targetId: 2,
+        turn: 10,
+        secret: false,
+        log: "remote log",
+      };
+      const spaceLog = {
+        id: 4,
+        targetId: 999,
+        turn: 10,
+        secret: false,
+        log: "space log",
+      };
+      const oceanLog = {
+        id: 5,
+        targetId: 888,
+        turn: 10,
+        secret: false,
+        log: "ocean log",
+      };
+
+      expect(
+        resolveTargetMapRecentLogs({
+          tab: "island",
+          isOwnIsland: false,
+          ownLogs: [pubLog, secLog],
+          remoteLogs: [remoteLog, secLog],
+        }),
+      ).toEqual([remoteLog]);
+
+      expect(
+        resolveTargetMapRecentLogs({
+          tab: "island",
+          isOwnIsland: true,
+          ownLogs: [pubLog, secLog],
+          remoteLogs: [remoteLog],
+        }),
+      ).toEqual([pubLog]);
+
+      expect(
+        resolveTargetMapRecentLogs({
+          tab: "space",
+          isOwnIsland: false,
+          spaceLogs: [spaceLog],
+        }),
+      ).toEqual([spaceLog]);
+
+      expect(
+        resolveTargetMapRecentLogs({
+          tab: "ocean",
+          isOwnIsland: false,
+          oceanLogs: [oceanLog],
+        }),
+      ).toEqual([oceanLog]);
+
+      expect(
+        resolveTargetMapRecentLogs({
+          tab: "underground",
+          isOwnIsland: false,
+          remoteLogs: [remoteLog],
+        }),
+      ).toBeNull();
     });
   });
 

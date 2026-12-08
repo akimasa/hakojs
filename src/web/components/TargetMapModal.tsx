@@ -6,6 +6,7 @@ import {
   apiClient,
   type CamouflagedIslandResponse,
   type CommandDefMap,
+  type LogEntryDto,
   type OwnerLoginResponse,
   type SummarySettings,
 } from "../lib/api";
@@ -14,9 +15,33 @@ import { readTransparentOwnShips } from "../lib/myshipPrefs";
 import { CommandPopupMenu, type PopupMenuMode } from "./CommandPopupMenu";
 import { IslandHeader } from "./IslandHeader";
 import { IslandMap, type MapPointAnchor } from "./IslandMap";
+import { LogList, renderLogParts } from "./LogList";
 import { SubmapGrid } from "./SubmapGrid";
 
 export type TargetTab = "island" | "underground" | "space" | "ocean";
+
+export function resolveTargetMapRecentLogs(params: {
+  tab: TargetTab;
+  isOwnIsland: boolean;
+  ownLogs?: LogEntryDto[];
+  remoteLogs?: LogEntryDto[];
+  spaceLogs?: LogEntryDto[];
+  oceanLogs?: LogEntryDto[];
+}): LogEntryDto[] | null {
+  if (params.tab === "underground") {
+    return null;
+  }
+  if (params.tab === "space") {
+    return params.spaceLogs ?? [];
+  }
+  if (params.tab === "ocean") {
+    return params.oceanLogs ?? [];
+  }
+  const source = params.isOwnIsland ? params.ownLogs : params.remoteLogs;
+  if (!source) return [];
+  // Perl hako-js.cgi:1797 (tempRecent(0)): 目標マップの近況は公開ログのみ表示
+  return source.filter((entry) => !entry.secret);
+}
 
 export function resolveTargetMapPick(
   x: number,
@@ -57,6 +82,7 @@ interface SpaceGridResponse {
     food?: number;
   };
   topIds: number[];
+  logs?: LogEntryDto[];
 }
 
 interface OceanGridResponse {
@@ -66,11 +92,13 @@ interface OceanGridResponse {
     grid: Array<Array<{ kind: number; value: number }>>;
   };
   islands: Array<{ id: number; name: string }>;
+  logs?: LogEntryDto[];
 }
 
 interface TargetMapModalProps {
   targetIslandId: number;
   ownIsland: OwnerLoginResponse["island"];
+  ownLogs?: LogEntryDto[];
   ownTurn: number;
   settings: SummarySettings;
   commandsMap: CommandDefMap;
@@ -97,6 +125,7 @@ interface TargetMapModalProps {
 export function TargetMapModal({
   targetIslandId,
   ownIsland,
+  ownLogs,
   ownTurn,
   settings,
   commandsMap,
@@ -319,6 +348,26 @@ export function TargetMapModal({
       food,
     };
   }, [ownTurn, spaceData]);
+
+  const recentLogs = useMemo(
+    () =>
+      resolveTargetMapRecentLogs({
+        tab,
+        isOwnIsland,
+        ownLogs,
+        remoteLogs: remoteData?.logs,
+        spaceLogs: spaceData?.logs,
+        oceanLogs: oceanData?.logs,
+      }),
+    [
+      isOwnIsland,
+      oceanData?.logs,
+      ownLogs,
+      remoteData?.logs,
+      spaceData?.logs,
+      tab,
+    ],
+  );
 
   return createPortal(
     <div
@@ -679,6 +728,28 @@ export function TargetMapModal({
             />
           </div>
         )}
+
+        {recentLogs !== null &&
+          ((tab === "island" && !loading && !error && displayIsland) ||
+            (tab === "space" && spaceData) ||
+            (tab === "ocean" && oceanData)) && (
+            <div className="mt-3 pt-2 border-t border-[var(--border-color)]">
+              <div className="big mb-1">
+                {tab === "space"
+                  ? isJa
+                    ? "宇宙の近況"
+                    : "Recent Space Logs"
+                  : tab === "ocean"
+                    ? isJa
+                      ? "海域の近況"
+                      : "Recent Ocean Logs"
+                    : renderLogParts(
+                        locale.ui.islandPage.recentLogsTitle(displayName),
+                      )}
+              </div>
+              <LogList logs={recentLogs} />
+            </div>
+          )}
 
         {pickedPoint && (
           <CommandPopupMenu
