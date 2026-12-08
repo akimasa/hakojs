@@ -51,6 +51,7 @@ export interface ExchangeOffer {
   bidderId: number;
   bidAmount: number;
   expireTurn: number;
+  rtime?: number; // 更新時刻 (UNIX秒, Perl exchange.cgi:91, 723, 752, 832)
   npc?: string;
 }
 
@@ -1099,6 +1100,7 @@ export function createExchangeOffer(
   wantResource: ResourceKey,
   wantAmount: number,
   durationTurns = DEFAULT_EXCHANGE_DURATION_TURNS,
+  nowSec = Math.floor(Date.now() / 1000),
 ): ExchangeOffer {
   if (sellResource === wantResource) {
     throw new Error("SAME_RESOURCE_EXCHANGE");
@@ -1117,6 +1119,7 @@ export function createExchangeOffer(
     bidderId: 0,
     bidAmount: normalizedWant,
     expireTurn: hako.islandTurn + Math.max(1, durationTurns),
+    rtime: nowSec,
   };
   hako.community.offers.push(offer);
   return offer;
@@ -1127,6 +1130,7 @@ export function bidExchangeOffer(
   offerId: number,
   bidderId: number,
   bidAmount: number,
+  nowSec = Math.floor(Date.now() / 1000),
 ): { ok: true; offer: ExchangeOffer } | { ok: false; reason: string } {
   const offer = hako.community.offers.find(
     (o) => o.id === offerId && o.sellerId !== EXCHANGE_PENALTY_SELLER_ID,
@@ -1142,6 +1146,7 @@ export function bidExchangeOffer(
   offer.bidStage++;
   offer.bidderId = bidderId;
   offer.bidAmount = normalizedBid;
+  offer.rtime = nowSec;
   return { ok: true, offer };
 }
 
@@ -1840,6 +1845,7 @@ const NPC_GUILDS: readonly NpcGuildSpec[] = [
 export function processExchangeTurn(
   hako: Hakojima,
   random: (n: number) => number = (n) => Math.floor(Math.random() * n),
+  nowSec = Math.floor(Date.now() / 1000),
 ): void {
   // ペナルティ予約 (-99999) の実行は turnMain 冒頭の processExchangePenalties で行う (Perl hako-turn.cgi:41)
   const snapshotOffers = hako.community.offers.filter(
@@ -1912,6 +1918,7 @@ export function processExchangeTurn(
       guild.wantResource,
       wantAmount,
       1,
+      nowSec,
     );
     offer.npc = guild.npc;
   }

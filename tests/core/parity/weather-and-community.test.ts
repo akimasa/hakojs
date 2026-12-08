@@ -2551,6 +2551,72 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     expect(hako.community.accessStats.byIsland?.none).toBe(504);
     expect(hako.community.accessStats.byIsland?.["2=>5"]).toBe(1);
   });
+
+  it("records and updates ExchangeOffer.rtime (UNIX seconds) on create, bid, and NPC listing", async () => {
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "ExSeller",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "ExBidder",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+
+    // 1. 出品時に rtime (UNIX秒) が設定される
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const defaultOffer = createExchangeOffer(
+      hako,
+      resA.id,
+      "ore",
+      100,
+      "money",
+      200,
+    );
+    const afterSec = Math.floor(Date.now() / 1000);
+    expect(defaultOffer.rtime).toBeGreaterThanOrEqual(beforeSec);
+    expect(defaultOffer.rtime).toBeLessThanOrEqual(afterSec);
+
+    const offer = createExchangeOffer(
+      hako,
+      resA.id,
+      "food",
+      100,
+      "money",
+      200,
+      12,
+      1_700_000_100,
+    );
+    expect(offer.rtime).toBe(1_700_000_100);
+
+    // 2. 入札失敗時は rtime が更新されない
+    const badBid = bidExchangeOffer(
+      hako,
+      offer.id,
+      resB.id,
+      100,
+      1_700_000_200,
+    );
+    expect(badBid.ok).toBe(false);
+    expect(offer.rtime).toBe(1_700_000_100);
+
+    // 3. 入札成功時に rtime が更新される
+    const okBid = bidExchangeOffer(hako, offer.id, resB.id, 200, 1_700_000_250);
+    expect(okBid.ok).toBe(true);
+    expect(offer.rtime).toBe(1_700_000_250);
+
+    // 4. NPC 出品時にも rtime (UNIX秒) が設定される
+    processExchangeTurn(hako, () => 0, 1_700_000_500);
+    const npcOffers = hako.community.offers.filter((o) => Boolean(o.npc));
+    expect(npcOffers.length).toBeGreaterThan(0);
+    for (const npcOffer of npcOffers) {
+      expect(npcOffer.rtime).toBe(1_700_000_500);
+    }
+  });
 });
 
 describe("qhako 5.54 parity (gameModeFlags override in createNewIsland/BF, war command cost & expToLevel)", () => {
