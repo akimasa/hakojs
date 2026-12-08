@@ -66,8 +66,11 @@ import {
 } from "../../../src/core/hex";
 import * as Island from "../../../src/core/Island";
 import {
+  canViewBbsEntry,
   createBattleField,
   createNewIsland,
+  maskBbsForViewer,
+  parseBbsEntry,
 } from "../../../src/core/islandActions";
 import Log from "../../../src/core/Log";
 import { expToLevel as landsExpToLevel } from "../../../src/core/lands";
@@ -3404,5 +3407,101 @@ describe("qhako parity w7_01: clear reused island ID ranking records on createNe
     expect(r.prizeMoneyDetails?.[otherId]?.treasure).toBe(9000);
     expect(r.shipSinks[otherId]).toBe(12);
     expect(r.shipSinkDetails?.[otherId]?.ship[2]).toBe(1);
+  });
+});
+
+describe("qhako parity w1_01: disable allyFlg/allyDisp/allyBbs in tournament mode", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("returns allyFlg=0 and allyDisp=0 in getWorldSummary and masks ally secret BBS in tournament mode", async () => {
+    applyRuleset("qhako", {
+      allyFlg: 1,
+      allyDisp: 1,
+      allyBbs: 1,
+      giveupTurn: 999,
+    });
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "AllyIslA",
+      password: "pwa",
+      password2: "pwa",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "AllyIslB",
+      password: "pwb",
+      password2: "pwb",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    if (!islA || !islB) return;
+
+    islA.ally = 1;
+    islB.ally = 1;
+    const secretLine = `1<<5>OwnerX>AllySecretBody<${islA.id + 99}`;
+    islA.bbs = [secretLine];
+    const parsed = parseBbsEntry(secretLine);
+    expect(parsed).not.toBeNull();
+    if (!parsed) return;
+
+    // 通常モードでは allyFlg/allyDisp が有効で、同陣営認証観光者も極秘通信を閲覧可能
+    const normalSummary = getSummary(hako);
+    expect(normalSummary.settings.allyFlg).toBe(1);
+    expect(normalSummary.settings.allyDisp).toBe(1);
+    expect(
+      canViewBbsEntry(
+        parsed,
+        islA.ally,
+        { viewerIslandId: islB.id, viewerAlly: islB.ally },
+        hako,
+      ),
+    ).toBe(true);
+    expect(
+      maskBbsForViewer(
+        islA.bbs,
+        islA,
+        { viewerIslandId: islB.id, viewerAlly: islB.ally },
+        hako,
+      )[0],
+    ).toContain("AllySecretBody");
+
+    // トーナメントモード (hako.gameModeOverrides.tournament = 1) ではすべて無効化される
+    hako.community.settingsOverrides = { gameModeFlags: { tournament: 1 } };
+    const tmSummary = getSummary(hako);
+    expect(tmSummary.settings.allyFlg).toBe(0);
+    expect(tmSummary.settings.allyDisp).toBe(0);
+    expect(
+      canViewBbsEntry(
+        parsed,
+        islA.ally,
+        { viewerIslandId: islB.id, viewerAlly: islB.ally },
+        hako,
+      ),
+    ).toBe(false);
+    expect(
+      maskBbsForViewer(
+        islA.bbs,
+        islA,
+        { viewerIslandId: islB.id, viewerAlly: islB.ally },
+        hako,
+      )[0],
+    ).toContain("- 極秘 -");
+    const detail = getCamouflagedIsland(hako, islA.id, {
+      viewerIslandId: islB.id,
+    });
+    expect(detail?.bbs[0]).toContain("- 極秘 -");
+
+    // settings.gameMode = "tournament" 指定時は hako 未指定の旧シグネチャ呼び出しでも無効化される
+    hako.community.settingsOverrides = undefined;
+    settings.gameMode = "tournament";
+    expect(
+      canViewBbsEntry(parsed, islA.ally, {
+        viewerIslandId: islB.id,
+        viewerAlly: islB.ally,
+      }),
+    ).toBe(false);
   });
 });

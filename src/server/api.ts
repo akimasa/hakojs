@@ -1741,12 +1741,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           verifiedForeignerId !== undefined
             ? getIsland(hako, verifiedForeignerId)
             : undefined;
-        const visibleBbs = maskBbsForViewer(res.bbs, island, {
-          isOwner: body.mode === "owner",
-          isAdmin: isMaster,
-          viewerIslandId: verifiedForeignerId,
-          viewerAlly: viewerIsland?.ally,
-        });
+        const visibleBbs = maskBbsForViewer(
+          res.bbs,
+          island,
+          {
+            isOwner: body.mode === "owner",
+            isAdmin: isMaster,
+            viewerIslandId: verifiedForeignerId,
+            viewerAlly: viewerIsland?.ally,
+          },
+          hako,
+        );
         return c.json({ ok: true, bbs: visibleBbs }, 200);
       })
       .post(
@@ -1788,12 +1793,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             verifiedForeignerId !== undefined
               ? getIsland(hako, verifiedForeignerId)
               : undefined;
-          const visibleBbs = maskBbsForViewer(res.bbs, island, {
-            isOwner,
-            isAdmin: isMaster,
-            viewerIslandId: verifiedForeignerId,
-            viewerAlly: viewerIsland?.ally,
-          });
+          const visibleBbs = maskBbsForViewer(
+            res.bbs,
+            island,
+            {
+              isOwner,
+              isAdmin: isMaster,
+              viewerIslandId: verifiedForeignerId,
+              viewerAlly: viewerIsland?.ally,
+            },
+            hako,
+          );
           return c.json({ ok: true, bbs: visibleBbs }, 200);
         },
       )
@@ -2813,12 +2823,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           for (const line of isl.bbs) {
             const parsed = parseBbsEntry(line);
             if (!parsed) continue;
-            const visible = canViewBbsEntry(parsed, isl.ally, {
-              isOwner: verifiedViewerId === isl.id,
-              isAdmin: isMaster,
-              viewerIslandId: verifiedViewerId,
-              viewerAlly,
-            });
+            const visible = canViewBbsEntry(
+              parsed,
+              isl.ally,
+              {
+                isOwner: verifiedViewerId === isl.id,
+                isAdmin: isMaster,
+                viewerIslandId: verifiedViewerId,
+                viewerAlly,
+              },
+              hako,
+            );
             const isSecret =
               parsed.postType === "secret" || parsed.postType === "ally_secret";
             if (!visible) {

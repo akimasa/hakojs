@@ -166,6 +166,7 @@ export function canViewBbsEntry(
   entry: ParsedBbsEntry,
   targetAlly: number,
   viewer?: BbsViewerContext,
+  hako?: Hakojima,
 ): boolean {
   if (entry.postType === "public" || entry.postType === "anon") {
     return true;
@@ -180,9 +181,11 @@ export function canViewBbsEntry(
   ) {
     return true;
   }
-  // Perl hako-map.cgi:3015: $Hallybbs が有効かつ無所属以外の同陣営認証観光なら極秘通信を閲覧可能
+  // Perl hako-map.cgi:3015, hako-init.cgi:124:
+  // $Hallybbs が有効（トーナメント時は無効化）かつ無所属以外の同陣営認証観光なら極秘通信を閲覧可能
   if (
     settings.allyBbs &&
+    !isTournamentMode(hako) &&
     targetAlly > 0 &&
     viewer?.viewerAlly === targetAlly &&
     (entry.postType === "secret" || entry.postType === "ally_secret")
@@ -196,11 +199,12 @@ export function maskBbsForViewer(
   bbs: string[],
   targetIsland: Island.Island,
   viewer?: BbsViewerContext,
+  hako?: Hakojima,
 ): string[] {
   return bbs.map((line) => {
     const parsed = parseBbsEntry(line);
     if (!parsed) return line;
-    if (canViewBbsEntry(parsed, targetIsland.ally, viewer)) {
+    if (canViewBbsEntry(parsed, targetIsland.ally, viewer, hako)) {
       return line;
     }
     const code = TYPE_TO_SECRET_CODE[parsed.postType];

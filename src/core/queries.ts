@@ -12,6 +12,8 @@ import {
 import {
   getEffectiveMaxIsland,
   getEffectiveUnitTime,
+  isAllyDispEnabled,
+  isAllyFeatureEnabled,
   isGameEnded,
   isTournamentMode,
   TOURNAMENT_TIME_DEVELOP,
@@ -180,12 +182,17 @@ export function getCamouflagedIsland(
     options?.viewerIslandId !== undefined
       ? getIsland(hako, options.viewerIslandId)
       : undefined;
-  const maskedBbs = maskBbsForViewer(island.bbs, island, {
-    isOwner,
-    isAdmin: options?.isAdmin,
-    viewerIslandId: options?.viewerIslandId,
-    viewerAlly: viewerIsland?.ally,
-  });
+  const maskedBbs = maskBbsForViewer(
+    island.bbs,
+    island,
+    {
+      isOwner,
+      isAdmin: options?.isAdmin,
+      viewerIslandId: options?.viewerIslandId,
+      viewerAlly: viewerIsland?.ally,
+    },
+    hako,
+  );
   const metrics = computeIslandMetrics(island, hako.spaceMap);
   const camouflagedLands = camouflageLands(island.lands, {
     viewerIslandId: options?.viewerIslandId,
@@ -536,8 +543,8 @@ export function getSummary(hako: Hakojima) {
       hideMoneyMode: settings.hideMoneyMode,
       useLbbs: settings.useLbbs,
       lbbsMax: settings.lbbsMax,
-      allyFlg: settings.allyFlg,
-      allyDisp: settings.allyDisp,
+      allyFlg: isAllyFeatureEnabled(hako) ? 1 : 0,
+      allyDisp: isAllyDispEnabled(hako) ? 1 : 0,
       disHangen: settings.disHangen,
       flexTimeSet,
       flexTime,
