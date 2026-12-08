@@ -1598,6 +1598,36 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     expect(sp7Moves).toBeGreaterThanOrEqual(3);
     expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
     expect(isl.lands[10][10].kind).toBe(LandKind.Waste);
+
+    // (d) Perl hako-turn.cgi:727-742 準拠: 国連保護中 (evil === 0) でも先移動怪獣 (special == 6, 7) はスキップされず移動する
+    isl.evil = 0;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(13, 3),
+    };
+    const { ctx: ctxUnSp6 } = makeTestCtx(hako, 23, () => 0);
+    expect(processPriorityMonsters(ctxUnSp6, isl, rpx, rpy)).toBe(1);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Waste);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(14, 3),
+    };
+    const { ctx: ctxUnSp7 } = makeTestCtx(hako, 24, () => 0);
+    expect(
+      processPriorityMonsters(ctxUnSp7, isl, rpx, rpy),
+    ).toBeGreaterThanOrEqual(1);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Waste);
   });
 
   it("matches Perl $shipMove sp=0/1/2 stepping semantics and unclamped ship food upkeep", async () => {

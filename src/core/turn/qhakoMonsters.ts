@@ -623,9 +623,6 @@ export function processPriorityMonsters(
 ): number {
   const extIsland = island as QhakoIslandExt;
   extIsland.priorityMonstersMovedTurn = ctx.turn;
-  if (isUnderUnProtection(island)) {
-    return 0;
-  }
 
   const lands = island.lands;
   const size = settings.islandSize;
