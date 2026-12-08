@@ -18,6 +18,7 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { executeCommand } from "../../../src/core/turn/commands";
 import {
   createIslandMemo,
   type TurnContext,
@@ -51,6 +52,7 @@ import {
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
 import {
+  COM_SPECIAL_SPP,
   executeShipCommand,
   getShipMeta,
   processQhakoShips,
@@ -2485,5 +2487,141 @@ describe("qhako 5.54 parity (Wave 6: oceanMap placement seaAround==7 fallback & 
     expect(ocean.grid[5][5].kind).toBe(LandKind.OceanPlayer);
     expect(ocean.grid[5][5].value).toBe(res2.id);
     void placeIslandOnOceanMap;
+  });
+});
+
+describe("qhako parity w1_04: special command COM_SPECIAL_SPP (200)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("keeps COM_SPECIAL_SPP unregistered for user input while executing without consuming a turn", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20, giveupTurn: 999 });
+    // ユーザー入力不可 (commandDefs 未登録) を維持
+    expect(coms.comFromId(COM_SPECIAL_SPP)).toBeUndefined();
+
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpecialSppIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 10000;
+    isl.food = 10000;
+    isl.turnsu = 50;
+    isl.evil = 50;
+
+    // 自島待機中の海獣掃討艇 (order=0, owner=id) と他島所属の海賊船 (HP=2, owner=999) を配置
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[2][2] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 2, 999),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+
+    // 先頭に COM_SPECIAL_SPP、次に通常コマンド(植林)を積む
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 5,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.plant.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+
+    const ctx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: () => 1,
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    // 1回目: COM_SPECIAL_SPP が発射されて海賊船を撃破し、ターン非消費 (0) を返す
+    const res1 = executeCommand(ctx, isl, [], []);
+    expect(res1).toBe(0);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
+    expect(isl.money).toBe(10000 - coms.coms.missileSPP.cost * 2);
+
+    // 2回目: ターン非消費だったため同一ターンで後続の植林が実行され、ターン消費 (1) を返す
+    const res2 = executeCommand(ctx, isl, [], []);
+    expect(res2).toBe(1);
+    expect(isl.lands[3][3].kind).toBe(LandKind.Forest);
+  });
+
+  it("skips COM_SPECIAL_SPP without consuming a turn under UN protection or when no MonsShip exists", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpecialSppSkip");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 10000;
+    isl.turnsu = 50;
+    isl.evil = 0; // 国連保護中
+
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[2][2] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 2, 999),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 5,
+    };
+
+    const ctx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: () => 1,
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    // 国連保護中は発射カットかつターン非消費 (0)
+    expect(executeCommand(ctx, isl, [], [])).toBe(0);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Pirate);
+    expect(isl.money).toBe(10000);
+
+    // 国連保護を解除しても海獣掃討艇不在なら発射カットかつターン非消費 (0)
+    isl.evil = 50;
+    isl.lands[1][1] = { kind: LandKind.Sea, value: 0 };
+    (isl as unknown as { monsship?: number }).monsship = undefined;
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 5,
+    };
+    expect(executeCommand(ctx, isl, [], [])).toBe(0);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Pirate);
+    expect(isl.money).toBe(10000);
   });
 });

@@ -24,7 +24,11 @@ import {
   isWeatherAbortedCommand,
   slideBackWeatherAborted,
 } from "./qhakoCommands";
-import { COM_SPECIAL_SPP, executeShipCommand } from "./qhakoShips";
+import {
+  COM_SPECIAL_SPP,
+  executeShipCommand,
+  executeSpecialSppCommand,
+} from "./qhakoShips";
 import { executeOceanCommand, executeSpaceCommand } from "./submaps";
 import { executeUndergroundCommand } from "./underground";
 
@@ -379,6 +383,11 @@ export function executeSingleCommand(
   );
   let landKind = island.lands[landX][landY].kind;
   let lv = island.lands[landX][landY].value;
+  // Perl hako-turn.cgi:857-865, 2274-2286, 3198-3200:
+  // 特殊命令 $HcomSpecialSPP (200) は commandDefs 未登録（ユーザー入力不可）のため専用分岐し、ターン非消費 (return 0) で実行
+  if (isQhakoRuleset() && kind === COM_SPECIAL_SPP) {
+    return executeSpecialSppCommand(ctx, island, clampedCommand);
+  }
   const comDef = coms.comFromId(kind);
   if (!comDef) {
     return 1;

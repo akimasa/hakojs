@@ -1828,8 +1828,9 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     isl.weather = 1114;
     const missileABeforeSpp = isl.missileA;
     turnMain(hako, { random: safeRand });
-    // SpecialSPP(200) が先頭のため強制怪獣誘導弾は割り込まず、キュー先頭(200)が消化される
-    expect(isl.commands[0].kind).toBe(coms.coms.farm.id);
+    // SpecialSPP(200) が先頭のため強制怪獣誘導弾は割り込まず、キュー先頭(200)がターン非消費で消化され後続の農場建設が実行される
+    expect(isl.lands[4][4].kind).toBe(LandKind.Farm);
+    expect(isl.commands[0].kind).toBe(coms.coms.donothing.id);
     expect(isl.missileA).toBe(missileABeforeSpp);
 
     // 基地がない場合は強制怪獣誘導弾が不発となり、通常コマンド(農場建設)が実行される
