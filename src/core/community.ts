@@ -1671,7 +1671,25 @@ export function settleExchangeOffer(
     return penaltyCount;
   };
 
+  const pushSettledLog = () => {
+    hako.logData.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "exchangeSettled",
+        island: `${seller ? seller.name : (offer.npc ?? "NPC")}→${bidder.name}`,
+        amount: offer.id,
+      },
+      hako.islandTurn,
+      seller?.id ?? 0,
+      bidder.id,
+    );
+  };
+
   if (sellerDefaulted || buyerDefaulted) {
+    // Perl exchange.cgi:609-652: 資源不足時もまず成立通知ログ(logExcSuccess)を出力し、
+    // 手動取引(autoMode===false)の島同士取引では制裁を行わず手動取引成立ログのみ残す
+    pushSettledLog();
     const shouldSanctionPlayerTrade = offer.sellerId <= 0 || autoMode;
     if (sellerDefaulted && seller && shouldSanctionPlayerTrade) {
       const penaltyCount = enqueuePenalty(
@@ -1737,18 +1755,7 @@ export function settleExchangeOffer(
     bidder[offer.sellResource] += offer.sellAmount;
   }
 
-  hako.logData.pushEvent(
-    {
-      v: 1,
-      kind: "qhako.event",
-      eventKey: "exchangeSettled",
-      island: `${seller ? seller.name : (offer.npc ?? "NPC")}→${bidder.name}`,
-      amount: offer.id,
-    },
-    hako.islandTurn,
-    seller?.id ?? 0,
-    bidder.id,
-  );
+  pushSettledLog();
 
   hako.community.offers.splice(idx, 1);
   return { ok: true, reason: "SETTLED" };

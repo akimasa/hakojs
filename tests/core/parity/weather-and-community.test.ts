@@ -3954,3 +3954,72 @@ describe("settleExchangeOffer resource overflow auto-conversion (w6_06)", () => 
     expect(buyer.money).toBe(1900 + 150);
   });
 });
+
+describe("settleExchangeOffer manual mode defaulted player trade log (w6_06)", () => {
+  it("emits exchangeSettled without sanction when autoMode is false and player-to-player trade has insufficient resources", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "ManualSeller",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "ManualBuyer",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const seller = getIsland(hako, rA.id);
+    const buyer = getIsland(hako, rB.id);
+    if (!seller || !buyer) return;
+
+    hako.community.settingsOverrides = {
+      exchangeAutoMode: false,
+      exchangePenaltySwitch: true,
+    };
+
+    // 売り手・買い手ともに資源不足の状態で手動取引がターン満了する
+    seller.oil = 10;
+    seller.money = 500;
+    buyer.money = 20;
+    buyer.oil = 0;
+
+    const offer = createExchangeOffer(
+      hako,
+      seller.id,
+      "oil",
+      100,
+      "money",
+      200,
+    );
+    expect(bidExchangeOffer(hako, offer.id, buyer.id, 200).ok).toBe(true);
+
+    const logCountBefore = hako.logData.getLog().length;
+    processExchangeTurn(hako, () => 99);
+
+    const newLogs = hako.logData.getLog().slice(logCountBefore);
+    // exchangeSettled ログが出力される
+    expect(
+      newLogs.some(
+        (l) =>
+          l.log.includes("exchangeSettled") &&
+          l.log.includes("ManualSeller→ManualBuyer"),
+      ),
+    ).toBe(true);
+    // 手動取引モードの島同士取引では制裁・exchangeDefault は発生しない
+    expect(newLogs.some((l) => l.log.includes("exchangeDefault"))).toBe(false);
+    expect(
+      hako.community.offers.some(
+        (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+      ),
+    ).toBe(false);
+    // オファーは消化され、資源の自動移動は行われない
+    expect(hako.community.offers.some((o) => o.id === offer.id)).toBe(false);
+    expect(seller.oil).toBe(10);
+    expect(seller.money).toBe(500);
+    expect(buyer.money).toBe(20);
+    expect(buyer.oil).toBe(0);
+  });
+});
