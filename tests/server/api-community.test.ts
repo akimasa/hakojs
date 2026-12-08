@@ -1972,3 +1972,65 @@ describe("qhako 5.54 parity (Wave 6: BF specialPassword-only auth, required hash
     repo.close();
   });
 });
+
+describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & resource-only gifts)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("accepts money/food-only gifts (including negative values) with custom log without slot/count on /api/maintenance/present", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+    const idA = await mustCreateIsland(hako, "GiftTarget", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) throw new Error("island missing");
+    islA.money = 1000;
+    islA.food = 300;
+    const presentsBefore = [...islA.presents];
+
+    // 資金(+500)・食料(-500 -> 0にクランプ)・任意ログのみ贈呈（slot/count なし）
+    const res = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        money: 500,
+        food: -500,
+        log: "に特別な贈り物と調整が行われました。",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      ok: boolean;
+      money: number;
+      food: number;
+      presents: number[];
+    };
+    expect(json.ok).toBe(true);
+    expect(json.money).toBe(1500);
+    expect(json.food).toBe(0);
+    expect(json.presents).toEqual(presentsBefore);
+    expect(hako.history.at(-1)?.log).toBe(
+      "GiftTarget島に特別な贈り物と調整が行われました。",
+    );
+
+    // count: 0 を含めるとスキーマ検証で 400 になることを確認
+    const badRes = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        slot: 0,
+        count: 0,
+        money: 100,
+      }),
+    });
+    expect(badRes.status).toBe(400);
+    repo.close();
+  });
+});

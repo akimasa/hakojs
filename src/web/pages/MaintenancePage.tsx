@@ -29,6 +29,39 @@ const BF_PRESETS_EN = [
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
+export interface AdminPresentPayload {
+  password: string;
+  islandId: number;
+  slot?: number;
+  count?: number;
+  money?: number;
+  food?: number;
+  log?: string;
+}
+
+export function buildAdminPresentPayload(params: {
+  password: string;
+  islandId: number;
+  slot: string;
+  count: string;
+  money: string;
+  food: string;
+  log: string;
+}): AdminPresentPayload {
+  const moneyVal = Number.parseInt(params.money, 10) || 0;
+  const foodVal = Number.parseInt(params.food, 10) || 0;
+  const countVal = Number.parseInt(params.count, 10) || 0;
+  const trimmedLog = params.log.trim();
+  return {
+    password: params.password,
+    islandId: params.islandId,
+    ...(countVal > 0 ? { slot: Number(params.slot), count: countVal } : {}),
+    ...(moneyVal !== 0 ? { money: moneyVal } : {}),
+    ...(foodVal !== 0 ? { food: foodVal } : {}),
+    ...(trimmedLog ? { log: trimmedLog } : {}),
+  };
+}
+
 export interface JstDateParts {
   year: number;
   month: number;
@@ -732,22 +765,20 @@ export function MaintenancePage() {
                   className="classic-btn"
                   disabled={busy}
                   onClick={async () => {
-                    const moneyVal = Number.parseInt(presentMoney, 10) || 0;
-                    const foodVal = Number.parseInt(presentFood, 10) || 0;
                     const res = await fetch("/api/maintenance/present", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        password,
-                        islandId: Number(targetId),
-                        slot: Number(presentSlot),
-                        count: Number.parseInt(presentCount, 10) || 0,
-                        ...(moneyVal !== 0 ? { money: moneyVal } : {}),
-                        ...(foodVal !== 0 ? { food: foodVal } : {}),
-                        ...(presentLog.trim()
-                          ? { logMessage: presentLog.trim() }
-                          : {}),
-                      }),
+                      body: JSON.stringify(
+                        buildAdminPresentPayload({
+                          password,
+                          islandId: Number(targetId),
+                          slot: presentSlot,
+                          count: presentCount,
+                          money: presentMoney,
+                          food: presentFood,
+                          log: presentLog,
+                        }),
+                      ),
                     });
                     setMessage(
                       res.ok
