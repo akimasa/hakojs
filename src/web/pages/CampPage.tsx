@@ -62,6 +62,38 @@ function formatCampLabel(
   return mark ? `${mark} ${name} (#${ally})` : `${name} (#${ally})`;
 }
 
+export interface CampTargetDisplay {
+  exists: boolean;
+  label: string;
+}
+
+/**
+ * Perl hako-camp.cgi:188-194:
+ * $HidToName{$target} が空（target <= 0 または消滅済みの島）のときは
+ * リンクなしの "-------" として表示する。
+ */
+export function resolveCampTargetDisplay(
+  targetId: number,
+  targetName: string | undefined,
+  islands: ReadonlyArray<Pick<IslandNameItem, "id" | "name">>,
+  formatIslandName: (name: string) => string = (name) => name,
+): CampTargetDisplay {
+  if (targetId <= 0) {
+    return { exists: false, label: "-------" };
+  }
+  if (targetName !== undefined) {
+    if (targetName === "") {
+      return { exists: false, label: "-------" };
+    }
+    return { exists: true, label: formatIslandName(targetName) };
+  }
+  const found = islands.find((i) => i.id === targetId);
+  if (!found) {
+    return { exists: false, label: "-------" };
+  }
+  return { exists: true, label: formatIslandName(found.name) };
+}
+
 /**
  * Perl hako-camp.cgi:163: ミサイル発射数は MissileK (発射可能数) を表示する。
  * missileA が未提供のときに "0 / <missileK>" と誤表示しないよう制御する。
@@ -151,13 +183,6 @@ export function CampPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  const islandNameOf = (id: number, fallback?: string): string => {
-    if (!id) return "-------";
-    if (fallback) return locale.format.islandName(fallback);
-    const found = islands.find((i) => i.id === id);
-    return found ? locale.format.islandName(found.name) : `#${id}`;
-  };
 
   async function handleHqAuth(e: FormEvent) {
     e.preventDefault();
@@ -482,37 +507,45 @@ export function CampPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {cmds.map((cmd, idx) => (
-                            <tr key={`hq-cmd-${a.id}-${idx}`}>
-                              <td className="font-mono">
-                                {String(idx + 1).padStart(2, "0")}
-                              </td>
-                              <td>
-                                {locale.commands[cmd.kind] ?? `#${cmd.kind}`}
-                              </td>
-                              <td>
-                                {cmd.target > 0 ? (
-                                  <Link
-                                    to={`/island/${cmd.target}`}
-                                    className="underline"
-                                  >
-                                    {islandNameOf(cmd.target, cmd.targetName)}
-                                  </Link>
-                                ) : (
-                                  "-------"
-                                )}
-                              </td>
-                              <td className="font-mono">
-                                ({cmd.x},{cmd.y})
-                              </td>
-                              <td className="font-mono">{cmd.arg}</td>
-                              <td className="font-mono">
-                                {cmd.tx !== undefined && cmd.ty !== undefined
-                                  ? `(${cmd.tx},${cmd.ty})`
-                                  : "-"}
-                              </td>
-                            </tr>
-                          ))}
+                          {cmds.map((cmd, idx) => {
+                            const targetDisplay = resolveCampTargetDisplay(
+                              cmd.target,
+                              cmd.targetName,
+                              islands,
+                              locale.format.islandName,
+                            );
+                            return (
+                              <tr key={`hq-cmd-${a.id}-${idx}`}>
+                                <td className="font-mono">
+                                  {String(idx + 1).padStart(2, "0")}
+                                </td>
+                                <td>
+                                  {locale.commands[cmd.kind] ?? `#${cmd.kind}`}
+                                </td>
+                                <td>
+                                  {targetDisplay.exists ? (
+                                    <Link
+                                      to={`/island/${cmd.target}`}
+                                      className="underline"
+                                    >
+                                      {targetDisplay.label}
+                                    </Link>
+                                  ) : (
+                                    targetDisplay.label
+                                  )}
+                                </td>
+                                <td className="font-mono">
+                                  ({cmd.x},{cmd.y})
+                                </td>
+                                <td className="font-mono">{cmd.arg}</td>
+                                <td className="font-mono">
+                                  {cmd.tx !== undefined && cmd.ty !== undefined
+                                    ? `(${cmd.tx},${cmd.ty})`
+                                    : "-"}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     )}

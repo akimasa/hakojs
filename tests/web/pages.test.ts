@@ -29,7 +29,10 @@ import {
   isSafeHttpUrl,
   normalizeAnalyzerHost,
 } from "../../src/web/pages/AnalyzerPage";
-import { formatCampMissileText } from "../../src/web/pages/CampPage";
+import {
+  formatCampMissileText,
+  resolveCampTargetDisplay,
+} from "../../src/web/pages/CampPage";
 import {
   buildCampArchiveTurns,
   buildRecentLogTurns,
@@ -582,6 +585,44 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         "15 / 7",
       );
       expect(formatCampMissileText({})).toBe("-");
+    });
+
+    it("resolves living target islands with link and eliminated/absent targets as plain '-------' (Perl hako-camp.cgi:188-194)", () => {
+      const islands = [
+        { id: 1, name: "自島" },
+        { id: 2, name: "相手" },
+      ];
+      const fmt = (name: string) => `${name}島`;
+
+      // 生存島（targetName あり）
+      expect(resolveCampTargetDisplay(2, "相手", islands, fmt)).toEqual({
+        exists: true,
+        label: "相手島",
+      });
+
+      // 生存島（targetName 未設定時は islands から解決）
+      expect(resolveCampTargetDisplay(2, undefined, islands, fmt)).toEqual({
+        exists: true,
+        label: "相手島",
+      });
+
+      // 消滅島（/api/camp/hq が targetName: "" を返す場合、islands が古くてもリンクなし "-------"）
+      expect(resolveCampTargetDisplay(2, "", islands, fmt)).toEqual({
+        exists: false,
+        label: "-------",
+      });
+
+      // 消滅島（targetName 未設定かつ islands に存在しない場合もリンクなし "-------"）
+      expect(resolveCampTargetDisplay(99, undefined, islands, fmt)).toEqual({
+        exists: false,
+        label: "-------",
+      });
+
+      // target <= 0
+      expect(resolveCampTargetDisplay(0, "", islands, fmt)).toEqual({
+        exists: false,
+        label: "-------",
+      });
     });
   });
 
