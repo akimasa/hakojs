@@ -1581,6 +1581,8 @@ export const en = {
           "Shattered into debris by wide-area space strike",
         noSpacePrize: "Aborted (no Space Prize)",
         satelliteFall: "Satellite fell from orbit",
+        spaceHugeMeteo:
+          "Space warped near a Space Factory and a huge meteor appeared",
       };
       const label = e.eventKey.startsWith("cmd_")
         ? `executed ${getCmdName(Number(e.eventKey.slice(4)))}`

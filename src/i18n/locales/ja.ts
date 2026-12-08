@@ -1553,6 +1553,7 @@ export const ja = {
         wideDamageSpaceShatter: "宇宙広域被害により粉々に破壊されました",
         noSpacePrize: "宇宙賞未獲得のため中止",
         satelliteFall: "人工衛星が墜落",
+        spaceHugeMeteo: "宇宙工場付近で空間が歪み巨大な隕石が出現",
       };
       const label = e.eventKey.startsWith("cmd_")
         ? `${getCmdName(Number(e.eventKey.slice(4)))}を実行`

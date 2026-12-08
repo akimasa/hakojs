@@ -74,6 +74,7 @@ import {
   placeIslandOnOceanMap,
   processOceanTurn,
   processSpaceTurn,
+  SPACE_LOG_ID,
   type SpaceSubmapState,
   spaceEstimate,
   spaceHex,
@@ -3686,5 +3687,117 @@ describe("w2_09 Task 1: oceanHex monster movement retry, ship trampling, and mov
     expect(enMove).not.toContain("monsterMove");
     expect(jaTrample).not.toContain("monsterTrample");
     expect(enTrample).not.toContain("monsterTrample");
+  });
+});
+
+describe("w2_09 Task 2: spaceHex SpaceFactory huge meteor appearance log", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("emits spaceHugeMeteo event log before wideDamageSpace damage logs with ja/en localization", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceMeteoTest");
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 100;
+
+    const size = hako.spaceMap.size;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        if (x === 7 && y === 7) continue;
+        hako.spaceMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceFactory,
+      value: 50,
+      value2: 40,
+      nation: id,
+    };
+    const adj = stepHex(3, 3, 1);
+    hako.spaceMap.grid[adj.sx][adj.sy] = {
+      kind: LandKind.SpaceCity,
+      value: 20,
+      value2: 10,
+      nation: id,
+    };
+
+    const logs: Array<{
+      event: {
+        kind?: string;
+        eventKey?: string;
+        island?: string;
+        point?: [number, number];
+      };
+      id?: number;
+      tId?: number;
+    }> = [];
+    const rng = (n: number) => (n === 1000000 ? 0 : n === 100 ? 99 : 0);
+    const ctx: TurnContext = {
+      turn: 20,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: rng,
+      logEvent: (event, logId, tId) => {
+        logs.push({
+          event: event as {
+            kind?: string;
+            eventKey?: string;
+            island?: string;
+            point?: [number, number];
+          },
+          id: logId,
+          tId,
+        });
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+      spaceMap: hako.spaceMap,
+    };
+
+    (hako.spaceMap as SpaceSubmapState).area = 2;
+    spaceHex(ctx, hako, rng);
+
+    // 巨大隕石により中心の宇宙工場は虚無化、隣接都市は破壊ユニット化
+    expect(hako.spaceMap.grid[3][3].kind).toBe(LandKind.Sea);
+    expect(hako.spaceMap.grid[adj.sx][adj.sy].kind).toBe(LandKind.SpaceUnit);
+    expect(hako.spaceMap.grid[adj.sx][adj.sy].value).toBe(20);
+
+    // wideDamageSpace 被害ログより前に spaceHugeMeteo 出現ログが出力されていること
+    const appearIdx = logs.findIndex(
+      (l) =>
+        l.event.kind === "qhako.spaceEvent" &&
+        l.event.eventKey === "spaceHugeMeteo",
+    );
+    const voidIdx = logs.findIndex(
+      (l) =>
+        l.event.kind === "qhako.spaceEvent" &&
+        l.event.eventKey === "wideDamageSpaceVoid",
+    );
+    expect(appearIdx).toBeGreaterThanOrEqual(0);
+    expect(voidIdx).toBeGreaterThan(appearIdx);
+
+    const appearLog = logs[appearIdx];
+    expect(appearLog.id).toBe(id);
+    expect(appearLog.tId).toBe(SPACE_LOG_ID);
+    expect(appearLog.event.island).toBe("SpaceMeteoTest");
+    expect(appearLog.event.point).toEqual([3, 3]);
+
+    // 日英ロケールでフォールバックにならないこと
+    const jaText = formatLogText(
+      JSON.stringify(appearLog.event),
+      getLocale("ja"),
+    );
+    const enText = formatLogText(
+      JSON.stringify(appearLog.event),
+      getLocale("en"),
+    );
+    expect(jaText).toContain("巨大な隕石");
+    expect(jaText).not.toContain("spaceHugeMeteo");
+    expect(enText).toContain("huge meteor");
+    expect(enText).not.toContain("spaceHugeMeteo");
   });
 });

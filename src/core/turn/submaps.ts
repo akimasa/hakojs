@@ -2078,7 +2078,18 @@ export function spaceHex(
       !solarWind &&
       random(1000000) < spaceArea * DIS_SPACE_HUGE_METEO
     ) {
-      // Perl init-game.cgi:294, hako-turn.cgi:9248: 宇宙巨大隕石 (25 * area)
+      // Perl init-game.cgi:294, hako-turn.cgi:9247-9252: 宇宙巨大隕石 (25 * area)
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.spaceEvent",
+          island: owner?.name ?? "宇宙",
+          eventKey: "spaceHugeMeteo",
+          point: [x, y],
+        },
+        owner?.id ?? SPACE_LOG_ID,
+        SPACE_LOG_ID,
+      );
       wideDamageSpace(ctx, space, x, y, HEX_RANGE_1, 1);
       continue;
     } else if (cell.kind === Island.lands.Monster && !solarWind) {
