@@ -16,7 +16,7 @@ import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import { encodeWeather, parseWeather } from "../weather";
-import type { TurnContext } from "./context";
+import { randomPointArray, type TurnContext } from "./context";
 
 export const OCEAN_LOG_ID = 888;
 export const SPACE_LOG_ID = 999;
@@ -401,6 +401,8 @@ export function executeOceanCommand(
   island: Island.Island,
   command: Island.Command,
   cost: number,
+  rpx?: number[],
+  rpy?: number[],
 ): number | null {
   const Commands = coms.coms;
   const { kind, x, y } = command;
@@ -416,20 +418,22 @@ export function executeOceanCommand(
     return 0;
   }
 
-  // Perl hako-turn.cgi:4052-4064: 自島基地（Base/Sbase/Dokan/SS防衛）必須・Lv分ループ
+  // Perl hako-turn.cgi:4052-4064: 自島基地（Base/Sbase/Dokan/SS防衛）を rpx/rpy ランダム座標順で探索・Lv分ループ
+  const scanPoints =
+    rpx && rpy && rpx.length === rpy.length ? { rpx, rpy } : randomPointArray();
   const bases: Array<{ bx: number; by: number; level: number }> = [];
-  for (let bx = 0; bx < settings.islandSize; bx++) {
-    for (let by = 0; by < settings.islandSize; by++) {
-      const c = island.lands[bx]?.[by];
-      if (!c) continue;
-      if (
-        c.kind === Island.lands.Base ||
-        c.kind === Island.lands.Sbase ||
-        c.kind === Island.lands.Dokan ||
-        (c.kind === Island.lands.Defence && c.value === 3)
-      ) {
-        bases.push({ bx, by, level: expToLevel(c, ctx.warMode) });
-      }
+  for (let i = 0; i < scanPoints.rpx.length; i++) {
+    const bx = scanPoints.rpx[i];
+    const by = scanPoints.rpy[i];
+    const c = island.lands[bx]?.[by];
+    if (!c) continue;
+    if (
+      c.kind === Island.lands.Base ||
+      c.kind === Island.lands.Sbase ||
+      c.kind === Island.lands.Dokan ||
+      (c.kind === Island.lands.Defence && c.value === 3)
+    ) {
+      bases.push({ bx, by, level: expToLevel(c, ctx.warMode) });
     }
   }
   if (bases.length === 0) {

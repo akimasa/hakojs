@@ -4686,3 +4686,99 @@ describe("qhako parity w2_09: space command dissatisfaction subtraction omits im
     expect(getSpaceDis(hako.spaceMap.grid[5][5])).toBe(8);
   });
 });
+
+describe("qhako parity w2_10: ocean missile launch base scan follows rpx/rpy random order", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("selects launch bases in rpx/rpy order when multiple bases exist (Perl hako-turn.cgi:4053-4059)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "OceanBaseOrder");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 100000;
+    const oceanMap = hako.oceanMap;
+    if (!oceanMap) throw new Error("oceanMap missing");
+
+    // 島マップを海で初期化し、(1,1) と (8,8) にそれぞれミサイル基地(経験値0, Lv1)を配置
+    const resetBasesAndMonster = () => {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[1][1] = { kind: LandKind.Base, value: 0 };
+      isl.lands[8][8] = { kind: LandKind.Base, value: 0 };
+      // 海域 (5,5) に HP=1 の海域怪獣（いのら kind=0）を配置
+      oceanMap.grid[5][5] = {
+        kind: LandKind.OceanMonster,
+        value: encodeMonsterValue(0, 1),
+        nation: 0,
+      };
+    };
+
+    // 1) (8,8) が (1,1) より先に来る rpx/rpy を渡す -> (8,8) の基地が選ばれ経験値を得る
+    resetBasesAndMonster();
+    const rpxBFirst = [8, 1];
+    const rpyBFirst = [8, 1];
+    const ctx1 = makeSubmapCtx(hako, () => 0);
+    const res1 = executeOceanCommand(
+      ctx1,
+      isl,
+      {
+        kind: coms.coms.oceanMissilePP.id,
+        target: id,
+        x: 5,
+        y: 5,
+        arg: 1,
+      },
+      coms.coms.oceanMissilePP.cost,
+      rpxBFirst,
+      rpyBFirst,
+    );
+    expect(res1).toBe(1);
+    expect(isl.lands[8][8].value).toBeGreaterThan(0);
+    expect(isl.lands[1][1].value).toBe(0);
+
+    // 2) (1,1) が (8,8) より先に来る rpx/rpy を渡す -> (1,1) の基地が選ばれ経験値を得る
+    resetBasesAndMonster();
+    const rpxAFirst = [1, 8];
+    const rpyAFirst = [1, 8];
+    const ctx2 = makeSubmapCtx(hako, () => 0);
+    const res2 = executeOceanCommand(
+      ctx2,
+      isl,
+      {
+        kind: coms.coms.oceanMissilePP.id,
+        target: id,
+        x: 5,
+        y: 5,
+        arg: 1,
+      },
+      coms.coms.oceanMissilePP.cost,
+      rpxAFirst,
+      rpyAFirst,
+    );
+    expect(res2).toBe(1);
+    expect(isl.lands[1][1].value).toBeGreaterThan(0);
+    expect(isl.lands[8][8].value).toBe(0);
+
+    // 3) executeCommand 経由でも rpx/rpy が executeOceanCommand に伝播することを確認
+    resetBasesAndMonster();
+    isl.commands = [
+      {
+        kind: coms.coms.oceanMissilePP.id,
+        target: id,
+        x: 5,
+        y: 5,
+        arg: 1,
+      },
+    ];
+    const ctx3 = makeSubmapCtx(hako, () => 0);
+    const res3 = executeCommand(ctx3, isl, rpxBFirst, rpyBFirst);
+    expect(res3).toBe(1);
+    expect(isl.lands[8][8].value).toBeGreaterThan(0);
+    expect(isl.lands[1][1].value).toBe(0);
+  });
+});

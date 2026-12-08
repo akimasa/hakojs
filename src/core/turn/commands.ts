@@ -1780,7 +1780,14 @@ export function executeSingleCommand(
       return ugResult;
     }
 
-    const oceanResult = executeOceanCommand(ctx, island, clampedCommand, cost);
+    const oceanResult = executeOceanCommand(
+      ctx,
+      island,
+      clampedCommand,
+      cost,
+      rpx,
+      rpy,
+    );
     if (oceanResult !== null) {
       return oceanResult;
     }
