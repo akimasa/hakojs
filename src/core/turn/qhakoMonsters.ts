@@ -136,7 +136,10 @@ export function selectMissileOverloadMonsterKind(r: number): number | null {
 /**
  * 島の総ミサイル発射能力 (MissileK) を算出（Perl hako-turn.cgi:9693 準拠）
  */
-export function computeMissileK(island: Island.Island): number {
+export function computeMissileK(
+  island: Island.Island,
+  warModeOrHako?: boolean | Hakojima,
+): number {
   let total = 0;
   const size = settings.islandSize;
   for (let x = 0; x < size; x++) {
@@ -152,6 +155,7 @@ export function computeMissileK(island: Island.Island): number {
           cell.value,
           settings.baseLevelUp,
           settings.sBaseLevelUp,
+          warModeOrHako,
         );
       }
     }
@@ -175,6 +179,7 @@ export function computeMissileK(island: Island.Island): number {
             uCell.value,
             settings.baseLevelUp,
             settings.sBaseLevelUp,
+            warModeOrHako,
           );
         }
       }
@@ -860,7 +865,7 @@ export function spawnMissileOverloadMonster(
   if (isUnderUnProtection(island) || settings.disMonster <= 0 || r <= 9969) {
     return false;
   }
-  const missileK = computeMissileK(island);
+  const missileK = computeMissileK(island, ctx.warMode);
   const overloadKind =
     missileK >= 30 ? selectMissileOverloadMonsterKind(r) : null;
   if (overloadKind === null) {

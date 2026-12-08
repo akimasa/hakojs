@@ -2141,7 +2141,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         const allies = hako.islands
           .filter((i) => i.ally === viewer.ally && !isBattleFieldIsland(i))
           .map((i) => {
-            const missileK = computeMissileK(i);
+            const missileK = computeMissileK(i, hako);
             return {
               id: i.id,
               name: i.name,

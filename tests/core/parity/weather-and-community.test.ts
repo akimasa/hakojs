@@ -99,6 +99,7 @@ import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
 } from "../../../src/core/turn/qhakoEvents";
+import { computeMissileK } from "../../../src/core/turn/qhakoMonsters";
 import {
   executeOceanCommand,
   executeSpaceCommand,
@@ -2626,6 +2627,40 @@ describe("qhako 5.54 parity (gameModeFlags override in createNewIsland/BF, war c
     expect(hexExpToLevel({ kind: Island.lands.Sbase, value: 1000 }, hako)).toBe(
       6,
     );
+
+    // computeMissileK も warModeOrHako (boolean / hako) を expToLevel へ伝搬する (地上Base/Sbase + 地下基地)
+    const isl = new Island.Island();
+    isl.lands = makeEmptyGrid();
+    isl.lands[1][1] = { kind: Island.lands.Base, value: 1000 }; // 通常Lv6 / 戦争Lv9
+    isl.lands[1][2] = { kind: Island.lands.Sbase, value: 1000 }; // 通常Lv4 / 戦争Lv6
+    isl.lands[2][2] = { kind: Island.lands.Dokan, value: 0 };
+    isl.underground = [
+      {
+        x: 2,
+        y: 2,
+        grid: [
+          [
+            { kind: 7, value: 1000 }, // 地下基地: 通常Lv6 / 戦争Lv9
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+          ],
+          [
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+          ],
+          [
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+            { kind: 0, value: 0 },
+          ],
+        ],
+      },
+    ];
+    expect(computeMissileK(isl)).toBe(16);
+    expect(computeMissileK(isl, false)).toBe(16);
+    expect(computeMissileK(isl, true)).toBe(24);
+    expect(computeMissileK(isl, hako)).toBe(24);
   });
 
   it("keeps 11 weatherHistory entries with index 0 as latest turn", () => {
