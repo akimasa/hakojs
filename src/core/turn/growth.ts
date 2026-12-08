@@ -4,6 +4,7 @@ import {
   countAround,
   countAroundEX,
   countGrow,
+  encodeMonsterValue,
   HEX_RANGE_1,
   inBounds,
   monsterSpec,
@@ -354,6 +355,83 @@ export function processEachHex(
 ): void {
   const [name, id] = [island.name, island.id];
   const qhakoMode = isQhakoRuleset();
+
+  // Perl hako-turn.cgi:4643-4703: Battle Field ($id > 90) 専用 doEachHex 処理
+  // 通常島の成長・スラム化・保水力/洪水/日照り・火災等を通らず専用ブロックで早期リターンする
+  // （究想いのらの出現・移動は直後の processQhakoMonsters と二重にならないよう委譲）
+  if (qhakoMode && (Boolean(island.isBattleField) || id > 90)) {
+    const BF_MONSTER_L3 = [1, 2, 3, 4, 5, 6, 7] as const;
+    const memo = ctx.islandMemo[id];
+    const totalPoints = settings.islandSize * settings.islandSize;
+    for (let i = 0; i < totalPoints; i++) {
+      const x = rpx[i];
+      const y = rpy[i];
+      const cell = island.lands[x][y];
+      const landKind = cell.kind;
+      const lv = cell.value;
+
+      if (landKind === Island.lands.Town) {
+        const hasPendingMonsterSend =
+          memo &&
+          (memo.monstersend > 0 ||
+            (memo.monstersend1 ?? 0) > 0 ||
+            (memo.monstersend2 ?? 0) > 0 ||
+            (memo.monstersend3 ?? 0) > 0);
+        if (ctx.random(500) === 0 || hasPendingMonsterSend) {
+          let kind: number =
+            BF_MONSTER_L3[ctx.random(BF_MONSTER_L3.length)] ?? 1;
+          if (memo && memo.monstersend > 0) {
+            kind = 0;
+            memo.monstersend--;
+          } else if (memo && (memo.monstersend1 ?? 0) > 0) {
+            kind = 11;
+            memo.monstersend1 = (memo.monstersend1 ?? 0) - 1;
+          } else if (memo && (memo.monstersend2 ?? 0) > 0) {
+            kind = 22;
+            memo.monstersend2 = (memo.monstersend2 ?? 0) - 1;
+          } else if (memo && (memo.monstersend3 ?? 0) > 0) {
+            kind = 25;
+            memo.monstersend3 = (memo.monstersend3 ?? 0) - 1;
+          }
+          const bhp = settings.monsterBHP[kind] ?? 2;
+          const dhp = settings.monsterDHP[kind] ?? 1;
+          const monLv = encodeMonsterValue(
+            kind,
+            bhp + (dhp > 0 ? ctx.random(dhp) : 0),
+          );
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.monsterAppear",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+              monsterKind: monsterSpec(monLv).kind,
+            },
+            id,
+          );
+          island.lands[x][y] = { kind: Island.lands.Monster, value: monLv };
+        } else {
+          cell.value = Math.min(200, lv + ctx.random(20));
+        }
+      } else if (landKind === Island.lands.Slum) {
+        if (ctx.random(2) === 0) {
+          cell.kind = Island.lands.Town;
+        }
+      } else if (landKind === Island.lands.Plains) {
+        if (ctx.random(5) === 0) {
+          island.lands[x][y] = { kind: Island.lands.Town, value: 1 };
+        }
+      } else if (landKind === Island.lands.Waste) {
+        if (ctx.random(2) === 0) {
+          island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+        }
+      }
+    }
+    return;
+  }
+
   const monsterMove: number[][] = Array.from(
     { length: settings.islandSize },
     () => Array.from({ length: settings.islandSize }, () => 0),

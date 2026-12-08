@@ -1159,6 +1159,7 @@ describe("qhako parity agent-03 group 1 (missile defense, interception, SSSystem
 
     // SSS1 発動中は地震が発生しない (disEarthquake=100, random(1000)=0 でもスキップ)
     islB.isBattleField = false;
+    islB.weather = 1114;
     islB.evil = 100;
     islB.turnsu = 100;
     islB.weapon = 500;

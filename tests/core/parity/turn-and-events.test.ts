@@ -2685,4 +2685,127 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(islB.lands[1][0].nation).toBe(0);
     expect(islA.lands[1][0].nation).toBe(0);
   });
+
+  it("runs Battle Field (id > 90) dedicated doEachHex growth, monster spawn, and weather update (Perl hako-turn.cgi:4643-4703, w3_01)", () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const bfRes = createBattleField(hako, "BF-Hex", { preset: 1 });
+    expect(bfRes.ok).toBe(true);
+    if (!bfRes.ok) return;
+    const bf = getIsland(hako, bfRes.id);
+    expect(bf).toBeDefined();
+    if (!bf) return;
+
+    const size = settings.islandSize;
+    const clearSea = () => {
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          bf.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+    };
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 1) BF 天候更新: wkind3*1000 + wkind2*100 + wkind*10 + random(10)、洪水/日照り・森潤いは発生しない
+    bf.weather = 2345; // dayAfter=2, tomorrow=3, today=4, whp=5
+    bf.weatherHistory = [];
+    advanceWeather(bf, (n) => (n === 10 ? 7 : n === 12 ? 0 : 1));
+    // random(10)=7 (>0, >=3) -> nextToday=3, nextTomorrow=2; random(12)=0 -> nextDayAfter=1; bfWhp=7
+    expect(bf.weather).toBe(1237);
+    expect(parseWeather(bf.weather)).toEqual({
+      dayAfter: 1,
+      tomorrow: 2,
+      today: 3,
+      whp: 7,
+    });
+    expect(bf.weatherHistory[0]).toBe(3);
+    const wFlags = getWeatherTurnFlags(bf);
+    expect(wFlags?.floodTriggered).toBe(false);
+    expect(wFlags?.droughtTriggered).toBe(false);
+    expect(wFlags?.rainForestGrowth).toBe(false);
+
+    // 2) BF 専用 doEachHex: Town急速成長(+random(20), 上限200)、Slum->Town、Plains->Town(1)、Waste->Plains(0)、通常島火災・食料不足減衰は発生しない
+    clearSea();
+    bf.food = -1000; // 通常島なら食料不足で人口減少するが BF では急速成長
+    bf.lands[1][1] = { kind: lands.Town, value: 190 };
+    bf.lands[1][2] = { kind: lands.Slum, value: 40 };
+    bf.lands[1][3] = { kind: lands.Plains, value: 0 };
+    bf.lands[1][4] = { kind: lands.Waste, value: 1 };
+    bf.lands[1][5] = { kind: lands.Forest, value: 10 }; // BFでは森成長しない
+
+    const memo = createIslandMemo();
+    const events: LogEvent[] = [];
+    const makeCtx = (rnd: (n: number) => number): TurnContext => ({
+      turn: 50,
+      warMode: false,
+      islandMemo: { [bf.id]: memo },
+      getIsland: (id) => getIsland(hako, id),
+      random: rnd,
+      logEvent: (ev) => events.push(ev),
+      logData: hako.logData,
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    });
+
+    // random(500)=1 (非怪獣), random(20)=15 (190+15->200上限), random(2)=0 (Slum->Town, Waste->Plains), random(5)=0 (Plains->Town(1))
+    processEachHex(
+      makeCtx((n) => (n === 500 ? 1 : n === 20 ? 15 : 0)),
+      bf,
+      rpx,
+      rpy,
+    );
+    expect(bf.lands[1][1]).toEqual({ kind: lands.Town, value: 200 });
+    expect(bf.lands[1][2]).toEqual({ kind: lands.Town, value: 40 });
+    expect(bf.lands[1][3]).toEqual({ kind: lands.Town, value: 1 });
+    expect(bf.lands[1][4]).toEqual({ kind: lands.Plains, value: 0 });
+    expect(bf.lands[1][5]).toEqual({ kind: lands.Forest, value: 10 });
+
+    // 3) BF Town の monstersend / monstersend1..3 優先出現 と random(500)===0 の L3 怪獣出現
+    clearSea();
+    bf.lands[2][1] = { kind: lands.Town, value: 50 };
+    bf.lands[2][2] = { kind: lands.Town, value: 50 };
+    bf.lands[2][3] = { kind: lands.Town, value: 50 };
+    memo.monstersend = 1;
+    memo.monstersend1 = 1;
+    processEachHex(
+      makeCtx((n) => (n === 500 ? 0 : 0)),
+      bf,
+      rpx,
+      rpy,
+    );
+    expect(bf.lands[2][1].kind).toBe(lands.Monster);
+    expect(monsterSpec(bf.lands[2][1].value).kind).toBe(0); // メカいのら
+    expect(bf.lands[2][2].kind).toBe(lands.Monster);
+    expect(monsterSpec(bf.lands[2][2].value).kind).toBe(11); // メカジラ
+    expect(bf.lands[2][3].kind).toBe(lands.Monster);
+    expect([1, 2, 3, 4, 5, 6, 7]).toContain(
+      monsterSpec(bf.lands[2][3].value).kind,
+    ); // L3怪獣
+    expect(memo.monstersend).toBe(0);
+    expect(memo.monstersend1).toBe(0);
+
+    // 4) turnMain 経由: 250T以降の100T周期で BF に究想いのらが1体のみ出現し、二重出現しない
+    clearSea();
+    bf.lands[1][1] = { kind: lands.Town, value: 100 };
+    hako.islandTurn = 299;
+    turnMain(hako, { random: (n) => (n === 500 ? 1 : 0) });
+    let kinoraCenters = 0;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        if (bf.lands[x][y].kind === lands.KInora) {
+          const pos = bf.lands[x][y].value % 10;
+          if (pos === 0) kinoraCenters++;
+        }
+      }
+    }
+    expect(kinoraCenters).toBe(1);
+  });
 });

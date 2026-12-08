@@ -159,6 +159,31 @@ export function advanceWeather(
   const nextDayAfter =
     random(12) === 0 ? WEATHER_SUNNY : Math.min(5, Math.max(0, random(6)));
 
+  // Perl hako-turn.cgi:4643-4645: Battle Field ($id > 90) は保水力・洪水・日照り計算を通らず random(10) で天候更新
+  if (island.isBattleField || island.id > 90) {
+    const bfWhp = Math.min(9, Math.max(0, random(10)));
+    setWeatherTurnFlags(island, {
+      prevToday,
+      prevWhp,
+      floodTriggered: false,
+      floodFoodLoss: 0,
+      droughtTriggered: false,
+      rainForestGrowth: false,
+      teruteruReserve: 0,
+    });
+    island.weather = encodeWeather(
+      nextDayAfter,
+      nextTomorrow,
+      nextToday,
+      bfWhp,
+    );
+    island.weatherHistory.unshift(nextToday);
+    if (island.weatherHistory.length > 11) {
+      island.weatherHistory = island.weatherHistory.slice(0, 11);
+    }
+    return;
+  }
+
   // Perl hako-turn.cgi:4714-4755: 森割合 + 気象衛星(eis0) + てるてる補正で保水力 whp 算出
   const { forestPct, tenki } = computeForestPercentAndTenki(island);
   let fp = forestPct;

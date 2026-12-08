@@ -408,7 +408,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && island.predelete) {
         continue;
       }
-      if (qhakoMode && !isBattleFieldIsland(island)) {
+      const isBf = qhakoMode && isBattleFieldIsland(island);
+      if (qhakoMode) {
         advanceWeather(island, randomFn);
       }
       const punishEntry = punishByIsland.get(island.id);
@@ -422,22 +423,26 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           : undefined,
       );
       if (qhakoMode) {
-        processQhakoShips(ctx, island, rpx, rpy);
+        if (!isBf) {
+          processQhakoShips(ctx, island, rpx, rpy);
+        }
         processQhakoMonsters(ctx, hako, island, rpx, rpy, {
           skipOverloadSpawn: true,
         });
-        const preHexEvents = getPreHexQhakoEventState(island);
-        const wFlags = getWeatherTurnFlags(island);
-        mergeGiantFacilities(island, {
-          ctx,
-          random: randomFn,
-          propaganda: islandMemo[island.id]?.propaganda === 1,
-          eventBonus: Boolean(preHexEvents?.event),
-          crime: Boolean(preHexEvents?.crime),
-          pollution: Boolean(preHexEvents?.pollution),
-          flood: Boolean(wFlags?.floodTriggered),
-          drought: Boolean(wFlags?.droughtTriggered),
-        });
+        if (!isBf) {
+          const preHexEvents = getPreHexQhakoEventState(island);
+          const wFlags = getWeatherTurnFlags(island);
+          mergeGiantFacilities(island, {
+            ctx,
+            random: randomFn,
+            propaganda: islandMemo[island.id]?.propaganda === 1,
+            eventBonus: Boolean(preHexEvents?.event),
+            crime: Boolean(preHexEvents?.crime),
+            pollution: Boolean(preHexEvents?.pollution),
+            flood: Boolean(wFlags?.floodTriggered),
+            drought: Boolean(wFlags?.droughtTriggered),
+          });
+        }
       }
     }
 
