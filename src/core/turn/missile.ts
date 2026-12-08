@@ -1330,7 +1330,8 @@ export function executeQhakoMissileUnified(
                   kind: "qhako.event",
                   eventKey: "defenceDowngrade",
                   island: tIsland.name,
-                  point: targetPoint,
+                  // Perl hako-turn.cgi:2478-2481: 擬装防衛施設 (lv=11->10) は座標秘匿 "(?, ?)"
+                  point: tLv === 11 ? "hidden" : targetPoint,
                 },
                 isStealth ? target : id,
                 isStealth ? undefined : target,
@@ -1370,6 +1371,7 @@ export function executeQhakoMissileUnified(
             if (!inBounds(pt.sx, pt.sy)) continue;
             const dc = tLand[pt.sx][pt.sy];
             if (dc.kind !== Island.lands.Defence) continue;
+            const prevLv = dc.value;
             let upgraded = false;
             if (dc.value === 0) {
               dc.value = 2;
@@ -1391,7 +1393,8 @@ export function executeQhakoMissileUnified(
                   kind: "qhako.event",
                   eventKey: "defenceUpgrade",
                   island: tIsland.name,
-                  point: [pt.sx, pt.sy],
+                  // Perl hako-turn.cgi:2537-2539: 擬装防衛施設 (lv=10->11) は座標秘匿 "(?, ?)"
+                  point: prevLv === 10 ? "hidden" : [pt.sx, pt.sy],
                 },
                 isStealth ? target : id,
                 isStealth ? undefined : target,

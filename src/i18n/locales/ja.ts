@@ -1295,9 +1295,16 @@ export const ja = {
             ? `管理人制裁（${punishLabel}）`
             : `管理人制裁(${e.eventKey.slice(7)})`
           : e.eventKey);
+      const ptParts =
+        (e.eventKey === "defenceDowngrade" ||
+          e.eventKey === "defenceUpgrade") &&
+        e.point !== undefined
+          ? [pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
+          : [];
       return [
         pName(fmtIsland(e.island)),
         "で",
+        ...ptParts,
         pBold(label),
         ...(e.amount !== undefined ? [`（${e.amount}）`] : []),
         "が発生しました。",

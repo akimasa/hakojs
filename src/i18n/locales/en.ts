@@ -1313,10 +1313,17 @@ export const en = {
         (e.eventKey.startsWith("punish_")
           ? `Admin Sanction (${punishLabel ?? e.eventKey.slice(7)})`
           : e.eventKey);
+      const ptParts =
+        (e.eventKey === "defenceDowngrade" ||
+          e.eventKey === "defenceUpgrade") &&
+        e.point !== undefined
+          ? [" at ", pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
+          : [];
       return [
         pBold(label),
         " occurred on ",
         pName(fmtIsland(e.island)),
+        ...ptParts,
         ...(e.amount !== undefined ? [` (${e.amount})`] : []),
         ".",
       ];

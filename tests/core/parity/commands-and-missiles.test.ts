@@ -28,6 +28,7 @@ import {
   wideDamageQhako,
 } from "../../../src/core/turn/missile";
 import { spawnKInoraMultiHex } from "../../../src/core/turn/qhakoMonsters";
+import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -4015,5 +4016,115 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
       .getLog()
       .filter((l) => l.log.includes('"unProtected"')).length;
     expect(nextCount).toBeGreaterThan(prevCount);
+  });
+});
+describe("qhako 5.54 parity (disguised Defence lv=10/11 hides real coords in downgrade/upgrade logs)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("masks coordinates as hidden/(?, ?) for disguised Defence lv=11->10 downgrade and lv=10->11 upgrade while keeping real coords for normal Defence (Perl hako-turn.cgi:2478-2481, 2537-2539)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "DefAtk");
+    const idB = await mustCreateIsland(hako, "DefDef");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    for (const isl of [islA, islB]) {
+      isl.money = 100000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+
+    // 擬装S防衛 (lv=11) 直撃降格 -> lv=10、かつ隣接の擬装防衛 (lv=10) が進化 -> lv=11
+    islB.lands[4][4] = { kind: LandKind.Defence, value: 11 };
+    const adjDisguised = stepHex(4, 4, 1);
+    islB.lands[adjDisguised.sx][adjDisguised.sy] = {
+      kind: LandKind.Defence,
+      value: 10,
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 25 ? 0 : safeRandom(n)),
+    });
+
+    expect(islB.lands[4][4]).toEqual({ kind: LandKind.Defence, value: 10 });
+    expect(islB.lands[adjDisguised.sx][adjDisguised.sy]).toEqual({
+      kind: LandKind.Defence,
+      value: 11,
+    });
+
+    const rawLogs = hako.logData.getLog().map((l) => l.log);
+    const downRaw = rawLogs.find((l) => l.includes('"defenceDowngrade"'));
+    const upRaw = rawLogs.find((l) => l.includes('"defenceUpgrade"'));
+    expect(downRaw).toBeDefined();
+    expect(upRaw).toBeDefined();
+    expect(downRaw).not.toContain("[4,4]");
+    expect(upRaw).not.toContain(`[${adjDisguised.sx},${adjDisguised.sy}]`);
+
+    const downEv = parseLogEvent(downRaw as string);
+    const upEv = parseLogEvent(upRaw as string);
+    expect(downEv?.kind === "qhako.event" && downEv.point).toBe("hidden");
+    expect(upEv?.kind === "qhako.event" && upEv.point).toBe("hidden");
+
+    // ja / en フォーマッタで "(?, ?)" と表示され実座標が出ないこと
+    expect(formatLogText(downRaw as string, getLocale("ja"))).toContain(
+      "(?, ?)",
+    );
+    expect(formatLogText(downRaw as string, getLocale("en"))).toContain(
+      "(?, ?)",
+    );
+    expect(formatLogText(upRaw as string, getLocale("ja"))).toContain("(?, ?)");
+    expect(formatLogText(upRaw as string, getLocale("en"))).toContain("(?, ?)");
+
+    // 通常 S防衛 (lv=2->0) / 防衛 (lv=0->2) は実座標が記録・表示されること
+    const turnBeforeNormal = hako.islandTurn;
+    islB.lands[6][6] = { kind: LandKind.Defence, value: 2 };
+    const adjNormal = stepHex(6, 6, 1);
+    islB.lands[adjNormal.sx][adjNormal.sy] = {
+      kind: LandKind.Defence,
+      value: 0,
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 25 ? 0 : safeRandom(n)),
+    });
+    const rawLogs2 = hako.logData
+      .getLog()
+      .filter((l) => l.turn > turnBeforeNormal)
+      .map((l) => l.log);
+    const downRaw2 = rawLogs2.find((l) => l.includes('"defenceDowngrade"'));
+    const upRaw2 = rawLogs2.find((l) => l.includes('"defenceUpgrade"'));
+    expect(formatLogText(downRaw2 as string, getLocale("ja"))).toContain(
+      "(6, 6)",
+    );
+    expect(formatLogText(upRaw2 as string, getLocale("ja"))).toContain(
+      `(${adjNormal.sx}, ${adjNormal.sy})`,
+    );
   });
 });

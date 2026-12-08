@@ -569,7 +569,7 @@ export type LogEvent =
       eventKey: string;
       island: string;
       amount?: number;
-      point?: Point;
+      point?: Point | "hidden";
     }
   | {
       v: 1;
