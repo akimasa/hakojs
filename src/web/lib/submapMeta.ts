@@ -39,6 +39,21 @@ const SAT_NAMES_EN: readonly string[] = [
   "Defence Satellite",
 ];
 
+// Perl hako-map.cgi:2008-2011 MONSTER32..35 準拠
+const SPACE_MONSTER_DESC_JA: Readonly<Record<number, string>> = {
+  32: "ごく一般的な宇宙怪獣",
+  33: "動きが素早くそこそこ耐久力がある宇宙怪獣",
+  34: "動きがとても素早い宇宙怪獣",
+  35: "耐久力が高い宇宙怪獣",
+};
+
+const SPACE_MONSTER_DESC_EN: Readonly<Record<number, string>> = {
+  32: "Typical space monster",
+  33: "Fast-moving space monster with moderate durability",
+  34: "Very fast-moving space monster",
+  35: "High-durability space monster",
+};
+
 const DEFAULT_BASE_LEVEL_UP = [20, 60, 120, 200, 250];
 const DEFAULT_SBASE_LEVEL_UP = [50, 200, 250];
 
@@ -318,9 +333,11 @@ export function getSpaceCellMeta(
     const cIdx = (mKind % 4) + 1;
     const monsterName =
       locale.monsters[mKind] ?? (isJa ? "宇宙怪獣" : "Space Monster");
+    const desc = (isJa ? SPACE_MONSTER_DESC_JA : SPACE_MONSTER_DESC_EN)[mKind];
+    const descSuffix = desc ? ` - ${desc}` : "";
     return {
       image: `/img/cmonster${cIdx}.gif`,
-      alt: `${monsterName} (${isJa ? `体力${hp}` : `HP:${hp}`})${ownerSuffix}`,
+      alt: `${monsterName} (${isJa ? `体力${hp}` : `HP:${hp}`})${ownerSuffix}${descSuffix}`,
       symbol,
       tileClass: "border-[#883344] bg-[#331122] text-[#ffcccc]",
     };

@@ -412,4 +412,64 @@ describe("submapMeta", () => {
     expect(perlCompat.image).toBe("/img/cosmo22.gif");
     expect(perlCompat.alt).toBe("迎撃衛星 (60EN) (Sample Island)");
   });
+
+  it("includes Perl-compatible descriptions in tooltips for space monsters kind 32..35 (Perl hako-map.cgi:2008-2011)", () => {
+    const cases: Array<{
+      kindId: number;
+      hp: number;
+      expectedImage: string;
+      jaName: string;
+      jaDesc: string;
+      enName: string;
+      enDesc: string;
+    }> = [
+      {
+        kindId: 32,
+        hp: 15,
+        expectedImage: "/img/cmonster1.gif",
+        jaName: "宇宙怪獣(緑)",
+        jaDesc: "ごく一般的な宇宙怪獣",
+        enName: "Space Monster (Green)",
+        enDesc: "Typical space monster",
+      },
+      {
+        kindId: 33,
+        hp: 20,
+        expectedImage: "/img/cmonster2.gif",
+        jaName: "宇宙怪獣(黄)",
+        jaDesc: "動きが素早くそこそこ耐久力がある宇宙怪獣",
+        enName: "Space Monster (Yellow)",
+        enDesc: "Fast-moving space monster with moderate durability",
+      },
+      {
+        kindId: 34,
+        hp: 12,
+        expectedImage: "/img/cmonster3.gif",
+        jaName: "宇宙怪獣(赤)",
+        jaDesc: "動きがとても素早い宇宙怪獣",
+        enName: "Space Monster (Red)",
+        enDesc: "Very fast-moving space monster",
+      },
+      {
+        kindId: 35,
+        hp: 30,
+        expectedImage: "/img/cmonster4.gif",
+        jaName: "宇宙怪獣(青)",
+        jaDesc: "耐久力が高い宇宙怪獣",
+        enName: "Space Monster (Blue)",
+        enDesc: "High-durability space monster",
+      },
+    ];
+
+    for (const c of cases) {
+      const value = c.kindId * 100 + c.hp;
+      const jaMeta = getSpaceCellMeta({ kind: Lands.Monster, value }, ja);
+      expect(jaMeta.image).toBe(c.expectedImage);
+      expect(jaMeta.alt).toBe(`${c.jaName} (体力${c.hp}) - ${c.jaDesc}`);
+
+      const enMeta = getSpaceCellMeta({ kind: Lands.Monster, value }, en);
+      expect(enMeta.image).toBe(c.expectedImage);
+      expect(enMeta.alt).toBe(`${c.enName} (HP:${c.hp}) - ${c.enDesc}`);
+    }
+  });
 });
