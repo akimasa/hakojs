@@ -26,6 +26,7 @@ import {
 import coms, { type CommandDef } from "../core/coms";
 import {
   getEffectiveUnitTime,
+  isTournamentEntryClosed,
   isTournamentMode,
   TOURNAMENT_DEVELOP_TURNS,
   TOURNAMENT_FIGHT_TURNS,
@@ -1463,6 +1464,10 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if (!isAdminAuthorized) {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
+        }
+        // トーナメント非予選フェーズ（開発・戦闘・終了）は新規島作成を拒否 (Perl hako-top.cgi:37-44)
+        if (isTournamentEntryClosed(hako)) {
+          return c.json(apiErr("ISLAND_FULL"), 400);
         }
         const sanitizedBody = {
           ...body,

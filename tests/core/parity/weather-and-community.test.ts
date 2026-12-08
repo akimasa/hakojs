@@ -1141,6 +1141,37 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     expect(getEffectiveMaxIsland(hako)).toBe(0);
   });
 
+  it("rejects createNewIsland during tournament non-qualifying phases (Perl hako-top.cgi:37-44)", async () => {
+    applyRuleset("qhako", { gameMode: "tournament" });
+    const hako = new Hakojima();
+
+    // qualifying / idle フェーズでは新規島作成が可能
+    hako.community.tournament.phase = "qualifying";
+    const okRes = await createNewIsland(hako, {
+      name: "QualIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(okRes.ok).toBe(true);
+
+    // develop / battle / final / repechage / finished では新規島作成を拒否 (ISLAND_FULL)
+    for (const phase of [
+      "develop",
+      "battle",
+      "final",
+      "repechage",
+      "finished",
+    ] as const) {
+      hako.community.tournament.phase = phase;
+      const blocked = await createNewIsland(hako, {
+        name: `Blocked_${phase}`,
+        password: "pw",
+        password2: "pw",
+      });
+      expect(blocked).toMatchObject({ ok: false, errCode: "ISLAND_FULL" });
+    }
+  });
+
   it("enforces tournament target override, monster forbidden commands, auto-expedition, and warp-to-flower conversion", async () => {
     applyRuleset("qhako", { gameMode: "tournament_monster" });
     const hako = new Hakojima();

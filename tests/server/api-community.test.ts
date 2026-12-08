@@ -1479,11 +1479,11 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       ...(hako.community.settingsOverrides ?? {}),
       gameModeFlags: { tournament: 1 },
     };
-    hako.community.tournament.phase = "develop";
-    hako.community.tournament.turnCount = 1; // tmTime2[1] = 0h
     for (let i = 1; i <= 10; i++) {
       await mustCreateIsland(hako, `TournIsl${i}`, `pw${i}`);
     }
+    hako.community.tournament.phase = "develop";
+    hako.community.tournament.turnCount = 1; // tmTime2[1] = 0h
 
     // settings.gameMode が normal のままでも hako.community.settingsOverrides.gameModeFlags.tournament で判定されること
     const res = await app.request("/api/rules");

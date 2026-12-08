@@ -2,7 +2,9 @@ import { type ErrorCode, formatError } from "../i18n";
 import coms from "./coms";
 import {
   applyWarModeToNewIsland,
+  getEffectiveMaxIsland,
   getTournamentMode,
+  isTournamentEntryClosed,
   isTournamentMode,
 } from "./gameMode";
 import type Hakojima from "./Hakojima";
@@ -307,8 +309,11 @@ export async function createNewIsland(
   arg: NewIslandArg,
   random: (i: number) => number = defaultRandom,
 ): Promise<CreateIslandResult> {
-  // 島がいっぱいでないかチェック (Battle Field は除外: Perl hako-make.cgi:16)
-  if (countNonBattleFieldIslands(hako) >= settings.maxIsland) {
+  // 島がいっぱいでないかチェック (Battle Field は除外: Perl hako-make.cgi:16, トーナメント非予選は $HmaxIsland = 0: Perl hako-top.cgi:37-44)
+  if (
+    isTournamentEntryClosed(hako) ||
+    countNonBattleFieldIslands(hako) >= getEffectiveMaxIsland(hako)
+  ) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   const cleanName = lib.cutColumnEuc(
@@ -339,7 +344,10 @@ export async function createNewIsland(
   }
 
   const encodedPassword = await lib.encodepass(arg.password);
-  if (countNonBattleFieldIslands(hako) >= settings.maxIsland) {
+  if (
+    isTournamentEntryClosed(hako) ||
+    countNonBattleFieldIslands(hako) >= getEffectiveMaxIsland(hako)
+  ) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   for (const i of hako.islands) {

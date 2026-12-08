@@ -1087,6 +1087,46 @@ describe("Hono API routes", () => {
       settings.gameMode = prevMode;
     }
   });
+
+  it("rejects POST /api/island/new during tournament non-qualifying phases with 400 ISLAND_FULL", async () => {
+    const { app, hako } = setupServer();
+    const prevGameMode = settings.gameMode;
+    try {
+      settings.gameMode = "tournament";
+      hako.community.tournament.phase = "qualifying";
+      const okRes = await app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TourneyQual",
+          password: "pass",
+          password2: "pass",
+        }),
+      });
+      expect(okRes.status).toBe(200);
+
+      for (const phase of ["develop", "battle", "finished"] as const) {
+        hako.community.tournament.phase = phase;
+        const blockedRes = await app.request("/api/island/new", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: `TourneyBlocked_${phase}`,
+            password: "pass",
+            password2: "pass",
+          }),
+        });
+        expect(blockedRes.status).toBe(400);
+        const body = (await blockedRes.json()) as {
+          errCode?: string;
+          err?: string;
+        };
+        expect(body.errCode).toBe("ISLAND_FULL");
+      }
+    } finally {
+      settings.gameMode = prevGameMode;
+    }
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {
