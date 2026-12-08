@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CommandDef } from "../../core/coms";
 import { useI18n } from "../i18n/I18nContext";
 import type { CommandDefMap, CommandItem } from "../lib/api";
-import { isMissileCommand } from "../lib/commandEditor";
+import { getAutoCommandOptions, isMissileCommand } from "../lib/commandEditor";
 import { renderLogParts } from "./LogList";
 
 const DRAG_THRESHOLD_PX = 5;
@@ -110,17 +110,10 @@ export function CommandListPanel({
   const [drag, setDrag] = useState<DragState | null>(null);
 
   const commandDefs = useMemo(() => Object.values(commandsMap), [commandsMap]);
-  const autoCommands = useMemo(() => {
-    const list = [
-      commandsMap.autoPrepare,
-      commandsMap.autoPrepare2,
-      commandsMap.autoDelete,
-    ];
-    if ("autoCut" in commandsMap && commandsMap.autoCut) {
-      list.push(commandsMap.autoCut);
-    }
-    return list;
-  }, [commandsMap]);
+  const autoCommands = useMemo(
+    () => getAutoCommandOptions(commandsMap),
+    [commandsMap],
+  );
 
   const getCommandDef = useCallback(
     (cmdId: number): CommandDef | undefined =>

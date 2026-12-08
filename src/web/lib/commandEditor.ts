@@ -146,14 +146,29 @@ export function getCommandCategory(
   return "manage";
 }
 
+export const AUTO_CUT_COMMAND_ID = 64;
+
+// Perl hako-js.cgi:1368-1380 準拠: 自動入力コマンド選択肢から autoCut ($HcomAutoSellTree) を除外
+export function getAutoCommandOptions(
+  commandsMap: CommandDefMap,
+): CommandDef[] {
+  return [
+    commandsMap.autoPrepare,
+    commandsMap.autoPrepare2,
+    commandsMap.autoDelete,
+  ];
+}
+
 export function filterCommandsByCategory(
   commands: CommandDef[],
   category: CommandCategory,
-  options?: { disableBuyCommand?: boolean },
+  options?: { disableBuyCommand?: boolean; excludeAutoCut?: boolean },
 ): CommandDef[] {
-  const base = options?.disableBuyCommand
-    ? commands.filter((cmd) => !BUY_COMMAND_IDS.has(cmd.id))
-    : commands;
+  const base = commands.filter((cmd) => {
+    if (options?.disableBuyCommand && BUY_COMMAND_IDS.has(cmd.id)) return false;
+    if (options?.excludeAutoCut && cmd.id === AUTO_CUT_COMMAND_ID) return false;
+    return true;
+  });
   if (category === "all") return base;
   return base.filter((cmd) => getCommandCategory(cmd.id) === category);
 }

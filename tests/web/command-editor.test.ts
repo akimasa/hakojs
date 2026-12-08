@@ -10,6 +10,7 @@ import {
   deleteCommand,
   filterCommandsByCategory,
   formatCellCommands,
+  getAutoCommandOptions,
   getCommandCategory,
   getCommandUsageHint,
   getShortcutKeyForCommand,
@@ -354,5 +355,28 @@ describe("shipbuild (80) arg=0 formatting (hako-js.cgi L637-639)", () => {
     const formatted = formatCellCommands(slots, coms.coms, 4, 5, ja);
     expect(formatted).toContain("[1]造船(0)");
     expect(formatted).toContain("[2]造船(2)");
+  });
+});
+
+describe("auto command UI options (Perl hako-js.cgi:1369)", () => {
+  it("excludes autoCut ($HcomAutoSellTree) from getAutoCommandOptions and UI category filter", () => {
+    const autoOptions = getAutoCommandOptions(coms.coms);
+    expect(autoOptions.map((c) => c.id)).toEqual([
+      coms.coms.autoPrepare.id,
+      coms.coms.autoPrepare2.id,
+      coms.coms.autoDelete.id,
+    ]);
+    expect(autoOptions.some((c) => c.id === coms.coms.autoCut.id)).toBe(false);
+
+    const all = Object.values(coms.coms);
+    const filteredAuto = filterCommandsByCategory(all, "auto", {
+      excludeAutoCut: true,
+    });
+    expect(filteredAuto.map((c) => c.id)).toEqual([
+      coms.coms.autoPrepare.id,
+      coms.coms.autoPrepare2.id,
+      coms.coms.autoDelete.id,
+    ]);
+    expect(filteredAuto.some((c) => c.id === coms.coms.autoCut.id)).toBe(false);
   });
 });

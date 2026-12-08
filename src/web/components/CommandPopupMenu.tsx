@@ -36,7 +36,6 @@ interface CommandPopupMenuProps {
   commandsMap: CommandDefMap;
   onSelectCommand: (cmdId: number, overrideArg?: number) => void;
   onSelectAutoWaste?: (targetKind: number) => void;
-  onSelectAutoCut?: () => void;
   onClose: () => void;
 }
 
@@ -58,7 +57,6 @@ export function CommandPopupMenu({
   commandsMap,
   onSelectCommand,
   onSelectAutoWaste,
-  onSelectAutoCut,
   onClose,
 }: CommandPopupMenuProps) {
   const { locale } = useI18n();
@@ -217,10 +215,7 @@ export function CommandPopupMenu({
               const showAllWaste =
                 cmdId === commandsMap.prepare.id ||
                 cmdId === commandsMap.prepare2.id;
-              const showAllCut =
-                isQhako && cmdId === commandsMap.selltree.id && onSelectAutoCut;
-
-              if (!showAllWaste && !showAllCut) {
+              if (!showAllWaste) {
                 return renderCmdButton(cmdId);
               }
               const def = defsById.get(cmdId);
@@ -258,16 +253,6 @@ export function CommandPopupMenu({
                         {locale.ui.loginPage.allWasteShort}
                       </button>
                     )}
-                  {showAllCut && (
-                    <button
-                      type="button"
-                      title={formatCostTitle(def)}
-                      onClick={() => onSelectAutoCut()}
-                      className="popup-menu-all"
-                    >
-                      {locale.ui.loginPage.allForestShort}
-                    </button>
-                  )}
                 </div>
               );
             })}

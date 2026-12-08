@@ -661,6 +661,7 @@ export function LoginPage() {
     () =>
       filterCommandsByCategory(commandList, category, {
         disableBuyCommand: settings?.disableBuyCommand,
+        excludeAutoCut: true,
       }),
     [category, commandList, settings?.disableBuyCommand],
   );
@@ -1389,7 +1390,10 @@ export function LoginPage() {
                   const nextList = filterCommandsByCategory(
                     commandList,
                     nextCat,
-                    { disableBuyCommand: settings.disableBuyCommand },
+                    {
+                      disableBuyCommand: settings.disableBuyCommand,
+                      excludeAutoCut: true,
+                    },
                   );
                   if (
                     nextList.length > 0 &&
@@ -1824,12 +1828,6 @@ export function LoginPage() {
                 ? commandsMap.autoPrepare.id
                 : commandsMap.autoPrepare2.id;
             executeAutoCommand(autoId, slotNumber - 1);
-            setPopupAnchor(null);
-          }}
-          onSelectAutoCut={() => {
-            if ("autoCut" in commandsMap && commandsMap.autoCut) {
-              executeAutoCommand(commandsMap.autoCut.id, slotNumber - 1);
-            }
             setPopupAnchor(null);
           }}
           onClose={() => setPopupAnchor(null)}
