@@ -757,7 +757,8 @@ export function processIslandDisastersAndPrizes(
           const canSpawnHere = qhakoMode
             ? cellKind === Island.lands.Town ||
               cellKind === Island.lands.Slum ||
-              cellKind === Island.lands.Bigcity ||
+              (cellKind === Island.lands.Bigcity &&
+                settings.bigCityMFlg !== 0) ||
               cellKind === Island.lands.Windmill
             : cellKind === Island.lands.Town;
           if (canSpawnHere) {

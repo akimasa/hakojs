@@ -3161,4 +3161,59 @@ describe("turnMain end-of-turn phase ordering (Perl hako-turn.cgi:176-485, w2_02
     expect(latestShare?.shares[2]).toBeUndefined();
     expect(latestShare?.shares[1]).toBe(100);
   });
+
+  it("controls monster spawning on Bigcity via settings.bigCityMFlg ($HbigCityMFlg)", async () => {
+    const setupBigcityOnlyIsland = async (
+      bigCityMFlg: number,
+      name: string,
+    ) => {
+      applyRuleset("qhako", {
+        bigCityMFlg,
+        disEarthquake: 0,
+        disTsunami: 0,
+        disTyphoon: 0,
+        disMeteo: 0,
+        disHugeMeteo: 0,
+        disEruption: 0,
+        disAEruption: 0,
+        disFire: 0,
+        disMaizo: 0,
+        disCrime: 0,
+        disFalldown: 0,
+        disMonsBorder1: 1,
+        disMonster: 10000,
+      });
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, name);
+      const isl = getIsland(hako, id);
+      if (!isl) throw new Error("missing island");
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+      // 陸地は大都市のみ配置し、怪獣出現判定を強制発生させる
+      isl.lands[5][5] = { kind: lands.Bigcity, value: 0 };
+      isl.food = 50000;
+      isl.money = 10000;
+      isl.weather = 1111;
+      return { hako, isl };
+    };
+
+    // デフォルト値確認
+    applyRuleset("qhako");
+    expect(settings.bigCityMFlg).toBe(1);
+    applyRuleset("classic");
+    expect(settings.bigCityMFlg).toBe(1);
+
+    // bigCityMFlg = 1 のとき大都市に怪獣が出現する
+    const enabled = await setupBigcityOnlyIsland(1, "BigCityMonOn");
+    turnMain(enabled.hako, { random: () => 0 });
+    expect(enabled.isl.lands[5][5].kind).toBe(lands.Monster);
+
+    // bigCityMFlg = 0 のとき大都市に怪獣が出現しない
+    const disabled = await setupBigcityOnlyIsland(0, "BigCityMonOff");
+    turnMain(disabled.hako, { random: () => 0 });
+    expect(disabled.isl.lands[5][5].kind).toBe(lands.Bigcity);
+  });
 });

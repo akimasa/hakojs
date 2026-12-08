@@ -86,6 +86,7 @@ export interface Settings {
   costChangeName: number; // 名前変更のコスト
   eatenFood: number; // 人口1単位あたりの食料消費量
   bigcityFood?: number; // 大都市食料追加消費無効化 ($HbigcityFood: 0=400消費あり, 1=なし)
+  bigCityMFlg: number; // 大都市への怪獣出現切替 ($HbigCityMFlg: 1=出現する, 0=出現しない)
 
   // トーナメント予選切替ターン ($HyosenTurn, 既定 48)
   yosenTurn?: number;
@@ -223,6 +224,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     disHangen: 0,
     disHugeMeteo: 5,
     bigcityFood: 0,
+    bigCityMFlg: 1,
     guestPassword: "guest",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
@@ -315,6 +317,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     disHugeMeteo: 4,
     disAEruption: 4,
     bigcityFood: 0,
+    bigCityMFlg: 1,
     guestPassword: "guest",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
@@ -530,6 +533,7 @@ const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
   : "classic";
 const defaultSettings: Settings = {
   topAxes: 1,
+  bigCityMFlg: 1,
   axesMax: 500,
   refererHide: true,
   ...structuredClone(rawPartial),
