@@ -1697,6 +1697,8 @@ export const ja = {
     },
     "qhako.spaceEvent": (e) => {
       const spaceLabels: Record<string, string> = {
+        monsterKilled: "宇宙怪獣を撃破",
+        monsterHit: "宇宙怪獣に命中",
         solarWind: "太陽風が発生",
         solarWindEnd: "太陽風が終息",
         solarWindAbort: "太陽風のため宇宙コマンド中止",

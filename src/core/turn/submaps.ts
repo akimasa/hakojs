@@ -587,13 +587,6 @@ export function executeOceanCommand(
           // 怪獣賞付与
           const updatedPrize = addMonsterPrize(parsePrize(island.prize), mKind);
           island.prize = formatPrize(updatedPrize);
-          // 海域怪獣賞金2倍 (Perl hako-turn.cgi:4143-4148: monsterValue===0 なら賞金0)
-          const baseValue = settings.monsterValue[mKind] ?? 0;
-          if (baseValue > 0) {
-            const bounty = baseValue * 2;
-            island.money = Math.min(settings.maxMoney, island.money + bounty);
-            ctx.addPrizeMoney?.(island.id, bounty);
-          }
           // Perl hako-turn.cgi:4122,7984-7991 (logMsMonKillSpace, tId=888): 海域怪獣撃破をランキング記録
           ctx.recordMonsterKill?.(island.id, OCEAN_LOG_ID, mKind);
           ctx.logEvent(
@@ -607,6 +600,22 @@ export function executeOceanCommand(
             island.id,
             OCEAN_LOG_ID,
           );
+          // 海域怪獣賞金2倍 (Perl hako-turn.cgi:4143-4148: monsterValue===0 なら賞金0、logMsMonMoney出力)
+          const baseValue = settings.monsterValue[mKind] ?? 0;
+          if (baseValue > 0) {
+            const bounty = baseValue * 2;
+            island.money = Math.min(settings.maxMoney, island.money + bounty);
+            ctx.addPrizeMoney?.(island.id, bounty);
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "missile.monsterMoney",
+                monsterKind: mKind,
+                amount: bounty,
+              },
+              island.id,
+            );
+          }
         } else {
           ocean.grid[tx][ty].value = encodeMonsterValue(mKind, nextHp);
           ctx.logEvent(
@@ -1161,15 +1170,48 @@ export function executeSpaceCommand(
               spec.kind,
             );
             island.prize = formatPrize(updatedPrize);
-            // Perl hako-turn.cgi:3766,7984-7991 (logMsMonKillSpace, tId=999): 宇宙怪獣撃破をランキング記録
+            // Perl hako-turn.cgi:3766,7984-7991 (logMsMonKillSpace, tId=999): 宇宙怪獣撃破をランキング記録・ログ出力
             ctx.recordMonsterKill?.(island.id, SPACE_LOG_ID, spec.kind);
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.spaceEvent",
+                island: island.name,
+                eventKey: "monsterKilled",
+                point: [tx, ty],
+              },
+              island.id,
+              SPACE_LOG_ID,
+            );
+            // Perl hako-turn.cgi:3790-3794: 討伐賞金付与・logMsMonMoney出力
             const bounty = settings.monsterValue[spec.kind] ?? 0;
             if (bounty > 0) {
               island.money = Math.min(settings.maxMoney, island.money + bounty);
               ctx.addPrizeMoney?.(island.id, bounty);
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "missile.monsterMoney",
+                  monsterKind: spec.kind,
+                  amount: bounty,
+                },
+                island.id,
+              );
             }
           } else {
             dest.value = encodeMonsterValue(spec.kind, spec.hp - 1);
+            // Perl hako-turn.cgi:3796-3797 (logMsMonSpace, tId=999)
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.spaceEvent",
+                island: island.name,
+                eventKey: "monsterHit",
+                point: [tx, ty],
+              },
+              island.id,
+              SPACE_LOG_ID,
+            );
           }
         } else {
           // Perl hako-turn.cgi:3718-3759: 施設耐久ダメージ・破壊時ユニット化・20%中立化

@@ -1736,6 +1736,8 @@ export const en = {
     },
     "qhako.spaceEvent": (e) => {
       const spaceLabels: Record<string, string> = {
+        monsterKilled: "defeated a space monster",
+        monsterHit: "hit a space monster",
         solarWind: "Solar wind struck",
         solarWindEnd: "Solar wind subsided",
         solarWindAbort: "Space command aborted by solar wind",

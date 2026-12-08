@@ -4936,3 +4936,205 @@ describe("qhako parity w2_10: ocean missile strict cost boundary (>) and indepen
     expect((islB as typeof islB & { meteo?: number }).meteo).toBe(5);
   });
 });
+
+describe("qhako parity: space & ocean missile monster hit/kill logs and bounty (Perl hako-turn.cgi:3760-3801, 4116-4155)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs monsterHit, monsterKilled, and missile.monsterMoney with bounty on space & ocean missile hits/kills", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SubmapBountyIsl");
+    const isl = mustGetIsland(hako, id);
+    if (!hako.spaceMap || !hako.oceanMap) {
+      throw new Error("spaceMap/oceanMap missing");
+    }
+
+    // 1) 宇宙ミサイル: SpaceBase (Lv>=2) から HP=2 の怪獣 (kind=1) を攻撃
+    isl.money = 10000;
+    isl.prize = formatPrize({
+      turns: [],
+      flags: 512,
+      monsters: 0,
+      monstersMask: 0n,
+    });
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceBase,
+      value: 20,
+      value2: 0,
+      nation: id,
+    };
+    const spaceMonKind = 1;
+    const spaceExpectedBounty = settings.monsterValue[spaceMonKind] ?? 0;
+    expect(spaceExpectedBounty).toBeGreaterThan(0);
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(spaceMonKind, 2),
+      value2: 0,
+      nation: 0,
+    };
+
+    const spaceEvents: Array<{
+      event: Record<string, unknown>;
+      id1: number;
+      id2?: number;
+    }> = [];
+    const spacePrizeCalls: Array<{ id: number; amount: number }> = [];
+    const spaceCtx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      // random(2) は 1 を返して 50% ミスを回避、それ以外は 0 で直撃
+      random: (n) => (n === 2 ? 1 : 0),
+      logEvent: (ev, id1, id2) => {
+        spaceEvents.push({
+          event: ev as unknown as Record<string, unknown>,
+          id1,
+          id2,
+        });
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+      addPrizeMoney: (tid, amount) => {
+        spacePrizeCalls.push({ id: tid, amount });
+      },
+      spaceMap: hako.spaceMap,
+    };
+
+    const moneyBeforeSpace = isl.money;
+    const spaceCmdCost = coms.coms.spaceMissileGM.cost;
+    const spaceRes = executeSpaceCommand(
+      spaceCtx,
+      isl,
+      { kind: coms.coms.spaceMissileGM.id, target: id, x: 3, y: 3, arg: 2 },
+      spaceCmdCost,
+    );
+    expect(spaceRes).toBe(1);
+    expect(hako.spaceMap.grid[3][3].kind).toBe(LandKind.Sea);
+    expect(isl.money).toBe(
+      moneyBeforeSpace - spaceCmdCost * 2 + spaceExpectedBounty,
+    );
+    expect(spacePrizeCalls).toEqual([{ id, amount: spaceExpectedBounty }]);
+
+    expect(
+      spaceEvents.some(
+        (e) =>
+          e.event.kind === "qhako.spaceEvent" &&
+          e.event.eventKey === "monsterHit" &&
+          e.id1 === id &&
+          e.id2 === 999,
+      ),
+    ).toBe(true);
+    expect(
+      spaceEvents.some(
+        (e) =>
+          e.event.kind === "qhako.spaceEvent" &&
+          e.event.eventKey === "monsterKilled" &&
+          e.id1 === id &&
+          e.id2 === 999,
+      ),
+    ).toBe(true);
+    expect(
+      spaceEvents.some(
+        (e) =>
+          e.event.kind === "missile.monsterMoney" &&
+          e.event.monsterKind === spaceMonKind &&
+          e.event.amount === spaceExpectedBounty &&
+          e.id1 === id &&
+          e.id2 === undefined,
+      ),
+    ).toBe(true);
+
+    // 2) 海域ミサイル: 基地 (Lv>=2) から HP=2 の海域怪獣 (kind=1) を攻撃 -> 賞金2倍 & ログ出力
+    isl.money = 10000;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[0][0] = { kind: LandKind.Base, value: 20 };
+
+    const oceanMonKind = 1;
+    const oceanExpectedBounty = (settings.monsterValue[oceanMonKind] ?? 0) * 2;
+    expect(oceanExpectedBounty).toBeGreaterThan(0);
+    hako.oceanMap.grid[4][4] = {
+      kind: LandKind.OceanMonster,
+      value: encodeMonsterValue(oceanMonKind, 2),
+    };
+
+    const oceanEvents: Array<{
+      event: Record<string, unknown>;
+      id1: number;
+      id2?: number;
+    }> = [];
+    const oceanPrizeCalls: Array<{ id: number; amount: number }> = [];
+    const oceanCtx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: () => 0,
+      logEvent: (ev, id1, id2) => {
+        oceanEvents.push({
+          event: ev as unknown as Record<string, unknown>,
+          id1,
+          id2,
+        });
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+      addPrizeMoney: (tid, amount) => {
+        oceanPrizeCalls.push({ id: tid, amount });
+      },
+      oceanMap: hako.oceanMap,
+    };
+
+    const moneyBeforeOcean = isl.money;
+    const oceanCmdCost = coms.coms.oceanMissilePP.cost;
+    const oceanRes = executeOceanCommand(
+      oceanCtx,
+      isl,
+      { kind: coms.coms.oceanMissilePP.id, target: id, x: 4, y: 4, arg: 2 },
+      oceanCmdCost,
+    );
+    expect(oceanRes).toBe(1);
+    expect(hako.oceanMap.grid[4][4].kind).toBe(LandKind.Sea);
+    expect(isl.money).toBe(
+      moneyBeforeOcean - oceanCmdCost * 2 + oceanExpectedBounty,
+    );
+    expect(oceanPrizeCalls).toEqual([{ id, amount: oceanExpectedBounty }]);
+
+    expect(
+      oceanEvents.some(
+        (e) =>
+          e.event.kind === "qhako.oceanEvent" &&
+          e.event.eventKey === "monsterHit" &&
+          e.id1 === id &&
+          e.id2 === 888,
+      ),
+    ).toBe(true);
+    expect(
+      oceanEvents.some(
+        (e) =>
+          e.event.kind === "qhako.oceanEvent" &&
+          e.event.eventKey === "monsterKilled" &&
+          e.id1 === id &&
+          e.id2 === 888,
+      ),
+    ).toBe(true);
+    expect(
+      oceanEvents.some(
+        (e) =>
+          e.event.kind === "missile.monsterMoney" &&
+          e.event.monsterKind === oceanMonKind &&
+          e.event.amount === oceanExpectedBounty &&
+          e.id1 === id &&
+          e.id2 === undefined,
+      ),
+    ).toBe(true);
+  });
+});
