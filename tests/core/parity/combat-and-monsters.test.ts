@@ -2930,3 +2930,72 @@ describe("manipulateMonster / manipulateMonsterST command-phase parity (Perl hak
     ).toBe(true);
   });
 });
+
+describe("checkPossessVictory tournament mode override (Perl hako-init.cgi:124,161)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("forces possess victory off in tournament mode even when settings.possessThreshold > 0, and triggers normally when tournament mode is off", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      possessThreshold: 70,
+      gameMode: "tournament",
+    });
+    const hako = new Hakojima();
+    const idAtk = await mustCreateIsland(hako, "PossessAtk");
+    const idDef = await mustCreateIsland(hako, "PossessDef");
+    const atk = getIsland(hako, idAtk);
+    const def = getIsland(hako, idDef);
+
+    for (const isl of [atk, def]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1111;
+    }
+    // 防衛島の全マスを攻撃側 nation で占有し、防衛施設を1つ配置
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        def.lands[x][y] = { kind: LandKind.Plains, value: 0, nation: idAtk };
+      }
+    }
+    def.lands[1][1] = { kind: LandKind.Defence, value: 0, nation: idAtk };
+    def.lands[0][0] = { kind: LandKind.Town, value: 50, nation: idAtk };
+
+    const rankBefore = atk.rankPoint;
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // トーナメントモード有効時は possessThreshold=70 でも占有勝敗が発動しない
+    turnMain(hako, { random: safeRand });
+    expect(def.lands[1][1].kind).toBe(LandKind.Defence);
+    expect(def.lands[1][1].nation).toBe(idAtk);
+    expect(def.evil).toBeGreaterThan(0);
+    expect(atk.rankPoint).toBeLessThan(rankBefore + 50);
+    const tourneyLogs = hako.logData
+      .getLog()
+      .filter((e) => e.turn === hako.islandTurn)
+      .map((e) => parseLogEvent(e.log));
+    expect(tourneyLogs.some((ev) => ev?.kind === "qhako.possessVictory")).toBe(
+      false,
+    );
+
+    // トーナメントモード無効化後は同一条件で占有勝敗が発動し武装放棄・報酬付与される
+    const rankBeforeNormal = atk.rankPoint;
+    settings.gameMode = "normal";
+    turnMain(hako, { random: safeRand });
+    expect(def.lands[1][1].kind).toBe(LandKind.Flower);
+    expect(def.lands[1][1].nation).toBe(0);
+    expect(def.evil).toBe(0);
+    expect(atk.rankPoint).toBeGreaterThanOrEqual(rankBeforeNormal + 50);
+    const normalLogs = hako.logData
+      .getLog()
+      .filter((e) => e.turn === hako.islandTurn)
+      .map((e) => parseLogEvent(e.log));
+    expect(normalLogs.some((ev) => ev?.kind === "qhako.possessVictory")).toBe(
+      true,
+    );
+  });
+});

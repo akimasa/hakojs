@@ -1,4 +1,5 @@
 import coms from "../coms";
+import { getEffectivePossessThreshold } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   countAround,
@@ -1010,9 +1011,10 @@ export function runAutoMonsterMissile(
   );
 }
 
-// 占有勝敗 (Perl hako-turn.cgi L9875-9925)
+// 占有勝敗 (Perl hako-turn.cgi L9875-9925, hako-init.cgi:124,161)
 export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
-  if (settings.possessThreshold <= 0) return;
+  const possessThreshold = getEffectivePossessThreshold(hako);
+  if (possessThreshold <= 0) return;
   const totalPoints = settings.islandSize * settings.islandSize;
 
   for (const defender of hako.islands) {
@@ -1043,8 +1045,8 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
 
     // Perl 基準: 自島未占有マス数 < possessThreshold (互換: 陸地占有率 >= possessThreshold も許容)
     const triggered =
-      unoccupied < settings.possessThreshold ||
-      (totalLand > 0 && landRatio >= settings.possessThreshold);
+      unoccupied < possessThreshold ||
+      (totalLand > 0 && landRatio >= possessThreshold);
     if (!triggered) continue;
 
     const winner = hako.islands.find((i) => i.id === topAttackerId);
