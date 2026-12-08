@@ -989,12 +989,14 @@ function makeTestCtx(
     kind: string;
     eventKey?: string;
     point?: [number, number] | "hidden";
+    damaged?: boolean;
   }>;
 } {
   const events: Array<{
     kind: string;
     eventKey?: string;
     point?: [number, number] | "hidden";
+    damaged?: boolean;
   }> = [];
   const islandMemo: Record<number, ReturnType<typeof createIslandMemo>> = {};
   for (const isl of hako.islands) {
@@ -1012,6 +1014,7 @@ function makeTestCtx(
         kind: event.kind,
         eventKey: "eventKey" in event ? event.eventKey : undefined,
         point: "point" in event ? event.point : undefined,
+        damaged: "damaged" in event ? event.damaged : undefined,
       });
     },
     pushHistoryEvent: () => {},
@@ -5458,6 +5461,121 @@ describe("qhako 5.54 parity (怪獣転移失敗時の warpMonsterMiss ログ出�
     const nearMax = stepHex(maxEx, 5, 14); // i=14 (2hex西寄り) < maxEx
     isl.lands[nearMax.sx][nearMax.sy] = { kind: LandKind.Amusement, value: 0 };
     expect(runEq(maxEx, 5, 45)).toBe(false);
+  });
+
+  it("avoids duplicate tsunami start logs on sea-epicenter earthquake and separates partial damage vs collapse tsunamiHit logs (Perl hako-turn.cgi:5926-5977)", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFalldown: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "TsunamiLogIsl");
+    const isl = getIsland(hako, id);
+    const { rpx, rpy } = makePoints();
+
+    const makeAllSeaBoard = () => {
+      isl.food = 10000;
+      isl.money = 10000;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    };
+
+    // 1) 海震源地震 -> 大津波連動: quakeTsunami のみ出力され disaster.tsunamiStart が重複しない
+    makeAllSeaBoard();
+    const { ctx: ctxQuake, events: evQuake } = makeTestCtx(hako, 50, () => 0);
+    processIslandDisastersAndPrizes(
+      ctxQuake,
+      isl,
+      rpx,
+      rpy,
+      { kind: 1, x: 5, y: 5 },
+      true,
+    );
+    expect(
+      evQuake.filter(
+        (e) => e.kind === "qhako.event" && e.eventKey === "quakeTsunami",
+      ),
+    ).toHaveLength(1);
+    expect(
+      evQuake.filter((e) => e.kind === "disaster.tsunamiStart"),
+    ).toHaveLength(0);
+
+    // 2) 通常津波 (制裁2): disaster.tsunamiStart のみ出力され quakeTsunami は出ない
+    //    同時に一部損壊 (Town>=60, Base>0, Farm>10, Factory>30, Port>40) と
+    //    壊滅 (Town<60, 養殖場 Sea>=10) の tsunamiHit ログの damaged フラグを検証
+    makeAllSeaBoard();
+    isl.lands[2][2] = { kind: LandKind.Town, value: 100 }; // 一部損壊
+    isl.lands[4][2] = { kind: LandKind.Base, value: 20 }; // 一部損壊
+    isl.lands[6][2] = { kind: LandKind.Farm, value: 30 }; // 一部損壊
+    isl.lands[8][2] = { kind: LandKind.Factory, value: 50 }; // 一部損壊
+    isl.lands[10][2] = { kind: LandKind.Port, value: 60 }; // 一部損壊
+    isl.lands[2][6] = { kind: LandKind.Town, value: 40 }; // 壊滅 -> Waste
+    isl.lands[6][6] = { kind: LandKind.Sea, value: 20 }; // 養殖場壊滅 -> Sea(1)
+
+    const { ctx: ctxTsunami, events: evTsunami } = makeTestCtx(
+      hako,
+      51,
+      () => 0,
+    );
+    processIslandDisastersAndPrizes(
+      ctxTsunami,
+      isl,
+      rpx,
+      rpy,
+      { kind: 2, x: 0, y: 0 },
+      true,
+    );
+
+    expect(
+      evTsunami.filter((e) => e.kind === "disaster.tsunamiStart"),
+    ).toHaveLength(1);
+    expect(
+      evTsunami.filter(
+        (e) => e.kind === "qhako.event" && e.eventKey === "quakeTsunami",
+      ),
+    ).toHaveLength(0);
+
+    const hits = evTsunami.filter((e) => e.kind === "disaster.tsunamiHit");
+    const findHit = (px: number, py: number) =>
+      hits.find(
+        (e) => Array.isArray(e.point) && e.point[0] === px && e.point[1] === py,
+      );
+
+    // 一部損壊 5種: damaged === true、地形維持
+    for (const [px, py, expectedKind] of [
+      [2, 2, LandKind.Town],
+      [4, 2, LandKind.Base],
+      [6, 2, LandKind.Farm],
+      [8, 2, LandKind.Factory],
+      [10, 2, LandKind.Port],
+    ] as const) {
+      const hit = findHit(px, py);
+      expect(hit).toBeDefined();
+      expect(hit?.damaged).toBe(true);
+      expect(isl.lands[px][py].kind).toBe(expectedKind);
+    }
+
+    // 壊滅 2種: damaged が付かず Waste / Sea(1) に変化
+    const townCollapse = findHit(2, 6);
+    expect(townCollapse).toBeDefined();
+    expect(townCollapse?.damaged).toBeUndefined();
+    expect(isl.lands[2][6]).toEqual({ kind: LandKind.Waste, value: 0 });
+
+    const fishCollapse = findHit(6, 6);
+    expect(fishCollapse).toBeDefined();
+    expect(fishCollapse?.damaged).toBeUndefined();
+    expect(isl.lands[6][6]).toEqual({ kind: LandKind.Sea, value: 1 });
   });
 });
 

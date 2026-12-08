@@ -512,6 +512,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      damaged?: boolean;
     }
   | {
       v: 1;

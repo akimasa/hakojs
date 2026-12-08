@@ -540,6 +540,7 @@ export function processIslandDisastersAndPrizes(
       if (qhakoMode) {
         island.disasterCount++;
       }
+      // Perl hako-turn.cgi:5926-5934: 海底地震連動大津波と通常津波の開始ログを排他出力
       if (quakeTsunami === 1) {
         ctx.logEvent(
           {
@@ -550,8 +551,9 @@ export function processIslandDisastersAndPrizes(
           },
           id,
         );
+      } else {
+        ctx.logEvent({ v: 1, kind: "disaster.tsunamiStart", island: name }, id);
       }
-      ctx.logEvent({ v: 1, kind: "disaster.tsunamiStart", island: name }, id);
       for (let i = 0; i < totalPoints; i++) {
         const x = rpx[i];
         const y = rpy[i];
@@ -573,6 +575,50 @@ export function processIslandDisastersAndPrizes(
               countAround(lands, x, y, Island.lands.Sbase, 7) +
               countAround(lands, x, y, Island.lands.Sea, 7);
           if (ctx.random(p) < seaCount - 1) {
+            let damaged = false;
+            if (qhakoMode) {
+              // Perl hako-turn.cgi:5950-5969: 段階ダメージ軽減（一部損壊は「被害を受け」、壊滅は「崩壊し」）
+              if (
+                landKind === Island.lands.Town &&
+                lv >= 60 &&
+                ctx.random(2) === 0
+              ) {
+                lands[x][y].value = Math.max(1, lv - (ctx.random(40) + 20));
+                damaged = true;
+              } else if (
+                landKind === Island.lands.Base &&
+                lv > 0 &&
+                ctx.random(3) < 2
+              ) {
+                lands[x][y].value = ctx.random(lv) + 1;
+                damaged = true;
+              } else if (
+                landKind === Island.lands.Farm &&
+                lv > 10 &&
+                ctx.random(3) < 2
+              ) {
+                lands[x][y].value = 10;
+                damaged = true;
+              } else if (
+                landKind === Island.lands.Factory &&
+                lv > 30 &&
+                ctx.random(3) < 2
+              ) {
+                lands[x][y].value = 30;
+                damaged = true;
+              } else if (
+                landKind === Island.lands.Port &&
+                lv > 40 &&
+                ctx.random(3) < 2
+              ) {
+                lands[x][y].value = 40;
+                damaged = true;
+              } else {
+                lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+              }
+            } else {
+              lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+            }
             ctx.logEvent(
               {
                 v: 1,
@@ -581,47 +627,10 @@ export function processIslandDisastersAndPrizes(
                 point: [x, y],
                 landKind,
                 landValue: lv,
+                ...(damaged ? { damaged: true } : {}),
               },
               id,
             );
-            if (qhakoMode) {
-              // Perl hako-turn.cgi:5950-5969: 段階ダメージ軽減
-              if (
-                landKind === Island.lands.Town &&
-                lv >= 60 &&
-                ctx.random(2) === 0
-              ) {
-                lands[x][y].value = Math.max(1, lv - (ctx.random(40) + 20));
-              } else if (
-                landKind === Island.lands.Base &&
-                lv > 0 &&
-                ctx.random(3) < 2
-              ) {
-                lands[x][y].value = ctx.random(lv) + 1;
-              } else if (
-                landKind === Island.lands.Farm &&
-                lv > 10 &&
-                ctx.random(3) < 2
-              ) {
-                lands[x][y].value = 10;
-              } else if (
-                landKind === Island.lands.Factory &&
-                lv > 30 &&
-                ctx.random(3) < 2
-              ) {
-                lands[x][y].value = 30;
-              } else if (
-                landKind === Island.lands.Port &&
-                lv > 40 &&
-                ctx.random(3) < 2
-              ) {
-                lands[x][y].value = 40;
-              } else {
-                lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-              }
-            } else {
-              lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-            }
           }
         } else if (qhakoMode && landKind === Island.lands.Sea && lv >= 10) {
           // Perl hako-turn.cgi:5971-5977: 養殖場への津波被害

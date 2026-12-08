@@ -409,6 +409,43 @@ describe("qhako parity i18n fixes (agent-07)", () => {
       expect(formatLogText(eqNoPt, ja)).not.toContain("震源は");
       expect(formatLogText(eqNoPt, en)).not.toContain("epicenter");
     });
+
+    it("formats disaster.tsunamiHit separately for partial damage vs collapse in ja and en", () => {
+      const damagedRaw = encodeLogEvent({
+        v: 1,
+        kind: "disaster.tsunamiHit",
+        island: "Alpha",
+        point: [2, 3],
+        landKind: lands.Town,
+        landValue: 100,
+        damaged: true,
+      });
+      expect(formatLogText(damagedRaw, ja)).toContain(
+        "津波により被害を受けました。",
+      );
+      expect(formatLogText(damagedRaw, ja)).not.toContain("崩壊しました");
+      expect(formatLogText(damagedRaw, en)).toContain(
+        "was damaged by the tsunami.",
+      );
+      expect(formatLogText(damagedRaw, en)).not.toContain("collapsed under");
+
+      const collapsedRaw = encodeLogEvent({
+        v: 1,
+        kind: "disaster.tsunamiHit",
+        island: "Alpha",
+        point: [2, 3],
+        landKind: lands.Town,
+        landValue: 40,
+      });
+      expect(formatLogText(collapsedRaw, ja)).toContain(
+        "津波により崩壊しました。",
+      );
+      expect(formatLogText(collapsedRaw, ja)).not.toContain("被害を受けました");
+      expect(formatLogText(collapsedRaw, en)).toContain(
+        "collapsed under the tsunami.",
+      );
+      expect(formatLogText(collapsedRaw, en)).not.toContain("was damaged by");
+    });
   });
 
   describe("command names match Perl init-game.cgi @HcomName (w1_03)", () => {

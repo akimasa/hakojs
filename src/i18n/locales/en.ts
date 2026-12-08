@@ -1110,7 +1110,7 @@ export const en = {
       pBold(getLandName(e.landKind, e.landValue)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
-      " collapsed under the ",
+      e.damaged ? " was damaged by the " : " collapsed under the ",
       pDis("tsunami"),
       ".",
     ],

@@ -1097,7 +1097,7 @@ export const ja = {
       pBold(getLandName(e.landKind, e.landValue)),
       "は",
       pDis("津波"),
-      "により崩壊しました。",
+      e.damaged ? "により被害を受けました。" : "により崩壊しました。",
     ],
     "disaster.monsterAppear": (e) => [
       pName(fmtIsland(e.island)),
