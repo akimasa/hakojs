@@ -71,6 +71,7 @@ import {
 import {
   PET_SPECIAL_NAMES_JA,
   resolveGrowthStageLabel,
+  resolveMonsterSpecies,
   resolveMonsterStatusAndOpponent,
   resolvePetLosses,
   resolvePetSpecialName,
@@ -1041,6 +1042,17 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
           loses: 4,
         }),
       ).toBe(4);
+    });
+
+    it("returns empty string for kind === 0 and resolves species name for kind > 0", () => {
+      const names: Record<number, string> = {
+        0: "メカいのら",
+        1: "いのら",
+        2: "サンジラ",
+      };
+      expect(resolveMonsterSpecies(0, names)).toBe("");
+      expect(resolveMonsterSpecies(1, names)).toBe("いのら");
+      expect(resolveMonsterSpecies(2, names)).toBe("サンジラ");
     });
   });
 

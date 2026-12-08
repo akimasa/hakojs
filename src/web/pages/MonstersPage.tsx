@@ -167,6 +167,21 @@ function resolveMonsterImg(monster: ExtendedPetMonster, turn: number): string {
   return `/img/${file || "monster0.gif"}`;
 }
 
+/**
+ * Perl monsterlist.cgi:397: kind === 0（基本怪獣）のときは元怪獣名を空欄にする。
+ */
+export function resolveMonsterSpecies(
+  kind: number,
+  monsterNames: Readonly<Record<number, string>>,
+): string {
+  if (kind <= 0) {
+    return "";
+  }
+  const len = Math.max(1, QHAKO_MONSTER_IMAGES.length);
+  const idx = kind % len;
+  return monsterNames[idx] ?? `#${kind}`;
+}
+
 export function MonstersPage() {
   const { localeCode, locale } = useI18n();
   const isJa = localeCode === "ja";
@@ -202,11 +217,8 @@ export function MonstersPage() {
   const islandNameMap = new Map(islands.map((i) => [i.id, i.name]));
   const petByIslandId = new Map(monsters.map((item) => [item.islandId, item]));
 
-  const resolveMonsterSpecies = (kind: number): string => {
-    const len = Math.max(1, QHAKO_MONSTER_IMAGES.length);
-    const idx = Math.max(0, kind) % len;
-    return locale.monsters[idx] ?? `#${kind}`;
-  };
+  const resolveSpecies = (kind: number): string =>
+    resolveMonsterSpecies(kind, locale.monsters);
 
   const resolveFeed = (m: ExtendedPetMonster): string => {
     const raw = m.esa ?? m.feedName ?? m.feed ?? m.bait;
@@ -215,7 +227,7 @@ export function MonstersPage() {
     }
     if (typeof raw === "number") {
       if (raw <= 0) return isJa ? "無" : "None";
-      return resolveMonsterSpecies(raw);
+      return resolveSpecies(raw);
     }
     return raw;
   };
@@ -286,7 +298,7 @@ export function MonstersPage() {
                         <span>{m.name}</span>
                       </span>
                     </td>
-                    <td className="text-xs">{resolveMonsterSpecies(m.kind)}</td>
+                    <td className="text-xs">{resolveSpecies(m.kind)}</td>
                     <td className="text-xs whitespace-nowrap">{growthLabel}</td>
                     <td className="text-xs">{statusText}</td>
                     <td className="text-xs">{opponentText}</td>
