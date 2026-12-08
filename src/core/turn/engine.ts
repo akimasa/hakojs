@@ -14,7 +14,8 @@ import {
   isGameEnded,
   isTournamentMode,
   isWarMode,
-  processGameModeTurnEnd,
+  processGameModePostSort,
+  processGameModePreSort,
 } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import { estimateIsland } from "../hex";
@@ -579,23 +580,29 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 8. 人口順に安定ソートして順位を付与 (BF は zyuni=0 固定: Perl hako-turn.cgi:5801)
+    // 8. ターン終盤フェイズ (Perl hako-turn.cgi:176-485 準拠)
+    // 8-1. 占有勝敗・ターン杯占有集計・部門賞（人口ソート前: 前ターン順位順タイブレーク）
+    if (qhakoMode) {
+      checkPossessVictory(ctx, hako);
+      settleTurnPrizeOccupation(hako);
+      evaluateDepartmentPrizes(ctx, hako);
+    }
+
+    // 8-2. トーナメント戦闘決着・敗退沈没 (Perl hako-turn.cgi:320-421: 人口ソート前)
+    const tournamentHandledPreSort = processGameModePreSort(hako, randomFn);
+
+    // 8-3. 人口順に安定ソートして順位を付与 (Perl hako-turn.cgi:427-429, BF は zyuni=0 固定: L5801)
     sortIslandsByPop(hako);
     hako.islands.forEach((island, idx) => {
       island.zyuni = qhakoMode && isBattleFieldIsland(island) ? 0 : idx + 1;
     });
 
+    // 8-4. 歴代記録 (islandReki: Perl hako-turn.cgi:431)
     if (qhakoMode) {
-      checkPossessVictory(ctx, hako);
-      settleTurnPrizeOccupation(hako);
-      evaluateDepartmentPrizes(ctx, hako);
       updateRankingsOnTurn(hako);
-      recordCampShareHistory(hako);
     }
 
-    processGameModeTurnEnd(hako, randomFn);
-
-    // ターン杯処理
+    // 8-5. ターン杯処理 (Perl hako-turn.cgi:434-438: 人口ソート後・予選落ち/サバイバル削除前)
     if (
       hako.islands.length > 0 &&
       hako.islandTurn % settings.turnPrizeUnit === 0
@@ -609,6 +616,14 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         parsed.turns.push(hako.islandTurn);
         topIsland.prize = formatPrize(parsed);
       }
+    }
+
+    // 8-6. トーナメント予選落ち削除・対戦決定 / サバイバル最下位削除 / 終了ターン判定 (Perl hako-turn.cgi:439-477)
+    processGameModePostSort(hako, randomFn, tournamentHandledPreSort);
+
+    // 8-7. 陣営統計履歴記録 (Perl hako-turn.cgi:480-: 削除された島を除外して集計)
+    if (qhakoMode) {
+      recordCampShareHistory(hako);
     }
 
     // ログ書き出し・保持ターン超過分を削除

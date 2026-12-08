@@ -486,151 +486,36 @@ function getBattleEndTurn(round: number, phase: TournamentPhase): number {
   );
 }
 
-function processTournamentTurn(
+function getActiveTournamentSurvivors(hako: Hakojima): Island.Island[] {
+  const tournament = hako.community.tournament;
+  return hako.islands
+    .filter(
+      (isl) => !isl.isBattleField && !tournament.eliminatedIds.includes(isl.id),
+    )
+    .sort((a, b) => b.pop - a.pop);
+}
+
+/**
+ * 人口ソート前に実行するゲームモード処理: トーナメント戦闘決着・敗退沈没 (Perl hako-turn.cgi:320-421)。
+ * 戦闘フェーズを処理した場合は true を返す（後段の PostSort での二重加算を防止）。
+ */
+export function processGameModePreSort(
   hako: Hakojima,
-  random: (n: number) => number,
-): void {
+  _random: (n: number) => number,
+): boolean {
+  if (!isTournamentMode(hako)) {
+    return false;
+  }
   const tournament = hako.community.tournament;
   if (tournament.phase === "finished") {
-    return;
+    return false;
   }
-  if (tournament.phase === "idle") {
-    tournament.phase = "qualifying";
-    tournament.round = 0;
-    tournament.turnCount = 0;
-  }
-  tournament.turnCount = (tournament.turnCount ?? 0) + 1;
-
-  // 非戦闘期間は転移装置を花化 (Perl hako-turn.cgi:5441-5454)
   if (tournament.phase !== "battle" && tournament.phase !== "final") {
-    convertTournamentWarpsToFlowers(hako, random);
+    return false;
   }
 
-  const getActiveSurvivors = (): Island.Island[] =>
-    hako.islands
-      .filter(
-        (isl) =>
-          !isl.isBattleField && !tournament.eliminatedIds.includes(isl.id),
-      )
-      .sort((a, b) => b.pop - a.pop);
-
-  if (tournament.phase === "qualifying") {
-    const yosenTurn = settings.yosenTurn ?? TOURNAMENT_QUALIFYING_TURN;
-    if (hako.islandTurn < yosenTurn) {
-      return;
-    }
-    const ranked = getActiveSurvivors();
-    if (!tournament.matchRecords) tournament.matchRecords = [];
-    // 上位16島を通過させ、残りを予選落ちとしてリストから削除 (Perl hako-turn.cgi:441-448)
-    const removedIds = new Set<number>();
-    for (let i = TOURNAMENT_QUALIFYING_MAX; i < ranked.length; i++) {
-      const loser = ranked[i];
-      if (!tournament.eliminatedIds.includes(loser.id)) {
-        tournament.eliminatedIds.push(loser.id);
-      }
-      removedIds.add(loser.id);
-      pushTournamentLog(
-        tournament.logs,
-        `T${hako.islandTurn} [qualifying] ${loser.name} 予選落ち (人口:${loser.pop})`,
-      );
-      pushMatchRecord(tournament.matchRecords, {
-        turn: hako.islandTurn,
-        phase: "qualifying",
-        winnerId: 0,
-        winnerName: "",
-        loserId: loser.id,
-        loserName: loser.name,
-        outcome: "lose_out",
-        loserPop: loser.pop,
-      });
-      hako.logData.pushEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "tournament_lose_out",
-          island: loser.name,
-        },
-        hako.islandTurn,
-        loser.id,
-      );
-      pushTournamentHistory(hako, `${loser.name}、予選落ちで沈没。`);
-      clearIslandFromOcean(hako, loser.id);
-    }
-    if (removedIds.size > 0) {
-      hako.islands = hako.islands.filter((isl) => !removedIds.has(isl.id));
-    }
-    tournament.phase = "develop";
-    tournament.round = 1;
-    tournament.turnCount = 0;
-    tournament.pairs = [];
-    return;
-  }
-
-  if (tournament.phase === "develop") {
-    const developEnd = getDevelopEndTurn(Math.max(1, tournament.round));
-    if (hako.islandTurn < developEnd) {
-      return;
-    }
-    const survivors = getActiveSurvivors();
-    if (survivors.length <= 1) {
-      const champ = survivors[0] ?? hako.islands[0];
-      tournament.phase = "finished";
-      tournament.turnCount = 0;
-      if (champ) {
-        hako.community.gameEnded = true;
-        hako.community.gameWinnerId = champ.id;
-        hako.community.gameWinnerName = champ.name;
-        hako.logData.pushEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "tournament_win",
-            island: champ.name,
-          },
-          hako.islandTurn,
-          champ.id,
-        );
-        pushTournamentHistory(hako, `${champ.name}、優勝！！`);
-      }
-      return;
-    }
-
-    // 1位 vs 最下位ペアリング、奇数時は中央島が不戦勝（predelete=true で凍結）
-    // (Perl hako-turn.cgi:450-461)
-    tournament.pairs = [];
-    let l = 0;
-    let r = survivors.length - 1;
-    for (; l <= r; l++, r--) {
-      if (l === r) {
-        const byeIsland = survivors[r];
-        byeIsland.predelete = true;
-        tournament.pairs.push({
-          islandAId: byeIsland.id,
-          islandBId: -1,
-        });
-      } else {
-        tournament.pairs.push({
-          islandAId: survivors[l].id,
-          islandBId: survivors[r].id,
-        });
-      }
-    }
-
-    const nextIsFinal = survivors.length <= 2;
-    tournament.phase = nextIsFinal ? "final" : "battle";
-    tournament.turnCount = 0;
-    // Perl hako-turn.cgi:340-342: 決勝戦以外は開発→戦闘間に $HinterTime を空ける
-    if (!nextIsFinal && hako.islandLastTime > 0) {
-      hako.islandLastTime += TOURNAMENT_INTER_TIME * 1000;
-    }
-    // 怪獣トーナメント時は戦闘開始時に自動遠征を試行
-    if (getTournamentMode(hako) === 2) {
-      for (const isl of survivors) {
-        applyTournamentMonsterAutoExpedition(hako, isl);
-      }
-    }
-    return;
-  }
+  tournament.turnCount = (tournament.turnCount ?? 0) + 1;
+  const getActiveSurvivors = () => getActiveTournamentSurvivors(hako);
 
   if (tournament.phase === "battle" || tournament.phase === "final") {
     const battleEnd = getBattleEndTurn(
@@ -643,7 +528,7 @@ function processTournamentTurn(
           applyTournamentMonsterAutoExpedition(hako, isl);
         }
       }
-      return;
+      return true;
     }
 
     const activeBeforeMatch = getActiveSurvivors();
@@ -874,18 +759,163 @@ function processTournamentTurn(
       tournament.pairs = [];
     }
   }
+  return true;
 }
 
-/**
- * ターン終了時のゲームモード処理（終了ターン上限 / サバイバル / トーナメント）。
- * Perl hako-turn.cgi:439-474: トーナメント有効時はサバイバル沈没を行わず、戦争モード等は併用可能。
- */
-export function processGameModeTurnEnd(
+function processTournamentPostSort(
   hako: Hakojima,
   random: (n: number) => number,
 ): void {
+  const tournament = hako.community.tournament;
+  if (tournament.phase === "finished") {
+    return;
+  }
+  if (tournament.phase === "idle") {
+    tournament.phase = "qualifying";
+    tournament.round = 0;
+    tournament.turnCount = 0;
+  }
+  tournament.turnCount = (tournament.turnCount ?? 0) + 1;
+
+  // 非戦闘期間は転移装置を花化 (Perl hako-turn.cgi:5441-5454)
+  if (tournament.phase !== "battle" && tournament.phase !== "final") {
+    convertTournamentWarpsToFlowers(hako, random);
+  }
+
+  const getActiveSurvivors = () => getActiveTournamentSurvivors(hako);
+
+  if (tournament.phase === "qualifying") {
+    const yosenTurn = settings.yosenTurn ?? TOURNAMENT_QUALIFYING_TURN;
+    if (hako.islandTurn < yosenTurn) {
+      return;
+    }
+    const ranked = getActiveSurvivors();
+    if (!tournament.matchRecords) tournament.matchRecords = [];
+    // 上位16島を通過させ、残りを予選落ちとしてリストから削除 (Perl hako-turn.cgi:441-448)
+    const removedIds = new Set<number>();
+    for (let i = TOURNAMENT_QUALIFYING_MAX; i < ranked.length; i++) {
+      const loser = ranked[i];
+      if (!tournament.eliminatedIds.includes(loser.id)) {
+        tournament.eliminatedIds.push(loser.id);
+      }
+      removedIds.add(loser.id);
+      pushTournamentLog(
+        tournament.logs,
+        `T${hako.islandTurn} [qualifying] ${loser.name} 予選落ち (人口:${loser.pop})`,
+      );
+      pushMatchRecord(tournament.matchRecords, {
+        turn: hako.islandTurn,
+        phase: "qualifying",
+        winnerId: 0,
+        winnerName: "",
+        loserId: loser.id,
+        loserName: loser.name,
+        outcome: "lose_out",
+        loserPop: loser.pop,
+      });
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "tournament_lose_out",
+          island: loser.name,
+        },
+        hako.islandTurn,
+        loser.id,
+      );
+      pushTournamentHistory(hako, `${loser.name}、予選落ちで沈没。`);
+      clearIslandFromOcean(hako, loser.id);
+    }
+    if (removedIds.size > 0) {
+      hako.islands = hako.islands.filter((isl) => !removedIds.has(isl.id));
+    }
+    tournament.phase = "develop";
+    tournament.round = 1;
+    tournament.turnCount = 0;
+    tournament.pairs = [];
+    return;
+  }
+
+  if (tournament.phase === "develop") {
+    const developEnd = getDevelopEndTurn(Math.max(1, tournament.round));
+    if (hako.islandTurn < developEnd) {
+      return;
+    }
+    const survivors = getActiveSurvivors();
+    if (survivors.length <= 1) {
+      const champ = survivors[0] ?? hako.islands[0];
+      tournament.phase = "finished";
+      tournament.turnCount = 0;
+      if (champ) {
+        hako.community.gameEnded = true;
+        hako.community.gameWinnerId = champ.id;
+        hako.community.gameWinnerName = champ.name;
+        hako.logData.pushEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "tournament_win",
+            island: champ.name,
+          },
+          hako.islandTurn,
+          champ.id,
+        );
+        pushTournamentHistory(hako, `${champ.name}、優勝！！`);
+      }
+      return;
+    }
+
+    // 1位 vs 最下位ペアリング、奇数時は中央島が不戦勝（predelete=true で凍結）
+    // (Perl hako-turn.cgi:450-461)
+    tournament.pairs = [];
+    let l = 0;
+    let r = survivors.length - 1;
+    for (; l <= r; l++, r--) {
+      if (l === r) {
+        const byeIsland = survivors[r];
+        byeIsland.predelete = true;
+        tournament.pairs.push({
+          islandAId: byeIsland.id,
+          islandBId: -1,
+        });
+      } else {
+        tournament.pairs.push({
+          islandAId: survivors[l].id,
+          islandBId: survivors[r].id,
+        });
+      }
+    }
+
+    const nextIsFinal = survivors.length <= 2;
+    tournament.phase = nextIsFinal ? "final" : "battle";
+    tournament.turnCount = 0;
+    // Perl hako-turn.cgi:340-342: 決勝戦以外は開発→戦闘間に $HinterTime を空ける
+    if (!nextIsFinal && hako.islandLastTime > 0) {
+      hako.islandLastTime += TOURNAMENT_INTER_TIME * 1000;
+    }
+    // 怪獣トーナメント時は戦闘開始時に自動遠征を試行
+    if (getTournamentMode(hako) === 2) {
+      for (const isl of survivors) {
+        applyTournamentMonsterAutoExpedition(hako, isl);
+      }
+    }
+    return;
+  }
+}
+
+/**
+ * 人口ソート・ターン杯後に実行するゲームモード処理:
+ * トーナメント予選落ち削除・対戦決定 / サバイバル最下位削除 / 終了ターン上限 (Perl hako-turn.cgi:439-477)。
+ */
+export function processGameModePostSort(
+  hako: Hakojima,
+  random: (n: number) => number,
+  tournamentHandledInPreSort = false,
+): void {
   if (isTournamentMode(hako)) {
-    processTournamentTurn(hako, random);
+    if (!tournamentHandledInPreSort) {
+      processTournamentPostSort(hako, random);
+    }
   } else if (isSurvivalMode(hako)) {
     const candidates = hako.islands.filter(
       (isl) => !isl.isBattleField && !isl.predelete,
@@ -966,4 +996,15 @@ export function processGameModeTurnEnd(
       );
     }
   }
+}
+
+/**
+ * ターン終了時のゲームモード処理一括実行（単体呼び出し互換ラッパー）。
+ */
+export function processGameModeTurnEnd(
+  hako: Hakojima,
+  random: (n: number) => number,
+): void {
+  const handledPreSort = processGameModePreSort(hako, random);
+  processGameModePostSort(hako, random, handledPreSort);
 }

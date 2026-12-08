@@ -22,6 +22,7 @@ import {
   postIslandBbs,
 } from "../../../src/core/islandActions";
 import { expToLevel, lands } from "../../../src/core/lands";
+import { parsePrize } from "../../../src/core/prize";
 import { getIsland } from "../../../src/core/queries";
 import settings, {
   applyRuleset,
@@ -3037,5 +3038,127 @@ describe("qhako 5.54 parity (SSS active & Battle Field skip red tide and ship/ev
     expect(normal.ext.couplerock).toBe(0);
     expect(normal.ext.ghost).toBe(0);
     expect(normal.ext.piratesend).toBe(0);
+  });
+});
+
+describe("turnMain end-of-turn phase ordering (Perl hako-turn.cgi:176-485, w2_02)", () => {
+  async function mustCreateIsland(
+    hako: Hakojima,
+    name: string,
+  ): Promise<number> {
+    const res = await createNewIsland(hako, {
+      name,
+      password: "pass",
+      password2: "pass",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.err);
+    const created = getIsland(hako, res.id);
+    if (created) created.absent = 0;
+    return res.id;
+  }
+
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("evaluates department prizes before population sort so tie-breaks follow previous-turn rank order", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "DeptTieA");
+    const idB = await mustCreateIsland(hako, "DeptTieB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    // 盤面をクリアして確定的な人口・農場を構成
+    for (const isl of [islA, islB]) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+      isl.food = 50000;
+      isl.money = 10000;
+      isl.weather = 1111;
+      // 農業王 (index 0) を完全同点に設定
+      isl.lands[2][2] = { kind: lands.Farm, value: 50 };
+    }
+    // 前ターン順位: A (index 0) > B (index 1) だが、今ターン人口は B > A
+    islA.lands[1][1] = { kind: lands.Town, value: 50 };
+    islB.lands[1][1] = { kind: lands.Town, value: 200 };
+    hako.islands = [islA, islB];
+    hako.islandTurn = 19;
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    expect(hako.islandTurn).toBe(20);
+    // 人口ソート後は B が 1 位
+    expect(hako.islands[0]?.id).toBe(islB.id);
+    // 部門賞は人口ソート前（前ターン順位順）でタイブレークされるため A が農業王を獲得
+    expect(islA.vprizes[0]).toBe(1);
+    expect(islB.vprizes[0]).toBe(0);
+  });
+
+  it("runs turn prize after population sort and before survival elimination, and records campShareHistory after elimination", async () => {
+    applyRuleset("qhako", {
+      gameMode: "survival",
+      giveupTurn: 999,
+      survivalStartTurn: 94,
+      survivalInterval: 6,
+      turnPrizeUnit: 100,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SurvOrderA");
+    const idB = await mustCreateIsland(hako, "SurvOrderB");
+    const idC = await mustCreateIsland(hako, "SurvOrderC");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    const islC = getIsland(hako, idC);
+    expect(islA && islB && islC).toBeTruthy();
+    if (!islA || !islB || !islC) return;
+
+    for (const isl of [islA, islB, islC]) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+      isl.food = 50000;
+      isl.money = 10000;
+      isl.weather = 1111;
+      isl.lands[2][2] = { kind: lands.Farm, value: 50 };
+    }
+    // 陣営: A, B = 陣営1, C = 陣営2 (最下位でサバイバル削除対象)
+    islA.ally = 1;
+    islB.ally = 1;
+    islC.ally = 2;
+    // 前ターン順位は A, B, C だが今ターン人口は B > A > C
+    islA.lands[1][1] = { kind: lands.Town, value: 100 };
+    islB.lands[1][1] = { kind: lands.Town, value: 250 };
+    islC.lands[1][1] = { kind: lands.Town, value: 20 };
+    hako.islands = [islA, islB, islC];
+    hako.islandTurn = 99;
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    expect(hako.islandTurn).toBe(100);
+    // 人口ソート後の首位 B がターン杯を獲得
+    expect(parsePrize(islB.prize).turns).toContain(100);
+    expect(parsePrize(islA.prize).turns).not.toContain(100);
+    // 最下位 C はサバイバル削除されている
+    expect(hako.islands.some((isl) => isl.id === islC.id)).toBe(false);
+    // 陣営統計履歴は削除後に記録されるため、削除された C の陣営2は含まれない
+    const latestShare =
+      hako.community.campShareHistory?.[
+        hako.community.campShareHistory.length - 1
+      ];
+    expect(latestShare).toBeDefined();
+    expect(latestShare?.turn).toBe(100);
+    expect(latestShare?.shares[2]).toBeUndefined();
+    expect(latestShare?.shares[1]).toBe(100);
   });
 });
