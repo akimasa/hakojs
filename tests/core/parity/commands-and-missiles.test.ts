@@ -1650,6 +1650,135 @@ describe("qhako parity agent-03 group 2 (missile impacts, KInora, Trump, nation,
     expect(cityLog?.landKind).toBe(LandKind.Oil);
     expect(cityLog?.landValue).toBe(45);
   });
+
+  it("destroys undersea city and farm across center, 1-hex, and 2-hex rings in superDamageQhako while preserving nation and protecting 3-hex ring", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "UnderseaSD");
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    const hex1Farm = stepHex(7, 7, 1);
+    const hex2City = stepHex(7, 7, 7);
+    const hex2DeepSea = stepHex(7, 7, 8);
+    const hex3Farm = stepHex(7, 7, 19);
+
+    isl.lands[7][7] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 20,
+      nation: 71,
+    };
+    isl.lands[hex1Farm.sx][hex1Farm.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 55,
+      nation: 72,
+    };
+    isl.lands[hex2City.sx][hex2City.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 65,
+      nation: 73,
+    };
+    isl.lands[hex2DeepSea.sx][hex2DeepSea.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 74,
+    };
+    isl.lands[hex3Farm.sx][hex3Farm.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 15,
+      nation: 75,
+    };
+
+    const events: Array<{
+      kind: string;
+      point?: [number, number];
+      landKind?: number;
+      landValue?: number;
+    }> = [];
+    const mockCtx = {
+      logEvent: (event: unknown) => {
+        events.push(
+          event as {
+            kind: string;
+            point?: [number, number];
+            landKind?: number;
+            landValue?: number;
+          },
+        );
+      },
+    } as unknown as Parameters<typeof superDamageQhako>[0];
+
+    superDamageQhako(mockCtx, isl, 7, 7);
+
+    expect(isl.lands[7][7]).toEqual({
+      kind: LandKind.Mountain,
+      value: 0,
+      nation: 71,
+    });
+    expect(isl.lands[hex1Farm.sx][hex1Farm.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 72,
+    });
+    expect(isl.lands[hex2City.sx][hex2City.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 1,
+      nation: 73,
+    });
+    expect(isl.lands[hex2DeepSea.sx][hex2DeepSea.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 74,
+    });
+    expect(isl.lands[hex3Farm.sx][hex3Farm.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 15,
+      nation: 75,
+    });
+
+    const centerLog = events.find(
+      (e) =>
+        e.kind === "wideDamage.vanish" &&
+        e.point?.[0] === 7 &&
+        e.point?.[1] === 7,
+    );
+    expect(centerLog?.landKind).toBe(LandKind.Oil);
+    expect(centerLog?.landValue).toBe(20);
+
+    const hex1Log = events.find(
+      (e) =>
+        e.kind === "wideDamage.vanish" &&
+        e.point?.[0] === hex1Farm.sx &&
+        e.point?.[1] === hex1Farm.sy,
+    );
+    expect(hex1Log?.landKind).toBe(LandKind.Oil);
+    expect(hex1Log?.landValue).toBe(55);
+
+    const hex2Log = events.find(
+      (e) =>
+        e.kind === "wideDamage.vanish" &&
+        e.point?.[0] === hex2City.sx &&
+        e.point?.[1] === hex2City.sy,
+    );
+    expect(hex2Log?.landKind).toBe(LandKind.Oil);
+    expect(hex2Log?.landValue).toBe(65);
+  });
 });
 
 describe("qhako parity: undersea city/farm protection (destroy, destroy2, dbase, reclaim shallowing, falldown)", () => {

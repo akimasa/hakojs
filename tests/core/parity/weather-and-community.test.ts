@@ -1082,6 +1082,120 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       expect(farmLog?.landValue).toBe(20);
     });
 
+    it("destroys undersea city and farm across center, 1-hex, and 2-hex rings in SuperDamage while preserving nation and protecting 3-hex ring", () => {
+      applyRuleset("qhako");
+      const grid = makeEmptyGrid();
+      const hex1City = stepHex(7, 7, 1);
+      const hex2Farm = stepHex(7, 7, 7);
+      const hex2DeepSea = stepHex(7, 7, 8);
+      const hex3City = stepHex(7, 7, 19);
+
+      // 中心: 海底都市 -> Mountain(0), 1hex: 海底都市 -> Sea(0), 2hex: 海底農場 -> Sea(1), 2hex深海: スキップ, 3hex: 海底都市 -> 保護
+      grid[7][7] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Town,
+        value2: 70,
+        nation: 41,
+      };
+      grid[hex1City.sx][hex1City.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Farm,
+        value2: 20,
+        nation: 42,
+      };
+      grid[hex2Farm.sx][hex2Farm.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Farm,
+        value2: 15,
+        nation: 43,
+      };
+      grid[hex2DeepSea.sx][hex2DeepSea.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 44,
+      };
+      grid[hex3City.sx][hex3City.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Town,
+        value2: 80,
+        nation: 45,
+      };
+
+      const events: Array<{
+        kind: string;
+        point?: [number, number];
+        landKind?: number;
+        landValue?: number;
+      }> = [];
+      SuperDamage({
+        id: 1,
+        name: "ColonyUndersea",
+        lands: grid,
+        x: 7,
+        y: 7,
+        logEvent: (event) => {
+          events.push(
+            event as {
+              kind: string;
+              point?: [number, number];
+              landKind?: number;
+              landValue?: number;
+            },
+          );
+        },
+      });
+
+      expect(grid[7][7]).toEqual({
+        kind: Island.lands.Mountain,
+        value: 0,
+        nation: 41,
+      });
+      expect(grid[hex1City.sx][hex1City.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 42,
+      });
+      expect(grid[hex2Farm.sx][hex2Farm.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 1,
+        nation: 43,
+      });
+      expect(grid[hex2DeepSea.sx][hex2DeepSea.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 44,
+      });
+      expect(grid[hex3City.sx][hex3City.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Town,
+        value2: 80,
+        nation: 45,
+      });
+
+      const centerLog = events.find(
+        (e) =>
+          e.kind === "wideDamage.vanish" &&
+          e.point?.[0] === 7 &&
+          e.point?.[1] === 7,
+      );
+      expect(centerLog?.landKind).toBe(Island.lands.Oil);
+      expect(centerLog?.landValue).toBe(70);
+
+      const hex2Log = events.find(
+        (e) =>
+          e.kind === "wideDamage.vanish" &&
+          e.point?.[0] === hex2Farm.sx &&
+          e.point?.[1] === hex2Farm.sy,
+      );
+      expect(hex2Log?.landKind).toBe(Island.lands.Oil);
+      expect(hex2Log?.landValue).toBe(15);
+    });
+
     it("applies Perl camouflageLands (ST/SST Forest, Meisai Waste, Fog lv=20/21, Deathtrap visible, GhostShip Sea, ProbeShip visible), computeIslandMetrics, and Log.logLandFail disguise", () => {
       applyRuleset("qhako");
       const grid = makeEmptyGrid();

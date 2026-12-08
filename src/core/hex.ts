@@ -1402,66 +1402,89 @@ export function SuperDamage(obj: {
       continue;
     }
 
-    const landKind = lands[sx][sy].kind;
-    const lv = lands[sx][sy].value;
+    const cell = lands[sx][sy];
+    const landKind = cell.kind;
+    const lv = cell.value;
+    const isUnderseaFacility = isUnderseaCityOrFarm(cell);
     const point: [number, number] = [sx, sy];
 
     if (i === 0) {
       // 中心: 山隆起
+      const logLand = isUnderseaFacility
+        ? resolveUnderseaLogLand(cell)
+        : { landKind, landValue: lv };
       logEvent(
         {
           v: 1,
           kind: "wideDamage.vanish",
           island: name,
           point,
-          landKind,
-          landValue: lv,
+          landKind: logLand.landKind,
+          landValue: logLand.landValue,
         },
         id,
       );
-      lands[sx][sy].kind = Island.lands.Mountain;
-      lands[sx][sy].value = 0;
+      cell.kind = Island.lands.Mountain;
+      cell.value = 0;
+      if (isUnderseaFacility) {
+        delete cell.kind2;
+        delete cell.value2;
+      }
     } else if (i < HEX_RANGE_1) {
       // 1ヘックス: 山は荒地(lv=1)、それ以外は深海(lv=0)
+      const logLand = isUnderseaFacility
+        ? resolveUnderseaLogLand(cell)
+        : { landKind, landValue: lv };
       logEvent(
         {
           v: 1,
           kind: "wideDamage.vanish",
           island: name,
           point,
-          landKind,
-          landValue: lv,
+          landKind: logLand.landKind,
+          landValue: logLand.landValue,
         },
         id,
       );
       if (landKind === Island.lands.Mountain) {
-        lands[sx][sy].kind = Island.lands.Waste;
-        lands[sx][sy].value = 1;
+        cell.kind = Island.lands.Waste;
+        cell.value = 1;
       } else {
-        lands[sx][sy].kind = Island.lands.Sea;
-        lands[sx][sy].value = 0;
+        cell.kind = Island.lands.Sea;
+        cell.value = 0;
+      }
+      if (isUnderseaFacility) {
+        delete cell.kind2;
+        delete cell.value2;
       }
     } else if (i < HEX_RANGE_2) {
-      // 2ヘックス: 深海・山はスキップ、それ以外は浅瀬(lv=1)
+      // 2ヘックス: 深海・山はスキップ(海底都市・海底農場は破壊)、それ以外は浅瀬(lv=1)
       if (
-        (landKind === Island.lands.Sea && lv === 0) ||
+        (landKind === Island.lands.Sea && lv === 0 && !isUnderseaFacility) ||
         landKind === Island.lands.Mountain
       ) {
         continue;
       }
+      const logLand = isUnderseaFacility
+        ? resolveUnderseaLogLand(cell)
+        : { landKind, landValue: lv };
       logEvent(
         {
           v: 1,
           kind: "wideDamage.vanish",
           island: name,
           point,
-          landKind,
-          landValue: lv,
+          landKind: logLand.landKind,
+          landValue: logLand.landValue,
         },
         id,
       );
-      lands[sx][sy].kind = Island.lands.Sea;
-      lands[sx][sy].value = 1;
+      cell.kind = Island.lands.Sea;
+      cell.value = 1;
+      if (isUnderseaFacility) {
+        delete cell.kind2;
+        delete cell.value2;
+      }
     } else {
       // 3ヘックス: 海系・荒地・山はスキップ、それ以外は荒地(lv=0)
       if (
