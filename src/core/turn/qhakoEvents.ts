@@ -527,7 +527,8 @@ export function processQhakoDisastersAndEvents(
       const cell = lands[px][py];
       if (cell.kind === Island.lands.Waste && cell.value >= 10) {
         hasOnsen = true;
-        const income = cell.value * (ctx.random(23) + 1);
+        const lv = cell.value;
+        const income = lv * (ctx.random(23) + 1);
         island.money += income;
         ctx.addPrizeMoney?.(island.id, income, "onsen");
         ctx.logEvent(
@@ -537,19 +538,31 @@ export function processQhakoDisastersAndEvents(
             island: island.name,
             point: [px, py],
             landKind: cell.kind,
-            landValue: cell.value,
+            landValue: lv,
             amount: income,
           },
           island.id,
         );
         if (ctx.random(10) < 6) {
-          cell.value -= ctx.random(21);
-          if (cell.value < 10) {
+          const nextVal = lv - ctx.random(21);
+          if (nextVal < 10) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "growth.oilDry",
+                island: island.name,
+                point: [px, py],
+                landKind: cell.kind,
+                landValue: lv,
+              },
+              island.id,
+            );
             lands[px][py] = { kind: Island.lands.Waste, value: 1 };
-            logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+          } else {
+            cell.value = nextVal;
           }
         } else {
-          cell.value = Math.min(200, cell.value + ctx.random(21));
+          cell.value = Math.min(200, lv + ctx.random(21));
         }
       }
     }

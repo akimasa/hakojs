@@ -952,18 +952,18 @@ export function processEachHex(
       if (ctx.random(10) < 6) {
         const nextVal = lv - ctx.random(21);
         if (nextVal < 10) {
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
           ctx.logEvent(
             {
               v: 1,
-              kind: "qhako.event",
-              eventKey: "onsenEvent",
+              kind: "growth.oilDry",
               island: name,
-              amount: 0,
               point: [x, y],
+              landKind,
+              landValue: lv,
             },
             id,
           );
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
         } else {
           island.lands[x][y].value = nextVal;
         }

@@ -77,8 +77,11 @@ import {
   WEATHER_SUNNY,
 } from "../../../src/core/weather";
 import {
+  en,
+  encodeLogEvent,
   formatLogText,
   getLocale,
+  ja,
   type LogEvent,
   parseLogEvent,
 } from "../../../src/i18n";
@@ -3566,5 +3569,135 @@ describe("qhako 5.54 parity (bankBailout coordinate masking & i18n labels)", () 
     expect(secEn).toContain("Bank Bailout");
     expect(secEn).toContain("(4, 7)");
     expect(secEn).not.toContain("bankBailout");
+  });
+});
+
+describe("qhako 5.54 parity (onsen dry-up growth.oilDry log)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs growth.oilDry (not onsenEvent) with Hot Spring land name when onsen dries up (Perl hako-turn.cgi:5309-5314)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "OnsenDry",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl.lands[3][4] = { kind: lands.Waste, value: 15 };
+    isl.money = 100;
+    isl.food = 10000;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let y = 0; y < settings.islandSize; y++) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const events: LogEvent[] = [];
+    const ctx: TurnContext = {
+      turn: 12,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: (n) => {
+        if (n === 10) return 0; // random(10) < 6 -> 減衰側
+        if (n === 21) return 10; // 15 - 10 = 5 < 10 -> 枯渇
+        if (n === 23) return 0; // 収入 15 * 1
+        return n - 1;
+      },
+      logEvent: (ev) => {
+        events.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processEachHex(ctx, isl, rpx, rpy);
+
+    expect(isl.lands[3][4]).toEqual({ kind: lands.Waste, value: 1 });
+    const dryEvents = events.filter((e) => e.kind === "growth.oilDry");
+    expect(dryEvents).toHaveLength(1);
+    expect(dryEvents[0]).toEqual({
+      v: 1,
+      kind: "growth.oilDry",
+      island: "OnsenDry",
+      point: [3, 4],
+      landKind: lands.Waste,
+      landValue: 15,
+    });
+    expect(
+      events.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "onsenEvent",
+      ),
+    ).toBe(false);
+    expect(formatLogText(encodeLogEvent(dryEvents[0]), ja)).toContain("温泉");
+    expect(formatLogText(encodeLogEvent(dryEvents[0]), ja)).toContain("枯渇");
+    expect(formatLogText(encodeLogEvent(dryEvents[0]), en)).toContain(
+      "Hot Spring",
+    );
+    expect(formatLogText(encodeLogEvent(dryEvents[0]), en)).toContain(
+      "run dry",
+    );
+
+    // qhakoEvents.ts 側のフォールバックパス (handledInGrowth=false) でも同様に growth.oilDry を出力する
+    const res2 = await createNewIsland(hako, {
+      name: "OnsenDryFallback",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res2.ok) throw new Error("create island failed");
+    const isl2 = getIsland(hako, res2.id);
+    if (!isl2) throw new Error("missing island");
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl2.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl2.lands[4][5] = { kind: lands.Waste, value: 12 };
+    isl2.money = 100;
+    isl2.food = 10000;
+    const fallbackEvents: LogEvent[] = [];
+    const fallbackCtx: TurnContext = {
+      ...ctx,
+      islandMemo: { [isl2.id]: createIslandMemo() },
+      logEvent: (ev) => {
+        fallbackEvents.push(ev);
+      },
+    };
+    processQhakoDisastersAndEvents(fallbackCtx, isl2, rpx, rpy);
+
+    expect(isl2.lands[4][5]).toEqual({ kind: lands.Waste, value: 1 });
+    const fallbackDry = fallbackEvents.filter(
+      (e) => e.kind === "growth.oilDry",
+    );
+    expect(fallbackDry).toHaveLength(1);
+    expect(fallbackDry[0]).toEqual({
+      v: 1,
+      kind: "growth.oilDry",
+      island: "OnsenDryFallback",
+      point: [4, 5],
+      landKind: lands.Waste,
+      landValue: 12,
+    });
+    expect(
+      fallbackEvents.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "onsenEvent",
+      ),
+    ).toBe(false);
   });
 });
