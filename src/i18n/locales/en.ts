@@ -927,6 +927,16 @@ export const en = {
       pName(fmtPoint(e.targetPoint)),
       ", devastating the area.",
     ],
+    "missile.trumpFlip": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      " and struck ",
+      pBold(getLandName(lands.Trump, 0)),
+      " at ",
+      pName(fmtPoint(e.targetPoint)),
+      ", flipping it over to reveal ",
+      pBold(getLandName(lands.Trump, e.cardNumber)),
+      ".",
+    ],
     "missile.monsterMoney": (e) => [
       "The remains of ",
       pBold(`Monster ${getMonsterName(e.monsterKind)}`),
@@ -1389,6 +1399,12 @@ export const en = {
         monsterEatFood: "Gluttoness Inora Consumed Food",
         monsterMoveHidden: "Camouflage Inora Trampled",
         osenMonsterMutate: "Monster Mutated by Polluted Soil",
+        kinoraMissileHeal: "Missile Hit K-Inora (Healed)",
+        kinoraMissileDamage: "Missile Hit K-Inora (Damaged)",
+        trumpPairMoney: "Trump Pair Prize Money",
+        trumpPairPresent: "Trump Pair Prize & Present Set",
+        trumpPairMegaCity: "Trump Pair Metropolis Scheduled",
+        trumpJoker: "Trump Joker Activated",
       };
       if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
         return [
@@ -1416,6 +1432,67 @@ export const en = {
           pName(fmtIsland(e.island)),
           " thrived ",
           pBold("thanks to the rain"),
+          ".",
+        ];
+      }
+      if (e.eventKey === "kinoraMissileHeal") {
+        const pt =
+          e.point !== undefined
+            ? [
+                " at ",
+                pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)),
+              ]
+            : [];
+        return [
+          "Missile struck ",
+          pBold("Monster Ultimate Inora"),
+          ...pt,
+          ", but it had no effect and appears to be healing.",
+        ];
+      }
+      if (e.eventKey === "kinoraMissileDamage") {
+        const pt =
+          e.point !== undefined
+            ? [
+                " at ",
+                pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)),
+              ]
+            : [];
+        return [
+          "Missile struck ",
+          pBold("Monster Ultimate Inora"),
+          ...pt,
+          ", dealing damage.",
+        ];
+      }
+      if (e.eventKey === "trumpPairMoney" && e.amount !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          " matched a card pair and won ",
+          pBold(fmtMoney(e.amount)),
+          " in prize money.",
+        ];
+      }
+      if (e.eventKey === "trumpPairPresent" && e.amount !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          " matched a card pair and won ",
+          pBold(fmtMoney(e.amount)),
+          " and a present set.",
+        ];
+      }
+      if (e.eventKey === "trumpPairMegaCity") {
+        return [
+          pName(fmtIsland(e.island)),
+          " matched a card pair and somehow scheduled a Metropolis for construction.",
+        ];
+      }
+      if (e.eventKey === "trumpJoker") {
+        return [
+          "The Joker is about to spawn a ",
+          pBold("monster"),
+          " on ",
+          pName(fmtIsland(e.island)),
           ".",
         ];
       }

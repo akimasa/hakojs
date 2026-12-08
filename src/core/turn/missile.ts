@@ -47,7 +47,8 @@ type MissileEventPayload = Extract<
       | "missile.monsterHard"
       | "missile.monsterKill"
       | "missile.monsterDamage"
-      | "missile.hit";
+      | "missile.hit"
+      | "missile.trumpFlip";
   }
 >;
 
@@ -2145,7 +2146,7 @@ export function executeQhakoMissileUnified(
         }
         continue;
       } else if (tL === Island.lands.KInora) {
-        // 究想いのら (Perl L3001-3023: STは空中爆破、通常弾は中心/外周とも+100蓄積し外周はexp+2 & lastDamage記録してnext)
+        // 究想いのら (Perl L3001-3023: STは空中爆破、通常弾は中心/外周とも+100蓄積し個別ログ出力)
         if (isStealth) {
           mslogCtD++;
           continue;
@@ -2159,17 +2160,49 @@ export function executeQhakoMissileUnified(
             bSpec.pos,
           );
         }
-        if (bSpec.pos !== 0) {
+        if (bSpec.pos === 0) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "kinoraMissileHeal",
+              island: tIsland.name,
+              point: targetPoint,
+            },
+            id,
+            target,
+          );
+        } else {
           addExp(bx, by, 2);
           (
             tIsland as Island.Island & { lastKInoraDamageId?: number }
           ).lastKInoraDamageId = id;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "kinoraMissileDamage",
+              island: tIsland.name,
+              point: targetPoint,
+            },
+            id,
+            target,
+          );
         }
         continue;
       } else if (tL === Island.lands.Trump && tLv === 0) {
-        // トランプめくり (1..14) & ペア賞金 / ジョーカー
+        // トランプめくり (1..14) & ペア賞金 / ジョーカー (Perl hako-turn.cgi:3024-3080)
         const tNumber = ctx.random(14) + 1;
         tLand[tx][ty].value = tNumber;
+        emitDetailLog({
+          v: 1,
+          kind: "missile.trumpFlip",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          cardNumber: tNumber,
+        });
         if (
           !isTrumpCancelled(tIsland, turn) &&
           tNumber <= 13 &&
@@ -2178,18 +2211,61 @@ export function executeQhakoMissileUnified(
           if (tNumber < 6) {
             island.money = Math.min(settings.maxMoney, island.money + 10000);
             ctx.addPrizeMoney?.(id, 10000, "trump");
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "trumpPairMoney",
+                island: name,
+                amount: 10000,
+              },
+              id,
+              target,
+            );
           } else if (tNumber < 10) {
             island.money = Math.min(settings.maxMoney, island.money + 5000);
             ctx.addPrizeMoney?.(id, 5000, "trump");
             (island as Island.Island & { event2?: number }).event2 = 1;
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "trumpPairMoney",
+                island: name,
+                amount: 5000,
+              },
+              id,
+              target,
+            );
           } else if (tNumber < 13) {
             island.money = Math.min(settings.maxMoney, island.money + 4000);
             ctx.addPrizeMoney?.(id, 4000, "trump");
             island.presents[4] = (island.presents[4] ?? 0) + 1;
             island.presents[5] = (island.presents[5] ?? 0) + 1;
             island.presents[8] = (island.presents[8] ?? 0) + 1;
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "trumpPairPresent",
+                island: name,
+                amount: 4000,
+              },
+              id,
+              target,
+            );
           } else {
             island.presents[7] = (island.presents[7] ?? 0) + 1;
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "trumpPairMegaCity",
+                island: name,
+              },
+              id,
+              target,
+            );
           }
           tLand[tx][ty] = replaceLandPreservingNation(
             tLand[tx][ty],
@@ -2198,6 +2274,16 @@ export function executeQhakoMissileUnified(
           );
         }
         if (tNumber === 14) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "trumpJoker",
+              island: name,
+            },
+            id,
+            target,
+          );
           ctx.islandMemo[id].monstersend2 =
             (ctx.islandMemo[id].monstersend2 ?? 0) + 1;
         }

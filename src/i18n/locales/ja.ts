@@ -926,6 +926,16 @@ export const ja = {
       pBold(getLandName(e.landKind, e.landValue)),
       "に命中、一帯が壊滅しました。",
     ],
+    "missile.trumpFlip": (e) => [
+      ...missilePrefix(e.island, e.target, e.point, e.comId),
+      "を行い、",
+      pName(fmtPoint(e.targetPoint)),
+      "の",
+      pBold(getLandName(lands.Trump, 0)),
+      "に命中、一帯がめくられ",
+      pBold(getLandName(lands.Trump, e.cardNumber)),
+      "になりました。",
+    ],
     "missile.monsterMoney": (e) => [
       pBold(`怪獣${getMonsterName(e.monsterKind)}`),
       "の残骸には、",
@@ -1367,6 +1377,12 @@ export const ja = {
         monsterEatFood: "グラテネスいのらによる食料消費",
         monsterMoveHidden: "迷彩いのらによる踏破",
         osenMonsterMutate: "汚染土壌による怪獣突然変異",
+        kinoraMissileHeal: "怪獣究想いのら命中（回復）",
+        kinoraMissileDamage: "怪獣究想いのら命中（ダメージ）",
+        trumpPairMoney: "トランプペア賞金獲得",
+        trumpPairPresent: "トランプペア賞金＆プレゼント獲得",
+        trumpPairMegaCity: "トランプペア大都市建設予定",
+        trumpJoker: "トランプジョーカー発動",
       };
       if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
         return [
@@ -1393,6 +1409,61 @@ export const ja = {
           "で",
           pBold("雨のおかげで"),
           "、木々が潤いました。",
+        ];
+      }
+      if (e.eventKey === "kinoraMissileHeal") {
+        const pt =
+          e.point !== undefined
+            ? [pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
+            : [];
+        return [
+          ...pt,
+          pBold("怪獣究想いのら"),
+          "に命中しましたが、効果が無いばかりか回復しているようだ。",
+        ];
+      }
+      if (e.eventKey === "kinoraMissileDamage") {
+        const pt =
+          e.point !== undefined
+            ? [pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
+            : [];
+        return [
+          ...pt,
+          pBold("怪獣究想いのら"),
+          "に命中し、",
+          pBold("怪獣究想いのら"),
+          "はダメージを受けました。",
+        ];
+      }
+      if (e.eventKey === "trumpPairMoney" && e.amount !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          "は、引いたカードが揃い賞金を",
+          pBold(fmtMoney(e.amount)),
+          "ゲットしました。",
+        ];
+      }
+      if (e.eventKey === "trumpPairPresent" && e.amount !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          "は、引いたカードが揃い賞金を",
+          pBold(fmtMoney(e.amount)),
+          "とプレゼントセットをゲットしました。",
+        ];
+      }
+      if (e.eventKey === "trumpPairMegaCity") {
+        return [
+          pName(fmtIsland(e.island)),
+          "は、引いたカードが揃い何故か大都市が建設予定になりました。",
+        ];
+      }
+      if (e.eventKey === "trumpJoker") {
+        return [
+          "ジョーカーが",
+          pBold("怪獣"),
+          "を",
+          pName(fmtIsland(e.island)),
+          "に生み出そうとしている。",
         ];
       }
       const punishLabel = e.eventKey.startsWith("punish_")

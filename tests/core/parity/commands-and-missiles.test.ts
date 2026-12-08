@@ -6153,3 +6153,292 @@ describe("qhako 5.54 parity (w2_06 missile terrain replacement preserves nation)
     });
   });
 });
+
+describe("qhako 5.54 parity (KInora hit logs & Trump flip/pair/joker logs / w2_07, w2_08)", () => {
+  it("emits kinoraMissileHeal on center hit, kinoraMissileDamage on outer hit, and no KInora hit log on stealth missile (Perl hako-turn.cgi:3001-3023)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "KInoraLogA");
+    const idB = await mustCreateIsland(hako, "KInoraLogB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    for (const isl of [islA, islB]) {
+      isl.money = 100000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+
+    // 究想いのら: 中心 (4,4) pos=0, 外周 (6,6) pos=1
+    islB.lands[4][4] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(10, 5, 1, 0),
+    };
+    islB.lands[6][6] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(10, 5, 1, 1),
+    };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1) 中心 (pos=0) へ通常PPミサイル命中 -> kinoraMissileHeal
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+
+    const healEntry = hako.logData
+      .getLog()
+      .find((entry) => entry.log.includes('"kinoraMissileHeal"'));
+    expect(healEntry).toBeDefined();
+    expect(healEntry?.secret).toBe(false);
+    expect(formatLogText(healEntry?.log ?? "", ja)).toContain(
+      "効果が無いばかりか回復しているようだ。",
+    );
+    expect(formatLogText(healEntry?.log ?? "", en)).toContain(
+      "appears to be healing",
+    );
+
+    // 2) 外周 (pos=1) へ通常PPミサイル命中 -> kinoraMissileDamage
+    islB.lands[6][6] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(10, 5, 1, 1),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+
+    const dmgEntry = hako.logData
+      .getLog()
+      .find((entry) => entry.log.includes('"kinoraMissileDamage"'));
+    expect(dmgEntry).toBeDefined();
+    expect(dmgEntry?.secret).toBe(false);
+    expect(formatLogText(dmgEntry?.log ?? "", ja)).toContain(
+      "怪獣究想いのらはダメージを受けました。",
+    );
+    expect(formatLogText(dmgEntry?.log ?? "", en)).toContain("dealing damage");
+
+    // 3) ステルスミサイルは空中爆破扱いで KInora 個別ログを出さない
+    islA.lands[1][2] = { kind: LandKind.Sbase, value: 200 };
+    islB.lands[6][6] = {
+      kind: LandKind.KInora,
+      value: encodeBigMonsterValue(10, 5, 1, 1),
+    };
+    const prevLogCount = hako.logData.getLog().length;
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 7 ? 0 : safeRandom(n)) });
+    const stLogs = hako.logData.getLog().slice(prevLogCount);
+    expect(
+      stLogs.some(
+        (entry) =>
+          entry.log.includes('"kinoraMissileHeal"') ||
+          entry.log.includes('"kinoraMissileDamage"'),
+      ),
+    ).toBe(false);
+  });
+
+  it("emits individual logs for Trump flip (normal & stealth), pair rewards (10000/5000/4000/MegaCity), and Joker (Perl hako-turn.cgi:3024-3080)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "TrumpLogA");
+    const idB = await mustCreateIsland(hako, "TrumpLogB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    for (const isl of [islA, islB]) {
+      isl.money = 100000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1) 通常ミサイルでトランプめくり (cardNumber=3) + ペア成立 (10000億円)
+    islB.lands[2][2] = { kind: LandKind.Trump, value: 3 };
+    islB.lands[4][4] = { kind: LandKind.Trump, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    let startIdx = hako.logData.getLog().length;
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : n === 14 ? 2 : safeRandom(n)),
+    });
+    let newLogs = hako.logData.getLog().slice(startIdx);
+    const flip1 = newLogs.find((e) => e.log.includes('"missile.trumpFlip"'));
+    const pair1 = newLogs.find((e) => e.log.includes('"trumpPairMoney"'));
+    expect(flip1).toBeDefined();
+    expect(flip1?.secret).toBe(false);
+    expect(formatLogText(flip1?.log ?? "", ja)).toContain("めくられトランプ3");
+    expect(formatLogText(flip1?.log ?? "", en)).toContain("Trump 3");
+    expect(pair1).toBeDefined();
+    expect(formatLogText(pair1?.log ?? "", ja)).toContain(
+      "引いたカードが揃い賞金を10000億円ゲットしました。",
+    );
+    expect(formatLogText(pair1?.log ?? "", en)).toContain("10,000");
+
+    // 2) ペア成立 (cardNumber=7 -> 5000億円)
+    islB.lands[2][3] = { kind: LandKind.Trump, value: 7 };
+    islB.lands[4][5] = { kind: LandKind.Trump, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 5,
+      arg: 1,
+    };
+    startIdx = hako.logData.getLog().length;
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : n === 14 ? 6 : safeRandom(n)),
+    });
+    newLogs = hako.logData.getLog().slice(startIdx);
+    const pair2 = newLogs.find((e) => e.log.includes('"trumpPairMoney"'));
+    expect(pair2).toBeDefined();
+    expect(formatLogText(pair2?.log ?? "", ja)).toContain("5000億円");
+
+    // 3) ペア成立 (cardNumber=11 -> 4000億円 + プレゼントセット)
+    islB.lands[2][4] = { kind: LandKind.Trump, value: 11 };
+    islB.lands[4][6] = { kind: LandKind.Trump, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 6,
+      arg: 1,
+    };
+    startIdx = hako.logData.getLog().length;
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : n === 14 ? 10 : safeRandom(n)),
+    });
+    newLogs = hako.logData.getLog().slice(startIdx);
+    const pair3 = newLogs.find((e) => e.log.includes('"trumpPairPresent"'));
+    expect(pair3).toBeDefined();
+    expect(formatLogText(pair3?.log ?? "", ja)).toContain(
+      "賞金を4000億円とプレゼントセットをゲットしました。",
+    );
+    expect(formatLogText(pair3?.log ?? "", en)).toContain("present set");
+
+    // 4) ペア成立 (cardNumber=13 -> 大都市建設予定)
+    islB.lands[2][5] = { kind: LandKind.Trump, value: 13 };
+    islB.lands[4][7] = { kind: LandKind.Trump, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 4,
+      y: 7,
+      arg: 1,
+    };
+    startIdx = hako.logData.getLog().length;
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : n === 14 ? 12 : safeRandom(n)),
+    });
+    newLogs = hako.logData.getLog().slice(startIdx);
+    const pair4 = newLogs.find((e) => e.log.includes('"trumpPairMegaCity"'));
+    expect(pair4).toBeDefined();
+    expect(formatLogText(pair4?.log ?? "", ja)).toContain(
+      "何故か大都市が建設予定になりました。",
+    );
+    expect(formatLogText(pair4?.log ?? "", en)).toContain("Metropolis");
+
+    // 5) ステルスミサイルでトランプめくり -> late(発信元なし) + secret(発信元あり) の2通
+    islA.lands[1][2] = { kind: LandKind.Sbase, value: 200 };
+    islA.weather = 1114;
+    islB.weather = 1114;
+    islB.lands[6][6] = { kind: LandKind.Trump, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 7 || n === 19 ? 0 : n === 14 ? 4 : safeRandom(n)),
+    });
+    newLogs = hako.logData.getLog().filter((e) => e.turn === hako.islandTurn);
+    const stFlips = newLogs.filter((e) =>
+      e.log.includes('"missile.trumpFlip"'),
+    );
+    expect(stFlips).toHaveLength(2);
+    const stPublic = stFlips.find((e) => !e.secret);
+    const stSecret = stFlips.find((e) => e.secret);
+    expect(stPublic).toBeDefined();
+    expect(stSecret).toBeDefined();
+    const stPublicEv = parseLogEvent(stPublic?.log ?? "");
+    const stSecretEv = parseLogEvent(stSecret?.log ?? "");
+    expect(
+      stPublicEv?.kind === "missile.trumpFlip" ? stPublicEv.island : "bad",
+    ).toBeUndefined();
+    expect(
+      stSecretEv?.kind === "missile.trumpFlip" ? stSecretEv.island : "bad",
+    ).toBe("TrumpLogA");
+    expect(formatLogText(stPublic?.log ?? "", ja)).toContain("何者か");
+
+    // 6) ジョーカー発動 (cardNumber=14)
+    islB.lands[5][5] = { kind: LandKind.Trump, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : n === 14 ? 13 : safeRandom(n)),
+    });
+    newLogs = hako.logData.getLog().filter((e) => e.turn === hako.islandTurn);
+    const flipJoker = newLogs.find((e) =>
+      e.log.includes('"missile.trumpFlip"'),
+    );
+    const jokerLog = newLogs.find((e) => e.log.includes('"trumpJoker"'));
+    expect(flipJoker).toBeDefined();
+    expect(formatLogText(flipJoker?.log ?? "", ja)).toContain(
+      "トランプジョーカー",
+    );
+    expect(jokerLog).toBeDefined();
+    expect(formatLogText(jokerLog?.log ?? "", ja)).toContain(
+      "ジョーカーが怪獣をTrumpLogA島に生み出そうとしている。",
+    );
+    expect(formatLogText(jokerLog?.log ?? "", en)).toContain("Joker");
+  });
+});

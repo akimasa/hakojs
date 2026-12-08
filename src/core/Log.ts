@@ -34,7 +34,8 @@ export type StealthMissileEvent = Extract<
       | "missile.monsterHard"
       | "missile.monsterKill"
       | "missile.monsterDamage"
-      | "missile.hit";
+      | "missile.hit"
+      | "missile.trumpFlip";
   }
 >;
 

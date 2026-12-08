@@ -355,6 +355,16 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "missile.trumpFlip";
+      island?: string;
+      target: string;
+      point: Point;
+      targetPoint: Point;
+      comId: number;
+      cardNumber: number;
+    }
+  | {
+      v: 1;
       kind: "missile.monsterMoney";
       monsterKind: number;
       amount: number;
