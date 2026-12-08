@@ -442,6 +442,7 @@ export function executeSpecialSppCommand(
         } else {
           const sunkKind = cell.kind;
           restoreUnderTerrain(island.lands, x, y);
+          ctx.addShipSink?.(island.id, 1, sunkKind, true);
           if (sunkKind === Island.lands.Pirate && ctx.random(5) === 0) {
             ext.ghost = island.id;
           }

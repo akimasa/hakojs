@@ -60,7 +60,12 @@ export interface TurnContext {
     targetId: number,
     monsterKind: number,
   ) => void;
-  addShipSink?: (islandId: number, count?: number, shipKind?: number) => void;
+  addShipSink?: (
+    islandId: number,
+    count?: number,
+    shipKind?: number,
+    byMissile?: boolean,
+  ) => void;
 }
 
 export function createIslandMemo(): IslandMemo {

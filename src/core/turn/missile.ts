@@ -2005,7 +2005,7 @@ export function executeQhakoMissileUnified(
           const sinkExp = SHIP_SINK_EXP[tL - 101] ?? 5;
           addExp(bx, by, sinkExp);
           if (!isStealth) {
-            ctx.addShipSink?.(id, 1, tL);
+            ctx.addShipSink?.(id, 1, tL, true);
           }
 
           if (!replaced) {

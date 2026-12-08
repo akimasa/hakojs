@@ -6,6 +6,7 @@ import {
   recordCampShareHistory,
   recordMonsterKill,
   recordPrizeMoney,
+  recordShipSink,
   updateRankingsOnTurn,
 } from "../community";
 import {
@@ -150,8 +151,21 @@ function createTurnContext(
     recordMonsterKill: (killerId, targetId, monsterKind) => {
       recordMonsterKill(hako, killerId, targetId, monsterKind);
     },
-    addShipSink: (islandId, count = 1) => {
+    addShipSink: (islandId, count = 1, shipKind, byMissile = true) => {
       if (count <= 0) return;
+      if (shipKind !== undefined) {
+        // SHIP_RANKING_POINTS は 105/106 欠番を詰めた 14 種配列 (101..104 -> 0..3, 107..116 -> 4..13)
+        let shipIndex = shipKind;
+        if (shipKind >= Island.lands.Pirate) {
+          const offset = shipKind - Island.lands.Pirate;
+          shipIndex =
+            offset <= 3 ? offset : offset >= 6 && offset <= 15 ? offset - 2 : 0;
+        }
+        for (let i = 0; i < count; i++) {
+          recordShipSink(hako, islandId, shipIndex, byMissile);
+        }
+        return;
+      }
       hako.community.rankings.shipSinks[islandId] =
         (hako.community.rankings.shipSinks[islandId] ?? 0) + count;
     },

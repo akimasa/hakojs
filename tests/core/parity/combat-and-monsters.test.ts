@@ -3376,3 +3376,96 @@ describe("Monster kill ranking recording via turnMain (w3_08)", () => {
     );
   });
 });
+
+describe("Ship sink ranking recording via recordShipSink (w3_08)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("records ship-type points with 0.5x missile weight on normal missile sink, and ignores damage-only and stealth sinks", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ShipRankA");
+    const idB = await mustCreateIsland(hako, "ShipRankB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    for (const isl of [islA, islB]) {
+      isl.turnsu = 100;
+      isl.evil = 10;
+      isl.money = 50000;
+      isl.food = 5000;
+      isl.weapon = 100;
+      isl.weather = 1111;
+      clearDefences(isl);
+    }
+
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+
+    // 1) ダメージのみ (HP=2 -> HP=1, logMsShipD): ランキング未記録
+    islB.lands[5][5] = {
+      kind: LandKind.GhostShip,
+      value: encodeShipValue(1, 2, 0),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(hako.community.rankings.shipSinks[idA]).toBeUndefined();
+    expect(hako.community.rankings.shipSinkDetails?.[idA]).toBeUndefined();
+
+    // 2) 通常ミサイル撃沈 (GhostShip=105 -> index 4, 11pt * 0.5 = 5.5pt)
+    islB.lands[5][5] = {
+      kind: LandKind.GhostShip,
+      value: encodeShipValue(1, 1, 0),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(hako.community.rankings.shipSinkDetails?.[idA]?.missile[4]).toBe(1);
+    expect(hako.community.rankings.shipSinks[idA]).toBe(5.5);
+
+    // 3) 通常ミサイル撃沈 (WingDragon=110 -> index 9, 10pt * 0.5 = 5pt, 累計 10.5pt)
+    islB.lands[6][6] = {
+      kind: LandKind.WingDragon,
+      value: encodeShipValue(1, 1, 0),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(hako.community.rankings.shipSinkDetails?.[idA]?.missile[9]).toBe(1);
+    expect(hako.community.rankings.shipSinks[idA]).toBe(10.5);
+
+    // 4) ステルスミサイル撃沈 (logMsShipS): ランキング未記録
+    islB.lands[7][7] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(1, 1, 0),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 7,
+      y: 7,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(
+      hako.community.rankings.shipSinkDetails?.[idA]?.missile[0],
+    ).toBeUndefined();
+    expect(hako.community.rankings.shipSinks[idA]).toBe(10.5);
+  });
+});
