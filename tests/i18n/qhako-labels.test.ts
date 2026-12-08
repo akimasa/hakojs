@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import coms from "../../src/core/coms";
 import { lands } from "../../src/core/lands";
 import { applyRuleset, resetSettingsToDefaults } from "../../src/core/settings";
 import {
@@ -407,6 +408,70 @@ describe("qhako parity i18n fixes (agent-07)", () => {
       });
       expect(formatLogText(eqNoPt, ja)).not.toContain("震源は");
       expect(formatLogText(eqNoPt, en)).not.toContain("epicenter");
+    });
+  });
+
+  describe("command names match Perl init-game.cgi @HcomName (w1_03)", () => {
+    it("keeps ja.commands and coms.coms synchronized for every command id", () => {
+      for (const def of Object.values(coms.coms)) {
+        expect(ja.commands[def.id]).toBe(def.name);
+      }
+    });
+
+    it("matches init-game.cgi @HcomName for qhako and unified command names", () => {
+      const expected: Array<[number, string]> = [
+        // 整地・開発・運営系
+        [coms.coms.prepare.id, "整地"],
+        [coms.coms.prepare2.id, "地ならし"],
+        [coms.coms.reclaim2.id, "高速埋め立て"],
+        [coms.coms.destroy2.id, "高速掘削"],
+        [coms.coms.bank.id, "銀行投資"],
+        [coms.coms.warp.id, "転移装置建設"],
+        [coms.coms.deathtrap.id, "デストラップ建設"],
+        [coms.coms.myhome.id, "マイホーム建設"],
+        [coms.coms.flower.id, "お花を植える"],
+        [coms.coms.sell.id, "食料売却"],
+        [coms.coms.food.id, "食料援助"],
+        // 船・資源取引系
+        [coms.coms.shipBuild.id, "造船"],
+        [coms.coms.shipOrder.id, "船指令変更"],
+        [coms.coms.shipOrderAll.id, "船全体移動"],
+        [coms.coms.shipSell.id, "船売却"],
+        [coms.coms.sellOil.id, "原油売却"],
+        [coms.coms.aidOil.id, "原油援助"],
+        [coms.coms.buyOil.id, "原油購入"],
+        // 怪獣育成系
+        [coms.coms.monsEgg.id, "怪獣エッグ購入"],
+        [coms.coms.monsTrain.id, "怪獣模擬訓練"],
+        [coms.coms.monsFeed.id, "怪獣に餌"],
+        [coms.coms.monsEnsei.id, "怪獣遠征"],
+        [coms.coms.monsTettai.id, "怪獣撤退"],
+        [coms.coms.monsEsaAid.id, "怪獣餌譲渡"],
+        [coms.coms.monsAid.id, "怪獣譲渡"],
+        [coms.coms.monsSell.id, "怪獣売却"],
+        // 宇宙・海域系
+        [coms.coms.spaceLaunch.id, "宇宙ユニット建設"],
+        [coms.coms.spaceFarm.id, "宇宙農場建設"],
+        [coms.coms.spaceFood.id, "宇宙食料打上げ"],
+        [coms.coms.spaceFactory.id, "宇宙工場建設"],
+        [coms.coms.spaceBase.id, "宇宙ミ基地建設"],
+        [coms.coms.spaceDefence.id, "宇宙防衛施設建設"],
+        [coms.coms.spaceMissile.id, "宇宙ミサイル発射"],
+        [coms.coms.spaceOccupy.id, "宇宙占領"],
+        [coms.coms.spaceDestroy.id, "宇宙ユニット破壊"],
+        [coms.coms.spaceMissileGM.id, "宇宙誘導ミサイル発射"],
+        [coms.coms.spaceMissilePP.id, "宇宙PPミサイル発射"],
+        [coms.coms.spaceMissileMGM.id, "宇宙怪獣誘導弾発射"],
+        [coms.coms.spacePioneer.id, "宇宙入植"],
+        [coms.coms.oceanMissileNM.id, "海域ミサイル"],
+        [coms.coms.oceanMissilePP.id, "海域PPミサイル"],
+        [coms.coms.oceanMissileST.id, "海域SPPミサイル"],
+      ];
+
+      for (const [id, name] of expected) {
+        expect(ja.commands[id]).toBe(name);
+        expect(coms.comFromId(id)?.name).toBe(name);
+      }
     });
   });
 });

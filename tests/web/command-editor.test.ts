@@ -233,7 +233,7 @@ describe("commandEditor", () => {
       makeCmd(coms.coms.dokan.id, 5, 6, 0),
     ]);
     const formatted = formatCellCommands(slots, coms.coms, 5, 6, ja);
-    expect(formatted).toContain("[1]銀行建設");
+    expect(formatted).toContain("[1]銀行投資");
     expect(formatted).toContain("[2]土管(地下)建設");
   });
 
