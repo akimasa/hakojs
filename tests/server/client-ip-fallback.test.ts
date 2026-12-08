@@ -130,7 +130,8 @@ describe("Direct connection REMOTE_ADDR fallback (Perl hako-io.cgi:167-196)", ()
       incoming: { socket: { remoteAddress: "::ffff:198.51.100.77" } },
     };
 
-    // axeslog ミドルウェア
+    // axeslog ミドルウェア (トップ閲覧 GET /api/islands は topAxes=2 で記録)
+    settings.topAxes = 2;
     const res = await app.request("/api/islands", {}, env);
     expect(res.status).toBe(200);
     expect(hako.community.accessStats.recent[0]?.ip).toBe("198.51.100.77");
@@ -157,6 +158,7 @@ describe("Direct connection REMOTE_ADDR fallback (Perl hako-io.cgi:167-196)", ()
 
   it("captures direct client IP over a real @hono/node-server HTTP socket", async () => {
     const { app, hako } = setupServer();
+    settings.topAxes = 2;
     const server = createAdaptorServer({ fetch: app.fetch });
 
     await new Promise<void>((resolve) => {

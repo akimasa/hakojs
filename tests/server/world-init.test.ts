@@ -131,7 +131,8 @@ describe("qhako 5.54 parity (agent-02 server: repository & world init)", () => {
     resetWorld(hako);
     repo.saveAll(hako);
 
-    recordAccessStat(hako, "/api/world", {
+    recordAccessStat(hako, "/api/island/1/login", {
+      method: "POST",
       ip: "203.0.113.10",
       userAgent: "TestAgent/1.0",
     });
@@ -140,7 +141,9 @@ describe("qhako 5.54 parity (agent-02 server: repository & world init)", () => {
     const restored = new Hakojima();
     expect(repo.loadInto(restored)).toBe(true);
     expect(restored.community.accessStats.total).toBe(1);
-    expect(restored.community.accessStats.recent[0]?.path).toBe("/api/world");
+    expect(restored.community.accessStats.recent[0]?.path).toBe(
+      "/api/island/1/login",
+    );
   });
 
   it("preserves settingsOverrides across resetWorld and populates ocean islands / tournament start turn", () => {

@@ -826,12 +826,15 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(spaceEntry?.isRecent).toBe(true);
 
     // Analyzer: records byDate/byIp/byUa/byReferer/byIsland & returns 403 on wrong password
-    await app.request(`/api/island/${idA}`, {
+    await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
       headers: {
+        "Content-Type": "application/json",
         "x-forwarded-for": "203.0.113.10",
         "user-agent": "TestBrowser/1.0",
         referer: "https://example.com/top",
       },
+      body: JSON.stringify({ password: "pwA" }),
     });
     const badAnalyzer = await app.request("/api/analyzer", {
       method: "POST",
@@ -1145,20 +1148,50 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     const idA = await mustCreateIsland(hako, "AxesA", "pwA");
     const idB = await mustCreateIsland(hako, "AxesB", "pwB");
 
-    // topAxes=1: 遷移記録 (defaultID=>currentID) を行い、リファラは記録しない
+    // topAxes=1 (Perl準拠): 通常閲覧系 (GET /api/islands, GET /api/island/:id, GET /api/exchange) は記録せず、
+    // 開発ログイン (POST /api/island/:id/login) と資源取引操作 (POST /api/exchange/*) のみ記録する
     settings.topAxes = 1;
     settings.refererHide = true;
-    await app.request(`/api/island/${idB}`, {
+    const beforeNonTarget = hako.community.accessStats.total;
+    await app.request("/api/islands");
+    await app.request(`/api/island/${idB}`);
+    await app.request("/api/exchange");
+    expect(hako.community.accessStats.total).toBe(beforeNonTarget);
+
+    // 開発ログイン: 遷移記録 (defaultID=>currentID) を行い、リファラは記録しない
+    await app.request(`/api/island/${idB}/login`, {
+      method: "POST",
       headers: {
+        "Content-Type": "application/json",
         "x-default-island-id": String(idA),
         referer: "https://hidden.example.com/",
       },
+      body: JSON.stringify({ password: "pwB" }),
     });
+    expect(hako.community.accessStats.total).toBe(beforeNonTarget + 1);
     expect(hako.community.accessStats.recent[0]?.islandId).toBe(
       `${idA}=>${idB}`,
     );
     expect(hako.community.accessStats.byIsland?.[`${idA}=>${idB}`]).toBe(1);
     expect(hako.community.accessStats.recent[0]?.referer).toBeUndefined();
+
+    // 資源取引操作 (POST /api/exchange/offer) は記録される
+    await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: idA,
+        password: "pwA",
+        sellResource: "food",
+        sellAmount: 100,
+        wantResource: "money",
+        wantAmount: 100,
+      }),
+    });
+    expect(hako.community.accessStats.total).toBe(beforeNonTarget + 2);
+    expect(hako.community.accessStats.recent[0]?.path).toBe(
+      "/api/exchange/offer",
+    );
 
     // topAxes=0: 記録しない
     const beforeZero = hako.community.accessStats.total;

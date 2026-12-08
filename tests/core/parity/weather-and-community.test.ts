@@ -2200,8 +2200,9 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     const utcMs = Date.UTC(2026, 11, 7, 16, 30, 0);
     recordAccessStat(
       hako,
-      "/api/island/5",
+      "/api/island/5/login",
       {
+        method: "POST",
         ip: "203.0.113.10",
         host: "p1234.tokyo.ocn.ne.jp",
         userAgent: "Mozilla/5.0 TestBrowser",
@@ -2222,7 +2223,12 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
 
     // 90日上限検証
     for (let d = 0; d < 95; d++) {
-      recordAccessStat(hako, "/api/islands", undefined, utcMs + d * 86_400_000);
+      recordAccessStat(
+        hako,
+        "/api/island/5/login",
+        { method: "POST" },
+        utcMs + d * 86_400_000,
+      );
     }
     expect(
       Object.keys(hako.community.accessStats.byDate ?? {}).length,
@@ -2509,19 +2515,27 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     const baseMs = Date.UTC(2026, 11, 8, 0, 0, 0);
 
     // 既定 axesMax=500: 505件記録しても500件まで保持される
+    // topAxes=1 (Perl準拠): 通常の閲覧系エンドポイントは記録対象外
     settings.topAxes = 1;
     settings.axesMax = 500;
+    recordAccessStat(hako, "/api/islands", { method: "GET" }, baseMs);
+    recordAccessStat(hako, "/api/island/5", { method: "GET" }, baseMs);
+    recordAccessStat(hako, "/api/exchange", { method: "GET" }, baseMs);
+    recordAccessStat(hako, "/api/exchange/offer", { method: "GET" }, baseMs);
+    expect(hako.community.accessStats.total).toBe(0);
+
     for (let i = 0; i < 505; i++) {
       recordAccessStat(
         hako,
-        "/api/islands",
+        i === 504 ? "/api/island/5/login" : "/api/exchange/offer",
         i === 504
           ? {
+              method: "POST",
               defaultIslandId: 2,
               currentIslandId: 5,
               referer: "https://r.example/",
             }
-          : undefined,
+          : { method: "POST" },
         baseMs + i * 1000,
       );
     }

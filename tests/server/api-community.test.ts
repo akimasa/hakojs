@@ -711,8 +711,10 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
 
   it("8. /api/analyzer supports unauthenticated public view, returns byDate/byDay/byHost/ua, and persists accessStats", async () => {
     const { app, repo } = setupServer();
-    await app.request("/api/islands", {
+    await app.request("/api/island/1/login", {
+      method: "POST",
       headers: {
+        "Content-Type": "application/json",
         host: "server.hako.example",
         "x-forwarded-host": "proxy.hako.example",
         "x-remote-host": "sub.example.ne.jp",
@@ -720,6 +722,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
         "user-agent": "ParityAgent/1.0",
         referer: "https://ref.example.com/",
       },
+      body: JSON.stringify({ password: "pw" }),
     });
 
     // Unauthenticated GET /api/analyzer returns public stats only
@@ -769,20 +772,26 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const { app } = setupServer();
 
     // Case 1: Only HTTP Host / X-Forwarded-Host and client IP -> falls back to client IP
-    await app.request("/api/islands", {
+    await app.request("/api/island/1/login", {
+      method: "POST",
       headers: {
+        "Content-Type": "application/json",
         host: "server.hako.example",
         "x-forwarded-host": "cdn.hako.example",
         "x-forwarded-for": "203.0.113.42, 10.0.0.1",
       },
+      body: JSON.stringify({ password: "pw" }),
     });
 
     // Case 2: Only HTTP Host / X-Forwarded-Host without any client IP/host -> no host recorded
-    await app.request("/api/islands", {
+    await app.request("/api/island/1/login", {
+      method: "POST",
       headers: {
+        "Content-Type": "application/json",
         host: "only-server.hako.example",
         "x-forwarded-host": "only-proxy.hako.example",
       },
+      body: JSON.stringify({ password: "pw" }),
     });
 
     const authRes = await app.request("/api/analyzer", {

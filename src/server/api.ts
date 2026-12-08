@@ -1130,6 +1130,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             : undefined;
         const prevTotal = hako.community.accessStats.total;
         recordAccessStat(hako, reqPath, {
+          method: c.req.method,
           ip,
           host: rawHost,
           userAgent,

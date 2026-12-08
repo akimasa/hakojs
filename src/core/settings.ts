@@ -93,7 +93,7 @@ export interface Settings {
   yosenTurn?: number;
 
   // アクセスログ・解析設定 (Perl init-game.cgi:62,67 / analyzer.cgi:40)
-  topAxes: 0 | 1 | 2; // 0:記録しない, 1:通常記録(リファラ非記録・遷移記録), 2:トップ系のみ記録
+  topAxes: 0 | 1 | 2; // 0:記録しない, 1:開発画面ログイン・資源取引操作のみ記録(Perl準拠・リファラ非記録・遷移記録), 2:トップ系のみ記録
   axesMax: number; // 生アクセスログ最大保持件数 ($HaxesMax, 既定500)
   refererHide: boolean; // リファラ非表示フラグ ($referer_hide, 既定true)
 

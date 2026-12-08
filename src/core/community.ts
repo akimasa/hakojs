@@ -244,6 +244,7 @@ export interface RankingStats {
 }
 
 export interface AccessLogMeta {
+  method?: string;
   ip?: string;
   host?: string;
   userAgent?: string;
@@ -510,6 +511,30 @@ function formatJstDateAndHour(timestampMs: number): {
   return { dateKey: `${yyyy}-${mm}-${dd}`, hourKey: hh };
 }
 
+/**
+ * Perl hako-main.cgi:162-164 ($HmainMode eq 'owner') および
+ * hako-main.cgi:365-370 ($HmainMode eq 'exchange' && $HexchangeMode ne 'show') 準拠:
+ * $HtopAxes == 1 時のアクセスログ記録対象（開発ログイン・資源取引操作）かを判定する。
+ */
+export function isTopAxes1Target(reqPath: string, method?: string): boolean {
+  const upperMethod = method?.toUpperCase();
+  if (
+    upperMethod !== undefined &&
+    (upperMethod === "GET" ||
+      upperMethod === "HEAD" ||
+      upperMethod === "OPTIONS")
+  ) {
+    return false;
+  }
+  if (/^\/api\/island\/[0-9]+\/(?:login|owner)$/.test(reqPath)) {
+    return true;
+  }
+  if (/^\/api\/exchange\/.+/.test(reqPath)) {
+    return true;
+  }
+  return false;
+}
+
 export function recordAccessStat(
   hako: Hakojima,
   reqPath: string,
@@ -518,6 +543,9 @@ export function recordAccessStat(
 ): void {
   const topAxes = settings.topAxes ?? 1;
   if (topAxes === 0) {
+    return;
+  }
+  if (topAxes === 1 && !isTopAxes1Target(reqPath, meta?.method)) {
     return;
   }
   const category = classifyAccessPath(reqPath);

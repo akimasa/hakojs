@@ -168,18 +168,20 @@ describe("Web API client default island header (Perl hako-io.cgi:209-215 axeslog
 
     localStorage.setItem(DEFAULT_ISLAND_ID_STORAGE_KEY, String(islA.id));
 
-    // 他島閲覧 -> "$defaultID=>$HcurrentID"
-    const resOther = await client.api.island[":id"].$get({
+    // 他島開発ログイン -> "$defaultID=>$HcurrentID" (Perl $HtopAxes == 1 は owner 遷移で記録)
+    const resOther = await client.api.island[":id"].login.$post({
       param: { id: String(islB.id) },
+      json: { password: "pwB" },
     });
     expect(resOther.status).toBe(200);
     expect(hako.community.accessStats.recent[0]?.islandId).toBe(
       `${islA.id}=>${islB.id}`,
     );
 
-    // 自島閲覧 -> "$defaultID"
-    const resOwn = await client.api.island[":id"].$get({
+    // 自島開発ログイン -> "$defaultID"
+    const resOwn = await client.api.island[":id"].login.$post({
       param: { id: String(islA.id) },
+      json: { password: "pwA" },
     });
     expect(resOwn.status).toBe(200);
     expect(hako.community.accessStats.recent[0]?.islandId).toBe(islA.id);
