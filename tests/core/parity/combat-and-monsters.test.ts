@@ -3234,3 +3234,145 @@ describe("qhako 5.54 parity (warpShipToTarget / warpMonsterToTarget Perl sub war
     expect(monstered).toBe(false);
   });
 });
+
+describe("Monster kill ranking recording via turnMain (w3_08)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("records normal missile own/ext kills and gold monument (kind=31) kill while excluding stealth missile kills", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "MonRankA");
+    const idB = await mustCreateIsland(hako, "MonRankB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    for (const isl of [islA, islB]) {
+      isl.turnsu = 100;
+      isl.money = 50000;
+      isl.food = 5000;
+      isl.weapon = 100;
+      isl.weather = 1111;
+      clearDefences(isl);
+    }
+
+    // 1) 自島通常ミサイル撃破 (kind=0 メカいのら -> own=1, 3pt)
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    islA.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(0, 1),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idA,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(hako.community.rankings.monsterKillDetails?.[idA]?.own[0]).toBe(1);
+    const ptsAfterOwn = hako.community.rankings.monsterKills[idA] ?? 0;
+    expect(ptsAfterOwn).toBeGreaterThan(0);
+
+    // 2) 他島純金の碑化撃破 (kind=31 ゴールドゴースト -> ext=1, 40*0.5=20pt)
+    islB.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(31, 1),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 4 ? 0 : bullseyeRandom(n)) });
+    expect(islB.lands[5][5]).toEqual({ kind: LandKind.Monument, value: 9 });
+    expect(hako.community.rankings.monsterKillDetails?.[idA]?.ext[31]).toBe(1);
+    expect(hako.community.rankings.monsterKills[idA]).toBe(ptsAfterOwn + 20);
+
+    // 3) ステルスミサイル撃破 (logMsMonKillS -> ranking.log 除外)
+    const ptsBeforeStealth = hako.community.rankings.monsterKills[idA];
+    islB.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 1),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missileST.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(islB.lands[6][6].kind).not.toBe(LandKind.Monster);
+    expect(
+      hako.community.rankings.monsterKillDetails?.[idA]?.ext[1],
+    ).toBeUndefined();
+    expect(hako.community.rankings.monsterKills[idA]).toBe(ptsBeforeStealth);
+  });
+
+  it("records ocean and space missile monster kills as external kills (tId=888/999)", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SubmapRankA");
+    const islA = getIsland(hako, idA);
+    islA.turnsu = 100;
+    islA.money = 50000;
+    islA.food = 5000;
+    islA.weapon = 100;
+    islA.weather = 1111;
+    clearDefences(islA);
+
+    // 1) 海域ミサイル怪獣撃破 (tId=888 -> ext 扱い 0.5倍)
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    if (!hako.oceanMap) throw new Error("oceanMap missing");
+    hako.oceanMap.grid[3][3] = {
+      kind: LandKind.OceanMonster,
+      value: encodeMonsterValue(22, 1),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.oceanMissilePP.id,
+      target: idA,
+      x: 3,
+      y: 3,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+    expect(hako.community.rankings.monsterKillDetails?.[idA]?.ext[22]).toBe(1);
+    const ptsAfterOcean = hako.community.rankings.monsterKills[idA] ?? 0;
+    expect(ptsAfterOcean).toBeGreaterThan(0);
+
+    // 2) 宇宙ミサイル怪獣撃破 (tId=999 -> ext 扱い 0.5倍)
+    islA.prize = formatPrize({
+      turns: [],
+      flags: 512,
+      monsters: 0,
+      monstersMask: 0n,
+    });
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      nation: idA,
+    };
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(32, 1),
+      nation: 0,
+    };
+    islA.commands[0] = {
+      kind: coms.coms.spaceMissileGM.id,
+      target: idA,
+      x: 3,
+      y: 3,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 2 ? 1 : bullseyeRandom(n)) });
+    expect(hako.community.rankings.monsterKillDetails?.[idA]?.ext[32]).toBe(1);
+    expect(hako.community.rankings.monsterKills[idA]).toBeGreaterThan(
+      ptsAfterOcean,
+    );
+  });
+});

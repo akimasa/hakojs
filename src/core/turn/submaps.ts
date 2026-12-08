@@ -589,6 +589,8 @@ export function executeOceanCommand(
             island.money = Math.min(settings.maxMoney, island.money + bounty);
             ctx.addPrizeMoney?.(island.id, bounty);
           }
+          // Perl hako-turn.cgi:4122,7984-7991 (logMsMonKillSpace, tId=888): 海域怪獣撃破をランキング記録
+          ctx.recordMonsterKill?.(island.id, OCEAN_LOG_ID, mKind);
           ctx.logEvent(
             {
               v: 1,
@@ -1093,6 +1095,8 @@ export function executeSpaceCommand(
               spec.kind,
             );
             island.prize = formatPrize(updatedPrize);
+            // Perl hako-turn.cgi:3766,7984-7991 (logMsMonKillSpace, tId=999): 宇宙怪獣撃破をランキング記録
+            ctx.recordMonsterKill?.(island.id, SPACE_LOG_ID, spec.kind);
             const bounty = settings.monsterValue[spec.kind] ?? 0;
             if (bounty > 0) {
               island.money = Math.min(settings.maxMoney, island.money + bounty);

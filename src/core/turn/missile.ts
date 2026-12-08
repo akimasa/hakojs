@@ -1736,6 +1736,12 @@ export function executeQhakoMissileUnified(
             monsterKind: mSpec.kind,
           });
 
+          // Perl hako-turn.cgi:7942-7950 (logMsMonKill) / 8018-8026 (logMonsGold):
+          // 通常ミサイル撃破および純金の碑化撃破は ranking.log に記録（ステルス撃破は除外）
+          if (!isStealth) {
+            ctx.recordMonsterKill?.(id, target, mSpec.kind);
+          }
+
           const bounty = settings.monsterValue[mSpec.kind] ?? 0;
           if (bounty > 0) {
             const isBfTarget = Boolean(tIsland.isBattleField) || target > 90;

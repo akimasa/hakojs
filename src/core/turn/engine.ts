@@ -4,6 +4,7 @@ import {
   processExchangePenalties,
   processExchangeTurn,
   recordCampShareHistory,
+  recordMonsterKill,
   recordPrizeMoney,
   updateRankingsOnTurn,
 } from "../community";
@@ -145,6 +146,9 @@ function createTurnContext(
     },
     addPrizeMoney: (islandId, amount, category = "monster") => {
       recordPrizeMoney(hako, islandId, category, amount);
+    },
+    recordMonsterKill: (killerId, targetId, monsterKind) => {
+      recordMonsterKill(hako, killerId, targetId, monsterKind);
     },
     addShipSink: (islandId, count = 1) => {
       if (count <= 0) return;

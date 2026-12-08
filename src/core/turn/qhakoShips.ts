@@ -431,6 +431,7 @@ export function executeSpecialSppCommand(
           let parsed = parsePrize(island.prize);
           parsed = addMonsterPrize(parsed, mSpec.kind);
           island.prize = formatPrize(parsed);
+          ctx.recordMonsterKill?.(island.id, island.id, mSpec.kind);
           return 0;
         }
       } else if (isShipKind(cell.kind)) {

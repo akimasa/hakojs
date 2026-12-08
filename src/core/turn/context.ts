@@ -55,6 +55,11 @@ export interface TurnContext {
     amount: number,
     category?: PrizeMoneyCategory,
   ) => void;
+  recordMonsterKill?: (
+    killerId: number,
+    targetId: number,
+    monsterKind: number,
+  ) => void;
   addShipSink?: (islandId: number, count?: number, shipKind?: number) => void;
 }
 
