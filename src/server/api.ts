@@ -3384,7 +3384,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           const isl = getIsland(hako, body.islandId);
           if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
-          if (isl.isBattleField) return c.json(apiErr("FORBIDDEN"), 400);
+          if (!isl.predelete && isBattleFieldIsland(isl)) {
+            return c.json(apiErr("FORBIDDEN"), 400);
+          }
           isl.predelete = !isl.predelete;
           repo.saveIslandAndHistory(hako, isl);
           return c.json({ ok: true, predelete: isl.predelete }, 200);

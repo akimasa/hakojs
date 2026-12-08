@@ -1357,6 +1357,78 @@ describe("Hono API routes", () => {
     expect(disabledBody.prepare?.id).toBe(coms.coms.prepare.id);
     expect(disabledBody.sellOre?.id).toBe(coms.coms.sellOre.id);
   });
+
+  it("enforces BF (id > 90 or isBattleField) check on freeze while allowing unfreeze (Perl hako-make.cgi:1390)", async () => {
+    const { app, hako } = setupServer();
+    const normalId = await mustCreateIsland(hako, "NormalFreeze", "pw-norm");
+    const bfFlagId = await mustCreateIsland(hako, "BfFlag", "pw-bfflag");
+    const bfIdOnlyRaw = await mustCreateIsland(hako, "BfId91", "pw-bf91");
+
+    const bfFlagIsl = getIsland(hako, bfFlagId);
+    const bfIdIsl = getIsland(hako, bfIdOnlyRaw);
+    if (!bfFlagIsl || !bfIdIsl) throw new Error("island not found");
+    bfFlagIsl.isBattleField = true;
+    bfIdIsl.id = 91;
+    const bf91Id = 91;
+
+    // 1) 通常島: 凍結 -> 解除がどちらも 200 で成功する
+    const freezeNormal = await app.request("/api/maintenance/freeze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandId: normalId,
+      }),
+    });
+    expect(freezeNormal.status).toBe(200);
+    expect(await freezeNormal.json()).toEqual({ ok: true, predelete: true });
+    expect(getIsland(hako, normalId)?.predelete).toBe(true);
+
+    const unfreezeNormal = await app.request("/api/maintenance/freeze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        islandId: normalId,
+      }),
+    });
+    expect(unfreezeNormal.status).toBe(200);
+    expect(await unfreezeNormal.json()).toEqual({ ok: true, predelete: false });
+    expect(getIsland(hako, normalId)?.predelete).toBe(false);
+
+    // 2) 未凍結の BF 島 (isBattleField=true / id > 90) は凍結不可 (400 FORBIDDEN)
+    for (const targetId of [bfFlagId, bf91Id]) {
+      const freezeBf = await app.request("/api/maintenance/freeze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: settings.masterPassword,
+          islandId: targetId,
+        }),
+      });
+      expect(freezeBf.status).toBe(400);
+      const errBody = (await freezeBf.json()) as { errCode?: string };
+      expect(errBody.errCode).toBe("FORBIDDEN");
+      expect(getIsland(hako, targetId)?.predelete).toBe(false);
+    }
+
+    // 3) 既に凍結中 (predelete=true) の BF 島は解除が許可される (Perl hako-make.cgi:1390: ($HcurrentID > 90) && (!$flag))
+    bfFlagIsl.predelete = true;
+    bfIdIsl.predelete = true;
+    for (const targetId of [bfFlagId, bf91Id]) {
+      const unfreezeBf = await app.request("/api/maintenance/freeze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: settings.masterPassword,
+          islandId: targetId,
+        }),
+      });
+      expect(unfreezeBf.status).toBe(200);
+      expect(await unfreezeBf.json()).toEqual({ ok: true, predelete: false });
+      expect(getIsland(hako, targetId)?.predelete).toBe(false);
+    }
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {
