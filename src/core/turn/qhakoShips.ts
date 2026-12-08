@@ -299,8 +299,8 @@ export function createGhostShipCell(
 export function countMonsShipPool(island: Island.Island): number {
   const size = settings.islandSize;
   let pool = 0;
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
       const cell = island.lands[x][y];
       if (cell.kind === Island.lands.MonsShip) {
         const spec = shipSpec(cell.value);
@@ -338,8 +338,8 @@ export function enqueueSpecialSppCommands(island: Island.Island): number {
     inserted++;
   };
 
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
       const cell = island.lands[x][y];
       if (cell.kind === Island.lands.MonsShip) {
         const spec = shipSpec(cell.value);

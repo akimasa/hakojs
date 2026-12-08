@@ -49,7 +49,11 @@ import {
   recordTurnStartBalance,
 } from "./qhakoEvents";
 import { processPriorityMonsters, processQhakoMonsters } from "./qhakoMonsters";
-import { evacuateIslandShips, processQhakoShips } from "./qhakoShips";
+import {
+  enqueueSpecialSppCommands,
+  evacuateIslandShips,
+  processQhakoShips,
+} from "./qhakoShips";
 import {
   oceanMente,
   processOceanTurn,
@@ -322,6 +326,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && isBattleFieldIsland(island)) {
         // Battle Field (ID 91..99) は収入処理をスキップ（Perl L612 準拠）
       } else if (qhakoMode) {
+        // 海獣掃討艇の発射プール集計と他島海賊船・海獣への自動迎撃 ($HcomSpecialSPP) キュー先頭挿入
+        // (Perl hako-turn.cgi:9410-9422, 9483-9486 estimateS 準拠)
+        enqueueSpecialSppCommands(island);
         applyQhakoIncome(island, randomFn, {
           rankIndex: order[i],
           turn: hako.islandTurn,

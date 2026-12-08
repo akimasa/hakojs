@@ -2625,3 +2625,191 @@ describe("qhako parity w1_04: special command COM_SPECIAL_SPP (200)", () => {
     expect(isl.money).toBe(10000);
   });
 });
+
+describe("qhako parity w4_01: auto-enqueue SpecialSPP in turnMain", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("auto-enqueues and fires COM_SPECIAL_SPP for enemy pirates and sea monsters during turnMain without consuming the turn", async () => {
+    applyRuleset("qhako", {
+      unProtectionTurns: 0,
+      giveupTurn: 999,
+      disMonster: 0,
+      disFire: 0,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+    });
+
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "AutoSppIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 20000;
+    isl.food = 20000;
+    isl.turnsu = 50;
+    isl.evil = 50;
+    isl.weather = 1114;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    isl.lands[6][6] = { kind: LandKind.Plains, value: 0 };
+
+    // 自島待機中の海獣掃討艇 x2 (発射プール = 10)
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[1][2] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    // 迎撃対象: 他島所属の海賊船 (HP=2, owner=999) と海獣 (kind=9, HP=2)
+    isl.lands[2][2] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 2, 999),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+    // 非対象: 自島所属の海賊船 (owner=id) と陸棲怪獣 (kind=0, HP=3)
+    isl.lands[4][4] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(0, 3),
+    };
+
+    // 通常コマンド(植林)のみキューに積む（COM_SPECIAL_SPP は自動挿入される）
+    isl.commands[0] = {
+      kind: coms.coms.plant.id,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 0,
+    };
+
+    const safeRand = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
+    turnMain(hako, { random: safeRand });
+
+    // 他島海賊船と海獣は自動迎撃で撃破され、海に戻る
+    expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
+    expect(isl.lands[3][3].kind).toBe(LandKind.Sea);
+    // 自島海賊船と陸棲怪獣は自動迎撃対象外（海賊船は移動し得るため全体で残存確認）
+    const ownPirateExists = isl.lands.some((col) =>
+      col.some(
+        (c) => c.kind === LandKind.Pirate && shipSpec(c.value).ownerId === id,
+      ),
+    );
+    const landMonsterExists = isl.lands.some((col) =>
+      col.some(
+        (c) => c.kind === LandKind.Monster && monsterSpec(c.value).kind === 0,
+      ),
+    );
+    expect(ownPirateExists).toBe(true);
+    expect(landMonsterExists).toBe(true);
+    // ターン非消費だったため後続の植林も同ターンに実行されている
+    expect(isl.lands[6][6].kind).toBe(LandKind.Forest);
+  });
+
+  it("does not enqueue COM_SPECIAL_SPP on Battle Field islands or for non-standby MonsShip", async () => {
+    applyRuleset("qhako", {
+      unProtectionTurns: 0,
+      giveupTurn: 999,
+      disMonster: 0,
+    });
+
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "BfSkipSpp");
+    const isl = mustGetIsland(hako, id);
+    isl.id = 95;
+    isl.isBattleField = true;
+    isl.money = 20000;
+    isl.turnsu = 50;
+    isl.evil = 50;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, 95),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+
+    const safeRand = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
+    turnMain(hako, { random: safeRand });
+
+    // Battle Field では自動迎撃が走らず海獣が HP=2 のまま生存する
+    let bfSeaMonsterHp = 0;
+    for (const col of isl.lands) {
+      for (const c of col) {
+        if (c.kind === LandKind.Monster && monsterSpec(c.value).kind === 9) {
+          bfSeaMonsterHp = monsterSpec(c.value).hp;
+        }
+      }
+    }
+    expect(bfSeaMonsterHp).toBe(2);
+
+    // 通常島でも order !== 0 の海獣掃討艇は発射プールに加算されない
+    const hako2 = new Hakojima();
+    const id2 = await mustCreateIsland(hako2, "NonStandbyMonsShip");
+    const isl2 = mustGetIsland(hako2, id2);
+    isl2.money = 20000;
+    isl2.food = 20000;
+    isl2.turnsu = 50;
+    isl2.evil = 50;
+    isl2.weather = 1114;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl2.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl2.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    isl2.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(1, 2, id2), // order=1 (待機中ではない)
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl2.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+    turnMain(hako2, { random: safeRand });
+    let nonStandbyHp = 0;
+    for (const col of isl2.lands) {
+      for (const c of col) {
+        if (c.kind === LandKind.Monster && monsterSpec(c.value).kind === 9) {
+          nonStandbyHp = monsterSpec(c.value).hp;
+        }
+      }
+    }
+    expect(nonStandbyHp).toBe(2);
+  });
+});
