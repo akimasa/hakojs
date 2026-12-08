@@ -2219,4 +2219,92 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     expect(body.maxPop[0]?.name).toBe("OldLegend");
     repo.close();
   });
+
+  it("uses Perl unified IDs (0..11) and coordinates (x, y) for immediate /api/maintenance/punish (queued: false)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+    const idA = await mustCreateIsland(hako, "ImmediatePunish", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) throw new Error("island missing");
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.money = 2000;
+    islA.food = 1600;
+    islA.lands[3][4] = { kind: LandKind.Town, value: 80 };
+    islA.lands[7][8] = { kind: LandKind.Plains, value: 0 };
+    repo.saveAll(hako);
+
+    // 1) kind = 0 (なし): 何もしないこと
+    const logsBefore0 = hako.logData.getLog().length;
+    const res0 = await app.request("/api/maintenance/punish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        kind: 0,
+        x: 3,
+        y: 4,
+        queued: false,
+      }),
+    });
+    expect(res0.status).toBe(200);
+    expect(islA.money).toBe(2000);
+    expect(islA.food).toBe(1600);
+    expect(islA.disasterCount).toBe(0);
+    expect(islA.lands[3][4].kind).toBe(LandKind.Town);
+    expect(hako.logData.getLog().length).toBe(logsBefore0);
+
+    // 2) kind = 1 (地震): 食料半減ではなく指定座標での地震が発生すること
+    const res1 = await app.request("/api/maintenance/punish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        kind: 1,
+        x: 3,
+        y: 4,
+        queued: false,
+      }),
+    });
+    expect(res1.status).toBe(200);
+    expect(islA.food).toBe(1600);
+    expect(islA.disasterCount).toBe(1);
+    const quakeLogs = hako.logData.getLog();
+    expect(
+      quakeLogs.some(
+        (l) =>
+          l.log.includes('"disaster.earthquakeStart"') &&
+          l.log.includes("[3,4]"),
+      ),
+    ).toBe(true);
+    expect(quakeLogs.some((l) => l.log.includes('"punish_'))).toBe(false);
+
+    // 3) kind = 8 (噴火): 指定座標 (7, 8) が山になること
+    const res8 = await app.request("/api/maintenance/punish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        kind: 8,
+        x: 7,
+        y: 8,
+        queued: false,
+      }),
+    });
+    expect(res8.status).toBe(200);
+    expect(islA.lands[7][8].kind).toBe(LandKind.Mountain);
+    expect(islA.disasterCount).toBe(2);
+
+    repo.close();
+  });
 });

@@ -3249,14 +3249,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           const isl = getIsland(hako, body.islandId);
           if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          if (
+            (body.x !== undefined && body.x >= settings.islandSize) ||
+            (body.y !== undefined && body.y >= settings.islandSize)
+          ) {
+            return c.json(apiErr("INVALID_COMMAND"), 400);
+          }
           // queued === false が明示されない限り予約キュー (Perl統一ID 0..11) へルーティング
           const useQueue = body.queued !== false;
           if (useQueue) {
             const x = body.x ?? 0;
             const y = body.y ?? 0;
-            if (x >= settings.islandSize || y >= settings.islandSize) {
-              return c.json(apiErr("INVALID_COMMAND"), 400);
-            }
             const queue = enqueueAdminPunish(
               hako,
               body.islandId,
@@ -3274,7 +3277,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               200,
             );
           }
-          applyAdminPunish(hako, isl, body.kind);
+          applyAdminPunish(hako, isl, body.kind, body.x, body.y);
           repo.saveAll(hako);
           return c.json({ ok: true, queued: false }, 200);
         },

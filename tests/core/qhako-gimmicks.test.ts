@@ -544,8 +544,8 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     expect(islA.money).toBeGreaterThan(prevAMoney);
     expect(islB.lands[6][6].nation).toBe(0);
 
-    // 管理人制裁 k=7 (噴火) で山が生成されること
-    applyAdminPunish(hako, islA, 7);
+    // 管理人制裁 Perl ID=8 (噴火) で山が生成されること
+    applyAdminPunish(hako, islA, 8);
     const hasMountain = islA.lands.some((col) =>
       col.some((c) => c.kind === LandKind.Mountain),
     );

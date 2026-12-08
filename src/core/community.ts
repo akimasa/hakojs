@@ -955,127 +955,43 @@ export function processAdminPunishQueue(
 }
 
 /**
- * 管理人制裁即時実行 (既存 0..10 API 互換＋座標指定オプション対応)。
+ * 管理人制裁即時実行 (Perl hako-make.cgi:1022-1054 統一ID 0..11 ＋ 座標指定対応)。
+ * 0:なし, 1:地震, 2:津波, 3:怪獣, 4:地盤沈下, 5:台風, 6:巨大隕石,
+ * 7:隕石, 8:噴火, 9:船を強制退避, 10:究想いのら降臨, 11:火災
+ * 予約制裁 executeQueuedAdminPunish と同一ロジック・極秘原則で実行する。
  */
 export function applyAdminPunish(
   hako: Hakojima,
   island: Island.Island,
   kind: number,
-  coords?: { x: number; y: number },
+  xOrCoords?: number | { x: number; y: number },
+  y?: number,
+  options?: { random?: (i: number) => number },
 ): void {
-  const k = Math.abs(Math.trunc(kind)) % 11;
-  if (k === 0) {
-    island.money = Math.floor(island.money / 2);
-  } else if (k === 1) {
-    island.food = Math.floor(island.food / 2);
-  } else if (k >= 2 && k <= 8) {
-    // 地震(2)・津波(3)・台風(4)・隕石(5)・巨大隕石(6)・噴火(7)・火災(8)の本格災害処理
-    const fallback = findFirstTargetLand(island);
-    const cx = coords && inBounds(coords.x, coords.y) ? coords.x : fallback.x;
-    const cy = coords && inBounds(coords.x, coords.y) ? coords.y : fallback.y;
-    if (cx >= 0 && cy >= 0) {
-      if (k === 5 || k === 7) {
-        // 隕石(k=5 -> Perl punish 7)・噴火(k=7 -> Perl punish 8):
-        // 通常災害ルーチンへ合流し、防衛迎撃・学校抑止・周囲海→浅瀬/荒地・ログ出力を一貫適用
-        const ctx = createPunishTurnContext(hako, (i) =>
-          Math.floor(Math.random() * i),
-        );
-        const { rpx, rpy } = randomPointArray();
-        processIslandDisastersAndPrizes(
-          ctx,
-          island,
-          rpx,
-          rpy,
-          { kind: k === 5 ? 7 : 8, x: cx, y: cy },
-          true,
-        );
-      } else if (k === 6) {
-        // 巨大隕石: 中心深海化＋周囲6マス浅瀬/荒地化
-        island.lands[cx][cy] = { kind: Island.lands.Sea, value: 0 };
-        for (let d = 1; d <= 6; d++) {
-          const pt = stepHex(cx, cy, d);
-          if (!inBounds(pt.sx, pt.sy)) continue;
-          const c = island.lands[pt.sx][pt.sy];
-          if (c.kind !== Island.lands.Hugecity) {
-            island.lands[pt.sx][pt.sy] = {
-              kind: isSeaKind(c.kind, true)
-                ? Island.lands.Sea
-                : Island.lands.Waste,
-              value: 0,
-            };
-          }
-        }
-      } else {
-        // 地震(2)・津波(3)・台風(4)・火災(8): 周囲2hex範囲の該当施設を最大4マス破壊
-        let hits = 0;
-        const limit = k === 8 ? 3 : 4;
-        for (let i = 0; i < HEX_RANGE_2 && hits < limit; i++) {
-          const pt = stepHex(cx, cy, i);
-          if (!inBounds(pt.sx, pt.sy)) continue;
-          const c = island.lands[pt.sx][pt.sy];
-          if (
-            !isSeaKind(c.kind, true) &&
-            c.kind !== Island.lands.Waste &&
-            c.kind !== Island.lands.Mountain &&
-            c.kind !== Island.lands.Hugecity
-          ) {
-            island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
-            hits++;
-          }
-        }
-      }
-    }
-  } else if (k === 9) {
-    // 怪獣出現
-    if (coords && inBounds(coords.x, coords.y)) {
-      island.lands[coords.x][coords.y] = {
-        kind: Island.lands.Monster,
-        value: encodeMonsterValue(1, 5),
-      };
-    } else {
-      for (let x = 0; x < settings.islandSize; x++) {
-        let placed = false;
-        for (let y = 0; y < settings.islandSize; y++) {
-          if (island.lands[x][y].kind === Island.lands.Town) {
-            island.lands[x][y] = {
-              kind: Island.lands.Monster,
-              value: encodeMonsterValue(1, 5),
-            };
-            placed = true;
-            break;
-          }
-        }
-        if (placed) break;
-      }
-    }
-  } else {
-    // 汚染
-    if (coords && inBounds(coords.x, coords.y)) {
-      island.lands[coords.x][coords.y] = { kind: Island.lands.Osen, value: 0 };
-    } else {
-      for (let x = 0; x < settings.islandSize; x++) {
-        let placed = false;
-        for (let y = 0; y < settings.islandSize; y++) {
-          if (island.lands[x][y].kind === Island.lands.Plains) {
-            island.lands[x][y] = { kind: Island.lands.Osen, value: 0 };
-            placed = true;
-            break;
-          }
-        }
-        if (placed) break;
-      }
-    }
+  const k = Math.max(0, Math.min(11, Math.trunc(kind)));
+  if (k === 0) return;
+
+  let px = -1;
+  let py = -1;
+  if (typeof xOrCoords === "object" && xOrCoords !== null) {
+    px = xOrCoords.x;
+    py = xOrCoords.y;
+  } else if (typeof xOrCoords === "number" && typeof y === "number") {
+    px = xOrCoords;
+    py = y;
   }
-  island.disasterCount++;
-  hako.logData.pushEvent(
+
+  executeQueuedAdminPunish(
+    hako,
+    island,
     {
-      v: 1,
-      kind: "qhako.event",
-      eventKey: `punish_${k}`,
-      island: island.name,
+      turn: hako.islandTurn,
+      islandId: island.id,
+      kind: k,
+      x: px,
+      y: py,
     },
-    hako.islandTurn,
-    island.id,
+    options,
   );
 }
 

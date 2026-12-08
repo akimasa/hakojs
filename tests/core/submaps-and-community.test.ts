@@ -274,10 +274,11 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
       ),
     ).toBe(true);
 
-    // 管理人制裁11種（例: 10=汚染）
+    // 管理人制裁 Perl統一体系 (例: 8=噴火)
     buyer.lands[5][5] = { kind: LandKind.Plains, value: 0 };
-    applyAdminPunish(hako, buyer, 10);
+    applyAdminPunish(hako, buyer, 8, 5, 5);
     expect(buyer.disasterCount).toBeGreaterThan(0);
+    expect(buyer.lands[5][5].kind).toBe(LandKind.Mountain);
   });
 
   it("handles lastTurn, flexTime, repeatTurn, war mode, survival, and tournament modes", async () => {

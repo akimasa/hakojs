@@ -2445,7 +2445,7 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(isl.money).toBe(17);
   });
 
-  it("routes applyAdminPunish meteo(5) and eruption(7) through standard disaster logic and filters hakojsExt commands from standard qhako list", async () => {
+  it("routes applyAdminPunish meteo(7) and eruption(8) through standard disaster logic and filters hakojsExt commands from standard qhako list", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const res = await createNewIsland(hako, {
@@ -2462,17 +2462,17 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
         isl.lands[x][y] = { kind: lands.Sea, value: 0 };
       }
     }
-    // 1) 隕石(k=5): 隣接 S防衛施設(lv=2)で迎撃され、対象マス(5,5)が破壊されない
+    // 1) 隕石(Perl ID=7): 隣接 S防衛施設(lv=2)で迎撃され、対象マス(5,5)が破壊されない
     isl.lands[5][5] = { kind: lands.Town, value: 80 };
     isl.lands[5][4] = { kind: lands.Defence, value: 2 };
-    applyAdminPunish(hako, isl, 5, { x: 5, y: 5 });
+    applyAdminPunish(hako, isl, 7, 5, 5);
     expect(isl.lands[5][5].kind).toBe(lands.Town);
 
-    // 2) 噴火(k=7): 隣接1hexに学校(School)があれば中心のみ山化し周囲の町は守られる
+    // 2) 噴火(Perl ID=8): 隣接1hexに学校(School)があれば中心のみ山化し周囲の町は守られる
     isl.lands[10][10] = { kind: lands.Plains, value: 0 };
     isl.lands[10][9] = { kind: lands.School, value: 0 };
     isl.lands[10][11] = { kind: lands.Town, value: 60 };
-    applyAdminPunish(hako, isl, 7, { x: 10, y: 10 });
+    applyAdminPunish(hako, isl, 8, 10, 10);
     expect(isl.lands[10][10].kind).toBe(lands.Mountain);
     expect(isl.lands[10][11].kind).toBe(lands.Town);
 
