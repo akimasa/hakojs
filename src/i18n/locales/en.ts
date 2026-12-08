@@ -1714,6 +1714,7 @@ export const en = {
       newIslandHeading: "Discover a New Island",
       newIslandNamePrompt: "Island name",
       newIslandSuffix: " Island",
+      newIslandTournamentMonsterPrompt: "Guardian Monster (Monster Battle)",
       newIslandPasswordPrompt: "Password",
       newIslandPasswordConfirmPrompt: "Confirm password",
       newIslandSubmit: "Discover Island",

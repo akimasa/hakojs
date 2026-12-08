@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import coms from "../../src/core/coms";
 import { lands as Lands } from "../../src/core/lands";
+import { en } from "../../src/i18n/locales/en";
 import { ja } from "../../src/i18n/locales/ja";
 import { CommandListPanel } from "../../src/web/components/CommandListPanel";
 import { IslandHeader } from "../../src/web/components/IslandHeader";
@@ -17,11 +18,14 @@ import { I18nProvider } from "../../src/web/i18n/I18nContext";
 import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
 import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
+  buildNewIslandPayload,
   buildUpdateScheduleTimes,
   formatCampAlistTsv,
   formatHomeMonthName,
   getCampPopTrend,
   getHomeTableColumns,
+  getTournamentMonsterSelectOptions,
+  isMonsterTournamentGameMode,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
@@ -726,5 +730,80 @@ describe("qhako parity: HomePage simple/detail columns alignment (hako-top.cgi)"
     expect(detailCols).toContain("owner");
     expect(detailCols).toContain("wlPoints");
     expect(detailCols).toContain("possess");
+  });
+});
+
+describe("qhako parity: HomePage TOURNAMENTMONS guardian monster select (hako-top.cgi:638-645, 683)", () => {
+  it("enables guardian monster selection only in tournament_monster mode", () => {
+    expect(isMonsterTournamentGameMode("tournament_monster")).toBe(true);
+    expect(isMonsterTournamentGameMode("tournament")).toBe(false);
+    expect(isMonsterTournamentGameMode("normal")).toBe(false);
+    expect(isMonsterTournamentGameMode("war")).toBe(false);
+    expect(isMonsterTournamentGameMode(undefined)).toBe(false);
+  });
+
+  it("builds monster select options for IDs 1..35 excluding ID 0 with localized labels", () => {
+    const monsterNames = Array.from({ length: 36 }, (_, i) => `怪獣${i}`);
+    const jaOpts = getTournamentMonsterSelectOptions(monsterNames, ja.monsters);
+    expect(jaOpts).toHaveLength(35);
+    expect(jaOpts[0]).toEqual({ id: 1, name: "いのら" });
+    expect(jaOpts[34]).toEqual({ id: 35, name: "宇宙怪獣(青)" });
+    expect(jaOpts.some((o) => o.id === 0)).toBe(false);
+
+    const enOpts = getTournamentMonsterSelectOptions(monsterNames, en.monsters);
+    expect(enOpts).toHaveLength(35);
+    expect(enOpts[0]).toEqual({ id: 1, name: "Inora" });
+    expect(enOpts[34]).toEqual({ id: 35, name: "Space Monster (Blue)" });
+
+    expect(ja.ui.home.newIslandTournamentMonsterPrompt).toBe(
+      "守護怪獣(怪獣バトル)は？",
+    );
+    expect(en.ui.home.newIslandTournamentMonsterPrompt).toBe(
+      "Guardian Monster (Monster Battle)",
+    );
+  });
+
+  it("attaches tournamentMonsterId to POST /api/island/new payload only in tournament_monster mode", () => {
+    const payloadMons = buildNewIslandPayload({
+      name: "MonsterIsle",
+      ownerName: " Owner ",
+      password: "pw",
+      password2: "pw",
+      isMonsterTournament: true,
+      tournamentMonsterId: "17",
+    });
+    expect(payloadMons).toEqual({
+      name: "MonsterIsle",
+      ownerName: "Owner",
+      password: "pw",
+      password2: "pw",
+      tournamentMonsterId: 17,
+    });
+
+    const payloadFallback = buildNewIslandPayload({
+      name: "MonsterIsle",
+      ownerName: "",
+      password: "pw",
+      password2: "pw",
+      isMonsterTournament: true,
+      tournamentMonsterId: "999",
+    });
+    expect(payloadFallback.tournamentMonsterId).toBe(1);
+
+    const payloadNormal = buildNewIslandPayload({
+      name: "NormalIsle",
+      ownerName: "",
+      password: "pw",
+      password2: "pw",
+      isMonsterTournament: false,
+      tournamentMonsterId: "17",
+    });
+    expect(payloadNormal).toEqual({
+      name: "NormalIsle",
+      ownerName: undefined,
+      password: "pw",
+      password2: "pw",
+    });
+    expect("tournamentMonsterId" in payloadNormal).toBe(false);
   });
 });

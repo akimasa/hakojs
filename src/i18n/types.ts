@@ -871,6 +871,7 @@ export interface LocaleBundle {
       newIslandHeading: string;
       newIslandNamePrompt: string;
       newIslandSuffix: string;
+      newIslandTournamentMonsterPrompt: string;
       newIslandPasswordPrompt: string;
       newIslandPasswordConfirmPrompt: string;
       newIslandSubmit: string;

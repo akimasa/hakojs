@@ -1687,6 +1687,7 @@ export const ja = {
       newIslandHeading: "新しい島を探す",
       newIslandNamePrompt: "どんな名前をつける予定？",
       newIslandSuffix: "島",
+      newIslandTournamentMonsterPrompt: "守護怪獣(怪獣バトル)は？",
       newIslandPasswordPrompt: "パスワードは？",
       newIslandPasswordConfirmPrompt: "念のためパスワードをもう一回",
       newIslandSubmit: "探しに行く",

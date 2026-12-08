@@ -254,6 +254,56 @@ export function getHomeTableColumns(opts: {
   return cols;
 }
 
+export function isMonsterTournamentGameMode(gameMode?: string): boolean {
+  return gameMode === "tournament_monster";
+}
+
+export function getTournamentMonsterSelectOptions(
+  monsterNames?: readonly string[],
+  localeMonsters?: Record<number, string>,
+): Array<{ id: number; name: string }> {
+  const maxId =
+    monsterNames && monsterNames.length > 1
+      ? Math.min(35, monsterNames.length - 1)
+      : 35;
+  const options: Array<{ id: number; name: string }> = [];
+  for (let i = 1; i <= maxId; i++) {
+    const name = localeMonsters?.[i] ?? monsterNames?.[i] ?? `#${i}`;
+    options.push({ id: i, name });
+  }
+  return options;
+}
+
+export function buildNewIslandPayload(params: {
+  name: string;
+  ownerName: string;
+  password: string;
+  password2: string;
+  isMonsterTournament: boolean;
+  tournamentMonsterId: string | number;
+}) {
+  const parsedMonsterId = Number.parseInt(
+    String(params.tournamentMonsterId),
+    10,
+  );
+  return {
+    name: params.name,
+    ownerName: params.ownerName.trim() || undefined,
+    password: params.password,
+    password2: params.password2,
+    ...(params.isMonsterTournament
+      ? {
+          tournamentMonsterId:
+            Number.isInteger(parsedMonsterId) &&
+            parsedMonsterId >= 1 &&
+            parsedMonsterId <= 35
+              ? parsedMonsterId
+              : 1,
+        }
+      : {}),
+  };
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
@@ -279,6 +329,7 @@ export function HomePage() {
   );
   const [newName, setNewName] = useState("");
   const [newOwnerName, setNewOwnerName] = useState("");
+  const [newTournamentMonsterId, setNewTournamentMonsterId] = useState("1");
   const [newPassword, setNewPassword] = useState("");
   const [newPassword2, setNewPassword2] = useState("");
   const [submittingNew, setSubmittingNew] = useState(false);
@@ -485,12 +536,16 @@ export function HomePage() {
     setSubmittingNew(true);
     try {
       const res = await apiClient.api.island.new.$post({
-        json: {
+        json: buildNewIslandPayload({
           name: newName,
-          ownerName: newOwnerName.trim() || undefined,
+          ownerName: newOwnerName,
           password: newPassword,
           password2: newPassword2,
-        },
+          isMonsterTournament: isMonsterTournamentGameMode(
+            summary?.settings.gameMode,
+          ),
+          tournamentMonsterId: newTournamentMonsterId,
+        }),
       });
       const data = (await res.json()) as
         | { id: number }
@@ -610,9 +665,17 @@ export function HomePage() {
   const isDetail = homeMode === "detail";
   const isQhako = summary.settings.ruleset === "qhako";
   const isWar = summary.settings.gameMode === "war";
+  const isMonsterTournament = isMonsterTournamentGameMode(
+    summary.settings.gameMode,
+  );
+  const tournamentMonsterOptions = isMonsterTournament
+    ? getTournamentMonsterSelectOptions(
+        summary.settings.monsterName,
+        locale.monsters,
+      )
+    : [];
   const isTournamentMode =
-    summary.settings.gameMode === "tournament" ||
-    summary.settings.gameMode === "tournament_monster";
+    summary.settings.gameMode === "tournament" || isMonsterTournament;
   const tableColumns = getHomeTableColumns({
     isQhako,
     isDetail,
@@ -1492,6 +1555,22 @@ export function HomePage() {
             value={newOwnerName}
             onChange={(e) => setNewOwnerName(e.target.value)}
           />
+          {isMonsterTournament && (
+            <>
+              <div>{locale.ui.home.newIslandTournamentMonsterPrompt}</div>
+              <select
+                name="TOURNAMENTMONS"
+                value={newTournamentMonsterId}
+                onChange={(e) => setNewTournamentMonsterId(e.target.value)}
+              >
+                {tournamentMonsterOptions.map((opt) => (
+                  <option key={opt.id} value={String(opt.id)}>
+                    {opt.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <div>{locale.ui.home.newIslandPasswordPrompt}</div>
           <input
             type="password"
