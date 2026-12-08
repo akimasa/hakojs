@@ -20,7 +20,13 @@ import {
   isSss1Active,
   isSss2ActiveTurn,
 } from "../../../src/core/turn/qhakoCombat";
-import { parseLogEvent } from "../../../src/i18n";
+import {
+  en,
+  formatHistoryText,
+  ja,
+  parseHistoryEvent,
+  parseLogEvent,
+} from "../../../src/i18n";
 
 async function mustCreateIsland(
   hako: Hakojima,
@@ -1329,6 +1335,7 @@ import {
   executePetMonsterCommand,
   getTournamentGuardianMonsterOptions,
   MONSTER_CUP_PRESENT_SLOT,
+  MONSTER_CUP_PRIZE_KIND,
   type PetMonsterExt,
   processPetMonsterBattles,
 } from "../../../src/core/turn/monsterBattle";
@@ -3857,5 +3864,108 @@ describe("sendMonster / sendSMonster delay turn settings parity (Perl hako-init.
     );
     expect(delayedS).toBeDefined();
     expect(delayedS?.executeTurn).toBe(hako.islandTurn + 5);
+  });
+});
+
+describe("w2_02: Monster Cup history registration parity (hako-turn.cgi:311-316)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("records Monster Cup award in hako.history when a champion wins with >= 3 wins on a turnPrizeUnit turn", async () => {
+    applyRuleset("qhako", { turnPrizeUnit: 100 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "CupWinner");
+    const idB = await mustCreateIsland(hako, "CupRunner");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    for (const isl of [islA, islB]) {
+      isl.money = 10000;
+      isl.food = 10000;
+      isl.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    }
+
+    islA.petMonster = {
+      name: "WinnerPet",
+      imageUrl: "",
+      kind: 1,
+      hp: 30,
+      maxHp: 30,
+      atk: 10,
+      def: 5,
+      spd: 5,
+      skl: 5,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 2,
+      winh: 2,
+      loses: 0,
+    } as PetMonsterExt;
+    islB.petMonster = {
+      name: "RunnerPet",
+      imageUrl: "",
+      kind: 1,
+      hp: 30,
+      maxHp: 30,
+      atk: 10,
+      def: 5,
+      spd: 5,
+      skl: 5,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 1,
+      winh: 1,
+      loses: 0,
+    } as PetMonsterExt;
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 2勝では怪獣杯未受賞のため history.prize (prizeKind=12) は追加されない
+    hako.islandTurn = 99;
+    hako.history = [];
+    turnMain(hako, { random: safeRand });
+    expect(islA.presents[MONSTER_CUP_PRESENT_SLOT]).toBe(0);
+    expect(
+      hako.history.some((entry) => {
+        const ev = parseHistoryEvent(entry.log);
+        return (
+          ev?.kind === "history.prize" &&
+          ev.prizeKind === MONSTER_CUP_PRIZE_KIND
+        );
+      }),
+    ).toBe(false);
+
+    // 3勝以上で怪獣杯受賞: presents[10]++ とともに hako.history に history.prize (prizeKind=12) が登録される
+    (islA.petMonster as PetMonsterExt).winh = 3;
+    hako.islandTurn = 199;
+    hako.history = [];
+    turnMain(hako, { random: safeRand });
+    expect(islA.presents[MONSTER_CUP_PRESENT_SLOT]).toBe(1);
+
+    const cupHistoryEntry = hako.history.find((entry) => {
+      const ev = parseHistoryEvent(entry.log);
+      return (
+        ev?.kind === "history.prize" && ev.prizeKind === MONSTER_CUP_PRIZE_KIND
+      );
+    });
+    expect(cupHistoryEntry).toBeDefined();
+    expect(cupHistoryEntry?.turn).toBe(200);
+    expect(parseHistoryEvent(cupHistoryEntry?.log ?? "")).toEqual({
+      v: 1,
+      kind: "history.prize",
+      island: islA.name,
+      prizeKind: MONSTER_CUP_PRIZE_KIND,
+    });
+    expect(formatHistoryText(cupHistoryEntry?.log ?? "", ja)).toContain(
+      "怪獣杯",
+    );
+    expect(formatHistoryText(cupHistoryEntry?.log ?? "", en)).toContain(
+      "Monster Cup",
+    );
   });
 });

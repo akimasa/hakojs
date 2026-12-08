@@ -227,6 +227,7 @@ const prizes: Record<number, string> = {
   9: "究極災難賞",
   10: "宇宙賞",
   11: "究想いのら賞",
+  12: "怪獣杯",
 };
 
 const punishNames: string[] = [

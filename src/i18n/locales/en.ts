@@ -223,6 +223,7 @@ const prizes: Record<number, string> = {
   9: "Ultimate Disaster Prize",
   10: "Space Prize",
   11: "K-Inora Slayer Prize",
+  12: "Monster Cup",
 };
 
 const punishNames: string[] = [

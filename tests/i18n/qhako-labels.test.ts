@@ -254,6 +254,29 @@ describe("qhako parity i18n fixes (agent-07)", () => {
         en,
       );
       expect(hist11En).toContain("K-Inora Slayer Prize");
+
+      expect(ja.prizes[12]).toBe("怪獣杯");
+      expect(en.prizes[12]).toBe("Monster Cup");
+      const hist12Ja = formatHistoryText(
+        encodeHistoryEvent({
+          v: 1,
+          kind: "history.prize",
+          island: "Alpha",
+          prizeKind: 12,
+        }),
+        ja,
+      );
+      expect(hist12Ja).toContain("怪獣杯");
+      const hist12En = formatHistoryText(
+        encodeHistoryEvent({
+          v: 1,
+          kind: "history.prize",
+          island: "Alpha",
+          prizeKind: 12,
+        }),
+        en,
+      );
+      expect(hist12En).toContain("Monster Cup");
     });
   });
 

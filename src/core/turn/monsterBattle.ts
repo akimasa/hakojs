@@ -45,6 +45,8 @@ export const MONS_BTL_MAX_PA = 30;
 export const MONSTER_CUP_MIN_WINS = 3;
 // Perl hako-turn.cgi:313 怪獣記念碑プレゼントスロット
 export const MONSTER_CUP_PRESENT_SLOT = 10;
+// Perl hako-turn.cgi:314 怪獣杯の発見の記録 (logPrize) 用 prizeKind
+export const MONSTER_CUP_PRIZE_KIND = 12;
 
 export type PetMonsterExt = Island.PetMonster & {
   skl?: number;
@@ -938,6 +940,12 @@ export function processPetMonsterBattles(
         },
         champion.id,
       );
+      ctx.pushHistoryEvent({
+        v: 1,
+        kind: "history.prize",
+        island: champion.name,
+        prizeKind: MONSTER_CUP_PRIZE_KIND,
+      });
     }
     // 全島の期間勝利数 winh をリセット
     for (const isl of hako.islands) {
