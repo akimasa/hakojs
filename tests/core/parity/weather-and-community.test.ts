@@ -78,6 +78,7 @@ import { formatPrize, parsePrize } from "../../../src/core/prize";
 import {
   getCamouflagedIsland,
   getIsland,
+  getIslandRank,
   getIslandsCamouflagedSummary,
   getSummary,
 } from "../../../src/core/queries";
@@ -4289,5 +4290,74 @@ describe("camouflageLands owner-view masking for foreign ships, GhostShip, and M
     expect(shipSpec(adminApiView.lands[1][1].value).ownerId).toBe(rB.id);
     expect(adminApiView.lands[2][1].kind).toBe(Island.lands.GhostShip);
     expect(adminApiView.lands[3][1].kind).toBe(Island.lands.Monster);
+  });
+});
+
+describe("getSummary Battle Field rank exclusion (hako-top.cgi / w6_01)", () => {
+  it("assigns contiguous 1-based ranks to normal islands even when high-pop BF islands appear first or in-between", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+
+    const r1 = await createNewIsland(hako, {
+      name: "NormalA",
+      password: "p",
+      password2: "p",
+    });
+    const r2 = await createNewIsland(hako, {
+      name: "NormalB",
+      password: "p",
+      password2: "p",
+    });
+    const r3 = await createNewIsland(hako, {
+      name: "NormalC",
+      password: "p",
+      password2: "p",
+    });
+    const bf1Res = createBattleField(hako, "BFTop");
+    const bf2Res = createBattleField(hako, "BFMid");
+    expect(r1.ok && r2.ok && r3.ok && bf1Res.ok && bf2Res.ok).toBe(true);
+    if (!r1.ok || !r2.ok || !r3.ok || !bf1Res.ok || !bf2Res.ok) return;
+
+    const islA = getIsland(hako, r1.id);
+    const islB = getIsland(hako, r2.id);
+    const islC = getIsland(hako, r3.id);
+    const bf1 = getIsland(hako, bf1Res.id);
+    const bf2 = getIsland(hako, bf2Res.id);
+    if (!islA || !islB || !islC || !bf1 || !bf2) return;
+
+    // BF1 が高人口で先頭、BF2 が id > 90 (isBattleField=false でも) で途中に並ぶ順序を構築
+    bf1.pop = 99999;
+    islA.pop = 5000;
+    bf2.pop = 4000;
+    bf2.isBattleField = false;
+    islB.pop = 3000;
+    islC.pop = 1000;
+    hako.islands = [bf1, islA, bf2, islB, islC];
+
+    const summary = getSummary(hako);
+    const normalSummaries = summary.islands.filter((i) => !i.isBattleField);
+    const bfSummaries = summary.islands.filter((i) => i.isBattleField);
+
+    expect(bfSummaries.map((i) => ({ id: i.id, rank: i.rank }))).toEqual([
+      { id: bf1.id, rank: 0 },
+      { id: bf2.id, rank: 0 },
+    ]);
+    expect(normalSummaries.map((i) => ({ id: i.id, rank: i.rank }))).toEqual([
+      { id: islA.id, rank: 1 },
+      { id: islB.id, rank: 2 },
+      { id: islC.id, rank: 3 },
+    ]);
+
+    // getIslandRank / getCamouflagedIsland でも同一の BF 除外順位が返ること
+    expect(getIslandRank(hako, bf1.id)).toBe(0);
+    expect(getIslandRank(hako, islA.id)).toBe(1);
+    expect(getIslandRank(hako, bf2.id)).toBe(0);
+    expect(getIslandRank(hako, islB.id)).toBe(2);
+    expect(getIslandRank(hako, islC.id)).toBe(3);
+
+    expect(getCamouflagedIsland(hako, islA.id)?.rank).toBe(1);
+    expect(getCamouflagedIsland(hako, islB.id)?.rank).toBe(2);
+    expect(getCamouflagedIsland(hako, islC.id)?.rank).toBe(3);
+    expect(getCamouflagedIsland(hako, bf1.id)?.rank).toBe(0);
   });
 });

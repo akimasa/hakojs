@@ -103,9 +103,25 @@ export function getIsland(
   return hako.islands.find((ele) => ele.id === id);
 }
 
+export function isBattleFieldIsland(island: {
+  id: number;
+  isBattleField?: boolean;
+}): boolean {
+  return Boolean(island.isBattleField) || island.id > 90;
+}
+
 export function getIslandRank(hako: Hakojima, id: number): number {
-  const idx = hako.islands.findIndex((ele) => ele.id === id);
-  return idx >= 0 ? idx + 1 : 0;
+  let bfCount = 0;
+  for (let idx = 0; idx < hako.islands.length; idx++) {
+    const isl = hako.islands[idx];
+    if (isBattleFieldIsland(isl)) {
+      bfCount++;
+      if (isl.id === id) return 0;
+    } else if (isl.id === id) {
+      return idx + 1 - bfCount;
+    }
+  }
+  return 0;
 }
 
 export function getIslandNames(
@@ -239,7 +255,7 @@ export function getCamouflagedIsland(
   const rawMissileA = typeof island.missileA === "number" ? island.missileA : 0;
 
   return {
-    rank: idx + 1,
+    rank: getIslandRank(hako, island.id),
     name: island.name,
     id: island.id,
     prize: island.prize,
@@ -283,7 +299,7 @@ export function getCamouflagedIsland(
     hospital: island.hospital,
     windmill: island.windmill,
     school: island.school,
-    isBattleField: island.isBattleField,
+    isBattleField: isBattleFieldIsland(island),
     // Perl hako-map.cgi:2746-2751: 地上マップに土管(Dokan)が存在するスロットのみ返却
     underground: island.underground
       .filter(
@@ -346,7 +362,14 @@ export function getIslandsCamouflagedSummary(
     }
   }
 
+  // Perl hako-top.cgi:348-364: Battle Field (id > 90) を除いた通常島へ 1 始まり連番を割り当てる
+  let bfCount = 0;
   return hako.islands.map((island, idx) => {
+    const isBf = isBattleFieldIsland(island);
+    if (isBf) {
+      bfCount++;
+    }
+    const rank = isBf ? 0 : idx + 1 - bfCount;
     let monsterCount = 0;
     let selfPossessedCells = 0;
     let occupiedByOthers = 0;
@@ -392,8 +415,8 @@ export function getIslandsCamouflagedSummary(
     const warExp = island.allex;
 
     return {
-      rank: idx + 1,
-      prevRank: island.zyuni > 0 ? island.zyuni : idx + 1,
+      rank,
+      prevRank: island.zyuni > 0 ? island.zyuni : rank,
       turnsu: island.turnsu,
       oceanX: oceanPos ? oceanPos.x : -1,
       oceanY: oceanPos ? oceanPos.y : -1,
@@ -432,7 +455,7 @@ export function getIslandsCamouflagedSummary(
       hospital: island.hospital,
       windmill: island.windmill,
       school: island.school,
-      isBattleField: island.isBattleField,
+      isBattleField: isBf,
       ownerName: island.ownerName,
       commentLabels: island.commentLabels,
       evil: island.evil,

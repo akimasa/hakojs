@@ -660,8 +660,12 @@ export function HomePage() {
   const unitSec = summary.effectiveUnitTime ?? summary.settings.unitTime;
   const nextTime = new Date(summary.islandLastTime + unitSec * 1000);
   const showMoneyCol = summary.settings.hideMoneyMode !== 0;
-  const normalIslands = summary.islands.filter((i) => !i.isBattleField);
-  const bfIslands = summary.islands.filter((i) => i.isBattleField);
+  const normalIslands = summary.islands.filter(
+    (i) => !i.isBattleField && i.id <= 90,
+  );
+  const bfIslands = summary.islands.filter(
+    (i) => Boolean(i.isBattleField) || i.id > 90,
+  );
   const isDetail = homeMode === "detail";
   const isQhako = summary.settings.ruleset === "qhako";
   const isWar = summary.settings.gameMode === "war";
