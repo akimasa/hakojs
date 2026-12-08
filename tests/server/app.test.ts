@@ -1017,6 +1017,76 @@ describe("Hono API routes", () => {
     });
     expect(badExRes.status).toBe(400);
   });
+
+  it("accepts tournamentMonsterId on POST /api/island/new in tournament_monster mode and validates range", async () => {
+    const prevMode = settings.gameMode;
+    const prevRuleset = settings.ruleset;
+    try {
+      applyRuleset("qhako");
+      settings.gameMode = "tournament_monster";
+      const { app, hako } = setupServer();
+
+      const createRes = await app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TourMonsAPI",
+          password: "pass",
+          password2: "pass",
+          tournamentMonsterId: 15,
+        }),
+      });
+      expect(createRes.status).toBe(200);
+      const created = (await createRes.json()) as { id: number };
+      const island = hako.islands.find((i) => i.id === created.id);
+      expect(island?.esa).toBe(1);
+      expect(island?.petMonster?.kind).toBe(15);
+      expect(island?.petMonster?.hp).toBe(24);
+      expect(island?.petMonster?.atk).toBe(8);
+
+      const defaultRes = await app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TourMonsDefault",
+          password: "pass",
+          password2: "pass",
+        }),
+      });
+      expect(defaultRes.status).toBe(200);
+      const createdDef = (await defaultRes.json()) as { id: number };
+      const islandDef = hako.islands.find((i) => i.id === createdDef.id);
+      expect(islandDef?.esa).toBe(1);
+      expect(islandDef?.petMonster?.kind).toBe(1);
+
+      const invalidLow = await app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TourMonsBadLow",
+          password: "pass",
+          password2: "pass",
+          tournamentMonsterId: 0,
+        }),
+      });
+      expect(invalidLow.status).toBe(400);
+
+      const invalidHigh = await app.request("/api/island/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TourMonsBadHigh",
+          password: "pass",
+          password2: "pass",
+          tournamentMonsterId: 36,
+        }),
+      });
+      expect(invalidHigh.status).toBe(400);
+    } finally {
+      applyRuleset(prevRuleset);
+      settings.gameMode = prevMode;
+    }
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {

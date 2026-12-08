@@ -1,4 +1,5 @@
 import coms from "../coms";
+import { getTournamentMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import * as Island from "../Island";
 import settings from "../settings";
@@ -107,8 +108,9 @@ export function createTournamentInitialPetMonster(
 export function applyTournamentInitialPetMonster(
   island: Island.Island,
   monsterKind = 1,
+  hako?: Hakojima,
 ): boolean {
-  if (settings.gameMode !== "tournament_monster") {
+  if (getTournamentMode(hako) !== 2) {
     return false;
   }
   island.petMonster = createTournamentInitialPetMonster(

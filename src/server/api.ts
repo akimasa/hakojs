@@ -91,6 +91,7 @@ const newIslandSchema = z.object({
   password2: z.string(),
   ownerName: z.string().optional(),
   masterPassword: z.string().optional(),
+  tournamentMonsterId: z.number().int().min(1).max(35).optional(),
 });
 
 const islandSettingsSchema = z.object({

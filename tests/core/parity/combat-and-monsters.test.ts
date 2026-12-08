@@ -2537,4 +2537,108 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
       ),
     ).toBe(true);
   });
+
+  it("grants initial tournament petMonster and esa=1 in createNewIsland when tournament mode is 2 (hako-make.cgi:154-158)", async () => {
+    const prevMode = settings.gameMode;
+    try {
+      settings.gameMode = "tournament_monster";
+      const hako = new Hakojima();
+
+      // Explicit tournamentMonsterId (1..35)
+      const resExplicit = await createNewIsland(hako, {
+        name: "MonsTourA",
+        password: "pass",
+        password2: "pass",
+        tournamentMonsterId: 12,
+      });
+      expect(resExplicit.ok).toBe(true);
+      if (!resExplicit.ok) return;
+      const islA = getIsland(hako, resExplicit.id);
+      expect(islA?.esa).toBe(1);
+      expect(islA?.petMonster).toBeDefined();
+      expect(islA?.petMonster?.name).toBe("MonsTourA");
+      expect(islA?.petMonster?.kind).toBe(12);
+      expect(islA?.petMonster?.hp).toBe(24);
+      expect(islA?.petMonster?.maxHp).toBe(24);
+      expect(islA?.petMonster?.atk).toBe(8);
+      expect(islA?.petMonster?.def).toBe(0);
+      expect(islA?.petMonster?.spd).toBe(0);
+      expect((islA?.petMonster as { skl?: number } | undefined)?.skl).toBe(4);
+
+      // Omitted tournamentMonsterId defaults to 1
+      const resDefault = await createNewIsland(hako, {
+        name: "MonsTourDef",
+        password: "pass",
+        password2: "pass",
+      });
+      expect(resDefault.ok).toBe(true);
+      if (!resDefault.ok) return;
+      const islDef = getIsland(hako, resDefault.id);
+      expect(islDef?.esa).toBe(1);
+      expect(islDef?.petMonster?.kind).toBe(1);
+
+      // Out-of-range tournamentMonsterId falls back to 1
+      const resOut = await createNewIsland(hako, {
+        name: "MonsTourOut",
+        password: "pass",
+        password2: "pass",
+        tournamentMonsterId: 99,
+      });
+      expect(resOut.ok).toBe(true);
+      if (!resOut.ok) return;
+      const islOut = getIsland(hako, resOut.id);
+      expect(islOut?.esa).toBe(1);
+      expect(islOut?.petMonster?.kind).toBe(1);
+
+      // Upper bound 35 is accepted
+      const resMax = await createNewIsland(hako, {
+        name: "MonsTourMax",
+        password: "pass",
+        password2: "pass",
+        tournamentMonsterId: 35,
+      });
+      expect(resMax.ok).toBe(true);
+      if (!resMax.ok) return;
+      const islMax = getIsland(hako, resMax.id);
+      expect(islMax?.petMonster?.kind).toBe(35);
+
+      // Normal mode and standard tournament (mode 1) do NOT grant petMonster
+      settings.gameMode = "tournament";
+      const hakoT1 = new Hakojima();
+      const resT1 = await createNewIsland(hakoT1, {
+        name: "NormalTour",
+        password: "pass",
+        password2: "pass",
+        tournamentMonsterId: 10,
+      });
+      expect(resT1.ok).toBe(true);
+      if (!resT1.ok) return;
+      const islT1 = getIsland(hakoT1, resT1.id);
+      expect(islT1?.petMonster).toBeNull();
+      expect(islT1?.esa).toBe(0);
+
+      // setGameModeFlags({ tournament: 2 }) also grants petMonster
+      settings.gameMode = "normal";
+      const { setGameModeFlags } = await import("../../../src/core/gameMode");
+      setGameModeFlags({ tournament: 2 });
+      try {
+        const hakoOverride = new Hakojima();
+        const resOvr = await createNewIsland(hakoOverride, {
+          name: "OverrideTour",
+          password: "pass",
+          password2: "pass",
+          tournamentMonsterId: 7,
+        });
+        expect(resOvr.ok).toBe(true);
+        if (!resOvr.ok) return;
+        const islOvr = getIsland(hakoOverride, resOvr.id);
+        expect(islOvr?.esa).toBe(1);
+        expect(islOvr?.petMonster?.kind).toBe(7);
+      } finally {
+        setGameModeFlags(undefined);
+      }
+    } finally {
+      settings.gameMode = prevMode;
+    }
+  });
 });

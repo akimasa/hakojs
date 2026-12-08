@@ -1,12 +1,17 @@
 import { type ErrorCode, formatError } from "../i18n";
 import coms from "./coms";
-import { applyWarModeToNewIsland, isTournamentMode } from "./gameMode";
+import {
+  applyWarModeToNewIsland,
+  getTournamentMode,
+  isTournamentMode,
+} from "./gameMode";
 import type Hakojima from "./Hakojima";
 import { estimateIsland, makeNewLand } from "./hex";
 import * as Island from "./Island";
 import * as lib from "./lib";
 import { authIsland, getIsland, pushHistoryEvent } from "./queries";
 import settings, { isQhakoRuleset } from "./settings";
+import { applyTournamentInitialPetMonster } from "./turn/monsterBattle";
 import { placeIslandOnOceanMap, syncOceanMap } from "./turn/submaps";
 
 export interface NewIslandArg {
@@ -14,6 +19,7 @@ export interface NewIslandArg {
   password: string;
   password2: string;
   ownerName?: string;
+  tournamentMonsterId?: number;
 }
 
 export type BattleFieldPreset = 1 | 2 | 3 | 4;
@@ -393,6 +399,9 @@ export async function createNewIsland(
     island.evil = 0;
   }
   applyWarModeToNewIsland(island, hako);
+  if (getTournamentMode(hako) === 2) {
+    applyTournamentInitialPetMonster(island, arg.tournamentMonsterId, hako);
+  }
   // 初期掲示板を作成
   island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
   // 初期コマンドを生成
