@@ -911,7 +911,12 @@ export function camouflageLands(
               kind2: raw.kind2,
               value2: raw.value2 ?? 0,
             }
-          : {}),
+          : isAdmin && (raw.kind2 !== undefined || raw.value2 !== undefined)
+            ? {
+                ...(raw.kind2 !== undefined ? { kind2: raw.kind2 } : {}),
+                ...(raw.value2 !== undefined ? { value2: raw.value2 } : {}),
+              }
+            : {}),
       };
 
       if (!isOwner) {
@@ -980,8 +985,12 @@ export function camouflageLands(
             cell.kind = Island.lands.Sea;
             cell.value = 0;
           } else if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
-            cell.kind2 = raw.kind2;
-            cell.value2 = raw.value2;
+            if (raw.kind2 !== undefined) {
+              cell.kind2 = raw.kind2;
+            }
+            if (raw.value2 !== undefined) {
+              cell.value2 = raw.value2;
+            }
           } else {
             cell.value = encodeShipValue(spec.order, spec.hp, 0);
           }

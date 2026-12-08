@@ -4363,6 +4363,48 @@ describe("camouflageLands owner-view masking for foreign ships, GhostShip, and M
     expect(adminApiView.lands[2][1].kind).toBe(Island.lands.GhostShip);
     expect(adminApiView.lands[3][1].kind).toBe(Island.lands.Monster);
   });
+
+  it("preserves kind2/value2 on own ships when isOwner=true, islandId=1 and on all ships when isAdmin=true (w7_09)", () => {
+    applyRuleset("qhako");
+    const grid = makeEmptyGrid();
+    // 自島艦船 (ownerId=1, kind2=Oil, value2=2)
+    grid[1][1] = {
+      kind: Island.lands.ProbeShip,
+      value: encodeShipValue(1, 3, 1),
+      kind2: Island.lands.Oil,
+      value2: 2,
+    };
+    // 自島艦船 (ownerId=1, kind2/value2 未設定)
+    grid[1][2] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(2, 4, 1),
+    };
+    // 他島艦船 (ownerId=2, kind2=Oil, value2=5)
+    grid[1][3] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(2, 4, 2),
+      kind2: Island.lands.Oil,
+      value2: 5,
+    };
+
+    const ownerView = camouflageLands(grid, { isOwner: true, islandId: 1 });
+    expect(ownerView[1][1].kind2).toBe(Island.lands.Oil);
+    expect(ownerView[1][1].value2).toBe(2);
+    expect("kind2" in ownerView[1][2]).toBe(false);
+    expect("value2" in ownerView[1][2]).toBe(false);
+    expect(ownerView[1][3].kind2).toBeUndefined();
+    expect(ownerView[1][3].value2).toBeUndefined();
+
+    const adminView = camouflageLands(grid, {
+      isOwner: true,
+      islandId: 1,
+      isAdmin: true,
+    });
+    expect(adminView[1][1].kind2).toBe(Island.lands.Oil);
+    expect(adminView[1][1].value2).toBe(2);
+    expect(adminView[1][3].kind2).toBe(Island.lands.Oil);
+    expect(adminView[1][3].value2).toBe(5);
+  });
 });
 
 describe("getSummary Battle Field rank exclusion (hako-top.cgi / w6_01)", () => {
