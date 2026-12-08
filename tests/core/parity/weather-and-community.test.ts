@@ -2752,24 +2752,31 @@ describe("qhako 5.54 parity (gameModeFlags override in createNewIsland/BF, war c
     expect(computeMissileK(isl, hako)).toBe(24);
   });
 
-  it("keeps 11 weatherHistory entries with index 0 as latest turn", () => {
+  it("records pre-transition weather into weatherHistory and keeps 11 entries with index 0 as latest turn", () => {
     applyRuleset("qhako");
     const isl = new Island.Island();
-    isl.weather = 1114;
+    isl.weather = 2345; // dayAfter=2, tomorrow=3, today=4, whp=5
     isl.weatherHistory = [];
 
+    // 遷移前 today=4 -> 遷移後 today=3 となる決定論的遷移で、履歴には遷移前(4)が記録される
+    advanceWeather(isl, (n) => (n === 10 ? 7 : n === 12 ? 0 : 1));
+    expect(parseWeather(isl.weather).today).toBe(3);
+    expect(isl.weatherHistory).toEqual([4]);
+
+    // 15ターン分進めて、常に遷移前の today が先頭に追加され最大11件に維持されることを確認
+    isl.weatherHistory = [];
     const recorded: number[] = [];
     for (let t = 0; t < 15; t++) {
-      // tomorrow = t % 6 になるように仕込んで、次ターンの today を決定的にする
-      const nextCode = t % 6;
-      isl.weather = nextCode * 1000 + nextCode * 100 + 0 * 10 + 4;
-      advanceWeather(isl, () => 0);
-      const today = parseWeather(isl.weather).today;
-      recorded.push(today);
+      const prevCode = t % 6;
+      const nextCode = (t + 1) % 6;
+      isl.weather = nextCode * 1000 + nextCode * 100 + prevCode * 10 + 4;
+      advanceWeather(isl, (n) => (n === 10 ? 7 : 0));
+      expect(parseWeather(isl.weather).today).toBe(nextCode);
+      recorded.push(prevCode);
     }
 
     expect(isl.weatherHistory).toHaveLength(11);
-    // index 0 が最新、index 10 が 10 ターン前
+    // index 0 が最新（直近ターンに適用されていた遷移前天候）、index 10 が 10 ターン前
     expect(isl.weatherHistory).toEqual(recorded.slice(-11).reverse());
     expect(isl.weatherHistory[0]).toBe(recorded[recorded.length - 1]);
   });

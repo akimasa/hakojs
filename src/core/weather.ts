@@ -177,7 +177,8 @@ export function advanceWeather(
       nextToday,
       bfWhp,
     );
-    island.weatherHistory.unshift(nextToday);
+    // Perl hako-turn.cgi:4628-4637: 遷移前（当ターン適用されていた天候）を先頭に記録し最大11件保持
+    island.weatherHistory.unshift(prevToday);
     if (island.weatherHistory.length > 11) {
       island.weatherHistory = island.weatherHistory.slice(0, 11);
     }
@@ -268,8 +269,8 @@ export function advanceWeather(
   });
 
   island.weather = encodeWeather(nextDayAfter, nextTomorrow, nextToday, whp);
-  // Perl hako-turn.cgi:4629-4637: index 0 を最新として 11件（現在〜10ターン前）保持
-  island.weatherHistory.unshift(nextToday);
+  // Perl hako-turn.cgi:4628-4637: 遷移前（当ターン適用されていた天候）を先頭に記録し最大11件保持
+  island.weatherHistory.unshift(prevToday);
   if (island.weatherHistory.length > 11) {
     island.weatherHistory = island.weatherHistory.slice(0, 11);
   }

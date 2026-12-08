@@ -2905,7 +2905,8 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
       today: 3,
       whp: 7,
     });
-    expect(bf.weatherHistory[0]).toBe(3);
+    // Perl hako-turn.cgi:4628-4637: 履歴には遷移前の today (4) を記録
+    expect(bf.weatherHistory[0]).toBe(4);
     const wFlags = getWeatherTurnFlags(bf);
     expect(wFlags?.floodTriggered).toBe(false);
     expect(wFlags?.droughtTriggered).toBe(false);
