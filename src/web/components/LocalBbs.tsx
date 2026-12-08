@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -82,6 +82,59 @@ export function parseBbsLine(line: string): ParsedBbsView | null {
   };
 }
 
+export type SecretLabelKind = "secret" | "ally_secret" | null;
+
+/**
+ * Perl hako-map.cgi:3000-3007:
+ * 発言者の島IDが現存島一覧に存在する場合のみリンク化する。
+ */
+export function isSpeakerIslandAlive(
+  speakerIslandId: number,
+  existingIslandIds: ReadonlySet<number>,
+): boolean {
+  return speakerIslandId > 0 && existingIslandIds.has(speakerIslandId);
+}
+
+/**
+ * Perl hako-map.cgi:3015-3025:
+ * 極秘通信 (secret) をオーナー・投稿者本人以外の同陣営閲覧者が
+ * $Hallybbs 経由で閲覧した場合は (陣) ラベルで表示する。
+ */
+export function resolveBbsSecretLabelKind(
+  parsed: Pick<ParsedBbsView, "postType" | "masked" | "speakerIslandId">,
+  options: {
+    mode: "tourist" | "owner";
+    islandId: number;
+    viewerIslandId?: number;
+    allyBbs?: number;
+  },
+): SecretLabelKind {
+  if (parsed.masked) return null;
+  if (parsed.postType === "ally_secret") return "ally_secret";
+  if (parsed.postType !== "secret") return null;
+
+  const isOwnerView =
+    options.mode === "owner" ||
+    (options.viewerIslandId !== undefined &&
+      options.viewerIslandId === options.islandId);
+  const isAuthorView =
+    options.viewerIslandId !== undefined &&
+    parsed.speakerIslandId > 0 &&
+    options.viewerIslandId === parsed.speakerIslandId;
+  const allyBbsEnabled = options.allyBbs !== 0;
+
+  if (
+    !isOwnerView &&
+    !isAuthorView &&
+    options.viewerIslandId !== undefined &&
+    options.viewerIslandId > 0 &&
+    allyBbsEnabled
+  ) {
+    return "ally_secret";
+  }
+  return "secret";
+}
+
 interface LocalBbsProps {
   islandId: number;
   islandName: string;
@@ -91,6 +144,7 @@ interface LocalBbsProps {
   ownerPassword?: string;
   viewerIslandId?: number;
   viewerPassword?: string;
+  islandNames?: IslandNameItem[];
   onUpdateBbs: (nextBbs: string[]) => void;
 }
 
@@ -103,6 +157,7 @@ export function LocalBbs({
   ownerPassword,
   viewerIslandId,
   viewerPassword,
+  islandNames: islandNamesProp,
   onUpdateBbs,
 }: LocalBbsProps) {
   const { locale, resolveApiError } = useI18n();
@@ -120,14 +175,23 @@ export function LocalBbs({
   const [password, setPassword] = useState(
     ownerPassword ?? viewerPassword ?? localStorage.getItem("password") ?? "",
   );
-  const [islandNames, setIslandNames] = useState<IslandNameItem[]>([]);
+  const [fetchedIslandNames, setFetchedIslandNames] = useState<
+    IslandNameItem[]
+  >([]);
   const [deleteIdx, setDeleteIdx] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const islandNames = islandNamesProp ?? fetchedIslandNames;
+  const existingIslandIds = useMemo(
+    () => new Set(islandNames.map((isl) => isl.id)),
+    [islandNames],
+  );
+
   const lbbsAuth = settings.lbbsAuth ?? 1;
   const lbbsAnon = settings.lbbsAnon ?? 0;
   const allyFlg = settings.allyFlg ?? 0;
+  const allyBbs = (settings as { allyBbs?: number }).allyBbs;
   const isTouristAuth = mode === "tourist" && lbbsAuth !== 0;
 
   useEffect(() => {
@@ -153,17 +217,17 @@ export function LocalBbs({
   }, [viewerPassword]);
 
   useEffect(() => {
-    if (mode !== "tourist") return;
+    if (islandNamesProp) return;
     let active = true;
     void apiClient.api.islands.names.$get().then(async (res) => {
       if (!active || !res.ok) return;
       const list = (await res.json()) as IslandNameItem[];
-      if (active) setIslandNames(list);
+      if (active) setFetchedIslandNames(list);
     });
     return () => {
       active = false;
     };
-  }, [mode]);
+  }, [islandNamesProp]);
 
   if (settings.useLbbs <= 0) {
     return null;
@@ -457,6 +521,14 @@ export function LocalBbs({
             {Array.from({ length: settings.lbbsMax }, (_, idx) => {
               const raw = bbs[idx] ?? "0>>";
               const parsed = parseBbsLine(raw);
+              const secretLabel = parsed
+                ? resolveBbsSecretLabelKind(parsed, {
+                    mode,
+                    islandId,
+                    viewerIslandId,
+                    allyBbs,
+                  })
+                : null;
               return (
                 <tr key={idx}>
                   <td className="center number">{idx + 1}</td>
@@ -473,12 +545,12 @@ export function LocalBbs({
                           }
                         >
                           {parsed.name} &gt;{" "}
-                          {parsed.postType === "secret" && (
+                          {secretLabel === "secret" && (
                             <span className="text-red-700 font-bold mr-1">
                               {isJa ? "(秘)" : "(Secret)"}
                             </span>
                           )}
-                          {parsed.postType === "ally_secret" && (
+                          {secretLabel === "ally_secret" && (
                             <span className="text-indigo-700 font-bold mr-1">
                               {isJa ? "(陣)" : "(Camp)"}
                             </span>
@@ -487,7 +559,10 @@ export function LocalBbs({
                           {parsed.speakerName && (
                             <span className="ml-1.5 text-xs text-[#666666] font-semibold">
                               (
-                              {parsed.speakerIslandId > 0 ? (
+                              {isSpeakerIslandAlive(
+                                parsed.speakerIslandId,
+                                existingIslandIds,
+                              ) ? (
                                 <Link
                                   to={`/island/${parsed.speakerIslandId}`}
                                   className="underline"

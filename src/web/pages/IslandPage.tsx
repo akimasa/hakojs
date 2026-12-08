@@ -637,6 +637,7 @@ export function IslandPage() {
         mode="tourist"
         viewerIslandId={activeViewerId}
         viewerPassword={authVisit ? storedViewerPw : undefined}
+        islandNames={islandNames}
         onUpdateBbs={(nextBbs) =>
           setData((prev) =>
             prev ? { ...prev, island: { ...prev.island, bbs: nextBbs } } : prev,

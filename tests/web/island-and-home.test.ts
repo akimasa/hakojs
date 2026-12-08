@@ -8,7 +8,11 @@ import { en } from "../../src/i18n/locales/en";
 import { ja } from "../../src/i18n/locales/ja";
 import { CommandListPanel } from "../../src/web/components/CommandListPanel";
 import { IslandHeader } from "../../src/web/components/IslandHeader";
-import { LocalBbs } from "../../src/web/components/LocalBbs";
+import {
+  isSpeakerIslandAlive,
+  LocalBbs,
+  resolveBbsSecretLabelKind,
+} from "../../src/web/components/LocalBbs";
 import {
   computeNationOccupancy,
   computeTerrainCounts,
@@ -844,5 +848,163 @@ describe("qhako parity: HomePage TOURNAMENTMONS guardian monster select (hako-to
       password2: "pw",
     });
     expect("tournamentMonsterId" in payloadNormal).toBe(false);
+  });
+});
+
+describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () => {
+  it("renders speaker link only when speakerIslandId exists in current islands", () => {
+    const aliveSet = new Set([1, 2]);
+    expect(isSpeakerIslandAlive(2, aliveSet)).toBe(true);
+    expect(isSpeakerIslandAlive(99, aliveSet)).toBe(false);
+    expect(isSpeakerIslandAlive(0, aliveSet)).toBe(false);
+
+    const bbs = [
+      "0<生存島,2<0>10：発言者A>こんにちは",
+      "0<消滅島,99<0>9：発言者B>さようなら",
+    ];
+    const islandNames = [
+      { id: 1, name: "自島" },
+      { id: 2, name: "生存島" },
+    ];
+
+    const touristHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: baseSettings,
+        mode: "tourist",
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(touristHtml).toContain('href="/island/2"');
+    expect(touristHtml).toContain(">生存島</a>");
+    expect(touristHtml).not.toContain('href="/island/99"');
+    expect(touristHtml).toContain("(消滅島)");
+
+    const ownerHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: baseSettings,
+        mode: "owner",
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(ownerHtml).toContain('href="/island/2"');
+    expect(ownerHtml).not.toContain('href="/island/99"');
+    expect(ownerHtml).toContain("(消滅島)");
+  });
+
+  it("displays (陣) label when an ally member views a secret post via allyBbs", () => {
+    const secretEntry = {
+      postType: "secret" as const,
+      masked: false,
+      speakerIslandId: 2,
+    };
+    // 同陣営の第三者 (ownerでも投稿者本人でもない) -> ally_secret ((陣))
+    expect(
+      resolveBbsSecretLabelKind(secretEntry, {
+        mode: "tourist",
+        islandId: 1,
+        viewerIslandId: 3,
+        allyBbs: 1,
+      }),
+    ).toBe("ally_secret");
+    // オーナー (owner モード / 自島認証観光) -> secret ((秘))
+    expect(
+      resolveBbsSecretLabelKind(secretEntry, {
+        mode: "owner",
+        islandId: 1,
+        allyBbs: 1,
+      }),
+    ).toBe("secret");
+    expect(
+      resolveBbsSecretLabelKind(secretEntry, {
+        mode: "tourist",
+        islandId: 1,
+        viewerIslandId: 1,
+        allyBbs: 1,
+      }),
+    ).toBe("secret");
+    // 投稿者本人 -> secret ((秘))
+    expect(
+      resolveBbsSecretLabelKind(secretEntry, {
+        mode: "tourist",
+        islandId: 1,
+        viewerIslandId: 2,
+        allyBbs: 1,
+      }),
+    ).toBe("secret");
+    // allyBbs=0 明示時は secret のまま
+    expect(
+      resolveBbsSecretLabelKind(secretEntry, {
+        mode: "tourist",
+        islandId: 1,
+        viewerIslandId: 3,
+        allyBbs: 0,
+      }),
+    ).toBe("secret");
+
+    const bbs = ["1<投稿島,2<0>12：投稿者>同盟連絡です"];
+    const islandNames = [
+      { id: 1, name: "自島" },
+      { id: 2, name: "投稿島" },
+      { id: 3, name: "同盟島" },
+    ];
+    const allySettings = {
+      ...baseSettings,
+      allyBbs: 1,
+    } as SummarySettings;
+
+    // 同陣営閲覧者 (id=3) -> (陣)
+    const allyViewerHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: allySettings,
+        mode: "tourist",
+        viewerIslandId: 3,
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(allyViewerHtml).toContain("(陣)");
+    expect(allyViewerHtml).not.toContain("(秘)");
+
+    // 投稿者本人 (id=2) -> (秘)
+    const authorViewerHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: allySettings,
+        mode: "tourist",
+        viewerIslandId: 2,
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(authorViewerHtml).toContain("(秘)");
+    expect(authorViewerHtml).not.toContain("(陣)");
+
+    // オーナー -> (秘)
+    const ownerHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: allySettings,
+        mode: "owner",
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(ownerHtml).toContain("(秘)");
+    expect(ownerHtml).not.toContain("(陣)");
   });
 });
