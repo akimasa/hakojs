@@ -2642,4 +2642,32 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
       settings.gameMode = prevMode;
     }
   });
+
+  it("sets Crime=1 when colonyDrop arg=1 (SSS1) is activated (Perl hako-turn.cgi:2073-2078)", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Sss1CrimeIsl");
+    const islA = getIsland(hako, idA);
+
+    islA.money = 50000;
+    islA.food = 50000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islA.weather = 1111;
+
+    islA.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idA,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    expect(isSss1Active(islA)).toBe(true);
+    expect((islA as typeof islA & { Crime?: number }).Crime).toBe(1);
+  });
 });

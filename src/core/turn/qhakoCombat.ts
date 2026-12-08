@@ -558,6 +558,8 @@ export function executeQhakoCombatCommand(
     // arg === 1: 自島 SSS1 即時発動 (Perl L2073-2078)
     if (arg === 1 && target === id && !isDelayed) {
       setSss1Active(island, true, turn);
+      // Perl hako-turn.cgi:2076: SSS1 発動時は副作用として犯罪多発 (Crime = 1) を設定
+      (island as Island.Island & { Crime?: number }).Crime = 1;
       island.money -= cost;
       ctx.logEvent(
         {
