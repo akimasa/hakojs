@@ -1212,7 +1212,12 @@ export const ja = {
         noPresent: "該当のプレゼントが無い為、中止",
         fireExtinguish: "消防署による消火",
         megaMerge: "巨大地形へ発展",
+        megaDegenerate: "巨大地形の退化",
+        hugeCityMerge: "超巨大都市へ発展",
         hugeCityCollapse: "超巨大都市崩壊",
+        goldMonumentIncome: "純金の碑からの収益",
+        tcityUpgrade: "商業都市へ発展",
+        tcityDowngrade: "商業ビルへレベルダウン",
         colonyDrop: "コロニー落し",
         colonySssDefend: "SSS防衛によるコロニー迎撃",
         spyAgent: "工作員活動",
@@ -1286,6 +1291,16 @@ export const ja = {
         missileShipDamage: "ミサイルによる艦船損傷",
         missileBankReward: "銀行破壊による資金漂着",
       };
+      if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          "の",
+          pBold("純金の碑"),
+          "から、",
+          pBold(fmtMoney(e.amount)),
+          "の金が削り取られました。",
+        ];
+      }
       if (e.eventKey === "expoAward" && e.amount !== undefined) {
         const man = e.amount >= 1000 ? Math.floor(e.amount / 100) : e.amount;
         return [
@@ -1315,7 +1330,11 @@ export const ja = {
           : e.eventKey);
       const ptParts =
         (e.eventKey === "defenceDowngrade" ||
-          e.eventKey === "defenceUpgrade") &&
+          e.eventKey === "defenceUpgrade" ||
+          e.eventKey === "megaDegenerate" ||
+          e.eventKey === "hugeCityMerge" ||
+          e.eventKey === "tcityUpgrade" ||
+          e.eventKey === "tcityDowngrade") &&
         e.point !== undefined
           ? [pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
           : [];

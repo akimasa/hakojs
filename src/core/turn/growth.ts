@@ -538,6 +538,7 @@ export function processEachHex(
     }
   }
   let oilFlag = oilFieldCount;
+  let goldMonumentCount = 0;
 
   // ループ
   const totalPoints = settings.islandSize * settings.islandSize;
@@ -707,6 +708,17 @@ export function processEachHex(
           }
           landKind = island.lands[x][y].kind;
           lv = island.lands[x][y].value;
+          // Perl hako-turn.cgi:5006: 巨大地形退化ログ
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "megaDegenerate",
+              island: name,
+              point: [x, y],
+            },
+            id,
+          );
         }
       } else {
         if (localPop1 < 0) {
@@ -846,6 +858,7 @@ export function processEachHex(
         );
       } else if (lv === 9) {
         island.money += 300;
+        goldMonumentCount++;
       }
     } else if (landKind === Island.lands.Defence) {
       if (lv === 1) {
@@ -1188,6 +1201,17 @@ export function processEachHex(
           island.lands[x][y] = { kind: Island.lands.Tcity, value: 200 };
           landKind = Island.lands.Tcity;
           lv = 200;
+          // Perl hako-turn.cgi:5356: MAX商業ビル → 商業都市発展ログ
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "tcityUpgrade",
+              island: name,
+              point: [x, y],
+            },
+            id,
+          );
         }
       } else if (landKind === Island.lands.Tcity) {
         // 商業都市 → 商業ビル退化 (Perl L5360-5369)
@@ -1195,6 +1219,17 @@ export function processEachHex(
           island.lands[x][y] = { kind: Island.lands.Tower, value: 200 };
           landKind = Island.lands.Tower;
           lv = 200;
+          // Perl hako-turn.cgi:5366: 商業都市 → 商業ビル退化ログ
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "tcityDowngrade",
+              island: name,
+              point: [x, y],
+            },
+            id,
+          );
         }
       } else if (
         landKind === Island.lands.Sea &&
@@ -1291,5 +1326,19 @@ export function processEachHex(
       forcedFirePoint.x === x &&
       forcedFirePoint.y === y;
     triggerHexFire(ctx, island, x, y, isForcedFire);
+  }
+
+  // Perl hako-turn.cgi:5209, 6891-6893, 8412-8415: 純金の碑の300億収入をターン末に一括公開ログ出力
+  if (qhakoMode && goldMonumentCount > 0) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "goldMonumentIncome",
+        island: name,
+        amount: goldMonumentCount * 300,
+      },
+      id,
+    );
   }
 }

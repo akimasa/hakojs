@@ -1232,7 +1232,12 @@ export const en = {
         noPresent: "Cancelled (Present Not in Inventory)",
         fireExtinguish: "Fire Extinguished",
         megaMerge: "Merged into Giant Facility",
+        megaDegenerate: "Giant Facility Degenerated",
+        hugeCityMerge: "Developed into Huge City",
         hugeCityCollapse: "Huge City Collapsed",
+        goldMonumentIncome: "Pure Gold Monument Income",
+        tcityUpgrade: "Commercial City Developed",
+        tcityDowngrade: "Commercial City Downgraded",
         colonyDrop: "Colony Drop",
         colonySssDefend: "SSS Colony Defense",
         spyAgent: "Spy Operation",
@@ -1306,6 +1311,16 @@ export const en = {
         missileShipDamage: "Ship Damaged by Missile",
         missileBankReward: "Drifted Funds from Destroyed Bank",
       };
+      if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
+        return [
+          pBold(fmtMoney(e.amount)),
+          " worth of gold was shaved from the ",
+          pBold("Pure Gold Monument"),
+          " on ",
+          pName(fmtIsland(e.island)),
+          ".",
+        ];
+      }
       if (e.eventKey === "expoAward" && e.amount !== undefined) {
         const man = e.amount >= 1000 ? Math.floor(e.amount / 100) : e.amount;
         const popLabel = man >= 100 ? `${man / 100}M` : `${man * 10}K`;
@@ -1335,7 +1350,11 @@ export const en = {
           : e.eventKey);
       const ptParts =
         (e.eventKey === "defenceDowngrade" ||
-          e.eventKey === "defenceUpgrade") &&
+          e.eventKey === "defenceUpgrade" ||
+          e.eventKey === "megaDegenerate" ||
+          e.eventKey === "hugeCityMerge" ||
+          e.eventKey === "tcityUpgrade" ||
+          e.eventKey === "tcityDowngrade") &&
         e.point !== undefined
           ? [" at ", pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
           : [];

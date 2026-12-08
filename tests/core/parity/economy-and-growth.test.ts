@@ -1681,3 +1681,155 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     expect(meta.towerD).toBe(1041);
   });
 });
+
+describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/downgrade, GoldMonument income logs)", () => {
+  beforeEach(() => {
+    applyRuleset("qhako");
+  });
+
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs megaDegenerate, hugeCityMerge, tcityUpgrade/tcityDowngrade, and goldMonumentIncome with ja/en formatting", async () => {
+    const hako = new Hakojima();
+    const { rpx, rpy } = makeAllPointArrays();
+    const ja = getLocale("ja");
+    const en = getLocale("en");
+
+    // 1. 巨大地形4種の悪条件退化ログ (Perl hako-turn.cgi:5006)
+    const islDeg = await createCleanIsland(hako, "DegLogIsl");
+    islDeg.food = -100; // addpop=-30, addpop2=-10, pop3=-10
+    islDeg.lands[3][3] = { kind: LandKind.Megacity, value: 1 };
+    islDeg.lands[5][5] = { kind: LandKind.MegaFact, value: 1 };
+    hako.logData.beginTurn();
+    const ctxDeg = makeMockCtx(hako, islDeg, (n) => (n === 5 ? 4 : n - 1));
+    processEachHex(ctxDeg, islDeg, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(islDeg.lands[3][3]).toEqual({ kind: LandKind.Town, value: 190 });
+    expect(islDeg.lands[5][5]).toEqual({ kind: LandKind.Factory, value: 90 });
+    const degEntries = hako.logData
+      .getLog()
+      .filter((l) => !l.secret && l.log.includes('"megaDegenerate"'));
+    expect(degEntries).toHaveLength(2);
+    for (const entry of degEntries) {
+      expect(formatLogText(entry.log, ja)).toContain("巨大地形の退化");
+      expect(formatLogText(entry.log, ja)).not.toContain("megaDegenerate");
+      expect(formatLogText(entry.log, en)).toContain(
+        "Giant Facility Degenerated",
+      );
+      expect(formatLogText(entry.log, en)).not.toContain("megaDegenerate");
+    }
+    expect(formatLogText(degEntries[0].log, ja)).toMatch(/\((3, 3|5, 5)\)/);
+
+    // 2. 超巨大都市発展ログ (Perl hako-turn.cgi:5182)
+    const islHuge = await createCleanIsland(hako, "HugeLogIsl");
+    islHuge.pop = 12000;
+    islHuge.evil = 10;
+    islHuge.tower = 500;
+    islHuge.lands[6][6] = { kind: LandKind.Monument, value: 1 };
+    for (let dir = 1; dir < 7; dir++) {
+      const { sx, sy } = stepHex(6, 6, dir);
+      const partner = stepHex(sx, sy, dir);
+      const opp = dir < 4 ? dir + 3 : dir - 3;
+      islHuge.lands[sx][sy] = { kind: LandKind.Megacity, value: dir };
+      islHuge.lands[partner.sx][partner.sy] = {
+        kind: LandKind.Megacity,
+        value: opp,
+      };
+    }
+    hako.logData.beginTurn();
+    const ctxHuge = makeMockCtx(hako, islHuge, () => 0);
+    const mergedCount = mergeGiantFacilities(islHuge, {
+      ctx: ctxHuge,
+      random: () => 0,
+      strictPerl: true,
+    });
+    hako.logData.flushTurn();
+
+    expect(mergedCount).toBe(1);
+    expect(islHuge.lands[6][6].kind).toBe(LandKind.Hugecity);
+    const hugeEntry = hako.logData
+      .getLog()
+      .find((l) => !l.secret && l.log.includes('"hugeCityMerge"'));
+    expect(hugeEntry).toBeDefined();
+    expect(formatLogText(hugeEntry?.log ?? "", ja)).toContain("(6, 6)");
+    expect(formatLogText(hugeEntry?.log ?? "", ja)).toContain(
+      "超巨大都市へ発展",
+    );
+    expect(formatLogText(hugeEntry?.log ?? "", en)).toContain(
+      "Developed into Huge City",
+    );
+
+    // 3. 商業都市発展・退化ログ (Perl hako-turn.cgi:5356, 5366)
+    const islTcity = await createCleanIsland(hako, "TcityLogIsl");
+    islTcity.money = 1000;
+    islTcity.food = 10000;
+    islTcity.pop = 9000;
+    islTcity.tower = 500;
+    islTcity.lands[2][4] = { kind: LandKind.Tower, value: 200 };
+    hako.logData.beginTurn();
+    const ctxUp = makeMockCtx(hako, islTcity, (n) => (n === 5 ? 0 : n - 1));
+    ctxUp.islandMemo[islTcity.id].propaganda = 1; // pop3 = 4 > 2
+    processEachHex(ctxUp, islTcity, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(islTcity.lands[2][4]).toEqual({ kind: LandKind.Tcity, value: 200 });
+    const upEntry = hako.logData
+      .getLog()
+      .find((l) => !l.secret && l.log.includes('"tcityUpgrade"'));
+    expect(upEntry).toBeDefined();
+    expect(formatLogText(upEntry?.log ?? "", ja)).toContain("(2, 4)");
+    expect(formatLogText(upEntry?.log ?? "", ja)).toContain("商業都市へ発展");
+    expect(formatLogText(upEntry?.log ?? "", en)).toContain(
+      "Commercial City Developed",
+    );
+
+    // 退化 (pop < 7000)
+    islTcity.pop = 6000;
+    hako.logData.beginTurn();
+    const ctxDown = makeMockCtx(hako, islTcity, (n) => n - 1);
+    processEachHex(ctxDown, islTcity, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(islTcity.lands[2][4]).toEqual({ kind: LandKind.Tower, value: 200 });
+    const downEntry = hako.logData
+      .getLog()
+      .find((l) => !l.secret && l.log.includes('"tcityDowngrade"'));
+    expect(downEntry).toBeDefined();
+    expect(formatLogText(downEntry?.log ?? "", ja)).toContain("(2, 4)");
+    expect(formatLogText(downEntry?.log ?? "", ja)).toContain(
+      "商業ビルへレベルダウン",
+    );
+    expect(formatLogText(downEntry?.log ?? "", en)).toContain(
+      "Commercial City Downgraded",
+    );
+
+    // 4. 純金の碑収益ログ (Perl hako-turn.cgi:5209, 6891-6893, 8412-8415)
+    const islGold = await createCleanIsland(hako, "GoldMonuIsl");
+    islGold.money = 100;
+    islGold.food = 10000;
+    islGold.lands[1][1] = { kind: LandKind.Monument, value: 9 };
+    islGold.lands[1][2] = { kind: LandKind.Monument, value: 9 };
+    islGold.lands[1][3] = { kind: LandKind.Monument, value: 1 }; // 通常記念碑は対象外
+    hako.logData.beginTurn();
+    const ctxGold = makeMockCtx(hako, islGold, (n) => (n > 0 ? n - 1 : 0));
+    processEachHex(ctxGold, islGold, rpx, rpy);
+    hako.logData.flushTurn();
+
+    expect(islGold.money).toBe(700); // 100 + 2 * 300
+    const goldEntries = hako.logData
+      .getLog()
+      .filter((l) => !l.secret && l.log.includes('"goldMonumentIncome"'));
+    expect(goldEntries).toHaveLength(1);
+    const goldEv = parseLogEvent(goldEntries[0].log);
+    expect(goldEv?.kind === "qhako.event" && goldEv.amount).toBe(600);
+    expect(formatLogText(goldEntries[0].log, ja)).toContain("純金の碑");
+    expect(formatLogText(goldEntries[0].log, ja)).toContain("600億円");
+    expect(formatLogText(goldEntries[0].log, en)).toContain(
+      "Pure Gold Monument",
+    );
+    expect(formatLogText(goldEntries[0].log, en)).toContain("$600M");
+  });
+});

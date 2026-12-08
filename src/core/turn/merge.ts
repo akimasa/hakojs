@@ -300,6 +300,17 @@ export function mergeGiantFacilities(
             value: districtVal,
           };
         }
+        // Perl hako-turn.cgi:5182: 超巨大都市発展ログ
+        options?.ctx?.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "hugeCityMerge",
+            island: island.name,
+            point: [x, y],
+          },
+          island.id,
+        );
         mergedCount++;
         continue;
       }
@@ -339,6 +350,16 @@ export function mergeGiantFacilities(
             for (const n of legacyNeighbors) {
               lands[n.sx][n.sy] = { kind: Island.lands.Plains, value: 0 };
             }
+            options?.ctx?.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "hugeCityMerge",
+                island: island.name,
+                point: [x, y],
+              },
+              island.id,
+            );
             mergedCount++;
           }
         }
