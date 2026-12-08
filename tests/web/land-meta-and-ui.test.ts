@@ -58,6 +58,7 @@ const mockSettings: SummarySettings = {
   lbbsSpeaker: 1,
   allyFlg: 0,
   allyDisp: 0,
+  topLogTurn: 12,
   disHangen: 0,
   flexTimeSet: 0,
   flexTime: [],

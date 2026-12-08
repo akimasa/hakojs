@@ -619,6 +619,7 @@ export function getSummary(hako: Hakojima) {
       disHangen: settings.disHangen,
       flexTimeSet,
       flexTime,
+      topLogTurn: settings.topLogTurn,
       turnPrizeUnit: settings.turnPrizeUnit,
       turnPrizeInterval: settings.turnPrizeUnit,
       ...(settings.ruleset === "qhako"

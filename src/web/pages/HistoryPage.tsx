@@ -245,6 +245,23 @@ export function filterCampSharesByArchive(
   );
 }
 
+export const DEFAULT_TOP_LOG_TURN = 4;
+
+/**
+ * Perl history.cgi:293-303 ($HtopLogTurn): 最近の出来事クイックターン一覧（currentTurn から降順、1 以上）
+ */
+export function buildRecentLogTurns(
+  currentTurn: number,
+  topLogTurn = DEFAULT_TOP_LOG_TURN,
+): number[] {
+  if (!Number.isFinite(currentTurn) || !Number.isFinite(topLogTurn)) return [];
+  const turn = Math.floor(currentTurn);
+  const limit = Math.floor(topLogTurn);
+  if (turn <= 0 || limit <= 0) return [];
+  const count = Math.min(limit, turn);
+  return Array.from({ length: count }, (_, i) => turn - i);
+}
+
 export function CampShareHistorySection({
   campShares,
   currentTurn,
@@ -531,7 +548,10 @@ export function HistoryPage() {
   );
 
   const recentLogTurns = stats
-    ? Array.from({ length: Math.min(10, stats.turn) }, (_, i) => stats.turn - i)
+    ? buildRecentLogTurns(
+        stats.turn,
+        settings?.topLogTurn ?? DEFAULT_TOP_LOG_TURN,
+      )
     : [];
 
   const showCampSection =

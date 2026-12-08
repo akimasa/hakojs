@@ -31,6 +31,7 @@ import {
 import { formatCampMissileText } from "../../src/web/pages/CampPage";
 import {
   buildCampArchiveTurns,
+  buildRecentLogTurns,
   buildWeatherHistoryTurns,
   CampShareHistorySection,
   filterCampSharesByArchive,
@@ -317,6 +318,16 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(html).toContain("[最新]");
       expect(html).toContain("[100]");
       expect(html).toContain("[20]");
+    });
+
+    it("builds quick turn buttons from settings.topLogTurn (default 4, capped at turn >= 1)", () => {
+      expect(buildRecentLogTurns(50)).toEqual([50, 49, 48, 47]);
+      expect(buildRecentLogTurns(50, 12)).toEqual([
+        50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39,
+      ]);
+      expect(buildRecentLogTurns(5, 12)).toEqual([5, 4, 3, 2, 1]);
+      expect(buildRecentLogTurns(0, 12)).toEqual([]);
+      expect(buildRecentLogTurns(10, 0)).toEqual([]);
     });
   });
 
