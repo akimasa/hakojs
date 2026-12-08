@@ -2089,7 +2089,8 @@ export function spaceHex(
       };
 
       if (destKind === Island.lands.SpaceEarth) {
-        // Perl L10249-10252, L6072-6087: 地球到達 (HearthAttack++)
+        // Perl hako-turn.cgi:10249-10252, 10316-10317: 地球到達時は HearthAttack++ とログ出力のみ
+        // (地上災害フェーズ disasters.ts で 2**earthAttack 倍化と森/基地フォールバック出現が適用される)
         space.earthAttack = (space.earthAttack ?? 0) + 1;
         ctx.logEvent(
           {
@@ -2101,48 +2102,6 @@ export function spaceHex(
           },
           SPACE_LOG_ID,
         );
-        // 地球襲来による島への怪獣出現（町、無ければ森か基地へフォールバック）
-        if (hako.islands.length > 0) {
-          const targetIsl = hako.islands[safeRand(random, hako.islands.length)];
-          const iSize = settings.islandSize;
-          let placed = false;
-          const townSpots: Array<[number, number]> = [];
-          const fallbackSpots: Array<[number, number]> = [];
-          for (let lx = 0; lx < iSize; lx++) {
-            for (let ly = 0; ly < iSize; ly++) {
-              const lk = targetIsl.lands[lx]?.[ly]?.kind;
-              if (lk === Island.lands.Town) {
-                townSpots.push([lx, ly]);
-              } else if (
-                lk === Island.lands.Forest ||
-                lk === Island.lands.Base
-              ) {
-                fallbackSpots.push([lx, ly]);
-              }
-            }
-          }
-          const pool = townSpots.length > 0 ? townSpots : fallbackSpots;
-          if (pool.length > 0) {
-            const [px, py] = pool[safeRand(random, pool.length)];
-            targetIsl.lands[px][py] = {
-              kind: Island.lands.Monster,
-              value: cell.value,
-            };
-            placed = true;
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "qhako.spaceEvent",
-                island: targetIsl.name,
-                eventKey: "spaceMonsterAttack",
-                point: [px, py],
-              },
-              targetIsl.id,
-              SPACE_LOG_ID,
-            );
-          }
-          void placed;
-        }
       } else {
         if (destKind === Island.lands.SpaceSatellite && destCell.nation) {
           decrementSatelliteOwner(ctx, destCell.nation, destCell);

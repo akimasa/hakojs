@@ -3273,3 +3273,72 @@ describe("qhako parity w2_10: SpaceSatellite new build subtracts 30 from existin
     expect(hako.spaceMap.grid[4][4].dis).toBe(0);
   });
 });
+
+describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-drop a monster onto a random island", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("increments earthAttack and logs spaceMonsterEarthAttack without directly placing a monster on any island (Perl hako-turn.cgi:9235, 10249-10252)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "EarthSafeIsl");
+    const isl = mustGetIsland(hako, id);
+    hako.islandTurn = 20;
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    hako.spaceMap.solarWindTurn = 100;
+
+    // 島の全マスを既知の状態に固定（町・森・基地を配置し、怪獣は0体にする）
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[2][2] = { kind: LandKind.Town, value: 50 };
+    isl.lands[3][3] = { kind: LandKind.Forest, value: 10 };
+    isl.lands[4][4] = { kind: LandKind.Base, value: 0 };
+
+    // 宇宙マップの地球(7,7)の左隣(6,7)に宇宙怪獣を配置し、地球方向へ移動させる
+    for (let x = 0; x < hako.spaceMap.size; x++) {
+      for (let y = 0; y < hako.spaceMap.size; y++) {
+        if (x === 7 && y === 7) continue;
+        hako.spaceMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    hako.spaceMap.grid[6][7] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(32, 5),
+    };
+
+    const events: string[] = [];
+    const baseCtx = makeSubmapCtx(hako, (n) => (n === 4 ? 1 : 0));
+    const ctx: TurnContext = {
+      ...baseCtx,
+      logEvent: (event) => {
+        if (event.kind === "qhako.spaceEvent") {
+          events.push(event.eventKey);
+        }
+      },
+    };
+
+    processSpaceTurn(ctx, hako, (n) => (n === 4 ? 1 : 0));
+
+    // earthAttack が +1 され、宇宙怪獣は消滅し、地球は維持される
+    expect(getEarthAttackCount(hako.spaceMap)).toBe(1);
+    expect(hako.spaceMap.grid[6][7].kind).toBe(LandKind.Sea);
+    expect(hako.spaceMap.grid[7][7].kind).toBe(LandKind.SpaceEarth);
+
+    // 地球到達ログのみが出力され、島への直接特攻ログは出力されない
+    expect(events).toContain("spaceMonsterEarthAttack");
+    expect(events).not.toContain("spaceMonsterAttack");
+
+    // 島上に怪獣が即座に強制配置されないこと（町・森・基地も無傷）
+    const islandMonsters = isl.lands
+      .flat()
+      .filter((cell) => cell.kind === LandKind.Monster);
+    expect(islandMonsters).toHaveLength(0);
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Town, value: 50 });
+    expect(isl.lands[3][3]).toEqual({ kind: LandKind.Forest, value: 10 });
+    expect(isl.lands[4][4]).toEqual({ kind: LandKind.Base, value: 0 });
+  });
+});
