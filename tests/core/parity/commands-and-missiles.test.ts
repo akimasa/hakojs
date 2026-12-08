@@ -5582,3 +5582,140 @@ describe("qhako 5.54 parity (monument arg=3 pre-check threshold 9999)", () => {
     expect(isl.money).toBeLessThan(9999);
   });
 });
+
+describe("qhako 5.54 parity (missile inner loop strict cost check >)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("fires according to Perl strict > check on remaining money/weapon in inner loop (Perl hako-turn.cgi:2302)", async () => {
+    applyRuleset("qhako");
+    const unitCost = coms.coms.missileNM.cost; // 20
+    const cases = [
+      { initialMoney: unitCost, expectedFired: 0, expectedMoney: unitCost },
+      { initialMoney: unitCost + 1, expectedFired: 1, expectedMoney: 1 },
+      {
+        initialMoney: unitCost * 2,
+        expectedFired: 1,
+        expectedMoney: unitCost,
+      },
+      { initialMoney: unitCost * 2 + 1, expectedFired: 2, expectedMoney: 1 },
+    ];
+
+    const noDisasterRandom = (n: number) =>
+      n === 7 || n === 19 ? 0 : safeRandom(n);
+
+    for (const tc of cases) {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "MslBoundA");
+      const idB = await mustCreateIsland(hako, "MslBoundB");
+      const islA = getIsland(hako, idA);
+      const islB = getIsland(hako, idB);
+      if (!islA || !islB) throw new Error("island missing");
+      hako.islandTurn = 50;
+
+      for (const isl of [islA, islB]) {
+        isl.food = 10000;
+        isl.weapon = 10;
+        isl.turnsu = 100;
+        isl.evil = 100;
+        isl.weather = 1114;
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          }
+        }
+      }
+      // 経験値200 -> Lv5 ミサイル基地 (最大5発/基地)
+      islA.lands[0][0] = { kind: LandKind.Town, value: 1 };
+      islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+      islA.money = tc.initialMoney;
+      islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+      islB.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+
+      islA.commands[0] = {
+        kind: coms.coms.missileNM.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 5,
+      };
+      islA.commands[1] = {
+        kind: coms.coms.donothing.id,
+        target: 0,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+
+      turnMain(hako, { random: noDisasterRandom });
+
+      expect(islA.missileA).toBe(tc.expectedFired);
+      expect(islA.money).toBe(tc.expectedMoney);
+    }
+
+    // 戦争モード時の兵器消費 (unitCost = floor(20/10) = 2, コマンド開始時 weaponReq = 1)
+    settings.gameMode = "war";
+    const warUnitCost = Math.floor(unitCost / 10);
+    const warCases = [
+      {
+        initialWeapon: 1 + warUnitCost,
+        expectedFired: 0,
+        expectedWeapon: warUnitCost,
+      },
+      {
+        initialWeapon: 1 + warUnitCost + 1,
+        expectedFired: 1,
+        expectedWeapon: 1,
+      },
+    ];
+
+    for (const tc of warCases) {
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, "WarMslA");
+      const idB = await mustCreateIsland(hako, "WarMslB");
+      const islA = getIsland(hako, idA);
+      const islB = getIsland(hako, idB);
+      if (!islA || !islB) throw new Error("island missing");
+      hako.islandTurn = 50;
+
+      for (const isl of [islA, islB]) {
+        isl.money = 10000;
+        isl.food = 10000;
+        isl.turnsu = 100;
+        isl.evil = 100;
+        isl.weather = 1114;
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          }
+        }
+      }
+      islA.lands[0][0] = { kind: LandKind.Town, value: 1 };
+      islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+      islA.weapon = tc.initialWeapon;
+      islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+      islB.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+
+      islA.commands[0] = {
+        kind: coms.coms.missileNM.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 5,
+      };
+      islA.commands[1] = {
+        kind: coms.coms.donothing.id,
+        target: 0,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+
+      turnMain(hako, { random: noDisasterRandom });
+
+      expect(islA.missileA).toBe(tc.expectedFired);
+      expect(islA.weapon).toBe(tc.expectedWeapon);
+    }
+  });
+});

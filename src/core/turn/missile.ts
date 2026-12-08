@@ -930,6 +930,11 @@ export function executeQhakoMissileUnified(
     costSpec.payWithWeapon
       ? island.weapon >= costSpec.unitCost
       : island.money >= costSpec.unitCost;
+  // Perl hako-turn.cgi:2302: 基地内ループの残資材判定は厳密不等号 ($island->{$mcost} > $cost)
+  const canAffordInner = (): boolean =>
+    costSpec.payWithWeapon
+      ? island.weapon > costSpec.unitCost
+      : island.money > costSpec.unitCost;
   const deductUnitCost = (): void => {
     if (costSpec.payWithWeapon) {
       island.weapon -= costSpec.unitCost;
@@ -1064,7 +1069,7 @@ export function executeQhakoMissileUnified(
     }
     flag = 1;
 
-    while (level > 0 && canAfford()) {
+    while (level > 0 && canAffordInner()) {
       if (arg <= 0 && renzoku === 0) break;
 
       level--;
