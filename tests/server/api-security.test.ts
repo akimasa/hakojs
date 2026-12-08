@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   bidExchangeOffer,
   createExchangeOffer,
+  EXCHANGE_PENALTY_SELLER_ID,
   MONSTER_RANKING_POINTS,
   postCampBbs,
   processExchangeTurn,
@@ -512,17 +513,27 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(hako.community.offers).toHaveLength(1);
     expect(offerAbandon.bidderId).toBe(0);
 
-    // Both-defaulted sanctions BOTH seller and buyer
+    // Both-defaulted queues -99999 penalty records for BOTH seller and buyer without halving money or incrementing disasterCount (Perl exchange.cgi:616-666)
     islA.oil = 0;
     islC.money = 10;
     const offerBoth = createExchangeOffer(hako, idA, "oil", 100, "money", 500);
     bidExchangeOffer(hako, offerBoth.id, idC, 500);
+    const aMoneyBefore = islA.money;
+    const cMoneyBefore = islC.money;
     const aDisBefore = islA.disasterCount;
     const cDisBefore = islC.disasterCount;
     const bothRes = settleExchangeOffer(hako, offerBoth.id);
     expect(bothRes).toEqual({ ok: false, reason: "BOTH_DEFAULTED" });
-    expect(islA.disasterCount).toBe(aDisBefore + 1);
-    expect(islC.disasterCount).toBe(cDisBefore + 1);
+    expect(islA.money).toBe(aMoneyBefore);
+    expect(islC.money).toBe(cMoneyBefore);
+    expect(islA.disasterCount).toBe(aDisBefore);
+    expect(islC.disasterCount).toBe(cDisBefore);
+    const queuedPenalties = hako.community.offers.filter(
+      (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+    );
+    expect(queuedPenalties.map((o) => o.bidderId).sort()).toEqual(
+      [idA, idC].sort(),
+    );
 
     // NPC guilds spawn independently (random=0 < all thresholds -> all 4 spawn) with 1-turn expiry
     hako.community.offers = [];

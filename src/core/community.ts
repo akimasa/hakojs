@@ -1642,8 +1642,6 @@ export function settleExchangeOffer(
         bidAmount: penaltyCount,
         expireTurn: hako.islandTurn + 1,
       });
-      offender.money = Math.floor(offender.money / 2);
-      offender.disasterCount++;
     }
     return penaltyCount;
   };

@@ -3085,4 +3085,83 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     expect(isl.lands[0][0]).toEqual({ kind: Island.lands.Sea, value: 0 });
     expect(isl.lands[1][0]).toEqual({ kind: Island.lands.Sea, value: 1 });
   });
+
+  it("does not halve money or increment disasterCount on exchange default (Perl exchange.cgi:616-666, w6_06)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "DefaultSeller",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "DefaultBuyer",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    hako.community.settingsOverrides = {
+      exchangeAutoMode: true,
+      exchangePenaltySwitch: true,
+      exchangePenaltyAttack: 0,
+    };
+
+    // 1) 出品者の資源不足不履行: -99999予約＋ログのみ、資金半減・disasterCount++なし
+    islA.money = 4000;
+    islA.oil = 20;
+    islB.money = 3000;
+    const aDis0 = islA.disasterCount;
+    const o1 = createExchangeOffer(hako, islA.id, "oil", 100, "money", 200);
+    bidExchangeOffer(hako, o1.id, islB.id, 200);
+    expect(settleExchangeOffer(hako, o1.id)).toEqual({
+      ok: false,
+      reason: "SELLER_DEFAULTED",
+    });
+    expect(islA.money).toBe(4000);
+    expect(islA.disasterCount).toBe(aDis0);
+    const pen1 = hako.community.offers.find(
+      (o) =>
+        o.sellerId === EXCHANGE_PENALTY_SELLER_ID && o.bidderId === islA.id,
+    );
+    expect(pen1?.bidAmount).toBe(5); // floor(100 / 20)
+
+    // 2) 入札者の資源不足不履行（商人取引）: 同様に資金半減・disasterCount++なし
+    hako.community.offers = [];
+    islB.money = 2500;
+    islB.ore = 10;
+    const bDis0 = islB.disasterCount;
+    const npcOfferId = hako.community.nextOfferId++;
+    hako.community.offers.push({
+      id: npcOfferId,
+      sellerId: -1,
+      sellResource: "food",
+      sellAmount: 100,
+      wantResource: "ore",
+      wantAmount: 50,
+      bidStage: 1,
+      bidderId: islB.id,
+      bidAmount: 50,
+      expireTurn: hako.islandTurn + 1,
+      npc: "食料組合",
+    });
+    expect(settleExchangeOffer(hako, npcOfferId)).toEqual({
+      ok: false,
+      reason: "BUYER_DEFAULTED",
+    });
+    expect(islB.money).toBe(2500);
+    expect(islB.disasterCount).toBe(bDis0);
+    const pen2 = hako.community.offers.find(
+      (o) =>
+        o.sellerId === EXCHANGE_PENALTY_SELLER_ID && o.bidderId === islB.id,
+    );
+    expect(pen2?.bidAmount).toBe(5); // floor(50 / 10)
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes("exchangeDefault")),
+    ).toBe(true);
+  });
 });

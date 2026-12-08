@@ -3,6 +3,7 @@ import {
   applyAdminPunish,
   bidExchangeOffer,
   createExchangeOffer,
+  EXCHANGE_PENALTY_SELLER_ID,
   settleExchangeOffer,
 } from "../../src/core/community";
 import coms from "../../src/core/coms";
@@ -249,13 +250,21 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     expect(buyer.ore).toBe(40);
     expect(buyer.money).toBe(850);
 
-    // 不履行時の取引委員会制裁
+    // 不履行時の取引委員会制裁 (Perl exchange.cgi:616-666: -99999予約追加のみ、資金半減・disasterCount++は行わない)
     const offer2 = createExchangeOffer(hako, idA, "oil", 500, "money", 100, 10);
     bidExchangeOffer(hako, offer2.id, idB, 100);
     const sellerMoneyBefore = seller.money;
+    const sellerDisBefore = seller.disasterCount;
     const defaulted = settleExchangeOffer(hako, offer2.id);
     expect(defaulted).toEqual({ ok: false, reason: "SELLER_DEFAULTED" });
-    expect(seller.money).toBeLessThanOrEqual(Math.floor(sellerMoneyBefore / 2));
+    expect(seller.money).toBe(sellerMoneyBefore);
+    expect(seller.disasterCount).toBe(sellerDisBefore);
+    expect(
+      hako.community.offers.some(
+        (o) =>
+          o.sellerId === EXCHANGE_PENALTY_SELLER_ID && o.bidderId === seller.id,
+      ),
+    ).toBe(true);
 
     // 管理人制裁11種（例: 10=汚染）
     buyer.lands[5][5] = { kind: LandKind.Plains, value: 0 };
