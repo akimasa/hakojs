@@ -1554,6 +1554,8 @@ import {
   createTournamentInitialPetMonster,
   executePetMonsterCommand,
   getTournamentGuardianMonsterOptions,
+  MONSTER_BATTLE_CLS,
+  MONSTER_BATTLE_SP,
   MONSTER_CUP_PRESENT_SLOT,
   MONSTER_CUP_PRIZE_KIND,
   type PetMonsterExt,
@@ -5638,5 +5640,157 @@ describe("qhako parity w2_10: pet monster default name and esaKind===1 stage res
     expect(isl.petMonster.stage).toBe(0);
     expect(isl.petMonster.name).toBe("いのら(名前未設定)");
     expect(isl.esa).toBe(0);
+  });
+});
+
+describe("Jibakurei reincarnation updates pet.stage to MONSTER_BATTLE_CLS[15] (Perl hako-turn.cgi:6787-6808, w3_05/w3_07)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("updates pet.stage to MONSTER_BATTLE_CLS[15] (2) when either defender or attacker reincarnates as Jibakurei", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "ReincA",
+      password: "pass",
+      password2: "pass",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "ReincB",
+      password: "pass",
+      password2: "pass",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    expect(islA).toBeDefined();
+    expect(islB).toBeDefined();
+    if (!islA || !islB) return;
+
+    const makePet = (
+      name: string,
+      overrides: Partial<PetMonsterExt>,
+    ): PetMonsterExt => ({
+      name,
+      imageUrl: "",
+      kind: 1,
+      hp: 40,
+      maxHp: 40,
+      atk: 10,
+      def: 2,
+      spd: 5,
+      skl: 10,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 0,
+      winh: 0,
+      loses: 0,
+      ...overrides,
+    });
+
+    const runBattle = (turn: number) => {
+      const events: Array<{ kind: string; eventKey?: string }> = [];
+      const ctx: TurnContext = {
+        hako,
+        turn,
+        logData: hako.logData,
+        islandMemo: {
+          [islA.id]: createIslandMemo(),
+          [islB.id]: createIslandMemo(),
+        },
+        getIsland: (id) => getIsland(hako, id),
+        random: () => 0,
+        logEvent: (ev) => {
+          events.push({
+            kind: ev.kind,
+            eventKey: "eventKey" in ev ? ev.eventKey : undefined,
+          });
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+      processPetMonsterBattles(ctx, hako, () => 0);
+      return events;
+    };
+
+    // Case 1: 防衛側 (islB) が敗北してジバクレイ転生 -> stage が 5 -> 2 に更新
+    islA.petMonster = makePet("AttackerWin", {
+      kind: 1,
+      stage: 0,
+      special: 0,
+      hp: 40,
+      maxHp: 40,
+      atk: 30,
+      spd: 20,
+      skl: 30,
+      away: true,
+      targetId: resB.id,
+    });
+    islB.petMonster = makePet("DefenderGhost", {
+      kind: 5,
+      stage: 5,
+      special: 3,
+      hp: 1,
+      maxHp: 40,
+      atk: 1,
+      spd: 1,
+      skl: 1,
+      away: false,
+      targetId: resA.id,
+    });
+
+    const events1 = runBattle(20);
+    expect(islB.petMonster.kind).toBe(15);
+    expect(islB.petMonster.special).toBe(MONSTER_BATTLE_SP[15]);
+    expect(islB.petMonster.stage).toBe(MONSTER_BATTLE_CLS[15]);
+    expect(islB.petMonster.stage).toBe(2);
+    expect(
+      events1.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "reincarnate",
+      ),
+    ).toBe(true);
+
+    // Case 2: 遠征側 (islA) が敗北してジバクレイ転生 -> stage が 0 -> 2 に更新
+    islA.petMonster = makePet("AttackerGhost", {
+      kind: 5,
+      stage: 0,
+      special: 3,
+      hp: 1,
+      maxHp: 40,
+      atk: 1,
+      spd: 1,
+      skl: 1,
+      away: true,
+      targetId: resB.id,
+    });
+    islB.petMonster = makePet("DefenderWin", {
+      kind: 1,
+      stage: 0,
+      special: 0,
+      hp: 40,
+      maxHp: 40,
+      atk: 30,
+      spd: 20,
+      skl: 30,
+      away: false,
+      targetId: resA.id,
+    });
+
+    const events2 = runBattle(21);
+    expect(islA.petMonster.kind).toBe(15);
+    expect(islA.petMonster.special).toBe(MONSTER_BATTLE_SP[15]);
+    expect(islA.petMonster.stage).toBe(MONSTER_BATTLE_CLS[15]);
+    expect(islA.petMonster.stage).toBe(2);
+    expect(
+      events2.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "reincarnate",
+      ),
+    ).toBe(true);
   });
 });

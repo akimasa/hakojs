@@ -1002,6 +1002,7 @@ export function processPetMonsterBattles(
         if (spB === 3 && random(3) === 0) {
           mB.kind = 15;
           mB.special = MONSTER_BATTLE_SP[15];
+          mB.stage = MONSTER_BATTLE_CLS[15];
           ctx.logEvent(
             {
               v: 1,
@@ -1035,6 +1036,7 @@ export function processPetMonsterBattles(
         if (spA === 3 && random(3) === 0) {
           mA.kind = 15;
           mA.special = MONSTER_BATTLE_SP[15];
+          mA.stage = MONSTER_BATTLE_CLS[15];
           ctx.logEvent(
             {
               v: 1,
