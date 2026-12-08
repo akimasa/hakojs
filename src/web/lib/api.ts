@@ -1,9 +1,61 @@
-import { hc, type InferResponseType } from "hono/client";
+import {
+  type ClientRequestOptions,
+  hc,
+  type InferResponseType,
+} from "hono/client";
 import type { PetMonster } from "../../core/Island";
 import type { LocaleBundle, PublicMoney } from "../../i18n";
 import type { AppType } from "../../server/api";
 
-export const apiClient = hc<AppType>("/");
+export const DEFAULT_ISLAND_ID_STORAGE_KEY = "islandid";
+export const DEFAULT_ISLAND_ID_HEADER = "x-default-island-id";
+
+export function getDefaultIslandId(): string | undefined {
+  if (typeof localStorage === "undefined") return undefined;
+  try {
+    const raw = localStorage.getItem(DEFAULT_ISLAND_ID_STORAGE_KEY);
+    if (!raw) return undefined;
+    const trimmed = raw.trim();
+    return /^[1-9]\d*$/.test(trimmed) ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function getDefaultIslandHeaders(): Record<string, string> {
+  const defaultIslandId = getDefaultIslandId();
+  return defaultIslandId ? { [DEFAULT_ISLAND_ID_HEADER]: defaultIslandId } : {};
+}
+
+export function createApiClient(baseUrl = "/", options?: ClientRequestOptions) {
+  return hc<AppType>(baseUrl, {
+    ...options,
+    headers: async () => {
+      const extraHeaders =
+        typeof options?.headers === "function"
+          ? await options.headers()
+          : options?.headers;
+      return {
+        ...getDefaultIslandHeaders(),
+        ...extraHeaders,
+      };
+    },
+  });
+}
+
+export function apiFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const defaultIslandId = getDefaultIslandId();
+  if (defaultIslandId && !headers.has(DEFAULT_ISLAND_ID_HEADER)) {
+    headers.set(DEFAULT_ISLAND_ID_HEADER, defaultIslandId);
+  }
+  return fetch(input, { ...init, headers });
+}
+
+export const apiClient = createApiClient("/");
 
 export type SummaryResponse = InferResponseType<
   typeof apiClient.api.islands.$get,
@@ -152,7 +204,7 @@ export interface AnalyzerRecentEntryDto {
   ip?: string;
   ua?: string;
   userAgent?: string;
-  islandId?: number;
+  islandId?: number | string;
 }
 
 export interface AnalyzerStatsResponseDto {
