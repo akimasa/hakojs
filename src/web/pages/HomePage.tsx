@@ -20,7 +20,14 @@ import {
   type SummaryResponse,
   saveCachedSettings,
 } from "../lib/api";
-import { buildIslandSelectOptions, CAMP_MARKS } from "../lib/islandList";
+import {
+  type BuildIslandListOptions,
+  buildIslandSelectOptions,
+  CAMP_MARKS,
+  type IslandListEntry,
+  type IslandSelectOption,
+  isBattleFieldIsland,
+} from "../lib/islandList";
 import { WEATHER_ICON_URLS } from "../lib/landMeta";
 import { COMMENT_LABEL_OPTIONS, COMMENT_LABEL_SPARE } from "./LoginPage";
 
@@ -743,6 +750,19 @@ export function buildOwnerProfileLink(
  * Perl hako-top.cgi:578 / hako-turn.cgi:9928 準拠の自島未占有マス数フォールバック。
  * possess 未設定時は盤面全体マス数 (islandSize * islandSize) を返す。
  */
+/**
+ * Perl hako-top.cgi:218-225 / hako-io.cgi:65-95 準拠のログインフォーム用島選択リスト。
+ * Battle Field 島 (id > 90 または isBattleField) を除外し、通常島のみを返す。
+ */
+export function buildLoginIslandSelectOptions<T extends IslandListEntry>(
+  islands: readonly T[],
+  options: BuildIslandListOptions = {},
+): Array<IslandSelectOption<T>> {
+  return buildIslandSelectOptions(islands, options).filter(
+    (opt) => !opt.isBattleField,
+  );
+}
+
 export function resolveIslandPossessCount(
   possess: number | undefined,
   islandSize: number,
@@ -923,32 +943,35 @@ export function HomePage() {
       setHistory(historyData);
       saveCachedSettings(islandsData.settings);
 
+      const selectableIslands = islandsData.islands.filter(
+        (item) => !isBattleFieldIsland(item),
+      );
       setSelectedIslandId((prev) => {
         if (
           prev &&
-          islandsData.islands.some((item) => String(item.id) === prev)
+          selectableIslands.some((item) => String(item.id) === prev)
         ) {
           return prev;
         }
-        return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
+        return "";
       });
       setViewerIslandId((prev) => {
         if (
           prev &&
-          islandsData.islands.some((item) => String(item.id) === prev)
+          selectableIslands.some((item) => String(item.id) === prev)
         ) {
           return prev;
         }
-        return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
+        return selectableIslands[0] ? String(selectableIslands[0].id) : "";
       });
       setChangeIslandId((prev) => {
         if (
           prev &&
-          islandsData.islands.some((item) => String(item.id) === prev)
+          selectableIslands.some((item) => String(item.id) === prev)
         ) {
           return prev;
         }
-        return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
+        return selectableIslands[0] ? String(selectableIslands[0].id) : "";
       });
     } catch {
       setErrorMsg(locale.ui.home.fetchError);
@@ -1181,10 +1204,13 @@ export function HomePage() {
     summary.settings.gameMode === "tournament" ||
     summary.settings.gameMode === "tournament_monster";
   const allyEnabled = (settingsExt.allyFlg ?? 0) > 0 && !isTournament;
-  const islandSelectOptions = buildIslandSelectOptions(summary.islands, {
-    showAllyMarks: allyEnabled,
-    formatName: locale.format.islandName,
-  });
+  const loginIslandSelectOptions = buildLoginIslandSelectOptions(
+    summary.islands,
+    {
+      showAllyMarks: allyEnabled,
+      formatName: locale.format.islandName,
+    },
+  );
   const allyDispEnabled = allyEnabled && (settingsExt.allyDisp ?? 0) > 0;
   const showDisasterHalfLife = shouldShowDisasterHalfLife(
     summary.islandTurn,
@@ -1748,16 +1774,21 @@ export function HomePage() {
         <select
           value={selectedIslandId}
           onChange={(e) => setSelectedIslandId(e.target.value)}
-          disabled={summary.islands.length === 0}
+          disabled={loginIslandSelectOptions.length === 0}
         >
-          {summary.islands.length === 0 ? (
+          {loginIslandSelectOptions.length === 0 ? (
             <option value="">{locale.ui.home.noIslandsOption}</option>
           ) : (
-            islandSelectOptions.map((opt) => (
-              <option key={opt.id} value={String(opt.id)}>
-                {opt.label}
+            <>
+              <option value="">
+                {isJa ? "-島を選択して下さい-" : "-Select Island-"}
               </option>
-            ))
+              {loginIslandSelectOptions.map((opt) => (
+                <option key={opt.id} value={String(opt.id)}>
+                  {opt.label}
+                </option>
+              ))}
+            </>
           )}
         </select>
         <div>
@@ -1769,12 +1800,12 @@ export function HomePage() {
           name="PISLANDID"
           value={viewerIslandId}
           onChange={(e) => setViewerIslandId(e.target.value)}
-          disabled={summary.islands.length === 0}
+          disabled={loginIslandSelectOptions.length === 0}
         >
-          {summary.islands.length === 0 ? (
+          {loginIslandSelectOptions.length === 0 ? (
             <option value="">{locale.ui.home.noIslandsOption}</option>
           ) : (
-            islandSelectOptions.map((opt) => (
+            loginIslandSelectOptions.map((opt) => (
               <option key={`viewer-${opt.id}`} value={String(opt.id)}>
                 {opt.label}
               </option>
@@ -2206,13 +2237,17 @@ export function HomePage() {
           name="islandid"
           value={changeIslandId}
           onChange={(e) => setChangeIslandId(e.target.value)}
-          disabled={summary.islands.length === 0}
+          disabled={loginIslandSelectOptions.length === 0}
         >
-          {islandSelectOptions.map((opt) => (
-            <option key={opt.id} value={String(opt.id)}>
-              {opt.label}
-            </option>
-          ))}
+          {loginIslandSelectOptions.length === 0 ? (
+            <option value="">{locale.ui.home.noIslandsOption}</option>
+          ) : (
+            loginIslandSelectOptions.map((opt) => (
+              <option key={opt.id} value={String(opt.id)}>
+                {opt.label}
+              </option>
+            ))
+          )}
         </select>
         <div>{locale.ui.home.changeNamePrompt}</div>
         <input
@@ -2271,6 +2306,13 @@ export function HomePage() {
       <hr />
 
       <h1>{locale.ui.home.recentLogsHeading}</h1>
+      <div className="mb-2 text-sm">
+        [
+        <Link to="/history">
+          {isJa ? "過去の出来事のログを表示" : "View Past Event Logs"}
+        </Link>
+        ]
+      </div>
       <LogList logs={logs} />
 
       <hr />

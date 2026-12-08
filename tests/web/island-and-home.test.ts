@@ -29,6 +29,7 @@ import { I18nProvider } from "../../src/web/i18n/I18nContext";
 import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
 import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
+  buildLoginIslandSelectOptions,
   buildNewIslandPayload,
   buildOwnerProfileLink,
   buildTournamentBanner,
@@ -1889,5 +1890,34 @@ describe("qhako parity: HomePage possess fallback and prize11 bit 2048 (hako-top
     expect(hasPrize11Flag(1024)).toBe(false);
     expect(hasPrize11Flag(1023)).toBe(false);
     expect(hasPrize11Flag(0)).toBe(false);
+  });
+});
+
+describe("qhako parity: HomePage login island options BF exclusion (hako-top.cgi:218-225)", () => {
+  it("excludes Battle Field islands (id > 90 or isBattleField) from login island select options while preserving camp marks", () => {
+    const islands = [
+      { id: 1, name: "α", ally: 1, isBattleField: false },
+      { id: 91, name: "BF戦場", ally: 2, isBattleField: true },
+      { id: 2, name: "β", ally: 0, isBattleField: false },
+      { id: 92, name: "荒野", ally: 3 },
+      { id: 3, name: "γ", ally: 0, isBattleField: true },
+    ];
+
+    const opts = buildLoginIslandSelectOptions(islands, {
+      showAllyMarks: true,
+      formatName: ja.format.islandName,
+    });
+
+    expect(opts.map((o) => o.id)).toEqual([1, 2]);
+    expect(opts.map((o) => o.label)).toEqual(["＋ α島", "β島"]);
+    expect(opts.every((o) => !o.isBattleField)).toBe(true);
+  });
+
+  it("returns an empty list when only Battle Field islands exist", () => {
+    const bfOnly = [
+      { id: 91, name: "BF1", isBattleField: true },
+      { id: 92, name: "BF2" },
+    ];
+    expect(buildLoginIslandSelectOptions(bfOnly)).toEqual([]);
   });
 });
