@@ -150,6 +150,23 @@ export function sanitizeControlText(raw: string): string {
 }
 
 /**
+ * Perl profile.cgi:219-221, 464-476 準拠:
+ * 複数行テキスト向けに改行 (\r\n, \r -> \n) を保持しつつ、
+ * その他の制御文字 (\x00-\x09, \x0b-\x1f, \x7f) を除去する。
+ */
+export function sanitizeMultilineControlText(raw: string): string {
+  const normalized = raw.replace(/\r\n?/g, "\n");
+  let out = "";
+  for (const ch of normalized) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code === 0x0a || (code >= 0x20 && code !== 0x7f)) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
  * Perl hako-main.cgi:2159-2179 (sub cutColumn) 準拠:
  * EUC-JP 基準で半角(ASCII)1カラム・全角2カラムとして指定カラム数以内に切り揃える。
  */

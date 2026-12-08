@@ -2450,4 +2450,43 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     expect(bodyFull.tournamentAlist.split("\n").length).toBe(262); // header + 261 rows
     repoFull.close();
   });
+
+  it("preserves normalized newlines in profile bio while stripping NUL and other control chars (Perl profile.cgi:219-221, 464-476)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    hako.islandTurn = 1;
+    hako.islandLastTime = Date.now();
+    const id = await mustCreateIsland(hako, "BioMulti", "pwBio");
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+
+    const rawBio =
+      "1行目\r\n2行目\r3行目\n制御\u0000文字\u0007と\tタブ\u001bESC\u007fDEL";
+    const updateRes = await app.request(`/api/profiles/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwBio",
+        bio: rawBio,
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: false,
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as { profile: { bio: string } };
+    expect(updated.profile.bio).toBe(
+      "1行目\n2行目\n3行目\n制御文字とタブESCDEL",
+    );
+
+    const getRes = await app.request(`/api/profiles/${id}`);
+    expect(getRes.status).toBe(200);
+    const fetched = (await getRes.json()) as { profile: { bio: string } };
+    expect(fetched.profile.bio).toBe(
+      "1行目\n2行目\n3行目\n制御文字とタブESCDEL",
+    );
+    repo.close();
+  });
 });

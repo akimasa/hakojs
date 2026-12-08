@@ -65,6 +65,7 @@ import {
   cutColumnEuc,
   encodepass,
   sanitizeControlText,
+  sanitizeMultilineControlText,
   verifyMasterPassword,
   verifySpecialPassword,
 } from "../core/lib";
@@ -592,7 +593,7 @@ export type CommunityWithSecurityChecks = Hakojima["community"] & {
   };
 };
 
-export { cutColumnEuc, sanitizeControlText };
+export { cutColumnEuc, sanitizeControlText, sanitizeMultilineControlText };
 
 export function isHotlinkExemptPath(reqPath: string): boolean {
   if (reqPath.startsWith("/api/maintenance")) return true;
@@ -2829,7 +2830,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           const updated: ExtendedOwnerProfile = {
             islandId: id,
-            bio: cutColumnEuc(sanitizeControlText(body.bio), 250),
+            bio: cutColumnEuc(sanitizeMultilineControlText(body.bio), 250),
             myhomeImage: sanitizeSafeUrl(sanitizeControlText(body.myhomeImage)),
             customBg: sanitizeSafeUrl(sanitizeControlText(body.customBg)),
             customCss: sanitizeProfileCss(sanitizeControlText(body.customCss)),

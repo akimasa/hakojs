@@ -1125,7 +1125,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       address?: string;
       job?: string;
     };
-    expect(prof.bio).toBe("自己紹介テスト");
+    expect(prof.bio).toBe("自己\n紹介テスト");
     expect(prof.address).toBe("東京都");
     expect(prof.job).toBe("開発");
 
