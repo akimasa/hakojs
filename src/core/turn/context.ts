@@ -19,6 +19,7 @@ export interface IslandMemo {
   monsEnsei?: number;
   esaAcquired?: number;
   afMissile: number;
+  autoMgmChecked?: boolean;
   prepareCount: number;
   weatherAbortRemaining: number;
   afEmigra: number;

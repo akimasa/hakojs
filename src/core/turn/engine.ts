@@ -44,7 +44,7 @@ import { processEachHex } from "./growth";
 import { mergeGiantFacilities } from "./merge";
 import { clearTrumpCancelled } from "./missile";
 import { processPetMonsterBattles } from "./monsterBattle";
-import { checkPossessVictory, runAutoMonsterMissile } from "./qhakoCombat";
+import { checkPossessVictory } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
   getPreHexQhakoEventState,
@@ -428,12 +428,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && island.predelete) {
         continue;
       }
-      const consumedByAutoMgm =
-        qhakoMode && runAutoMonsterMissile(ctx, island, rpx, rpy);
-      if (!consumedByAutoMgm) {
-        while (executeCommand(ctx, island, rpx, rpy) === 0) {
-          // コマンドがターンを消費しない間は続けて実行する
-        }
+      while (executeCommand(ctx, island, rpx, rpy) === 0) {
+        // コマンドがターンを消費しない間は続けて実行する（強制怪獣誘導弾も doCommand 内で判定）
       }
       if (qhakoMode && islandMemo[island.id].prepareCount > 0) {
         ctx.logEvent(

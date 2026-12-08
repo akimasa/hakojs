@@ -22,7 +22,10 @@ import type { TurnContext } from "./context";
 import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "./economy";
 import { executeMissileCommand, isSss2ActiveTurn } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
-import { executeQhakoCombatCommand } from "./qhakoCombat";
+import {
+  executeQhakoCombatCommand,
+  runAutoMonsterMissile,
+} from "./qhakoCombat";
 import {
   executeQhakoCommand,
   isWeatherAbortedCommand,
@@ -298,6 +301,17 @@ export function executeCommand(
     memo.afEmigra >= 1
   ) {
     return 1;
+  }
+
+  // Perl hako-turn.cgi:844-850: doCommand ループ内で SpecialSPP(200) を消化した後の通常コマンド前に
+  // 強制怪獣誘導弾 (order & 16) を1ターン1回判定・発射し、キュー未消費のまま次反復へ継続する
+  if (
+    isQhakoRuleset() &&
+    peeked.kind !== COM_SPECIAL_SPP &&
+    !memo.autoMgmChecked &&
+    runAutoMonsterMissile(ctx, island, rpx, rpy, peeked.kind)
+  ) {
+    return 0;
   }
 
   // Perl hako-turn.cgi:851: income() 末尾で展開されなかった Prepare2(arg=22) は doCommand で展開せずターン終了

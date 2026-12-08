@@ -1845,7 +1845,7 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
   });
 
-  it("consumes the turn without running queued commands when auto monster missile (order & 16) fires, and skips when top command is SpecialSPP(200)", async () => {
+  it("runs auto monster missile (order & 16) inside doCommand loop: fires after SpecialSPP(200), allows post-missile domestic builds, and defers blocked commands", async () => {
     applyRuleset("qhako", {
       disEarthquake: 0,
       disTsunami: 0,
@@ -1864,8 +1864,8 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     const isl = getIsland(hako, id);
     isl.turnsu = 100;
     isl.evil = 100;
-    isl.money = 5000;
-    isl.food = 5000;
+    isl.money = 20000;
+    isl.food = 10000;
     isl.weapon = 500;
     isl.weather = 1114;
     isl.orderFlags = 16; // ORDER_FLAG_AUTO_MONSTER_MISSILE
@@ -1881,43 +1881,26 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
       kind: LandKind.Monster,
       value: encodeMonsterValue(1, 5),
     };
-    // 先頭に農場建設を積む: 強制怪獣誘導弾が発射されれば消費されず同ターンに実行されない
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1. ミサイル後同時実行不可コマンド(ミサイル基地)が先頭:
+    //    強制怪獣誘導弾が1回発射され、基地建設は消費されず次ターンへ持ち越される
     isl.commands[0] = {
-      kind: coms.coms.farm.id,
+      kind: coms.coms.base.id,
       target: id,
       x: 4,
       y: 4,
-      arg: 1,
+      arg: 0,
     };
-
-    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    const missileABeforeBase = isl.missileA;
     turnMain(hako, { random: safeRand });
-
-    // 先頭コマンド(農場建設)は消費されず残っており、(4,4)も平地のまま
-    expect(isl.commands[0].kind).toBe(coms.coms.farm.id);
+    expect(isl.missileA).toBe(missileABeforeBase + 1);
+    expect(isl.commands[0].kind).toBe(coms.coms.base.id);
     expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
 
-    // 先頭コマンドが $HcomSpecialSPP(200) の場合は強制怪獣誘導弾を割り込ませない
-    isl.commands.unshift({
-      kind: 200,
-      target: id,
-      x: 6,
-      y: 6,
-      arg: 1,
-    });
-    isl.commands.length = settings.commandMax;
-    isl.weather = 1114;
-    const missileABeforeSpp = isl.missileA;
-    turnMain(hako, { random: safeRand });
-    // SpecialSPP(200) が先頭のため強制怪獣誘導弾は割り込まず、キュー先頭(200)がターン非消費で消化され後続の農場建設が実行される
-    expect(isl.lands[4][4].kind).toBe(LandKind.Farm);
-    expect(isl.commands[0].kind).toBe(coms.coms.donothing.id);
-    expect(isl.missileA).toBe(missileABeforeSpp);
-
-    // 基地がない場合は強制怪獣誘導弾が不発となり、通常コマンド(農場建設)が実行される
-    isl.weather = 1114;
-    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
-    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    // 2. ミサイル後同時実行可能コマンド(農場建設)が先頭:
+    //    強制怪獣誘導弾が1回発射された後もループが継続し、同ターン内に農場建設が実行される
     isl.lands[6][6] = {
       kind: LandKind.Monster,
       value: encodeMonsterValue(1, 5),
@@ -1929,8 +1912,87 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
       y: 4,
       arg: 1,
     };
+    isl.weather = 1114;
+    const missileABeforeFarm = isl.missileA;
     turnMain(hako, { random: safeRand });
+    expect(isl.missileA).toBe(missileABeforeFarm + 1);
     expect(isl.lands[4][4].kind).toBe(LandKind.Farm);
+    expect(isl.commands[0].kind).toBe(coms.coms.donothing.id);
+
+    // 3. 先頭が SpecialSPP(200) で後続に農場建設がある場合:
+    //    先に SpecialSPP(200) がターン非消費で消化され、次反復で強制怪獣誘導弾が発射され、
+    //    さらに後続の農場建設も同一ターン内に実行される (Perl hako-turn.cgi:844-853)
+    isl.lands[4][5] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+    isl.commands[0] = {
+      kind: 200,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.farm.id,
+      target: id,
+      x: 4,
+      y: 5,
+      arg: 1,
+    };
+    isl.weather = 1114;
+    const missileABeforeSpp = isl.missileA;
+    turnMain(hako, { random: safeRand });
+    expect(isl.missileA).toBe(missileABeforeSpp + 1);
+    expect(isl.lands[4][5].kind).toBe(LandKind.Farm);
+    expect(isl.commands[0].kind).toBe(coms.coms.donothing.id);
+
+    // 4. 先頭が SpecialSPP(200) で後続に同時実行不可コマンド(基地建設)がある場合:
+    //    SpecialSPP(200) 消化後に強制怪獣誘導弾が発射され、基地建設は次ターンへ持ち越される
+    isl.lands[4][6] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+    isl.commands[0] = {
+      kind: 200,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.base.id,
+      target: id,
+      x: 4,
+      y: 6,
+      arg: 0,
+    };
+    isl.weather = 1114;
+    const missileABeforeSppBase = isl.missileA;
+    turnMain(hako, { random: safeRand });
+    expect(isl.missileA).toBe(missileABeforeSppBase + 1);
+    expect(isl.lands[4][6].kind).toBe(LandKind.Plains);
+    expect(isl.commands[0].kind).toBe(coms.coms.base.id);
+
+    // 5. 基地がない場合は強制怪獣誘導弾が不発となり、通常コマンド(基地建設)がそのまま実行される
+    isl.weather = 1114;
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[4][6] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+    isl.commands[0] = {
+      kind: coms.coms.base.id,
+      target: id,
+      x: 4,
+      y: 6,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRand });
+    expect(isl.lands[4][6].kind).toBe(LandKind.Base);
   });
 
   it("resets colonyDrop delayed arg=0, uses settings.colonyDelayTurns, sets Crime=1 on SSS2 delayed activation, and fixes recon Deathtrap/Haribote parity", async () => {

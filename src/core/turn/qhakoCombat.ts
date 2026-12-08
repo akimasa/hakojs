@@ -973,13 +973,22 @@ export function runAutoMonsterMissile(
   island: Island.Island,
   rpx: number[],
   rpy: number[],
+  peekedKind?: number,
 ): boolean {
   if ((island.orderFlags & ORDER_FLAG_AUTO_MONSTER_MISSILE) === 0) {
     return false;
   }
+  const headKind = peekedKind ?? island.commands[0]?.kind;
   // Perl hako-turn.cgi:844: 海獣掃討艇による特殊SPP(200)が先頭のときは割り込まない
-  if (island.commands[0]?.kind === 200) {
+  if (headKind === 200) {
     return false;
+  }
+  const memo = ctx.islandMemo[island.id];
+  if (memo?.autoMgmChecked) {
+    return false;
+  }
+  if (memo) {
+    memo.autoMgmChecked = true;
   }
   const monsterPos = findMonsterOnIsland(island.lands);
   if (!monsterPos) return false;
@@ -987,7 +996,7 @@ export function runAutoMonsterMissile(
   const mgmCost = coms.getEffectiveCommandCost(def, ctx.warMode);
   if (island.money < mgmCost) return false;
 
-  const prevAfMissile = ctx.islandMemo[island.id]?.afMissile ?? 0;
+  const prevAfMissile = memo?.afMissile ?? 0;
   const prevMissileA = island.missileA;
   const result = executeQhakoCombatCommand(
     ctx,
@@ -1003,11 +1012,11 @@ export function runAutoMonsterMissile(
     rpx,
     rpy,
   );
-  // executeQhakoMissileUnified は MGM 発射成功時に afMissile=2 / missileA++ かつ return 0 を返すため、
-  // 発射成立時は強制怪獣誘導弾によるターン消費 (true) とみなす
+  // Perl hako-turn.cgi:844-850, 3209-3210: MGM 発射成功時は afMissile=2 がセットされ、
+  // キューを消費せず return 0 で次反復（同時実行可能コマンド判定）へ進む
   return (
     (result !== null && result !== 0) ||
-    (ctx.islandMemo[island.id]?.afMissile ?? 0) > prevAfMissile ||
+    (memo?.afMissile ?? 0) > prevAfMissile ||
     island.missileA > prevMissileA
   );
 }
