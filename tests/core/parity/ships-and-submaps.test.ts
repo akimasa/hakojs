@@ -7,6 +7,7 @@ import {
   encodeBigMonsterValue,
   encodeMonsterValue,
   encodeShipValue,
+  estimateIsland,
   monsterSpec,
   shipSpec,
   stepHex,
@@ -3400,6 +3401,142 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
     expect(isl.lands[2][2]).toEqual({ kind: LandKind.Town, value: 50 });
     expect(isl.lands[3][3]).toEqual({ kind: LandKind.Forest, value: 10 });
     expect(isl.lands[4][4]).toEqual({ kind: LandKind.Base, value: 0 });
+  });
+
+  it("restores Sea backing terrain in estimateIsland and at turn end for normal islands and Battle Field while preserving undersea Town/Farm (Perl hako-turn.cgi:9622-9630)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const normalId = await mustCreateIsland(hako, "SeaRestoreNormal");
+    const bfId = await mustCreateIsland(hako, "SeaRestoreBF");
+    const normalIsl = mustGetIsland(hako, normalId);
+    const bfIsl = mustGetIsland(hako, bfId);
+    bfIsl.id = 91; // Battle Field
+
+    for (const isl of [normalIsl, bfIsl]) {
+      isl.food = 50000;
+      isl.money = 50000;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[1][1] = { kind: LandKind.Town, value: 50 };
+    }
+
+    // 1. estimateIsland 単体で海セルの裏地形が表へ復帰し、海底都市・海底農場は維持されること
+    normalIsl.lands[2][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sbase,
+      value2: 40,
+    };
+    normalIsl.lands[2][3] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 15,
+    };
+    normalIsl.lands[3][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 60,
+    };
+    normalIsl.lands[3][3] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 25,
+    };
+
+    estimateIsland(normalIsl);
+
+    expect(normalIsl.lands[2][2]).toEqual({
+      kind: LandKind.Sbase,
+      value: 40,
+      kind2: LandKind.Sea,
+      value2: 0,
+    });
+    expect(normalIsl.lands[2][3]).toEqual({
+      kind: LandKind.Sea,
+      value: 15,
+      kind2: LandKind.Sea,
+      value2: 0,
+    });
+    expect(normalIsl.lands[3][2]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 60,
+    });
+    expect(normalIsl.lands[3][3]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 25,
+    });
+    expect(normalIsl.pop).toBe(110); // Town(50) + UnderseaTown(60)
+    expect(normalIsl.farm).toBe(25); // UnderseaFarm(25)
+
+    // 2. ターン中に海セルへ裏地形が残った場合、当ターン終了時(processIslandDisastersAndPrizes -> estimateIsland)で表へ復帰すること
+    normalIsl.lands[4][4] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Oil,
+      value2: 0,
+    };
+    const rpx = [0];
+    const rpy = [0];
+    processIslandDisastersAndPrizes(
+      makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0)),
+      normalIsl,
+      rpx,
+      rpy,
+    );
+    expect(normalIsl.lands[4][4]).toEqual({
+      kind: LandKind.Oil,
+      value: 0,
+      kind2: LandKind.Sea,
+      value2: 0,
+    });
+    // 海底都市・海底農場は引き続き維持
+    expect(normalIsl.lands[3][2].kind).toBe(LandKind.Sea);
+    expect(normalIsl.lands[3][2].kind2).toBe(LandKind.Town);
+    expect(normalIsl.lands[3][3].kind).toBe(LandKind.Sea);
+    expect(normalIsl.lands[3][3].kind2).toBe(LandKind.Farm);
+
+    // 3. Battle Field でもターン終了時に海裏地形が復帰し、海底都市・海底農場は維持されること
+    bfIsl.lands[5][5] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sbase,
+      value2: 30,
+    };
+    bfIsl.lands[5][6] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 45,
+    };
+    bfIsl.lands[6][5] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 20,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(bfIsl.lands[5][5]).toEqual({
+      kind: LandKind.Sbase,
+      value: 30,
+      kind2: LandKind.Sea,
+      value2: 0,
+    });
+    expect(bfIsl.lands[5][6].kind).toBe(LandKind.Sea);
+    expect(bfIsl.lands[5][6].kind2).toBe(LandKind.Town);
+    expect(bfIsl.lands[6][5].kind).toBe(LandKind.Sea);
+    expect(bfIsl.lands[6][5].kind2).toBe(LandKind.Farm);
   });
 });
 

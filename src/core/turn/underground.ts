@@ -1,5 +1,5 @@
 import coms from "../coms";
-import { inBounds } from "../hex";
+import { inBounds, restoreSeaBackingTerrain } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
@@ -57,33 +57,7 @@ function hasActiveDokanAt(
   return cell.kind === Island.lands.Dokan || cell.kind2 === Island.lands.Dokan;
 }
 
-/**
- * Perl hako-turn.cgi:9622-9630 準拠:
- * 海地形 (Sea) の裏地形 (kind2 / value2) が海以外または非0なら自動復帰する。
- */
-export function restoreSeaBackingTerrain(island: Island.Island): void {
-  const size = settings.islandSize;
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
-      const cell = island.lands[x]?.[y];
-      if (!cell) continue;
-      if (cell.kind === Island.lands.Sea) {
-        const kind2 = cell.kind2 ?? Island.lands.Sea;
-        const value2 = cell.value2 ?? 0;
-        // hakojs では海底都市(Sea+kind2=Town)・海底農場(Sea+kind2=Farm)を裏地形スロットで保持しているため除外
-        if (kind2 === Island.lands.Town || kind2 === Island.lands.Farm) {
-          continue;
-        }
-        if (kind2 !== Island.lands.Sea || value2 !== 0) {
-          cell.kind = kind2;
-          cell.value = value2;
-          cell.kind2 = Island.lands.Sea;
-          cell.value2 = 0;
-        }
-      }
-    }
-  }
-}
+export { restoreSeaBackingTerrain };
 
 export function executeUndergroundCommand(
   ctx: TurnContext,

@@ -524,6 +524,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
             islandPunish,
             true,
           );
+        } else {
+          // Perl hako-turn.cgi:9622-9630 (estimateE): Battle Field もターン終了時に海裏地形を復帰
+          estimateIsland(island);
         }
         // Perl hako-turn.cgi:5777-5810: BF 毎ターンステータス強制リセット
         resetBattleFieldStatus(island);

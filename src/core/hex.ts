@@ -191,6 +191,35 @@ export function isUnderseaCityOrFarm(cell: Island.Land): boolean {
 }
 
 /**
+ * Perl hako-turn.cgi:9622-9630 (estimateE) 準拠:
+ * 海地形 (Sea) の裏地形 (kind2 / value2) が海以外または非0なら自動復帰する。
+ * ただし hakojs では海底都市 (Sea + kind2=Town)・海底農場 (Sea + kind2=Farm) を
+ * 裏地形スロットで保持しているため除外する。
+ */
+export function restoreSeaBackingTerrain(island: Island.Island): void {
+  const size = settings.islandSize;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      if (cell.kind === Island.lands.Sea) {
+        if (isUnderseaCityOrFarm(cell)) {
+          continue;
+        }
+        const kind2 = cell.kind2 ?? Island.lands.Sea;
+        const value2 = cell.value2 ?? 0;
+        if (kind2 !== Island.lands.Sea || value2 !== 0) {
+          cell.kind = kind2;
+          cell.value = value2;
+          cell.kind2 = Island.lands.Sea;
+          cell.value2 = 0;
+        }
+      }
+    }
+  }
+}
+
+/**
  * ログ出力用の地形種別・値を解決する。
  * 海底都市 (Sea + kind2=Town)・海底農場 (Sea + kind2=Farm) は
  * getLandName が認識する Oil (lv>=35 / 10..34) にマッピングする。
@@ -457,6 +486,11 @@ export function estimateIsland(island: Island.Island): void {
   let school = 0;
 
   const qhakoMode = isQhakoRuleset();
+
+  if (qhakoMode) {
+    // Perl hako-turn.cgi:9622-9630 (estimateE): 海セルに裏地形が残っていれば表へ復帰させる
+    restoreSeaBackingTerrain(island);
+  }
 
   // 数える
   for (let y = 0; y < settings.islandSize; y++) {
