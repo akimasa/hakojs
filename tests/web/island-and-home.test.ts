@@ -38,6 +38,7 @@ import {
   getHomeTableColumns,
   getPresentIconItems,
   getTournamentMonsterSelectOptions,
+  getTournamentOpponentLabel,
   getVprizeIconItems,
   isMonsterTournamentGameMode,
   isTournamentCreateBlocked,
@@ -1674,5 +1675,46 @@ describe("qhako parity: HomePage comment label binary toggle and icons (init-gam
         image: null,
       },
     ]);
+  });
+});
+
+describe("qhako parity: HomePage tournament bye vs predelete display (w6_03)", () => {
+  it("formats tournament opponent column distinctly for bye, paired opponent, TBD, and finished", () => {
+    expect(
+      getTournamentOpponentLabel(
+        { tournamentBye: true, tournamentOpponentName: "" },
+        "battle",
+        true,
+      ),
+    ).toBe("- 不戦勝 -");
+    expect(
+      getTournamentOpponentLabel(
+        { tournamentBye: true, tournamentOpponentName: "" },
+        "battle",
+        false,
+      ),
+    ).toBe("- Bye -");
+    // predelete のみの島（tournamentBye: false）は不戦勝扱いにならず未定または対戦相手名を表示
+    expect(
+      getTournamentOpponentLabel(
+        { tournamentBye: false, tournamentOpponentName: "" },
+        "develop",
+        true,
+      ),
+    ).toBe("- 未定 -");
+    expect(
+      getTournamentOpponentLabel(
+        { tournamentBye: false, tournamentOpponentName: "ライバル島" },
+        "battle",
+        true,
+      ),
+    ).toBe("ライバル島");
+    expect(
+      getTournamentOpponentLabel(
+        { tournamentBye: true, tournamentOpponentName: "" },
+        "finished",
+        true,
+      ),
+    ).toBe("- 終了 -");
   });
 });

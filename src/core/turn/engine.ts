@@ -14,6 +14,7 @@ import {
 import {
   getEffectiveUnitTime,
   isGameEnded,
+  isIslandFrozenForTurn,
   isTournamentMode,
   isWarMode,
   processGameModePostSort,
@@ -197,7 +198,7 @@ function processDelayedCommands(
 
   for (const item of due) {
     const island = getIsland(hako, item.islandId);
-    if (!island || (isQhakoRuleset() && island.predelete)) {
+    if (!island || (isQhakoRuleset() && isIslandFrozenForTurn(hako, island))) {
       continue;
     }
     if (item.target > 0 && !getIsland(hako, item.target)) {
@@ -389,7 +390,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           (parsePrize(island.prize).flags & 512) !== 0,
         );
       }
-      if (qhakoMode && island.predelete) {
+      if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
         continue;
       }
       if (qhakoMode && isBattleFieldIsland(island)) {
@@ -426,7 +427,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 3. 通常コマンド処理 (Perl hako-turn.cgi:88-96)
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (qhakoMode && island.predelete) {
+      if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
         continue;
       }
       while (executeCommand(ctx, island, rpx, rpy) === 0) {
@@ -455,7 +456,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 5. 各島成長および単ヘックス災害（天候遷移含む: Perl hako-turn.cgi:107-110, 4620-4768）
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (qhakoMode && island.predelete) {
+      if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
         continue;
       }
       const isBf = qhakoMode && isBattleFieldIsland(island);
@@ -499,7 +500,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 6. 島全体処理および死滅判定 (Perl hako-turn.cgi:122-140)
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      if (qhakoMode && island.predelete) {
+      if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
         continue;
       }
       if (qhakoMode && island.foilTurns > 0) {
@@ -667,7 +668,7 @@ export function settleTurnPrizeOccupation(hako: Hakojima): void {
     islandById.set(island.id, island);
   }
   for (const island of hako.islands) {
-    if (island.predelete) {
+    if (isIslandFrozenForTurn(hako, island)) {
       continue;
     }
     for (let x = 0; x < settings.islandSize; x++) {

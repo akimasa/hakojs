@@ -260,6 +260,7 @@ export interface CamouflagedIsland {
   commentLabels?: string[];
   evil?: number;
   predelete?: boolean;
+  tournamentBye?: boolean;
   ally?: number;
   orderFlags?: number;
   presents?: number[];
@@ -325,6 +326,7 @@ export interface IslandSummary {
   commentLabels?: string[];
   evil?: number;
   predelete?: boolean;
+  tournamentBye?: boolean;
   ally?: number;
   orderFlags?: number;
   presents?: number[];

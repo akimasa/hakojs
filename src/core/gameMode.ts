@@ -291,6 +291,31 @@ export function getTournamentOpponentId(
 }
 
 /**
+ * 指定島がトーナメントで不戦勝（fight_id === -1）状態かどうかを返す。
+ * 管理人あずかり (island.predelete) とは独立した判定。
+ */
+export function isTournamentBye(hako: Hakojima, islandId: number): boolean {
+  if (!isTournamentMode(hako)) {
+    return false;
+  }
+  if (hako.community.tournament.phase === "finished") {
+    return false;
+  }
+  return getTournamentOpponentId(hako, islandId) === -1;
+}
+
+/**
+ * ターン処理（収入・コマンド・成長・島全体処理等）をスキップすべき凍結状態かどうか。
+ * Perl hako-main.cgi:546-551 準拠: 管理人あずかり (predelete) またはトーナメント不戦勝 (fight_id === -1)。
+ */
+export function isIslandFrozenForTurn(
+  hako: Hakojima,
+  island: Island.Island,
+): boolean {
+  return island.predelete || isTournamentBye(hako, island.id);
+}
+
+/**
  * Perl hako-turn.cgi:779-788: トーナメント中のコマンド目標島を強制置換する。
  * 対戦相手不在時は自島、対戦相手存在時は自島以外へのターゲットを対戦相手に強制置換。
  */
@@ -551,9 +576,8 @@ export function processGameModePreSort(
           ? hako.islands.find((i) => i.id === pair.islandBId)
           : undefined;
 
-      // 不戦勝 (islandBId === -1)
+      // 不戦勝 (islandBId === -1): pair.winnerId 確定で不戦勝解除（管理人あずかり predelete は変更しない）
       if (pair.islandBId === -1 && a) {
-        a.predelete = false;
         pair.winnerId = a.id;
         winCount++;
         pushTournamentLog(
@@ -590,7 +614,6 @@ export function processGameModePreSort(
       if (!a || !b) {
         const survivor = a ?? b;
         if (survivor) {
-          survivor.predelete = false;
           pair.winnerId = survivor.id;
           winCount++;
           pushTournamentLog(
@@ -865,7 +888,7 @@ function processTournamentPostSort(
       return;
     }
 
-    // 1位 vs 最下位ペアリング、奇数時は中央島が不戦勝（predelete=true で凍結）
+    // 1位 vs 最下位ペアリング、奇数時は中央島が不戦勝（islandBId=-1、predelete は変更しない）
     // (Perl hako-turn.cgi:450-461)
     tournament.pairs = [];
     let l = 0;
@@ -873,7 +896,6 @@ function processTournamentPostSort(
     for (; l <= r; l++, r--) {
       if (l === r) {
         const byeIsland = survivors[r];
-        byeIsland.predelete = true;
         tournament.pairs.push({
           islandAId: byeIsland.id,
           islandBId: -1,

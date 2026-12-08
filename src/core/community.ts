@@ -2104,8 +2104,16 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
   let totalForest = 0;
 
   for (const isl of hako.islands) {
-    // Perl hako-turn.cgi:124, 5777-5810: 削除予約島・Battle Field 島は統計集計対象外
-    if (isl.predelete || isl.isBattleField || isl.id > 90) {
+    // Perl hako-turn.cgi:124, 5777-5810: 管理人あずかり・トーナメント不戦勝・Battle Field 島は統計集計対象外
+    const isTournamentBye =
+      hako.community.tournament.phase !== "finished" &&
+      hako.community.tournament.pairs.some(
+        (p) =>
+          p.winnerId === undefined &&
+          p.islandAId === isl.id &&
+          p.islandBId === -1,
+      );
+    if (isl.predelete || isTournamentBye || isl.isBattleField || isl.id > 90) {
       continue;
     }
     totalPop += isl.pop;

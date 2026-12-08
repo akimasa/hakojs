@@ -9,6 +9,8 @@ import coms, {
 } from "../../../src/core/coms";
 import {
   applyWarModeToNewIsland,
+  isIslandFrozenForTurn,
+  isTournamentBye,
   processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
@@ -23,7 +25,7 @@ import {
 } from "../../../src/core/islandActions";
 import { expToLevel, lands } from "../../../src/core/lands";
 import { parsePrize } from "../../../src/core/prize";
-import { getIsland } from "../../../src/core/queries";
+import { getIsland, getSummary } from "../../../src/core/queries";
 import settings, {
   applyRuleset,
   getEffectiveBaseLevelUp,
@@ -315,12 +317,22 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
       { islandAId: ids[0], islandBId: ids[2] },
       { islandAId: ids[1], islandBId: -1 },
     ]);
-    expect(getIsland(hako, ids[1])?.predelete).toBe(true);
+    // 不戦勝島は tournamentBye=true かつターン凍結対象だが、管理人あずかり (predelete) にはならない
+    const midIsl = getIsland(hako, ids[1]);
+    expect(midIsl?.predelete).toBe(false);
+    expect(isTournamentBye(hako, ids[1])).toBe(true);
+    expect(midIsl ? isIslandFrozenForTurn(hako, midIsl) : false).toBe(true);
+    const midSummaryDuringBye = getSummary(hako).islands.find(
+      (i) => i.id === ids[1],
+    );
+    expect(midSummaryDuringBye?.predelete).toBe(false);
+    expect(midSummaryDuringBye?.tournamentBye).toBe(true);
 
-    // T62 (56+6) で決着: 実人口比較で TopIsl 勝利、MidIsl 不戦勝解凍
+    // T62 (56+6) で決着: 実人口比較で TopIsl 勝利、MidIsl 不戦勝解除（predelete は変わらず false）
     hako.islandTurn = 62;
     processGameModeTurnEnd(hako, () => 0);
     expect(getIsland(hako, ids[1])?.predelete).toBe(false);
+    expect(isTournamentBye(hako, ids[1])).toBe(false);
     expect(hako.community.tournament.eliminatedIds).toContain(ids[2]);
     expect(
       hako.community.tournament.logs.some((l) => l.includes("不戦勝")),
@@ -329,6 +341,91 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
       hako.community.tournament.logs.some((l) => l.includes("決勝戦進出！")),
     ).toBe(true);
     expect(hako.community.tournament.phase).toBe("develop");
+  });
+
+  it("separates tournament bye from admin predelete in turn freeze, getSummary, and round resolution (w6_03)", async () => {
+    applyRuleset("qhako", { gameMode: "tournament" });
+    const hako = new Hakojima();
+    resetWorld(hako);
+
+    const ids: number[] = [];
+    for (const [name, pop] of [
+      ["Seed1", 6000],
+      ["Seed2", 4000],
+      ["Seed3", 2000],
+    ] as const) {
+      const res = await createNewIsland(hako, {
+        name,
+        password: "pw",
+        password2: "pw",
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        ids.push(res.id);
+        const isl = getIsland(hako, res.id);
+        if (isl) isl.pop = pop;
+      }
+    }
+
+    // Seed1 に管理人あずかり (predelete) を設定した状態で T48 -> T56 へ進行
+    const seed1 = getIsland(hako, ids[0]);
+    const seed2 = getIsland(hako, ids[1]);
+    expect(seed1 && seed2).toBeTruthy();
+    if (!seed1 || !seed2) return;
+    seed1.predelete = true;
+
+    hako.islandTurn = 48;
+    processGameModeTurnEnd(hako, () => 0);
+    hako.islandTurn = 56;
+    processGameModeTurnEnd(hako, () => 0);
+
+    // Seed2 は不戦勝だが管理人あずかりではない / Seed1 は管理人あずかりだが不戦勝ではない
+    expect(seed2.predelete).toBe(false);
+    expect(isTournamentBye(hako, seed2.id)).toBe(true);
+    expect(isIslandFrozenForTurn(hako, seed2)).toBe(true);
+
+    expect(seed1.predelete).toBe(true);
+    expect(isTournamentBye(hako, seed1.id)).toBe(false);
+    expect(isIslandFrozenForTurn(hako, seed1)).toBe(true);
+
+    const summaryBattle = getSummary(hako);
+    const sum1 = summaryBattle.islands.find((i) => i.id === seed1.id);
+    const sum2 = summaryBattle.islands.find((i) => i.id === seed2.id);
+    expect(sum1?.predelete).toBe(true);
+    expect(sum1?.tournamentBye).toBe(false);
+    expect(sum2?.predelete).toBe(false);
+    expect(sum2?.tournamentBye).toBe(true);
+
+    // 戦闘中の1ターン進行で、不戦勝の Seed2 も管理人あずかりの Seed1 もコマンド実行・turnsu 進行がスキップされる（凍結）
+    const seed3 = getIsland(hako, ids[2]);
+    expect(seed3).toBeTruthy();
+    if (!seed3) return;
+    for (const isl of [seed1, seed2, seed3]) {
+      isl.money = 1000;
+      isl.lands[0][0] = { kind: lands.Waste, value: 0 };
+      isl.commands[0] = {
+        kind: coms.coms.prepare.id,
+        target: 0,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+    }
+    const prevTurnsu1 = seed1.turnsu;
+    const prevTurnsu2 = seed2.turnsu;
+    const prevTurnsu3 = seed3.turnsu;
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(seed1.turnsu).toBe(prevTurnsu1);
+    expect(seed2.turnsu).toBe(prevTurnsu2);
+    expect(seed3.turnsu).toBe(prevTurnsu3 + 1);
+
+    // 管理人あずかり中の島が不戦勝や相手沈没で勝ち上がっても predelete が勝手に解除されないこと
+    seed2.predelete = true;
+    hako.islandTurn = 62;
+    processGameModeTurnEnd(hako, () => 0);
+    expect(isTournamentBye(hako, seed2.id)).toBe(false);
+    expect(seed2.predelete).toBe(true);
+    expect(seed1.predelete).toBe(true);
   });
 
   it("excludes Battle Fields from maxIsland limit, deletes reused profile, and supports 4 BF presets + ocean/history", async () => {

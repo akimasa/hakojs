@@ -472,6 +472,23 @@ export function getHomeTableColumns(opts: {
   return cols;
 }
 
+export function getTournamentOpponentLabel(
+  island: { tournamentBye?: boolean; tournamentOpponentName?: string },
+  tournamentPhase: string | undefined,
+  isJa: boolean,
+): string {
+  if (tournamentPhase === "finished") {
+    return isJa ? "- 終了 -" : "- Finished -";
+  }
+  if (island.tournamentBye) {
+    return isJa ? "- 不戦勝 -" : "- Bye -";
+  }
+  if (island.tournamentOpponentName) {
+    return island.tournamentOpponentName;
+  }
+  return isJa ? "- 未定 -" : "- TBD -";
+}
+
 export function isMonsterTournamentGameMode(gameMode?: string): boolean {
   return gameMode === "tournament_monster";
 }
@@ -727,13 +744,18 @@ export function formatTournamentOpponentLabel(params: {
   opponentId?: number | null;
   opponentStatus?: "finished" | "bye" | "tbd" | "matched";
   opponentName?: string;
+  tournamentBye?: boolean;
   locale: Pick<LocaleBundle, "code" | "format">;
 }): string {
   const isJa = params.locale.code === "ja";
   if (params.opponentStatus === "finished" || params.phase === "finished") {
     return isJa ? "- 終了 -" : "- Finished -";
   }
-  if (params.opponentStatus === "bye" || params.opponentId === -1) {
+  if (
+    params.opponentStatus === "bye" ||
+    params.opponentId === -1 ||
+    params.tournamentBye
+  ) {
     return isJa ? "- 不戦勝 -" : "- Bye -";
   }
   const trimmedName = params.opponentName?.trim();
@@ -1265,6 +1287,11 @@ export function HomePage() {
                   {isJa ? "【管理人あずかり】" : "[Admin Custody]"}
                 </span>
               )}
+              {island.tournamentBye && (
+                <span className="ml-1 text-xs font-bold text-[#006699]">
+                  {isJa ? "【不戦勝】" : "[Bye]"}
+                </span>
+              )}
               {(isQhako || (island.commentLabels?.length ?? 0) > 0) &&
                 resolveCommentLabelBadges(island.commentLabels, isJa).map(
                   (badge) =>
@@ -1377,6 +1404,7 @@ export function HomePage() {
                             opponentId: island.tournamentOpponentId,
                             opponentStatus: island.tournamentOpponentStatus,
                             opponentName: island.tournamentOpponentName,
+                            tournamentBye: island.tournamentBye,
                             locale,
                           })
                         : "-"}
