@@ -3919,4 +3919,101 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
       .filter((l) => l.log.includes('"unProtected"')).length;
     expect(nextUnCount).toBeGreaterThan(prevUnCount);
   });
+
+  it("enforces sendMonster UN protection for evil===0 independently of unProtectionTurns and logs unProtected without consuming turn (Perl hako-turn.cgi:3225-3229)", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SmUnAtk");
+    const idB = await mustCreateIsland(hako, "SmUnDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    hako.islandTurn = 50;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    islA.lands[2][2] = { kind: LandKind.Waste, value: 0 }; // 次コマンド prepare で整地される確認用
+    islB.lands[0][0] = { kind: LandKind.Town, value: 50 };
+
+    islA.money = 50000;
+    islA.food = 10000;
+    islA.weapon = 500;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.weather = 1114;
+
+    // islB: turnsu=100, evil=0 -> unProtectionTurns===0 でも国連保護対象
+    islB.money = 10000;
+    islB.food = 10000;
+    islB.turnsu = 100;
+    islB.evil = 0;
+    islB.weather = 1114;
+
+    // 1) sendMonster が国連保護で中止 (return 0) -> unProtected ログ出力＆遅延キュー未投入＆後続 prepare が実行される
+    islA.commands[0] = {
+      kind: coms.coms.sendmonster.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.prepare.id,
+      target: 0,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+
+    expect(hako.delayedCommands).toHaveLength(0);
+    expect(islA.weapon).toBe(500);
+    expect(islA.lands[2][2].kind).toBe(LandKind.Plains);
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes('"unProtected"')),
+    ).toBe(true);
+
+    // 2) unProtectionTurns=50 かつ turnsu+evil < 50 (evil>0) でも同様に中止＆unProtectedログ出力
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 50,
+    });
+    islB.turnsu = 10;
+    islB.evil = 10;
+    islA.weather = 1114;
+    islB.weather = 1114;
+    islA.commands[0] = {
+      kind: coms.coms.sendmonster.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    const prevCount = hako.logData
+      .getLog()
+      .filter((l) => l.log.includes('"unProtected"')).length;
+    turnMain(hako, { random: safeRandom });
+    expect(hako.delayedCommands).toHaveLength(0);
+    expect(islA.weapon).toBe(500);
+    const nextCount = hako.logData
+      .getLog()
+      .filter((l) => l.log.includes('"unProtected"')).length;
+    expect(nextCount).toBeGreaterThan(prevCount);
+  });
 });

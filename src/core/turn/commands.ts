@@ -1432,10 +1432,20 @@ export function executeSingleCommand(
     // qhakoモード: 国連保護チェック・兵器消費(arg=2)・evil+40・1ターン遅延キュー投入 (Perl hako-turn.cgi:3225-3262)
     if (isQhakoRuleset() && !isDelayed) {
       if (
-        settings.unProtectionTurns > 0 &&
-        (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-          tIsland.evil === 0)
+        (settings.unProtectionTurns > 0 &&
+          tIsland.turnsu + tIsland.evil < settings.unProtectionTurns) ||
+        tIsland.evil === 0
       ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "unProtected",
+            island: name,
+          },
+          id,
+          target,
+        );
         return 0;
       }
       if (arg === 2) {
