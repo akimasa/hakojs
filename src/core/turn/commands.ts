@@ -5,11 +5,9 @@ import {
 } from "../gameMode";
 import {
   countAround,
-  encodeMonsterValue,
   getSeaCheckType,
   inBounds,
   isUnderseaCityOrFarm,
-  monsterSpec,
   seaAround,
   stepHex,
   wideDamage,
@@ -1502,64 +1500,44 @@ export function executeSingleCommand(
       return 1;
     }
 
-    // 遅延実行 (qhako: arg=0..3 種別分岐) または classic 即時実行
-    if (
-      isQhakoRuleset() &&
-      isDelayed &&
-      (arg === 1 || arg === 2 || arg === 3)
-    ) {
-      // arg=1: メカジラ(11), arg=2: グラテネス(22), arg=3: 海底メカ(25)
-      const monKind = arg === 1 ? 11 : arg === 2 ? 22 : 25;
-      const bhp = settings.monsterBHP[monKind] ?? 2;
-      const dhp = Math.max(1, settings.monsterDHP[monKind] ?? 2);
-      const monLv = encodeMonsterValue(monKind, bhp + ctx.random(dhp));
-      const totalPoints = settings.islandSize * settings.islandSize;
-      for (let i = 0; i < totalPoints; i++) {
-        const bx = rpx[i];
-        const by = rpy[i];
-        const targetCell = tIsland.lands[bx][by];
-        const canPlace =
-          arg === 3
-            ? targetCell.kind === Island.lands.Sea ||
-              targetCell.kind === Island.lands.Town
-            : targetCell.kind === Island.lands.Town;
-        if (canPlace) {
-          const prevKind = targetCell.kind;
-          const prevVal = targetCell.value;
-          tIsland.lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
-          const mSpec = monsterSpec(monLv);
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.monsterAppear",
-              island: tIsland.name,
-              point: [bx, by],
-              landKind: prevKind,
-              landValue: prevVal,
-              monsterKind: mSpec.kind,
-            },
-            tIsland.id,
-          );
-          break;
-        }
+    // 遅延到着 (qhako: Perl hako-turn.cgi:4563-4573 doCommandLate)
+    // カウンタ加算と到着ログ出力のみ行い、実出現は災害フェーズの怪獣出現ループへ委ねる
+    if (isQhakoRuleset() && isDelayed) {
+      const tMemo = ctx.islandMemo[tIsland.id];
+      if (arg === 1) {
+        tMemo.monstersend1 = (tMemo.monstersend1 ?? 0) + 1;
+      } else if (arg === 2) {
+        tMemo.monstersend2 = (tMemo.monstersend2 ?? 0) + 1;
+      } else if (arg === 3) {
+        tMemo.monstersend3 = (tMemo.monstersend3 ?? 0) + 1;
+      } else {
+        tMemo.monstersend++;
       }
-      return 1;
-    }
-
-    // メッセージ (classic または qhako arg=0 メカいのら)
-    if (!isDelayed) {
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.sendMonster",
+          kind: "command.sendMonsterArrive",
           island: name,
           target: tIsland.name,
         },
         id,
         target,
       );
-      island.money -= cost;
+      return 1;
     }
+
+    // classic 即時実行
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.sendMonster",
+        island: name,
+        target: tIsland.name,
+      },
+      id,
+      target,
+    );
+    island.money -= cost;
     ctx.islandMemo[tIsland.id].monstersend++;
     return 1;
   }

@@ -137,6 +137,12 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "command.sendMonsterArrive";
+      island: string;
+      target: string;
+    }
+  | {
+      v: 1;
       kind: "command.sellFood";
       island: string;
       comId: number;

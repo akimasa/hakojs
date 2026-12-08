@@ -28,7 +28,13 @@ import {
   wideDamageQhako,
 } from "../../../src/core/turn/missile";
 import { spawnKInoraMultiHex } from "../../../src/core/turn/qhakoMonsters";
-import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
+import {
+  en,
+  formatLogText,
+  getLocale,
+  ja,
+  parseLogEvent,
+} from "../../../src/i18n";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -4799,5 +4805,99 @@ describe("qhako 5.54 parity (w2_08 refugee boat += tLv launch base check)", () =
     );
     expect(fromDokanSlum.islB.lands[5][5].kind).toBe(LandKind.Waste);
     expect(fromDokanSlum.refugeeLogs.length).toBe(0);
+  });
+});
+
+describe("qhako 5.54 parity (sendMonster delayed arrival log & Bigcity spawn without Town)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs command.sendMonsterArrive for arg=0..3 and spawns monsters on Bigcity-only islands (and submarine city for arg=3) without vanishing (Perl hako-turn.cgi:4563-4573, 5987-6089)", async () => {
+    const cases: Array<{
+      arg: number;
+      expectedKind: number;
+      needsSubCity?: boolean;
+    }> = [
+      { arg: 0, expectedKind: 0 },
+      { arg: 1, expectedKind: 11 },
+      { arg: 2, expectedKind: 22 },
+      { arg: 3, expectedKind: 25, needsSubCity: true },
+    ];
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    for (const tc of cases) {
+      applyRuleset("qhako", {
+        giveupTurn: 999,
+        attackRestrictTurn: 0,
+        unProtectionTurns: 0,
+        sendMonsterDelayTurns: 1,
+        disMonster: 0,
+      });
+      const hako = new Hakojima();
+      const idA = await mustCreateIsland(hako, `SendAtk${tc.arg}`);
+      const idB = await mustCreateIsland(hako, `SendDef${tc.arg}`);
+      const islA = getIsland(hako, idA);
+      const islB = getIsland(hako, idB);
+      if (!islA || !islB) throw new Error("missing islands");
+
+      for (const isl of [islA, islB]) {
+        isl.money = 50000;
+        isl.food = 50000;
+        isl.weapon = 500;
+        isl.turnsu = 100;
+        isl.evil = 100;
+        isl.weather = 1114;
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          }
+        }
+      }
+      islA.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      // 対象島は通常 Town を一切持たず Bigcity（大都市）のみを配置
+      islB.lands[5][5] = { kind: LandKind.Bigcity, value: 250 };
+      if (tc.needsSubCity) {
+        // 海底メカいのら (arg=3, kind=25) は海底都市 (Oil lv>=35) に出現
+        islB.lands[6][6] = { kind: LandKind.Oil, value: 40 };
+      }
+
+      islA.commands[0] = {
+        kind: coms.coms.sendmonster.id,
+        target: idB,
+        x: 0,
+        y: 0,
+        arg: tc.arg,
+      };
+      // 1ターン目: 派遣コマンド実行 -> 遅延キュー投入
+      turnMain(hako, { random: safeRandom });
+      expect(
+        hako.delayedCommands.some(
+          (c) => c.kind === coms.coms.sendmonster.id && c.arg === tc.arg,
+        ),
+      ).toBe(true);
+
+      // 2ターン目: 遅延到着 -> 到着ログ出力 + 災害フェーズで怪獣出現
+      turnMain(hako, { random: safeRandom });
+
+      const arriveLogs = hako.logData
+        .getLog()
+        .filter((entry) => entry.log.includes('"command.sendMonsterArrive"'));
+      expect(arriveLogs.length).toBeGreaterThanOrEqual(1);
+      const arriveRaw = arriveLogs[0].log;
+      expect(formatLogText(arriveRaw, ja)).toContain("が、送り込んだ怪獣が");
+      expect(formatLogText(arriveRaw, ja)).toContain("に到着した模様！！");
+      expect(formatLogText(arriveRaw, en)).toContain("appears to have arrived");
+
+      const spawned = islB.lands.some((col) =>
+        col.some(
+          (c) =>
+            c.kind === LandKind.Monster &&
+            monsterSpec(c.value).kind === tc.expectedKind,
+        ),
+      );
+      expect(spawned).toBe(true);
+    }
   });
 });

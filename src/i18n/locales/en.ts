@@ -708,6 +708,13 @@ export const en = {
       pName(fmtIsland(e.target)),
       ".",
     ],
+    "command.sendMonsterArrive": (e) => [
+      "The monster sent by ",
+      pName(fmtIsland(e.island)),
+      " appears to have arrived at ",
+      pName(fmtIsland(e.target)),
+      "!!",
+    ],
     "command.sellFood": (e) => [
       pName(fmtIsland(e.island)),
       " carried out ",
