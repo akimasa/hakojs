@@ -2808,4 +2808,76 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     }
     expect(kinoraCenters).toBe(1);
   });
+
+  it("forcibly resets Battle Field (id > 90) status fields every turn in turnMain (Perl hako-turn.cgi:5777-5810, w3_03)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const normRes = await createNewIsland(hako, {
+      name: "NormalIsl",
+      password: "p",
+      password2: "p",
+    });
+    expect(normRes.ok).toBe(true);
+    const bf1Res = createBattleField(hako, "BF-Reset-1", { preset: 1 });
+    const bf2Res = createBattleField(hako, "BF-Reset-2", { preset: 2 });
+    expect(bf1Res.ok && bf2Res.ok).toBe(true);
+    if (!normRes.ok || !bf1Res.ok || !bf2Res.ok) return;
+
+    const norm = getIsland(hako, normRes.id);
+    const bf1 = getIsland(hako, bf1Res.id);
+    const bf2 = getIsland(hako, bf2Res.id);
+    expect(norm && bf1 && bf2).toBeTruthy();
+    if (!norm || !bf1 || !bf2) return;
+
+    // テスト前に BF 側の各集計・ステータスへ非ゼロ値を設定
+    bf1.pop = 50000;
+    bf1.evil = 0;
+    bf1.turnsu = 12;
+    bf1.zyuni = 1;
+    bf1.rankPoint = 999;
+    bf1.score = 12345;
+    bf1.absent = 5;
+    bf1.area = 80;
+    bf1.forest = 10;
+    bf1.farm = 20;
+    bf1.port = 3;
+    bf1.factory = 15;
+    bf1.tower = 8;
+    bf1.mountain = 6;
+    bf1.sfarm = 4;
+    bf1.seisei = 2;
+    bf1.bank = 1;
+    bf1.popspace = 300;
+    bf1.spa = 500;
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // BF1 は Perl hako-turn.cgi:5777-5810 に従い強制リセット
+    expect(bf1.pop).toBe(-bf1.id);
+    expect(bf1.evil).toBe(200);
+    expect(bf1.turnsu).toBe(1000);
+    expect(bf1.zyuni).toBe(0);
+    expect(bf1.rankPoint).toBe(0);
+    expect(bf1.score).toBe(0);
+    expect(bf1.absent).toBe(0);
+    expect(bf1.area).toBe(0);
+    expect(bf1.forest).toBe(0);
+    expect(bf1.farm).toBe(0);
+    expect(bf1.port).toBe(0);
+    expect(bf1.factory).toBe(0);
+    expect(bf1.tower).toBe(0);
+    expect(bf1.mountain).toBe(0);
+    expect(bf1.sfarm).toBe(0);
+    expect(bf1.seisei).toBe(0);
+    expect(bf1.bank).toBe(0);
+    expect(bf1.popspace).toBe(0);
+    expect(bf1.spa).toBe(0);
+
+    // BF2 も同様にリセットされ、通常島より下位にソートされ消滅しない
+    expect(bf2.pop).toBe(-bf2.id);
+    expect(bf2.zyuni).toBe(0);
+    expect(hako.islands.map((i) => i.id)).toEqual([norm.id, bf1.id, bf2.id]);
+    expect(norm.zyuni).toBe(1);
+    expect(norm.pop).toBeGreaterThan(0);
+  });
 });

@@ -208,6 +208,38 @@ function isBattleFieldIsland(island: {
   return Boolean(island.isBattleField) || island.id > 90;
 }
 
+/**
+ * Perl hako-turn.cgi:5777-5810 準拠:
+ * Battle Field 島 ($id > 90) の毎ターンステータス強制リセット。
+ */
+export function resetBattleFieldStatus(island: Island.Island): void {
+  island.area = 0;
+  island.forest = 0;
+  island.pop = -island.id;
+  island.farm = 0;
+  island.port = 0;
+  island.factory = 0;
+  island.tower = 0;
+  island.mountain = 0;
+  island.sfarm = 0;
+  island.seisei = 0;
+  island.bank = 0;
+  island.fireStation = 0;
+  island.police = 0;
+  island.hospital = 0;
+  island.windmill = 0;
+  island.school = 0;
+  island.popspace = 0;
+  island.spa = 0;
+
+  island.evil = 200;
+  island.zyuni = 0;
+  island.rankPoint = 0;
+  island.score = 0;
+  island.absent = 0;
+  island.turnsu = 1000;
+}
+
 function computeSpacePopByIsland(hako: Hakojima): Map<number, number> {
   const spacePopMap = new Map<number, number>();
   const spaceMap = hako.spaceMap;
@@ -462,16 +494,20 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         if (qhakoMode) {
           processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
         }
-      } else if (islandPunish?.kind === 10) {
-        // Perl hako-turn.cgi:5765-5777: BF でも制裁10(究想いのら降臨)は実行される
-        processIslandDisastersAndPrizes(
-          ctx,
-          island,
-          rpx,
-          rpy,
-          islandPunish,
-          true,
-        );
+      } else {
+        if (islandPunish?.kind === 10) {
+          // Perl hako-turn.cgi:5765-5777: BF でも制裁10(究想いのら降臨)は実行される
+          processIslandDisastersAndPrizes(
+            ctx,
+            island,
+            rpx,
+            rpy,
+            islandPunish,
+            true,
+          );
+        }
+        // Perl hako-turn.cgi:5777-5810: BF 毎ターンステータス強制リセット
+        resetBattleFieldStatus(island);
       }
 
       // 死滅判定（Battle Field は人口0でも消滅しない）
@@ -517,16 +553,16 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       for (const island of hako.islands) {
         capAndConvertResources(island);
         const spacePop = spacePopMap.get(island.id) ?? 0;
-        if (spacePop > 0) {
+        if (spacePop > 0 && !isBattleFieldIsland(island)) {
           island.pop += spacePop;
         }
       }
     }
 
-    // 8. 人口順に安定ソートして順位を付与
+    // 8. 人口順に安定ソートして順位を付与 (BF は zyuni=0 固定: Perl hako-turn.cgi:5801)
     sortIslandsByPop(hako);
     hako.islands.forEach((island, idx) => {
-      island.zyuni = idx + 1;
+      island.zyuni = qhakoMode && isBattleFieldIsland(island) ? 0 : idx + 1;
     });
 
     if (qhakoMode) {

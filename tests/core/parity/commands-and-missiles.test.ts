@@ -163,8 +163,8 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     };
     turnMain(hako, { random: safeRandom });
     expect(freshIsl.turnsu).toBe(0);
-    // Battle Field は income 分岐対象外のため turnsu 加算されない
-    expect(bfIsl.turnsu).toBe(0);
+    // Battle Field は income 分岐対象外（加算されず、doIslandProcess 強制リセットで 1000 固定）
+    expect(bfIsl.turnsu).toBe(1000);
 
     // 2ターン目: 通常コマンド（整地）を実行すると turnsu が 1 に進む
     freshIsl.money = 1000;
@@ -178,7 +178,7 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     };
     turnMain(hako, { random: safeRandom });
     expect(freshIsl.turnsu).toBe(1);
-    expect(bfIsl.turnsu).toBe(0);
+    expect(bfIsl.turnsu).toBe(1000);
   });
 
   it("validates prepare/prepare2 forbidden terrains and clears undersea facilities to Sea", async () => {
