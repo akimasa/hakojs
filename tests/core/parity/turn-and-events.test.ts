@@ -75,7 +75,12 @@ import {
   WEATHER_HEAVY_RAIN,
   WEATHER_SUNNY,
 } from "../../../src/core/weather";
-import { formatLogText, getLocale, type LogEvent } from "../../../src/i18n";
+import {
+  formatLogText,
+  getLocale,
+  type LogEvent,
+  parseLogEvent,
+} from "../../../src/i18n";
 
 describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions, snapshot)", () => {
   afterEach(() => {
@@ -3215,5 +3220,132 @@ describe("turnMain end-of-turn phase ordering (Perl hako-turn.cgi:176-485, w2_02
     const disabled = await setupBigcityOnlyIsland(0, "BigCityMonOff");
     turnMain(disabled.hako, { random: () => 0 });
     expect(disabled.isl.lands[5][5].kind).toBe(lands.Bigcity);
+  });
+});
+
+describe("qhako 5.54 parity (rainForestGrowth & island-wide pollution logs)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("emits rainForestGrowth log when rain/fog with whp<8 triggers forest nourishment (Perl hako-turn.cgi:4624-4627)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "RainForestLog",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    isl.lands[4][4] = { kind: lands.Forest, value: 10 };
+    isl.lands[4][5] = { kind: lands.Plains, value: 0 };
+    isl.lands[5][5] = { kind: lands.Town, value: 100 };
+    isl.money = 50000;
+    isl.food = 50000;
+    // today=4(雨), whp=4 (<8)
+    isl.weather = 1144;
+
+    // random(4) -> 0 で rainForestGrowth 発動、他の災害抽選は回避
+    turnMain(hako, {
+      random: (n) => (n === 4 ? 0 : n === 2 ? 0 : Math.max(0, n - 1)),
+    });
+
+    const rainLogs = hako.logData
+      .getIslandLogs(isl.id, false, 0)
+      .map((entry) => parseLogEvent(entry.log))
+      .filter(
+        (ev): ev is Extract<LogEvent, { kind: "qhako.event" }> =>
+          ev !== null &&
+          ev.kind === "qhako.event" &&
+          ev.eventKey === "rainForestGrowth",
+      );
+    expect(rainLogs.length).toBe(1);
+    expect(rainLogs[0].island).toBe("RainForestLog");
+
+    const rawRain = hako.logData
+      .getIslandLogs(isl.id, false, 0)
+      .find((entry) => {
+        const ev = parseLogEvent(entry.log);
+        return (
+          ev !== null &&
+          ev.kind === "qhako.event" &&
+          ev.eventKey === "rainForestGrowth"
+        );
+      });
+    expect(rawRain).toBeDefined();
+    if (!rawRain) throw new Error("missing rainForestGrowth log");
+    expect(formatLogText(rawRain.log, getLocale("ja"))).toContain(
+      "雨のおかげで、木々が潤いました。",
+    );
+    expect(formatLogText(rawRain.log, getLocale("en"))).toContain(
+      "thanks to the rain",
+    );
+  });
+
+  it("emits island-wide pollution log even when the island has a hospital (Perl hako-turn.cgi:4773-4778)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "HospitalPollution",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    // 人口 >= 3000 (30万人以上) + 病院あり
+    for (let i = 0; i < 20; i++) {
+      isl.lands[i % size][Math.floor(i / size)] = {
+        kind: lands.Town,
+        value: 200,
+      };
+    }
+    isl.lands[10][10] = { kind: lands.Hospital, value: 1 };
+    isl.hospital = 1;
+    isl.money = 50000;
+    isl.food = 50000;
+    isl.weather = 1114;
+
+    // random(1000) -> 0 で公害発生 (polRate = 4)
+    turnMain(hako, {
+      random: (n) => (n === 1000 ? 0 : Math.max(0, n - 1)),
+    });
+
+    const polLogs = hako.logData
+      .getIslandLogs(isl.id, false, 0)
+      .map((entry) => parseLogEvent(entry.log))
+      .filter(
+        (ev): ev is Extract<LogEvent, { kind: "qhako.event" }> =>
+          ev !== null &&
+          ev.kind === "qhako.event" &&
+          ev.eventKey === "pollution",
+      );
+    // 病院ありなので町の汚染化ログ(pointあり)は出ず、全体公害ログ(pointなし)が出力される
+    expect(polLogs.some((ev) => ev.point === undefined)).toBe(true);
+    expect(polLogs.some((ev) => ev.point !== undefined)).toBe(false);
+    // 病院があるため汚染土壌 (Osen) は一切発生しない
+    let osenCount = 0;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        if (isl.lands[x][y].kind === lands.Osen) osenCount++;
+      }
+    }
+    expect(osenCount).toBe(0);
   });
 });

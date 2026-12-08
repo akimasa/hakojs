@@ -187,6 +187,7 @@ export function evaluatePreHexQhakoEvents(
   ) {
     pollution = true;
     extIsland.Pollution = 1;
+    logQhakoEvent(ctx, island, "pollution");
   }
 
   // 犯罪多発判定 (Perl hako-turn.cgi:4602, 4779-4783)
@@ -284,9 +285,10 @@ export function processQhakoDisastersAndEvents(
   const winter = isWinterMonth(ctx.turn);
   const wFlags = consumeWeatherTurnFlags(island);
 
-  // 0. 雨による平地森増殖 (Perl hako-turn.cgi:5603-5610)
+  // 0. 雨による森潤いログ・平地森増殖 (Perl hako-turn.cgi:4624-4627, 5603-5610)
   // ※既存森の雨天+5成長は growth.ts 側で単独実行するため重複加算しない
   if (wFlags?.rainForestGrowth) {
+    logQhakoEvent(ctx, island, "rainForestGrowth");
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
@@ -329,6 +331,9 @@ export function processQhakoDisastersAndEvents(
         memo.propaganda !== 1 &&
         ctx.random(1000) < polRate;
   if (pollutionTriggered) {
+    if (!preHexState) {
+      logQhakoEvent(ctx, island, "pollution");
+    }
     if (island.hospital === 0) {
       let active = true;
       for (let i = 0; i < totalPoints && active; i++) {

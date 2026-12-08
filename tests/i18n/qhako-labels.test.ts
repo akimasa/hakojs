@@ -353,6 +353,11 @@ describe("qhako parity i18n fixes (agent-07)", () => {
           "消防署の自動再建を予約",
           "Auto-Rebuild Fire Station Scheduled",
         ],
+        [
+          "rainForestGrowth",
+          "雨のおかげで、木々が潤いました。",
+          "thanks to the rain",
+        ],
       ];
 
       for (const [eventKey, expJa, expEn] of keys) {

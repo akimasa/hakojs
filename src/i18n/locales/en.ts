@@ -1216,6 +1216,7 @@ export const en = {
         badHarvest: "Poor Harvest",
         flood: "Flood",
         drought: "Drought",
+        rainForestGrowth: "Rain-Nourished Forests",
         pollution: "Industrial Pollution",
         crime: "Crime Wave",
         redTide: "Red Tide",
@@ -1312,6 +1313,15 @@ export const en = {
           pBold(`${popLabel} Pop Milestone Expo Gift`),
           " awarded to ",
           pName(fmtIsland(e.island)),
+          ".",
+        ];
+      }
+      if (e.eventKey === "rainForestGrowth") {
+        return [
+          "The forests of ",
+          pName(fmtIsland(e.island)),
+          " thrived ",
+          pBold("thanks to the rain"),
           ".",
         ];
       }

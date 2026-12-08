@@ -1196,6 +1196,7 @@ export const ja = {
         badHarvest: "凶作",
         flood: "洪水",
         drought: "日照り",
+        rainForestGrowth: "雨による森の潤い",
         pollution: "公害",
         crime: "犯罪",
         redTide: "赤潮",
@@ -1292,6 +1293,14 @@ export const ja = {
           "で",
           pBold(`${man}万人達成記念の博覧会が開催されることが決定しました`),
           "。",
+        ];
+      }
+      if (e.eventKey === "rainForestGrowth") {
+        return [
+          pName(fmtIsland(e.island)),
+          "で",
+          pBold("雨のおかげで"),
+          "、木々が潤いました。",
         ];
       }
       const punishLabel = e.eventKey.startsWith("punish_")
