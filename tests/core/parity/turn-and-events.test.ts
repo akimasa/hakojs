@@ -4180,3 +4180,158 @@ describe("qhako 5.54 parity (survival departmental prize +2000 Space King exclus
     }
   });
 });
+
+describe("red tide header log and event-unit disasterCount (Perl hako-turn.cgi:6235-6255, w3_05)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("emits redTideStart header log before damage logs and increments disasterCount only once across multiple damaged hexes", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "RedTideIso",
+      password: "pass",
+      password2: "pass",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const isl = getIsland(hako, res.id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    // 養殖場を3マス配置し、周囲に工場を置いて全マス赤潮被害が発生する状況を作る
+    isl.lands[5][5] = { kind: lands.Sea, value: 50 };
+    isl.lands[5][6] = { kind: lands.Sea, value: 50 };
+    isl.lands[6][5] = { kind: lands.Sea, value: 50 };
+    isl.lands[4][5] = { kind: lands.Factory, value: 10 };
+    isl.lands[6][6] = { kind: lands.Factory, value: 10 };
+    isl.disasterCount = 0;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const events: Array<{
+      kind: string;
+      eventKey?: string;
+      point?: [number, number] | "hidden";
+    }> = [];
+    const ctx: TurnContext = {
+      hako,
+      turn: 10, // 非冬季
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (gid) => getIsland(hako, gid),
+      // 赤潮判定 (random(1000) / random(100)) のみ必ず発生させ、他のイベントは不発にする
+      random: (n) => (n === 1000 || n === 100 ? 0 : n > 1 ? n - 1 : 0),
+      logEvent: (ev) => {
+        if (ev.kind === "qhako.event") {
+          events.push({
+            kind: ev.kind,
+            eventKey: ev.eventKey,
+            point: ev.point,
+          });
+        }
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    // 他のランダムイベントで disasterCount が動かないよう天気・食料・人口を調整
+    isl.pop = 10;
+    isl.food = 10000;
+    isl.money = 10000;
+    const beforeCount = isl.disasterCount;
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+
+    // 3マスすべて浅瀬に崩壊していること
+    expect(isl.lands[5][5]).toEqual({ kind: lands.Sea, value: 1 });
+    expect(isl.lands[5][6]).toEqual({ kind: lands.Sea, value: 1 });
+    expect(isl.lands[6][5]).toEqual({ kind: lands.Sea, value: 1 });
+
+    // ヘッダログ (redTideStart) が1回、被害ログ (redTide) が3回、ヘッダが先頭に出力されること
+    const redTideEvents = events.filter(
+      (e) => e.eventKey === "redTideStart" || e.eventKey === "redTide",
+    );
+    expect(redTideEvents).toHaveLength(4);
+    expect(redTideEvents[0].eventKey).toBe("redTideStart");
+    expect(redTideEvents[0].point).toBeUndefined();
+    expect(redTideEvents.slice(1).every((e) => e.eventKey === "redTide")).toBe(
+      true,
+    );
+    expect(redTideEvents.slice(1).every((e) => Array.isArray(e.point))).toBe(
+      true,
+    );
+
+    // disasterCount の増分が被害ヘックス数(3)ではなくイベント単位で 1 であること
+    expect(isl.disasterCount - beforeCount).toBe(1);
+
+    // i18n フォーマッタ (ja / en) でヘッダ・被害ログが正しく描画されること
+    const joinParts = (parts: ReadonlyArray<string | { text: string }>) =>
+      parts
+        .map((part) => (typeof part === "string" ? part : part.text))
+        .join("");
+
+    const jaHeader = joinParts(
+      ja.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "redTideStart",
+        island: "RedTideIso",
+      }),
+    );
+    expect(jaHeader).toContain("赤潮");
+    expect(jaHeader).toContain("発生！！");
+
+    const jaDamage = joinParts(
+      ja.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "redTide",
+        island: "RedTideIso",
+        point: [5, 5],
+      }),
+    );
+    expect(jaDamage).toContain("(5, 5)");
+    expect(jaDamage).toContain("養殖場");
+    expect(jaDamage).toContain("赤潮");
+    expect(jaDamage).toContain("全滅しました");
+
+    const enHeader = joinParts(
+      en.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "redTideStart",
+        island: "RedTideIso",
+      }),
+    );
+    expect(enHeader).toContain("red tide");
+    expect(enHeader).toContain("RedTideIso");
+
+    const enDamage = joinParts(
+      en.logs["qhako.event"]({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "redTide",
+        island: "RedTideIso",
+        point: [5, 5],
+      }),
+    );
+    expect(enDamage).toContain("Aquaculture Farm");
+    expect(enDamage).toContain("(5, 5)");
+    expect(enDamage).toContain("red tide");
+  });
+});

@@ -1296,6 +1296,7 @@ export const en = {
         rainForestGrowth: "Rain-Nourished Forests",
         pollution: "Industrial Pollution",
         crime: "Crime Wave",
+        redTideStart: "Red Tide Outbreak",
         redTide: "Red Tide",
         quake4hex: "Wide-Area Earthquake",
         giftFound: "Gift Discovered",
@@ -1493,6 +1494,28 @@ export const en = {
           pBold("monster"),
           " on ",
           pName(fmtIsland(e.island)),
+          ".",
+        ];
+      }
+      if (e.eventKey === "redTideStart") {
+        return [
+          "A ",
+          pDis("red tide"),
+          " broke out on ",
+          pName(fmtIsland(e.island)),
+          "!!",
+        ];
+      }
+      if (e.eventKey === "redTide" && e.point !== undefined) {
+        return [
+          "The ",
+          pBold(getLandName(lands.Sea, 10)),
+          " at ",
+          pName(
+            `${fmtIsland(e.island)} ${e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)}`,
+          ),
+          " was wiped out by the ",
+          pDis("red tide"),
           ".",
         ];
       }

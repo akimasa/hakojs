@@ -645,6 +645,8 @@ export function processQhakoDisastersAndEvents(
     yousyoku > 0 &&
     ctx.random(1000) < disAkasio + Math.trunc(yousyoku / 200)
   ) {
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "redTideStart");
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
@@ -659,7 +661,6 @@ export function processQhakoDisastersAndEvents(
           Math.trunc(yousyoku / 300);
         if (ctx.random(100) < p) {
           lands[px][py] = { kind: Island.lands.Sea, value: 1 };
-          island.disasterCount++;
           logQhakoEvent(ctx, island, "redTide", undefined, [px, py]);
         }
       }

@@ -1274,6 +1274,7 @@ export const ja = {
         rainForestGrowth: "雨による森の潤い",
         pollution: "公害",
         crime: "犯罪",
+        redTideStart: "赤潮発生",
         redTide: "赤潮",
         quake4hex: "広域地震",
         giftFound: "プレゼント発見",
@@ -1464,6 +1465,21 @@ export const ja = {
           "を",
           pName(fmtIsland(e.island)),
           "に生み出そうとしている。",
+        ];
+      }
+      if (e.eventKey === "redTideStart") {
+        return [pName(fmtIsland(e.island)), "に", pDis("赤潮"), "発生！！"];
+      }
+      if (e.eventKey === "redTide" && e.point !== undefined) {
+        return [
+          pName(
+            `${fmtIsland(e.island)}${e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)}`,
+          ),
+          "の",
+          pBold(getLandName(lands.Sea, 10)),
+          "は",
+          pDis("赤潮"),
+          "で全滅しました。",
         ];
       }
       const punishLabel = e.eventKey.startsWith("punish_")
