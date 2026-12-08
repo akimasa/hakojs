@@ -242,7 +242,7 @@ export function getSpaceCellMeta(
             : "Space City";
     return {
       image,
-      alt: `${cityName} (${value})${ownerSuffix}${disSuffix}`,
+      alt: `${cityName} (${isJa ? `${value}百人` : `${value}00`})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };

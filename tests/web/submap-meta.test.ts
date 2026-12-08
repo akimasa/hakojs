@@ -170,13 +170,34 @@ describe("submapMeta", () => {
     const voidEn = getSpaceCellMeta({ kind: Lands.Sea, value: 0 }, en);
     expect(voidEn.alt).toBe("Void");
 
+    const villageMeta = getSpaceCellMeta(
+      { kind: Lands.SpaceCity, value: 10, nation: 1 },
+      ja,
+      islandNames,
+    );
+    expect(villageMeta.alt).toContain("宇宙村 (10百人)");
+
     const cityMeta = getSpaceCellMeta(
       { kind: Lands.SpaceCity, value: 50, nation: 1 },
       ja,
       islandNames,
     );
-    expect(cityMeta.alt).toContain("(50)");
+    expect(cityMeta.alt).toContain("宇宙町 (50百人)");
     expect(cityMeta.alt).toContain("(テスト島)");
+
+    const bigCityMeta = getSpaceCellMeta(
+      { kind: Lands.SpaceCity, value: 120, nation: 1 },
+      ja,
+      islandNames,
+    );
+    expect(bigCityMeta.alt).toContain("宇宙都市 (120百人)");
+
+    const cityMetaEn = getSpaceCellMeta(
+      { kind: Lands.SpaceCity, value: 50, nation: 1 },
+      en,
+      islandNames,
+    );
+    expect(cityMetaEn.alt).toContain("Space Town (5000)");
   });
 
   it("decodes OceanMonster kind, HP, species image, and hardened image by turn", () => {
