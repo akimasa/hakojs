@@ -25,6 +25,7 @@ import {
 } from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
 import {
+  executeMissileCommand,
   isTrumpCancelled,
   resolveWarpProjectileTarget,
   setSss2ActiveTurn,
@@ -1949,7 +1950,7 @@ describe("qhako parity: undersea city/farm protection (destroy, destroy2, dbase,
       arg: 0,
     };
 
-    turnMain(hako, { random: () => 0 });
+    turnMain(hako, { random: (n) => (n <= 50 ? 0 : safeRandom(n)) });
 
     // 海底都市・海底農場は無傷で残存
     expect(isl.lands[1][1]).toMatchObject({
@@ -2900,7 +2901,7 @@ describe("qhako parity: UN protection unification, warp evil==0 guard, MGM KInor
       arg: 1,
     };
 
-    turnMain(hako, { random: () => 0 });
+    turnMain(hako, { random: (n) => (n <= 50 ? 0 : safeRandom(n)) });
 
     expect(islB.lands[5][5].kind).toBe(LandKind.Waste);
     expect(islB.lands[5][5].value).toBe(1);
@@ -6440,5 +6441,92 @@ describe("qhako 5.54 parity (KInora hit logs & Trump flip/pair/joker logs / w2_0
       "ジョーカーが怪獣をTrumpLogA島に生み出そうとしている。",
     );
     expect(formatLogText(jokerLog?.log ?? "", en)).toContain("Joker");
+  });
+});
+
+describe("qhako 5.54 parity (refugees Plains -> Town value=0 when boat <= 5)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("converts Plains to Town with value=0 when boat <= 5 in refugees (Perl hako-turn.cgi:10063-10075)", async () => {
+    applyRuleset("qhako", {
+      gameMode: "normal",
+      giveupTurn: 999,
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "RefA");
+    const idB = await mustCreateIsland(hako, "RefB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA).toBeDefined();
+    expect(islB).toBeDefined();
+    if (!islA || !islB) return;
+
+    hako.islandTurn = 50;
+    for (const isl of [islA, islB]) {
+      isl.money = 10000;
+      isl.food = 10000;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    }
+
+    // 攻撃側: Base + 平地1マス
+    islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
+    islA.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    islA.weapon = 100;
+
+    // 防衛側: Town(100) + value=10 の Town（破壊時に rawBoat=10 -> boat=5 <= 5）
+    islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB.lands[5][5] = { kind: LandKind.Town, value: 10 };
+
+    const size = settings.islandSize;
+    const totalPoints = size * size;
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let i = 0; i < totalPoints; i++) {
+      rpx.push(i % size);
+      rpy.push(Math.floor(i / size));
+    }
+
+    const ctx: TurnContext = {
+      hako,
+      turn: 50,
+      logData: hako.logData,
+      islandMemo: {
+        [idA]: createIslandMemo(),
+        [idB]: createIslandMemo(),
+      },
+      getIsland: (islandId) => getIsland(hako, islandId),
+      random: (n) => (n <= 20 ? 0 : safeRandom(n)),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    const res = executeMissileCommand(
+      ctx,
+      islA,
+      coms.coms.missileNM.id,
+      idB,
+      5,
+      5,
+      1,
+      0,
+      rpx,
+      rpy,
+    );
+    expect(res).toBe(0);
+    expect(islA.lands[4][4].kind).toBe(LandKind.Town);
+    expect(islA.lands[4][4].value).toBe(0);
   });
 });

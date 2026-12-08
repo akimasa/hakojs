@@ -267,6 +267,8 @@ function applyTournamentRefugees(
         lands[bx][by] = { kind: Island.lands.Town, value: boat - 5 };
         achive += boat - 5;
         boat = 0;
+      } else {
+        lands[bx][by] = { kind: Island.lands.Town, value: 0 };
       }
     }
   }

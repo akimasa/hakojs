@@ -700,8 +700,9 @@ function distributeRefugees(
         cell.value = boat - 5;
         achive += qhakoMode ? boat - 5 : boat;
         boat = 0;
-      } else if (!qhakoMode) {
+      } else {
         cell.kind = Island.lands.Town;
+        cell.value = 0;
       }
     }
     if (boat <= 0) break;
