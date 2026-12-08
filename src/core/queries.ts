@@ -126,8 +126,13 @@ export function getIslandRank(hako: Hakojima, id: number): number {
 
 export function getIslandNames(
   hako: Hakojima,
-): Array<{ id: number; name: string }> {
-  return hako.islands.map((island) => ({ id: island.id, name: island.name }));
+): Array<{ id: number; name: string; ally: number; isBattleField: boolean }> {
+  return hako.islands.map((island) => ({
+    id: island.id,
+    name: island.name,
+    ally: island.ally ?? 0,
+    isBattleField: island.isBattleField || island.id > 90,
+  }));
 }
 
 // 1000億単位丸めルーチン（hideMoneyMode: 0=非表示, 1=厳密値, 2=100の位で四捨五入）

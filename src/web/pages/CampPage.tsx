@@ -8,6 +8,7 @@ import {
   type IslandNameItem,
   type SummarySettings,
 } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 
 interface CampSummary {
   ally: number;
@@ -308,9 +309,12 @@ export function CampPage() {
               value={islandId}
               onChange={(e) => setIslandId(e.target.value)}
             >
-              {islands.map((item) => (
-                <option key={item.id} value={String(item.id)}>
-                  {locale.format.islandName(item.name)}
+              {buildIslandSelectOptions(islands, {
+                settings,
+                formatName: locale.format.islandName,
+              }).map((opt) => (
+                <option key={opt.id} value={String(opt.id)}>
+                  {opt.label}
                 </option>
               ))}
             </select>

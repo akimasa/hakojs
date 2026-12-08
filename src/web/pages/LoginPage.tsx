@@ -54,6 +54,10 @@ import {
   resolveShortcutCommandId,
   updateCommandArg,
 } from "../lib/commandEditor";
+import {
+  buildIslandSelectOptions,
+  formatIslandOptionLabel,
+} from "../lib/islandList";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 import {
   type ExtendedPetMonster,
@@ -202,8 +206,6 @@ const MONTH_NAMES_EN = [
   "Nov",
   "Dec",
 ] as const;
-
-const LOGIN_CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
 
 const EXCHANGE_RES_JA: Record<string, string> = {
   money: "資金",
@@ -613,18 +615,11 @@ export function LoginPage() {
     (id: number): string => {
       const item = islandsNames.find((entry) => entry.id === id);
       if (!item?.name) return locale.ui.loginPage.uninhabited;
-      const base = locale.format.islandName(item.name);
-      const isTourney =
-        settings?.gameMode === "tournament" ||
-        settings?.gameMode === "tournament_monster";
-      const allyActive =
-        ((settings as { allyFlg?: number } | null)?.allyFlg ?? 0) > 0 &&
-        !isTourney;
-      if (!allyActive) return base;
-      const allyId =
-        (item as { ally?: number }).ally ?? islandAllyMap.get(item.id) ?? 0;
-      const mark = allyId > 0 ? (LOGIN_CAMP_MARKS[allyId] ?? "") : "";
-      return mark ? `${mark} ${base}` : base;
+      return formatIslandOptionLabel(item, {
+        settings,
+        allyMap: islandAllyMap,
+        formatName: locale.format.islandName,
+      });
     },
     [islandAllyMap, islandsNames, locale, settings],
   );
@@ -1099,9 +1094,13 @@ export function LoginPage() {
               onChange={(e) => setIslandId(e.target.value)}
             >
               <option value="">{locale.ui.loginPage.selectPrompt}</option>
-              {islandsNames.map((item) => (
-                <option key={item.id} value={String(item.id)}>
-                  {locale.format.islandName(item.name)}
+              {buildIslandSelectOptions(islandsNames, {
+                settings,
+                allyMap: islandAllyMap,
+                formatName: locale.format.islandName,
+              }).map((opt) => (
+                <option key={opt.id} value={String(opt.id)}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -1131,26 +1130,24 @@ export function LoginPage() {
   const showAllyMarks =
     ((settings as { allyFlg?: number }).allyFlg ?? 0) > 0 && !isTournamentMode;
 
-  const formatIslandOptionLabel = (item: IslandNameItem): string => {
-    const base = locale.format.islandName(item.name);
-    if (!showAllyMarks) return base;
-    const allyId =
-      (item as { ally?: number }).ally ?? islandAllyMap.get(item.id) ?? 0;
-    const mark = allyId > 0 ? (LOGIN_CAMP_MARKS[allyId] ?? "") : "";
-    return mark ? `${mark} ${base}` : base;
-  };
-
   const targetIslandOptions = (() => {
-    if (isTournamentMode && tournamentOpponentId) {
-      const oppItem = islandsNames.find(
-        (item) => item.id === tournamentOpponentId,
-      );
-      const ownItem = islandsNames.find((item) => item.id === islandData.id);
-      if (oppItem) {
-        return ownItem ? [oppItem, ownItem] : [oppItem];
+    const list = (() => {
+      if (isTournamentMode && tournamentOpponentId) {
+        const oppItem = islandsNames.find(
+          (item) => item.id === tournamentOpponentId,
+        );
+        const ownItem = islandsNames.find((item) => item.id === islandData.id);
+        if (oppItem) {
+          return ownItem ? [oppItem, ownItem] : [oppItem];
+        }
       }
-    }
-    return islandsNames;
+      return islandsNames;
+    })();
+    return buildIslandSelectOptions(list, {
+      showAllyMarks,
+      allyMap: islandAllyMap,
+      formatName: locale.format.islandName,
+    });
   })();
 
   const canSelectPrevTarget =
@@ -1556,9 +1553,9 @@ export function LoginPage() {
               value={target}
               onChange={(e) => selectTargetIsland(Number(e.target.value))}
             >
-              {targetIslandOptions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {formatIslandOptionLabel(item)}
+              {targetIslandOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
                 </option>
               ))}
             </select>

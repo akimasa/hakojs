@@ -6,6 +6,10 @@ import {
   type IslandNameItem,
   type SummarySettings,
 } from "../lib/api";
+import {
+  buildIslandSelectOptions,
+  type IslandListEntry,
+} from "../lib/islandList";
 
 export type BbsPostType = "public" | "secret" | "ally_secret" | "anon";
 
@@ -144,7 +148,7 @@ interface LocalBbsProps {
   ownerPassword?: string;
   viewerIslandId?: number;
   viewerPassword?: string;
-  islandNames?: IslandNameItem[];
+  islandNames?: IslandListEntry[];
   onUpdateBbs: (nextBbs: string[]) => void;
 }
 
@@ -449,9 +453,13 @@ export function LocalBbs({
                             ? "(未選択 / GUEST・管理人)"
                             : "(None / GUEST·Admin)"}
                         </option>
-                        {islandNames.map((isl) => (
-                          <option key={isl.id} value={isl.id}>
-                            {isl.name} (#{isl.id})
+                        {buildIslandSelectOptions(islandNames, {
+                          settings,
+                          formatName: locale.format.islandName,
+                          suffix: (isl) => ` (#${isl.id})`,
+                        }).map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
                           </option>
                         ))}
                       </select>

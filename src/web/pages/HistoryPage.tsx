@@ -9,6 +9,7 @@ import {
   type LogEntryDto,
   type SummarySettings,
 } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 
 interface DelayedCommandDto {
   executeTurn: number;
@@ -987,9 +988,12 @@ export function HistoryPage() {
               onChange={(e) => setIslandFilter(e.target.value)}
             >
               <option value="">{isJa ? "全ての島" : "All Islands"}</option>
-              {stats.islands.map((i) => (
-                <option key={`f-${i.id}`} value={String(i.id)}>
-                  {locale.format.islandName(i.name)}
+              {buildIslandSelectOptions(stats.islands, {
+                settings,
+                formatName: locale.format.islandName,
+              }).map((opt) => (
+                <option key={`f-${opt.id}`} value={String(opt.id)}>
+                  {opt.label}
                 </option>
               ))}
             </select>

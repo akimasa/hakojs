@@ -20,6 +20,7 @@ import {
   type SummaryResponse,
   saveCachedSettings,
 } from "../lib/api";
+import { buildIslandSelectOptions, CAMP_MARKS } from "../lib/islandList";
 import { WEATHER_ICON_URLS } from "../lib/landMeta";
 import { COMMENT_LABEL_OPTIONS, COMMENT_LABEL_SPARE } from "./LoginPage";
 
@@ -69,7 +70,7 @@ export const CAMP_NAMES_EN = [
   "Coalition",
   "Empire",
 ] as const;
-export const CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
+export { CAMP_MARKS };
 
 export interface CommentLabelBadge {
   key: string;
@@ -1139,6 +1140,10 @@ export function HomePage() {
     summary.settings.gameMode === "tournament" ||
     summary.settings.gameMode === "tournament_monster";
   const allyEnabled = (settingsExt.allyFlg ?? 0) > 0 && !isTournament;
+  const islandSelectOptions = buildIslandSelectOptions(summary.islands, {
+    showAllyMarks: allyEnabled,
+    formatName: locale.format.islandName,
+  });
   const allyDispEnabled = allyEnabled && (settingsExt.allyDisp ?? 0) > 0;
   const showDisasterHalfLife = shouldShowDisasterHalfLife(
     summary.islandTurn,
@@ -1699,18 +1704,11 @@ export function HomePage() {
           {summary.islands.length === 0 ? (
             <option value="">{locale.ui.home.noIslandsOption}</option>
           ) : (
-            summary.islands.map((island) => {
-              const mark =
-                allyEnabled && (island.ally ?? 0) > 0
-                  ? `${CAMP_MARKS[island.ally ?? 0] ?? ""} `
-                  : "";
-              return (
-                <option key={island.id} value={String(island.id)}>
-                  {mark}
-                  {locale.format.islandName(island.name)}
-                </option>
-              );
-            })
+            islandSelectOptions.map((opt) => (
+              <option key={opt.id} value={String(opt.id)}>
+                {opt.label}
+              </option>
+            ))
           )}
         </select>
         <div>
@@ -1727,18 +1725,11 @@ export function HomePage() {
           {summary.islands.length === 0 ? (
             <option value="">{locale.ui.home.noIslandsOption}</option>
           ) : (
-            summary.islands.map((island) => {
-              const mark =
-                allyEnabled && (island.ally ?? 0) > 0
-                  ? `${CAMP_MARKS[island.ally ?? 0] ?? ""} `
-                  : "";
-              return (
-                <option key={`viewer-${island.id}`} value={String(island.id)}>
-                  {mark}
-                  {locale.format.islandName(island.name)}
-                </option>
-              );
-            })
+            islandSelectOptions.map((opt) => (
+              <option key={`viewer-${opt.id}`} value={String(opt.id)}>
+                {opt.label}
+              </option>
+            ))
           )}
         </select>
         <div>{locale.ui.home.loginPasswordPrompt}</div>
@@ -2168,9 +2159,9 @@ export function HomePage() {
           onChange={(e) => setChangeIslandId(e.target.value)}
           disabled={summary.islands.length === 0}
         >
-          {summary.islands.map((island) => (
-            <option key={island.id} value={String(island.id)}>
-              {locale.format.islandName(island.name)}
+          {islandSelectOptions.map((opt) => (
+            <option key={opt.id} value={String(opt.id)}>
+              {opt.label}
             </option>
           ))}
         </select>

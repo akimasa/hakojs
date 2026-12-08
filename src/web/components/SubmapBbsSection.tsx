@@ -1,12 +1,18 @@
 import type { FormEvent } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
+import {
+  buildIslandSelectOptions,
+  type IslandListEntry,
+} from "../lib/islandList";
 import { type BbsPostType, parseBbsLine } from "./LocalBbs";
 
 export interface SubmapBbsSettings {
   useLbbs: number;
   lbbsAuth: number;
   lbbsAnon: number;
+  allyFlg?: number;
+  gameMode?: string;
 }
 
 export interface SubmapBbsVisibility {
@@ -42,7 +48,7 @@ export function resolveSubmapBbsVisibility(
 export interface SubmapBbsSectionProps {
   variant: "ocean" | "space";
   bbs: string[];
-  islands: Array<{ id: number; name: string }>;
+  islands: IslandListEntry[];
   settings?: Partial<SubmapBbsSettings> | null;
   bbsName: string;
   bbsMessage: string;
@@ -122,12 +128,15 @@ export function SubmapBbsSection({
               aria-label={isJa ? "発言島" : "Island"}
             >
               <option value="">{isJa ? "(観光者)" : "(Visitor)"}</option>
-              {islands.map((isl) => (
+              {buildIslandSelectOptions(islands, {
+                settings,
+                formatName: locale.format.islandName,
+              }).map((opt) => (
                 <option
-                  key={`${keyPrefix}-bbs-isl-${isl.id}`}
-                  value={String(isl.id)}
+                  key={`${keyPrefix}-bbs-isl-${opt.id}`}
+                  value={String(opt.id)}
                 >
-                  {locale.format.islandName(isl.name)}
+                  {opt.label}
                 </option>
               ))}
             </select>

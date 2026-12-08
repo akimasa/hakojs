@@ -74,6 +74,8 @@ export function OceanPage() {
       useLbbs: cached?.useLbbs ?? 1,
       lbbsAuth: cached?.lbbsAuth ?? 1,
       lbbsAnon: cached?.lbbsAnon ?? 0,
+      allyFlg: (cached as { allyFlg?: number } | null)?.allyFlg ?? 0,
+      gameMode: cached?.gameMode,
     };
   });
   const bbsVisibility = resolveSubmapBbsVisibility(bbsSettings);
@@ -91,6 +93,8 @@ export function OceanPage() {
         useLbbs: summary.settings.useLbbs,
         lbbsAuth: summary.settings.lbbsAuth,
         lbbsAnon: summary.settings.lbbsAnon,
+        allyFlg: (summary.settings as { allyFlg?: number }).allyFlg ?? 0,
+        gameMode: summary.settings.gameMode,
       });
     }
     if (res.ok) {

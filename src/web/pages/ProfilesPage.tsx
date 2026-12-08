@@ -7,7 +7,8 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type IslandNameItem } from "../lib/api";
+import { apiClient, getCachedSettings, type IslandNameItem } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 
 export interface ProfileDto {
   islandId: number;
@@ -441,9 +442,13 @@ export function ProfilesPage() {
                   value={islandId}
                   onChange={(e) => fillFromProfile(e.target.value)}
                 >
-                  {islands.map((isl) => (
-                    <option key={isl.id} value={isl.id}>
-                      {isl.name} (#{isl.id})
+                  {buildIslandSelectOptions(islands, {
+                    settings: getCachedSettings(),
+                    formatName: locale.format.islandName,
+                    suffix: (isl) => ` (#${isl.id})`,
+                  }).map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>

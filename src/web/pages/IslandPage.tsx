@@ -17,6 +17,7 @@ import {
   type IslandNameItem,
   type SummarySettings,
 } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 
 export { sanitizePetImageUrl };
@@ -342,9 +343,12 @@ export function IslandPage() {
               value={jumpTargetId}
               onChange={(e) => setJumpTargetId(e.target.value)}
             >
-              {islandNames.map((item) => (
-                <option key={item.id} value={String(item.id)}>
-                  {locale.format.islandName(item.name)}
+              {buildIslandSelectOptions(islandNames, {
+                settings,
+                formatName: locale.format.islandName,
+              }).map((opt) => (
+                <option key={opt.id} value={String(opt.id)}>
+                  {opt.label}
                 </option>
               ))}
             </select>

@@ -10,9 +10,11 @@ import { parseBbsLine } from "../components/LocalBbs";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
+  getCachedSettings,
   type IslandNameItem,
   type IslandSummaryItem,
 } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 
 export interface LbbsEntry {
   source: string;
@@ -471,9 +473,13 @@ export function LbbsListPage() {
             onChange={(e) => setViewerIslandId(e.target.value)}
           >
             <option value="">{isJa ? "(未選択)" : "(None)"}</option>
-            {islands.map((isl) => (
-              <option key={isl.id} value={isl.id}>
-                {isl.name} (#{isl.id})
+            {buildIslandSelectOptions(islands, {
+              settings: getCachedSettings(),
+              formatName: locale.format.islandName,
+              suffix: (isl) => ` (#${isl.id})`,
+            }).map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
               </option>
             ))}
           </select>

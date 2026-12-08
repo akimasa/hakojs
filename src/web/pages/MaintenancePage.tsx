@@ -4,9 +4,11 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   ensureSettings,
+  getCachedSettings,
   type IslandNameItem,
   type MaintenanceStatusResponse,
 } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 
 interface ExtendedMaintenanceStatus extends MaintenanceStatusResponse {
   islandSize?: number;
@@ -626,9 +628,13 @@ export function MaintenancePage() {
                   value={targetId}
                   onChange={(e) => setTargetId(e.target.value)}
                 >
-                  {islands.map((item) => (
-                    <option key={item.id} value={String(item.id)}>
-                      {locale.format.islandName(item.name)} (#{item.id})
+                  {buildIslandSelectOptions(islands, {
+                    settings: getCachedSettings(),
+                    formatName: locale.format.islandName,
+                    suffix: (item) => ` (#${item.id})`,
+                  }).map((opt) => (
+                    <option key={opt.id} value={String(opt.id)}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>

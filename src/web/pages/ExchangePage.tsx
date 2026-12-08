@@ -1,7 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import type { ExchangeOffer, ResourceKey } from "../../core/community";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type IslandNameItem } from "../lib/api";
+import { apiClient, getCachedSettings, type IslandNameItem } from "../lib/api";
+import { buildIslandSelectOptions } from "../lib/islandList";
 
 const RESOURCE_KEYS: ResourceKey[] = ["money", "food", "ore", "oil", "weapon"];
 
@@ -205,9 +206,12 @@ export function ExchangePage() {
             value={islandId}
             onChange={(e) => setIslandId(e.target.value)}
           >
-            {islands.map((item) => (
-              <option key={item.id} value={String(item.id)}>
-                {locale.format.islandName(item.name)}
+            {buildIslandSelectOptions(islands, {
+              settings: getCachedSettings(),
+              formatName: locale.format.islandName,
+            }).map((opt) => (
+              <option key={opt.id} value={String(opt.id)}>
+                {opt.label}
               </option>
             ))}
           </select>
