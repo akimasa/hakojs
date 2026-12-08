@@ -1680,6 +1680,27 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     const meta = applyQhakoIncome(isl, () => 999);
     expect(meta.towerD).toBe(1041);
   });
+
+  it("excludes Breakwater and SMonument (@HseaChk=3) from estimateIsland area while keeping SMonument green count (hako-turn.cgi:9380, 9619, w4_01)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "BreakwaterAreaIsl");
+
+    // 陸地 2 マス (Plains, Forest)
+    isl.lands[1][1] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[1][2] = { kind: LandKind.Forest, value: 5 };
+    estimateIsland(isl);
+    expect(isl.area).toBe(2);
+    expect(isl.forest).toBe(1);
+
+    // 防波堤 (Breakwater) と海底記念碑 (SMonument) を追加しても area は増えず、SMonument の緑地カウントは維持される
+    isl.lands[2][1] = { kind: LandKind.Breakwater, value: 1 };
+    isl.lands[2][2] = { kind: LandKind.Breakwater, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.SMonument, value: 0 };
+    isl.lands[2][4] = { kind: LandKind.SMonument, value: 2 };
+    estimateIsland(isl);
+    expect(isl.area).toBe(2);
+    expect(isl.forest).toBe(3);
+  });
 });
 
 describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/downgrade, GoldMonument income logs)", () => {

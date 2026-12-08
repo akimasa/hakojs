@@ -477,8 +477,14 @@ export function estimateIsland(island: Island.Island): void {
         continue;
       }
 
+      if (qhakoMode && kind === Island.lands.SMonument) {
+        // Perl estimateS/E (hako-turn.cgi:9380, 9619): 海底記念碑 (@HseaChk=3) は area に含めず緑地カウントのみ維持
+        forest++;
+        continue;
+      }
+
       const isLandTile = qhakoMode
-        ? !isSeaKind(kind, true)
+        ? getSeaCheckType(kind) === 0
         : kind !== Island.lands.Sea &&
           kind !== Island.lands.Sbase &&
           kind !== Island.lands.Oil;
@@ -560,7 +566,6 @@ export function estimateIsland(island: Island.Island): void {
           kind === Island.lands.Forest ||
           (qhakoMode &&
             (kind === Island.lands.Monument ||
-              kind === Island.lands.SMonument ||
               kind === Island.lands.Flower ||
               kind === Island.lands.Park))
         ) {
