@@ -8,6 +8,7 @@ import {
 } from "../../src/core/community";
 import { Hakojima } from "../../src/core/Hakojima";
 import { lands as Lands } from "../../src/core/lands";
+import { getLocale } from "../../src/i18n";
 import { en } from "../../src/i18n/locales/en";
 import { ja } from "../../src/i18n/locales/ja";
 import {
@@ -34,9 +35,11 @@ import {
   buildRecentLogTurns,
   buildWeatherHistoryTurns,
   CampShareHistorySection,
+  DelayedCommandsSection,
   filterCampSharesByArchive,
   formatWorldStatCell,
   normalizeWorldStatsHistory,
+  sortDelayedCommands,
   WORLD_CHART_METRICS,
 } from "../../src/web/pages/HistoryPage";
 import {
@@ -395,6 +398,121 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(html).toContain("T49");
       expect(html).not.toContain("T39");
       expect(html).not.toContain("T50");
+    });
+
+    it("renders Perl-compliant empty message and descending order for delayed commands (tempCommandLate)", () => {
+      const jaLocale = getLocale("ja");
+      const enLocale = getLocale("en");
+      expect(jaLocale.ui.historyPage.delayedCommandsEmpty).toBe(
+        "現在、ターン差命令はありません。",
+      );
+
+      const emptyJaHtml = renderToStaticMarkup(
+        createElement(DelayedCommandsSection, {
+          turn: 50,
+          commands: [],
+          commandLabels: jaLocale.commands,
+          resolveIslandName: (_id, fallback) => fallback ?? "",
+          emptyMessage: jaLocale.ui.historyPage.delayedCommandsEmpty,
+          isJa: true,
+        }),
+      );
+      expect(emptyJaHtml).toContain("ターン差命令一覧 (Turn 50)");
+      expect(emptyJaHtml).toContain("現在、ターン差命令はありません。");
+      expect(emptyJaHtml).not.toContain("<table");
+
+      const emptyEnHtml = renderToStaticMarkup(
+        createElement(DelayedCommandsSection, {
+          turn: 50,
+          commands: [],
+          commandLabels: enLocale.commands,
+          resolveIslandName: (_id, fallback) => fallback ?? "",
+          emptyMessage: enLocale.ui.historyPage.delayedCommandsEmpty,
+          isJa: false,
+        }),
+      );
+      expect(emptyEnHtml).toContain(
+        enLocale.ui.historyPage.delayedCommandsEmpty,
+      );
+
+      const sorted = sortDelayedCommands([
+        {
+          executeTurn: 52,
+          turn2: 49,
+          islandId: 1,
+          kind: 1,
+          target: 2,
+          x: 1,
+          y: 1,
+        },
+        {
+          executeTurn: 55,
+          turn2: 50,
+          islandId: 2,
+          kind: 1,
+          target: 1,
+          x: 2,
+          y: 2,
+        },
+        {
+          executeTurn: 55,
+          turn2: 51,
+          islandId: 3,
+          kind: 1,
+          target: 1,
+          x: 3,
+          y: 3,
+        },
+        {
+          executeTurn: 55,
+          turn2: 51,
+          islandId: 4,
+          kind: 1,
+          target: 1,
+          x: 4,
+          y: 4,
+        },
+      ]);
+      expect(sorted.map((c) => c.islandId)).toEqual([4, 3, 2, 1]);
+
+      const listHtml = renderToStaticMarkup(
+        createElement(DelayedCommandsSection, {
+          turn: 50,
+          commands: [
+            {
+              executeTurn: 52,
+              turn2: 49,
+              islandId: 1,
+              islandName: "Alpha",
+              kind: 1,
+              target: 2,
+              targetName: "Beta",
+              x: 1,
+              y: 1,
+            },
+            {
+              executeTurn: 55,
+              turn2: 51,
+              islandId: 3,
+              islandName: "Gamma",
+              kind: 1,
+              target: 1,
+              targetName: "Alpha",
+              x: 3,
+              y: 3,
+            },
+          ],
+          commandLabels: jaLocale.commands,
+          resolveIslandName: (_id, fallback) => fallback ?? "",
+          emptyMessage: jaLocale.ui.historyPage.delayedCommandsEmpty,
+          isJa: true,
+        }),
+      );
+      const pos55 = listHtml.indexOf("T55");
+      const pos52 = listHtml.indexOf("T52");
+      expect(pos55).toBeGreaterThan(-1);
+      expect(pos52).toBeGreaterThan(-1);
+      expect(pos55).toBeLessThan(pos52);
     });
   });
 

@@ -2308,6 +2308,9 @@ export const ja = {
       subtitle:
         "基本ルール・特殊ゲームモード・地形・怪獣・艦船・ショートカット一覧",
     },
+    historyPage: {
+      delayedCommandsEmpty: "現在、ターン差命令はありません。",
+    },
     rulesPage: {
       title: "現在のサーバー設定値",
       loading: "設定値を読み込み中...",

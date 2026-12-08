@@ -1201,6 +1201,9 @@ export interface LocaleBundle {
       floatingNaviLabel: string;
       punishNames: readonly string[];
     };
+    historyPage: {
+      delayedCommandsEmpty: string;
+    };
     rankingPage: {
       islandNameLabel: string;
       pointsLabel: string;

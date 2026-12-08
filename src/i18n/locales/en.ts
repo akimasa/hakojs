@@ -2342,6 +2342,9 @@ export const en = {
       subtitle:
         "Rules, Game Modes, Terrain, Monsters, Ships & Shortcuts Reference",
     },
+    historyPage: {
+      delayedCommandsEmpty: "There are currently no pending delayed commands.",
+    },
     rulesPage: {
       title: "Current Server Rules & Settings",
       loading: "Loading server rules...",

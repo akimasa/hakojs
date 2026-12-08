@@ -436,6 +436,110 @@ export const WORLD_CHART_METRICS: ReadonlyArray<{
   },
 ];
 
+/**
+ * Perl history.cgi:632-670 (tempCommandLate):
+ * ターン差命令を降順（発動ターン降順 → 登録ターン降順 → 元の格納順の逆順）で並べる。
+ */
+export function sortDelayedCommands<
+  T extends { executeTurn: number; turn2?: number; registeredTurn?: number },
+>(commands: ReadonlyArray<T>): T[] {
+  return commands
+    .map((cmd, idx) => ({ cmd, idx }))
+    .sort(
+      (a, b) =>
+        b.cmd.executeTurn - a.cmd.executeTurn ||
+        (b.cmd.turn2 ?? b.cmd.registeredTurn ?? 0) -
+          (a.cmd.turn2 ?? a.cmd.registeredTurn ?? 0) ||
+        b.idx - a.idx,
+    )
+    .map((entry) => entry.cmd);
+}
+
+export function DelayedCommandsSection({
+  turn,
+  commands,
+  commandLabels,
+  resolveIslandName,
+  emptyMessage,
+  isJa,
+}: {
+  turn: number;
+  commands: ReadonlyArray<DelayedCommandDto>;
+  commandLabels: Record<number, string>;
+  resolveIslandName: (id: number, fallback?: string) => string;
+  emptyMessage?: string;
+  isJa: boolean;
+}) {
+  const sorted = sortDelayedCommands(commands);
+  const emptyText =
+    emptyMessage ??
+    (isJa
+      ? "現在、ターン差命令はありません。"
+      : "There are currently no pending delayed commands.");
+
+  return (
+    <section>
+      <h2>
+        {isJa
+          ? `ターン差命令一覧 (Turn ${turn})`
+          : `Pending Delayed Commands (Turn ${turn})`}
+      </h2>
+      {sorted.length === 0 ? (
+        <p className="text-xs text-[#666666]">{emptyText}</p>
+      ) : (
+        <>
+          <table className="text-xs">
+            <thead>
+              <tr>
+                <th>{isJa ? "発動T" : "Exec Turn"}</th>
+                <th>{isJa ? "実行島" : "Actor"}</th>
+                <th>{isJa ? "コマンド" : "Command"}</th>
+                <th>{isJa ? "対象島" : "Target"}</th>
+                <th>{isJa ? "座標" : "Coords"}</th>
+                <th>{isJa ? "第2座標" : "Coords 2"}</th>
+                <th>{isJa ? "数量" : "Qty"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((dc, idx) => (
+                <tr key={`dc-${dc.executeTurn}-${dc.islandId}-${idx}`}>
+                  <td className="font-mono">
+                    T{dc.executeTurn}
+                    {(dc.turn2 ?? dc.registeredTurn) !== undefined
+                      ? ` (${isJa ? "登録" : "Reg"} T${dc.turn2 ?? dc.registeredTurn})`
+                      : ""}
+                  </td>
+                  <td>
+                    {resolveIslandName(dc.islandId, dc.islandName) || "　"}
+                  </td>
+                  <td>{commandLabels[dc.kind] ?? `#${dc.kind}`}</td>
+                  <td>{resolveIslandName(dc.target, dc.targetName) || "　"}</td>
+                  <td className="font-mono">
+                    ({dc.x}, {dc.y})
+                  </td>
+                  <td className="font-mono">
+                    {dc.tx !== undefined && dc.ty !== undefined
+                      ? `(${dc.tx}, ${dc.ty})`
+                      : "-"}
+                  </td>
+                  <td className="font-mono">
+                    {dc.arg !== undefined ? dc.arg : "-"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-xs text-[#666666] mt-1">
+            {isJa
+              ? "※ 島名が表示されていない命令は、放棄等のために実行されません。"
+              : "Note: Commands without an island name will not execute (e.g. abandoned island)."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function HistoryPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
@@ -542,12 +646,6 @@ export function HistoryPage() {
   const weatherHistoryTurns = stats
     ? buildWeatherHistoryTurns(stats.turn, maxWeatherHistoryLen)
     : [];
-
-  const sortedDelayedCommands = [...(stats?.delayedCommands ?? [])].sort(
-    (a, b) =>
-      a.executeTurn - b.executeTurn ||
-      (a.turn2 ?? a.registeredTurn ?? 0) - (b.turn2 ?? b.registeredTurn ?? 0),
-  );
 
   const recentLogTurns = stats
     ? buildRecentLogTurns(
@@ -897,63 +995,14 @@ export function HistoryPage() {
             </div>
           </section>
 
-          {sortedDelayedCommands.length > 0 && (
-            <section>
-              <h2>
-                {isJa
-                  ? `ターン差命令一覧 (Turn ${stats.turn})`
-                  : `Pending Delayed Commands (Turn ${stats.turn})`}
-              </h2>
-              <table className="text-xs">
-                <thead>
-                  <tr>
-                    <th>{isJa ? "発動T" : "Exec Turn"}</th>
-                    <th>{isJa ? "実行島" : "Actor"}</th>
-                    <th>{isJa ? "コマンド" : "Command"}</th>
-                    <th>{isJa ? "対象島" : "Target"}</th>
-                    <th>{isJa ? "座標" : "Coords"}</th>
-                    <th>{isJa ? "第2座標" : "Coords 2"}</th>
-                    <th>{isJa ? "数量" : "Qty"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedDelayedCommands.map((dc, idx) => (
-                    <tr key={`dc-${dc.executeTurn}-${dc.islandId}-${idx}`}>
-                      <td className="font-mono">
-                        T{dc.executeTurn}
-                        {(dc.turn2 ?? dc.registeredTurn) !== undefined
-                          ? ` (${isJa ? "登録" : "Reg"} T${dc.turn2 ?? dc.registeredTurn})`
-                          : ""}
-                      </td>
-                      <td>
-                        {resolveIslandName(dc.islandId, dc.islandName) || "　"}
-                      </td>
-                      <td>{locale.commands[dc.kind] ?? `#${dc.kind}`}</td>
-                      <td>
-                        {resolveIslandName(dc.target, dc.targetName) || "　"}
-                      </td>
-                      <td className="font-mono">
-                        ({dc.x}, {dc.y})
-                      </td>
-                      <td className="font-mono">
-                        {dc.tx !== undefined && dc.ty !== undefined
-                          ? `(${dc.tx}, ${dc.ty})`
-                          : "-"}
-                      </td>
-                      <td className="font-mono">
-                        {dc.arg !== undefined ? dc.arg : "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="text-xs text-[#666666] mt-1">
-                {isJa
-                  ? "※ 島名が表示されていない命令は、放棄等のために実行されません。"
-                  : "Note: Commands without an island name will not execute (e.g. abandoned island)."}
-              </p>
-            </section>
-          )}
+          <DelayedCommandsSection
+            turn={stats.turn}
+            commands={stats.delayedCommands ?? []}
+            commandLabels={locale.commands}
+            resolveIslandName={resolveIslandName}
+            emptyMessage={locale.ui.historyPage.delayedCommandsEmpty}
+            isJa={isJa}
+          />
         </>
       )}
 
