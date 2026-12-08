@@ -231,11 +231,32 @@ export interface ShipSinkBreakdown {
   missile: Record<number, number>;
 }
 
+export interface MaxPopRecord {
+  id: number;
+  name: string;
+  pop: number;
+  turn: number;
+  /** 記録を残した島の開始ターン（ID再利用時の旧島/新島区別に利用） */
+  startTurn?: number;
+  /** 島消滅またはID再利用により過去世代となったレコード */
+  retired?: boolean;
+}
+
+export interface MaxPopRankingEntry {
+  id: number;
+  name: string;
+  pop: number;
+  turn: number;
+  /** 現存島としてリンク表示すべきか */
+  alive: boolean;
+}
+
 export interface RankingStats {
   monsterKills: Record<number, number>;
   prizeMoney: Record<number, number>;
   shipSinks: Record<number, number>;
   maxPop: Record<number, { name: string; pop: number; turn: number }>;
+  maxPopRecords?: MaxPopRecord[];
   monsterKillDetails?: Record<number, MonsterKillBreakdown>;
   shipSinkDetails?: Record<number, ShipSinkBreakdown>;
   prizeMoneyDetails?: Record<
@@ -386,6 +407,7 @@ export function createDefaultCommunityState(): WorldCommunityState {
       prizeMoney: {},
       shipSinks: {},
       maxPop: {},
+      maxPopRecords: [],
       monsterKillDetails: {},
       shipSinkDetails: {},
       prizeMoneyDetails: {},
@@ -1915,35 +1937,171 @@ export function processExchangeTurn(
   }
 }
 
+function isSameIslandRecord(
+  rec: MaxPopRecord,
+  isl: { id: number; name: string; startTurn: number },
+): boolean {
+  if (rec.retired || rec.id !== isl.id) return false;
+  if (rec.startTurn !== undefined) {
+    return rec.startTurn === isl.startTurn;
+  }
+  if (isl.startTurn > 0 && rec.turn < isl.startTurn) {
+    return false;
+  }
+  return true;
+}
+
+function hydrateMaxPopRecords(rankings: RankingStats): MaxPopRecord[] {
+  const existing = Array.isArray(rankings.maxPopRecords)
+    ? rankings.maxPopRecords.map((r) => ({ ...r }))
+    : [];
+  const legacyEntries = Object.entries(rankings.maxPop ?? {});
+  if (existing.length === 0) {
+    return legacyEntries.map(([idStr, rec]) => ({
+      id: Number(idStr),
+      name: rec.name,
+      pop: rec.pop,
+      turn: rec.turn,
+    }));
+  }
+  for (const [idStr, rec] of legacyEntries) {
+    const id = Number(idStr);
+    const alreadyPresent = existing.some(
+      (r) =>
+        r.id === id &&
+        r.pop === rec.pop &&
+        r.turn === rec.turn &&
+        r.name === rec.name,
+    );
+    if (!alreadyPresent) {
+      existing.push({
+        id,
+        name: rec.name,
+        pop: rec.pop,
+        turn: rec.turn,
+      });
+    }
+  }
+  return existing;
+}
+
 export function updateRankingsOnTurn(hako: Hakojima): void {
-  const maxPop = hako.community.rankings.maxPop;
+  const rankings = hako.community.rankings;
+  const records = hydrateMaxPopRecords(rankings);
+
+  const activeById = new Map<
+    number,
+    { id: number; name: string; pop: number; startTurn: number }
+  >();
   for (const isl of hako.islands) {
-    const prev = maxPop[isl.id];
-    if (!prev || isl.pop > prev.pop) {
-      maxPop[isl.id] = {
+    activeById.set(isl.id, isl);
+  }
+
+  // Perl hako-turn.cgi:10933-10944 (islandReki):
+  // 消滅島やID再利用で別島に置き換わった旧レコードは retired として配列に残し、
+  // 現存島のアクティブレコード位置のみを紐付ける。
+  const activeRecordIndex = new Map<number, number>();
+  for (let idx = 0; idx < records.length; idx++) {
+    const rec = records[idx];
+    const activeIsl = activeById.get(rec.id);
+    if (!activeIsl || !isSameIslandRecord(rec, activeIsl)) {
+      rec.retired = true;
+      continue;
+    }
+    if (!activeRecordIndex.has(rec.id)) {
+      activeRecordIndex.set(rec.id, idx);
+      if (rec.startTurn === undefined) {
+        rec.startTurn = activeIsl.startTurn;
+      }
+    } else {
+      rec.retired = true;
+    }
+  }
+
+  // Perl hako-turn.cgi:10947-10966: 現存島ごとに最大人口を更新、未登録なら配列末尾へ追加
+  for (const isl of hako.islands) {
+    const idx = activeRecordIndex.get(isl.id);
+    if (idx !== undefined) {
+      const prev = records[idx];
+      if (isl.pop > prev.pop) {
+        prev.pop = isl.pop;
+        prev.turn = hako.islandTurn;
+        prev.name = isl.name;
+        prev.startTurn = isl.startTurn;
+      }
+    } else {
+      records.push({
+        id: isl.id,
         name: isl.name,
         pop: isl.pop,
         turn: hako.islandTurn,
+        startTurn: isl.startTurn,
+      });
+    }
+  }
+
+  // Perl hako-turn.cgi:10969-10982 (islandReki):
+  // 人口降順（同人口時は直前ターンの順番維持）で上位 Math.max(15, settings.maxIsland) 件にトリミング
+  records.sort((a, b) => b.pop - a.pop);
+  const limit = Math.max(15, settings.maxIsland);
+  const trimmedRecords = records.slice(0, limit);
+  rankings.maxPopRecords = trimmedRecords;
+
+  // 後方互換用 Record<number, ...> も同期（同一IDが複数ある場合は最大人口レコードを保持）
+  const compatMap: Record<number, { name: string; pop: number; turn: number }> =
+    {};
+  for (const rec of trimmedRecords) {
+    const existing = compatMap[rec.id];
+    if (!existing || rec.pop > existing.pop) {
+      compatMap[rec.id] = {
+        name: rec.name,
+        pop: rec.pop,
+        turn: rec.turn,
       };
     }
   }
-  // Perl hako-turn.cgi:10969-10982 (islandReki): 人口降順で上位 Math.max(15, settings.maxIsland) 件にトリミング
-  const limit = Math.max(15, settings.maxIsland);
-  const entries = Object.entries(maxPop);
-  if (entries.length > limit) {
-    entries.sort(
-      (a, b) =>
-        b[1].pop - a[1].pop ||
-        a[1].turn - b[1].turn ||
-        Number(a[0]) - Number(b[0]),
-    );
-    const trimmed: Record<number, { name: string; pop: number; turn: number }> =
-      {};
-    for (const [idStr, rec] of entries.slice(0, limit)) {
-      trimmed[Number(idStr)] = rec;
-    }
-    hako.community.rankings.maxPop = trimmed;
-  }
+  rankings.maxPop = compatMap;
+}
+
+/**
+ * Perl hako-make.cgi:716-782 (rekidaiPopMain) 準拠:
+ * 配列レコードから歴代最多人口ランキングを構築する。
+ * 消滅島やID再利用後の旧島記録も除外せず保持し、現存島一致時のみ alive=true（リンク対象）とする。
+ */
+export function buildMaxPopRanking(
+  hako: Hakojima,
+  startTurn = 0,
+): MaxPopRankingEntry[] {
+  const rankings = hako.community.rankings;
+  const records = hydrateMaxPopRecords(rankings);
+  const activeById = new Map(hako.islands.map((i) => [i.id, i]));
+
+  return records
+    .filter((rec) => {
+      if (rec.turn < startTurn) return false;
+      const activeIsl = activeById.get(rec.id);
+      return Boolean(activeIsl) || rec.pop > 0;
+    })
+    .map((rec) => {
+      const activeIsl = activeById.get(rec.id);
+      const alive = Boolean(
+        activeIsl &&
+          !rec.retired &&
+          (rec.startTurn !== undefined
+            ? rec.startTurn === activeIsl.startTurn
+            : activeIsl.startTurn > 0
+              ? rec.turn >= activeIsl.startTurn && activeIsl.name === rec.name
+              : activeIsl.name === rec.name),
+      );
+      return {
+        id: rec.id,
+        name: rec.name,
+        pop: rec.pop,
+        turn: rec.turn,
+        alive,
+      };
+    })
+    .sort((a, b) => b.pop - a.pop);
 }
 
 export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {

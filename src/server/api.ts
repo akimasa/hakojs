@@ -6,6 +6,7 @@ import {
   applyAdminPunish,
   applyPersistedGameSettings,
   bidExchangeOffer,
+  buildMaxPopRanking,
   computeWorldStatsSnapshot,
   createExchangeOffer,
   deleteExchangeOffer,
@@ -2385,7 +2386,6 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         const startTurn =
           Number.isNaN(startTurnRaw) || startTurnRaw < 1 ? 1 : startTurnRaw;
         const withinRange = hako.islandTurn >= startTurn;
-        const activeIds = new Set(hako.islands.map((i) => i.id));
         const rankings = hako.community.rankings;
 
         // 1. 怪獣撃退ランキング（種別ポイント重み・他島0.5倍・範囲外index 20pt丸め・現役島対象[predelete含む]）
@@ -2566,22 +2566,8 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           .sort((a, b) => b.total - a.total || a._idx - b._idx)
           .map(({ _idx: _, ...row }) => row);
 
-        // 5. 最大人口ランキング（startTurn以前ログ除外）
-        const maxPop = Object.entries(rankings.maxPop)
-          .map(([id, rec]) => ({ id: Number(id), ...rec }))
-          .filter((rec) => {
-            if (rec.turn < startTurn) return false;
-            const activeIsl = getIsland(hako, rec.id);
-            if (
-              activeIsl &&
-              activeIsl.startTurn > 0 &&
-              rec.turn < activeIsl.startTurn
-            ) {
-              return false;
-            }
-            return activeIds.has(rec.id) || rec.pop > 0;
-          })
-          .sort((a, b) => b.pop - a.pop);
+        // 5. 最大人口ランキング（Perl hako-make.cgi rekidaiPopMain 準拠: ID再利用時も旧島記録を保持）
+        const maxPop = buildMaxPopRanking(hako, startTurn);
 
         return c.json(
           {

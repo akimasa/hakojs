@@ -132,7 +132,13 @@ export interface RankingResponseDto {
     total: number;
     rankPoint: number;
   }>;
-  maxPop: Array<{ id: number; name: string; pop: number; turn: number }>;
+  maxPop: Array<{
+    id: number;
+    name: string;
+    pop: number;
+    turn: number;
+    alive?: boolean;
+  }>;
   prizeMoney?: Record<number, number>;
   prizeMoneyRanking?: RankingPrizeMoneyRow[];
   prizeMoneyDetails?: RankingPrizeMoneyRow[];

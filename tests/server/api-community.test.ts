@@ -6,6 +6,7 @@ import {
   recordMonsterKill,
   recordPrizeMoney,
   recordShipSink,
+  updateRankingsOnTurn,
 } from "../../src/core/community";
 import Hakojima from "../../src/core/Hakojima";
 import { lands as LandKind } from "../../src/core/Island";
@@ -2152,6 +2153,70 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     const row12 = rows.find((r) => r.turn === 12);
     expect(row11?.phase).toContain("予選");
     expect(row12?.phase).toContain("開発");
+    repo.close();
+  });
+
+  it("preserves vanished island maxPop record in /api/ranking after island ID reuse (Perl hako-make.cgi rekidaiPopMain)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    hako.islandTurn = 1;
+    const repo = openNodeRepository(":memory:");
+
+    // 1. 島1 (OldLegend) がターン5に高人口 8000 を記録
+    const id1 = await mustCreateIsland(hako, "OldLegend", "pw");
+    expect(id1).toBe(1);
+    const oldIsl = getIsland(hako, id1);
+    if (!oldIsl) throw new Error("old island not found");
+    hako.islandTurn = 5;
+    oldIsl.pop = 8000;
+    updateRankingsOnTurn(hako);
+
+    // 2. 島1が消滅し、ターン20に同じID 1で新規島 (NewBorn) が作成される
+    hako.islands = hako.islands.filter((i) => i.id !== id1);
+    hako.islandTurn = 20;
+    const reusedId = await mustCreateIsland(hako, "NewBorn", "pw");
+    expect(reusedId).toBe(id1);
+    const newIsl = getIsland(hako, reusedId);
+    if (!newIsl) throw new Error("new island not found");
+    newIsl.pop = 500;
+    updateRankingsOnTurn(hako);
+
+    // 3. 永続化→再読込しても旧島記録・新島記録の両方が残ることを検証
+    repo.saveAll(hako);
+    const reloaded = new Hakojima();
+    expect(repo.loadInto(reloaded)).toBe(true);
+    const app = createApp(reloaded, repo);
+
+    const res = await app.request("/api/ranking");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      maxPop: Array<{
+        id: number;
+        name: string;
+        pop: number;
+        turn: number;
+        alive?: boolean;
+      }>;
+    };
+
+    const oldRec = body.maxPop.find((r) => r.name === "OldLegend");
+    const newRec = body.maxPop.find((r) => r.name === "NewBorn");
+    expect(oldRec).toEqual({
+      id: id1,
+      name: "OldLegend",
+      pop: 8000,
+      turn: 5,
+      alive: false,
+    });
+    expect(newRec).toEqual({
+      id: id1,
+      name: "NewBorn",
+      pop: 500,
+      turn: 20,
+      alive: true,
+    });
+    // 人口降順で旧島記録が上位に残る
+    expect(body.maxPop[0]?.name).toBe("OldLegend");
     repo.close();
   });
 });

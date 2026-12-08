@@ -46,7 +46,13 @@ export interface RankingData {
     total: number;
     rankPoint: number;
   }>;
-  maxPop: Array<{ id: number; name: string; pop: number; turn: number }>;
+  maxPop: Array<{
+    id: number;
+    name: string;
+    pop: number;
+    turn: number;
+    alive?: boolean;
+  }>;
   prizeMoney?: Record<number, number>;
   prizeMoneyRanking?: PrizeMoneyDetail[];
   prizeMoneyDetails?: PrizeMoneyDetail[];
@@ -628,9 +634,17 @@ export function RankingPage() {
             </thead>
             <tbody>
               {maxPopSorted.map((r, idx) => (
-                <tr key={`mp-${r.id}`}>
+                <tr key={`mp-${r.id}-${r.turn}-${idx}`}>
                   <td>{idx + 1}</td>
-                  <td>{locale.format.islandName(r.name)}</td>
+                  <td>
+                    {r.alive ? (
+                      <Link to={`/island/${r.id}`}>
+                        {locale.format.islandName(r.name)}
+                      </Link>
+                    ) : (
+                      locale.format.islandName(r.name)
+                    )}
+                  </td>
                   <td>{locale.format.popWithUnit(r.pop)}</td>
                   <td>T{r.turn}</td>
                 </tr>
