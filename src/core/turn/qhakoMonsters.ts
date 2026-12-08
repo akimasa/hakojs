@@ -395,6 +395,16 @@ function moveMonsterStep(
     if (ctx.random(2) === 0) {
       const nhp = Math.floor(curHp / 2);
       if (nhp > 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "monsterSplit",
+            island: island.name,
+            point: [x, y],
+          },
+          island.id,
+        );
         lands[x][y] = {
           kind: Island.lands.Monster,
           value: encodeMonsterValue(27, nhp),
@@ -484,8 +494,28 @@ function moveMonsterStep(
     }
     if (destLv === 2) {
       if (curKind === 18) {
-        // 反撃いのらはLv2デストラップ無効
+        // 反撃いのらはLv2デストラップ無効 (Perl L10361-10363)
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "deathtrapResist",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
       } else if (curHp > 3) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "deathtrapDamage",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
         curHp -= 3;
         lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
       } else {
@@ -510,11 +540,41 @@ function moveMonsterStep(
         curKind === 19 ||
         curKind === 20
       ) {
-        // ミサイル過多怪獣はLv1デストラップ無効
+        // ミサイル過多怪獣はLv1デストラップ無効 (Perl L10373-10375)
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "deathtrapResist",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
       } else if (curHp > 3) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "deathtrapDamage",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
         curHp -= 2;
         lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
       } else if (curHp > 1) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "deathtrapDamage",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
         curHp -= 1;
         lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
       } else {
@@ -551,7 +611,17 @@ function moveMonsterStep(
     }
     return { nx: sx, ny: sy, hp: curHp, kind: curKind };
   } else if (curKind === 17 && ctx.random(5) === 0) {
-    // タイムボカン(17): 1/5 で広域自爆
+    // タイムボカン(17): 1/5 で広域自爆 (Perl L10397-10399)
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "monsterSelfDestruct",
+        island: island.name,
+        point: [sx, sy],
+      },
+      island.id,
+    );
     wideDamage({
       id: island.id,
       name: island.name,
@@ -562,8 +632,18 @@ function moveMonsterStep(
     });
     return null;
   } else if (curKind === 23) {
-    // カネゴン(23): 1/25 で広域自爆、通常は資金+1000の益獣
+    // カネゴン(23): 1/25 で広域自爆、通常は資金+1000の益獣 (Perl L10400-10408)
     if (ctx.random(25) === 0) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "monsterSelfDestruct",
+          island: island.name,
+          point: [sx, sy],
+        },
+        island.id,
+      );
       wideDamage({
         id: island.id,
         name: island.name,
@@ -575,25 +655,139 @@ function moveMonsterStep(
       return null;
     }
     island.money = Math.min(settings.maxMoney, island.money + 1000);
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "monsterMoneyDrop",
+        island: island.name,
+        point: [sx, sy],
+        amount: 1000,
+      },
+      island.id,
+    );
   } else if (curKind === 24) {
-    // リッチいのら(24): HP<=1で1/4自然消滅・3/4資金+2000、HP>1で資金+500＆1/4でHP-1
+    // リッチいのら(24): HP<=1で1/4自然消滅・3/4資金+2000、HP>1で資金+500＆1/4でHP-1 (Perl L10409-10430)
     if (curHp <= 1) {
       if (ctx.random(4) === 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.monsterTrample",
+            island: island.name,
+            point: [sx, sy],
+            landKind: destKind,
+            landValue: destLv,
+            monsterKind: curKind,
+          },
+          island.id,
+        );
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "monsterVanish",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
         lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
         return null;
       }
       island.money = Math.min(settings.maxMoney, island.money + 2000);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "monsterMoneyDrop",
+          island: island.name,
+          point: [sx, sy],
+          amount: 2000,
+        },
+        island.id,
+      );
     } else {
       island.money = Math.min(settings.maxMoney, island.money + 500);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "monsterMoneyDrop",
+          island: island.name,
+          point: [sx, sy],
+          amount: 500,
+        },
+        island.id,
+      );
       if (ctx.random(4) === 0) {
         curHp -= 1;
         lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "monsterWeaken",
+            island: island.name,
+            point: [sx, sy],
+          },
+          island.id,
+        );
       }
     }
   } else if (curKind === 22) {
-    // グラテネスいのら(22): 食料5%消費（最低1000）
+    // グラテネスいのら(22): 移動ログ＋食料5%消費（最低1000） (Perl L10431-10437)
     const eatFood = Math.max(1000, Math.floor(island.food * 0.05));
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "growth.monsterTrample",
+        island: island.name,
+        point: [sx, sy],
+        landKind: destKind,
+        landValue: destLv,
+        monsterKind: curKind,
+      },
+      island.id,
+    );
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "monsterEatFood",
+        island: island.name,
+        point: [sx, sy],
+        amount: eatFood,
+      },
+      island.id,
+    );
     island.food = Math.max(0, island.food - eatFood);
+  } else if (curKind === 26) {
+    // 迷彩いのら(26): 座標秘匿移動ログ (?, ?) (Perl L10438-10441)
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "monsterMoveHidden",
+        island: island.name,
+        point: "hidden",
+      },
+      island.id,
+    );
+  } else {
+    // 通常怪獣の踏破移動ログ (Perl L10442-10445)
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "growth.monsterTrample",
+        island: island.name,
+        point: [sx, sy],
+        landKind: destKind,
+        landValue: destLv,
+        monsterKind: curKind,
+      },
+      island.id,
+    );
   }
 
   // 汚染変異（Perl hako-turn.cgi:10447-10456: クジラ6/キング7/メタル8 → 13イダテン/14ラピット）
@@ -605,6 +799,16 @@ function moveMonsterStep(
     curKind = ctx.random(2) === 0 ? 13 : 14;
     curHp = rollMonsterHp(curKind, (n) => ctx.random(n));
     lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "osenMonsterMutate",
+        island: island.name,
+        point: [sx, sy],
+      },
+      island.id,
+    );
   }
 
   return { nx: sx, ny: sy, hp: curHp, kind: curKind };

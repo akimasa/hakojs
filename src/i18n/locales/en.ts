@@ -1324,6 +1324,16 @@ export const en = {
         missileShipSink: "Ship Sunk by Missile",
         missileShipDamage: "Ship Damaged by Missile",
         missileBankReward: "Drifted Funds from Destroyed Bank",
+        monsterSplit: "Monster Split",
+        deathtrapResist: "Deathtrap Resisted by Monster",
+        deathtrapDamage: "Deathtrap Damaged Monster",
+        monsterSelfDestruct: "Monster Self-Destruct",
+        monsterMoneyDrop: "Monster Dropped Funds",
+        monsterVanish: "Monster Vanished Naturally",
+        monsterWeaken: "Monster Weakened",
+        monsterEatFood: "Gluttoness Inora Consumed Food",
+        monsterMoveHidden: "Camouflage Inora Trampled",
+        osenMonsterMutate: "Monster Mutated by Polluted Soil",
       };
       if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
         return [
@@ -1369,7 +1379,8 @@ export const en = {
           e.eventKey === "hugeCityMerge" ||
           e.eventKey === "tcityUpgrade" ||
           e.eventKey === "tcityDowngrade" ||
-          e.eventKey === "bankBailout") &&
+          e.eventKey === "bankBailout" ||
+          e.eventKey === "monsterMoveHidden") &&
         e.point !== undefined
           ? [" at ", pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
           : [];

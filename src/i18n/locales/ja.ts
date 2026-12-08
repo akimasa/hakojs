@@ -1301,6 +1301,16 @@ export const ja = {
         missileShipSink: "ミサイルによる艦船撃沈",
         missileShipDamage: "ミサイルによる艦船損傷",
         missileBankReward: "銀行破壊による資金漂着",
+        monsterSplit: "怪獣分裂",
+        deathtrapResist: "デストラップ耐性発揮",
+        deathtrapDamage: "デストラップ怪獣損傷",
+        monsterSelfDestruct: "怪獣自爆",
+        monsterMoneyDrop: "怪獣による資金投下",
+        monsterVanish: "怪獣の自然消滅",
+        monsterWeaken: "怪獣の弱体化",
+        monsterEatFood: "グラテネスいのらによる食料消費",
+        monsterMoveHidden: "迷彩いのらによる踏破",
+        osenMonsterMutate: "汚染土壌による怪獣突然変異",
       };
       if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
         return [
@@ -1346,7 +1356,8 @@ export const ja = {
           e.eventKey === "hugeCityMerge" ||
           e.eventKey === "tcityUpgrade" ||
           e.eventKey === "tcityDowngrade" ||
-          e.eventKey === "bankBailout") &&
+          e.eventKey === "bankBailout" ||
+          e.eventKey === "monsterMoveHidden") &&
         e.point !== undefined
           ? [pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
           : [];

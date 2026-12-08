@@ -4701,3 +4701,393 @@ describe("w4_02: KInora cross-island flight single random draw parity (hako-turn
     ).toBe(true);
   });
 });
+
+describe("w4_03: moveMonsterStep event logging parity (hako-turn.cgi:10280, 10361-10388, 10397-10455)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  function makeGridCoords(): { rpx: number[]; rpy: number[] } {
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    return { rpx, rpy };
+  }
+
+  function resetIslandLand(
+    isl: ReturnType<typeof getIsland>,
+    fillKind: LandKind = LandKind.Sea,
+  ): void {
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: fillKind, value: 0 };
+      }
+    }
+  }
+
+  function makeLogCtx(
+    hako: Hakojima,
+    turn: number,
+    random: (n: number) => number,
+  ) {
+    const events: Parameters<TurnContext["logEvent"]>[0][] = [];
+    const { ctx } = makeTestCtx(hako, turn, random);
+    ctx.logEvent = (event) => {
+      events.push(event);
+    };
+    return { ctx, events };
+  }
+
+  it("logs monsterSplit, deathtrapResist/Damage (Lv1/Lv2), self-destruct, money drop, Rich vanish/income/weaken, Gluttoness eat, Camouflage hidden coords, normal trample, and Osen mutation", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, disMonster: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "LogMons");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 100;
+    const { rpx, rpy } = makeGridCoords();
+    const dest = stepHex(5, 5, 1);
+
+    // 1) 分裂いのら(27): 分裂ログ (monsterSplit) + 踏破ログ (growth.monsterTrample)
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(27, 4),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxSplit, events: evSplit } = makeLogCtx(hako, 11, () => 0);
+    processQhakoMonsters(ctxSplit, hako, isl, rpx, rpy);
+    expect(
+      evSplit.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterSplit" &&
+          Array.isArray(e.point) &&
+          e.point[0] === 5 &&
+          e.point[1] === 5,
+      ),
+    ).toBe(true);
+    expect(
+      evSplit.some(
+        (e) =>
+          e.kind === "growth.monsterTrample" &&
+          e.monsterKind === 27 &&
+          e.point[0] === dest.sx &&
+          e.point[1] === dest.sy,
+      ),
+    ).toBe(true);
+
+    // 2a) デストラップ Lv2 耐性 (反撃いのら kind=18) -> deathtrapResist
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(18, 4),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Deathtrap, value: 2 };
+    const { ctx: ctxDt2Res, events: evDt2Res } = makeLogCtx(hako, 11, () => 0);
+    processQhakoMonsters(ctxDt2Res, hako, isl, rpx, rpy);
+    expect(
+      evDt2Res.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "deathtrapResist",
+      ),
+    ).toBe(true);
+
+    // 2b) デストラップ Lv2 ダメージ生存 (hp=5 > 3) -> deathtrapDamage
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Deathtrap, value: 2 };
+    const { ctx: ctxDt2Dmg, events: evDt2Dmg } = makeLogCtx(hako, 12, () => 0);
+    processQhakoMonsters(ctxDt2Dmg, hako, isl, rpx, rpy);
+    expect(
+      evDt2Dmg.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "deathtrapDamage",
+      ),
+    ).toBe(true);
+    expect(monsterSpec(isl.lands[dest.sx][dest.sy].value).hp).toBe(2);
+
+    // 2c) デストラップ Lv1 耐性 (ミサイル過多怪獣 kind=17) -> deathtrapResist
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(17, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Deathtrap, value: 1 };
+    const { ctx: ctxDt1Res, events: evDt1Res } = makeLogCtx(hako, 13, () => 0);
+    processQhakoMonsters(ctxDt1Res, hako, isl, rpx, rpy);
+    expect(
+      evDt1Res.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "deathtrapResist",
+      ),
+    ).toBe(true);
+
+    // 2d) デストラップ Lv1 ダメージ生存 (hp=2 > 1) -> deathtrapDamage
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 2),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Deathtrap, value: 1 };
+    const { ctx: ctxDt1Dmg, events: evDt1Dmg } = makeLogCtx(hako, 14, () => 0);
+    processQhakoMonsters(ctxDt1Dmg, hako, isl, rpx, rpy);
+    expect(
+      evDt1Dmg.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "deathtrapDamage",
+      ),
+    ).toBe(true);
+    expect(monsterSpec(isl.lands[dest.sx][dest.sy].value).hp).toBe(1);
+
+    // 3a) タイムボカン(17) 自爆 (random(5) === 0) -> monsterSelfDestruct
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(17, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxTb, events: evTb } = makeLogCtx(hako, 15, () => 0);
+    processQhakoMonsters(ctxTb, hako, isl, rpx, rpy);
+    expect(
+      evTb.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "monsterSelfDestruct",
+      ),
+    ).toBe(true);
+
+    // 3b) カネゴン(23) 自爆 (random(25) === 0) -> monsterSelfDestruct
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(23, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxKngBoom, events: evKngBoom } = makeLogCtx(
+      hako,
+      16,
+      () => 0,
+    );
+    processQhakoMonsters(ctxKngBoom, hako, isl, rpx, rpy);
+    expect(
+      evKngBoom.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "monsterSelfDestruct",
+      ),
+    ).toBe(true);
+
+    // 3c) カネゴン(23) 資金収入 (1000億) -> monsterMoneyDrop(amount=1000)
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(23, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxKngMoney, events: evKngMoney } = makeLogCtx(
+      hako,
+      17,
+      (n) => (n === 25 ? 1 : 0),
+    );
+    processQhakoMonsters(ctxKngMoney, hako, isl, rpx, rpy);
+    expect(
+      evKngMoney.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterMoneyDrop" &&
+          e.amount === 1000,
+      ),
+    ).toBe(true);
+
+    // 4a) リッチいのら(24) 自然消滅 (hp=1, random(4)===0) -> growth.monsterTrample + monsterVanish
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(24, 1),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxRichVan, events: evRichVan } = makeLogCtx(
+      hako,
+      18,
+      () => 0,
+    );
+    processQhakoMonsters(ctxRichVan, hako, isl, rpx, rpy);
+    expect(
+      evRichVan.some(
+        (e) => e.kind === "growth.monsterTrample" && e.monsterKind === 24,
+      ),
+    ).toBe(true);
+    expect(
+      evRichVan.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "monsterVanish",
+      ),
+    ).toBe(true);
+
+    // 4b) リッチいのら(24) 2000億収入 (hp=1, random(4)!==0) -> monsterMoneyDrop(amount=2000)
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(24, 1),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxRich2000, events: evRich2000 } = makeLogCtx(
+      hako,
+      19,
+      (n) => (n === 4 ? 1 : 0),
+    );
+    processQhakoMonsters(ctxRich2000, hako, isl, rpx, rpy);
+    expect(
+      evRich2000.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterMoneyDrop" &&
+          e.amount === 2000,
+      ),
+    ).toBe(true);
+
+    // 4c) リッチいのら(24) 500億収入 + 弱体化 (hp=3, random(4)===0) -> monsterMoneyDrop(500) + monsterWeaken
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(24, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxRich500, events: evRich500 } = makeLogCtx(
+      hako,
+      20,
+      () => 0,
+    );
+    processQhakoMonsters(ctxRich500, hako, isl, rpx, rpy);
+    expect(
+      evRich500.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterMoneyDrop" &&
+          e.amount === 500,
+      ),
+    ).toBe(true);
+    expect(
+      evRich500.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "monsterWeaken",
+      ),
+    ).toBe(true);
+
+    // 5) グラテネスいのら(22): 移動ログ + 食料消費ログ (monsterEatFood)
+    resetIslandLand(isl);
+    isl.food = 100000;
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(22, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxGlut, events: evGlut } = makeLogCtx(hako, 21, () => 0);
+    processQhakoMonsters(ctxGlut, hako, isl, rpx, rpy);
+    expect(
+      evGlut.some(
+        (e) => e.kind === "growth.monsterTrample" && e.monsterKind === 22,
+      ),
+    ).toBe(true);
+    expect(
+      evGlut.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterEatFood" &&
+          e.amount === 5000,
+      ),
+    ).toBe(true);
+
+    // 6) 迷彩いのら(26): 座標秘匿移動ログ (?, ?)
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(26, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctxCamo, events: evCamo } = makeLogCtx(hako, 22, () => 0);
+    processQhakoMonsters(ctxCamo, hako, isl, rpx, rpy);
+    const camoEv = evCamo.find(
+      (e) => e.kind === "qhako.event" && e.eventKey === "monsterMoveHidden",
+    );
+    expect(camoEv).toBeDefined();
+    expect(camoEv && camoEv.kind === "qhako.event" ? camoEv.point : null).toBe(
+      "hidden",
+    );
+    expect(evCamo.some((e) => e.kind === "growth.monsterTrample")).toBe(false);
+    if (camoEv) {
+      const encodedCamo = encodeLogEvent(camoEv);
+      const jaCamo = formatLogText(encodedCamo, ja);
+      const enCamo = formatLogText(encodedCamo, en);
+      expect(jaCamo).toContain("(?, ?)");
+      expect(enCamo).toContain("(?, ?)");
+      expect(jaCamo).not.toContain(`(${dest.sx}, ${dest.sy})`);
+      expect(enCamo).not.toContain(`(${dest.sx}, ${dest.sy})`);
+    }
+
+    // 7) 通常怪獣(kind=1): 踏破移動ログ (growth.monsterTrample)
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Town, value: 30 };
+    const { ctx: ctxNorm, events: evNorm } = makeLogCtx(hako, 23, () => 0);
+    processQhakoMonsters(ctxNorm, hako, isl, rpx, rpy);
+    expect(
+      evNorm.some(
+        (e) =>
+          e.kind === "growth.monsterTrample" &&
+          e.monsterKind === 1 &&
+          e.landKind === LandKind.Town &&
+          e.point[0] === dest.sx &&
+          e.point[1] === dest.sy,
+      ),
+    ).toBe(true);
+
+    // 8) 汚染土壌による特殊変異 (クジラ kind=6, special=4(偶数硬化) なので奇数ターン -> イダテン kind=13): 踏破 + osenMonsterMutate
+    resetIslandLand(isl);
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(6, 5),
+    };
+    isl.lands[dest.sx][dest.sy] = { kind: LandKind.Osen, value: 2 };
+    const { ctx: ctxOsen, events: evOsen } = makeLogCtx(hako, 25, () => 0);
+    processQhakoMonsters(ctxOsen, hako, isl, rpx, rpy);
+    expect(monsterSpec(isl.lands[dest.sx][dest.sy].value).kind).toBe(13);
+    expect(
+      evOsen.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "osenMonsterMutate",
+      ),
+    ).toBe(true);
+
+    // 9) 全追加イベントキーが日英ロケールで生キー名のままにならず正常フォーマットされること
+    const newKeys = [
+      "monsterSplit",
+      "deathtrapResist",
+      "deathtrapDamage",
+      "monsterSelfDestruct",
+      "monsterMoneyDrop",
+      "monsterVanish",
+      "monsterWeaken",
+      "monsterEatFood",
+      "monsterMoveHidden",
+      "osenMonsterMutate",
+    ];
+    for (const key of newKeys) {
+      const encoded = encodeLogEvent({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: key,
+        island: isl.name,
+        point: key === "monsterMoveHidden" ? "hidden" : [dest.sx, dest.sy],
+        ...(key === "monsterMoneyDrop" ? { amount: 1000 } : {}),
+      });
+      for (const locale of [ja, en]) {
+        const text = formatLogText(encoded, locale);
+        expect(text.length).toBeGreaterThan(0);
+        expect(text).not.toContain(key);
+        expect(text).not.toContain("undefined");
+      }
+    }
+  });
+});
