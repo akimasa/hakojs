@@ -875,24 +875,9 @@ export function processPetMonsterBattles(
       growAfterBattle(mA, mIdA, aWon, random);
       growAfterBattle(mB, mIdB, !aWon, random);
     } else {
-      // 戦闘継続中: 特殊能力 11 (回復 +5, Perl hako-turn.cgi:6852-6871)
-      if (spA === 11) {
-        const healed = Math.min(5, Math.max(0, mA.maxHp - mA.hp));
-        mA.hp = Math.min(mA.maxHp, mA.hp + 5);
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.monsterBattle",
-            island: islA.name,
-            target: islB.name,
-            eventKey: "recover",
-            monsterName: mA.name,
-            amount: healed,
-          },
-          islA.id,
-          islB.id,
-        );
-      } else if (spB === 11) {
+      // 戦闘継続中: 特殊能力 11 (回復 +5, Perl hako-turn.cgi:6529-6545, 6852-6871)
+      // 防衛側 ($id == $MBid -> islB) の $sp == 11 を先に判定し、elsif ($tsp == 11) で遠征側 (islA) を判定する
+      if (spB === 11) {
         const healed = Math.min(5, Math.max(0, mB.maxHp - mB.hp));
         mB.hp = Math.min(mB.maxHp, mB.hp + 5);
         ctx.logEvent(
@@ -907,6 +892,22 @@ export function processPetMonsterBattles(
           },
           islB.id,
           islA.id,
+        );
+      } else if (spA === 11) {
+        const healed = Math.min(5, Math.max(0, mA.maxHp - mA.hp));
+        mA.hp = Math.min(mA.maxHp, mA.hp + 5);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.monsterBattle",
+            island: islA.name,
+            target: islB.name,
+            eventKey: "recover",
+            monsterName: mA.name,
+            amount: healed,
+          },
+          islA.id,
+          islB.id,
         );
       }
     }

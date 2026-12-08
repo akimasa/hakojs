@@ -3969,3 +3969,110 @@ describe("w2_02: Monster Cup history registration parity (hako-turn.cgi:311-316)
     );
   });
 });
+
+describe("w3_05: Monster battle ongoing recovery (sp === 11) prioritizes defender (hako-turn.cgi:6529-6545, 6852-6871)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("heals only the defender when both expedition and defender have sp === 11, and heals expedition when only expedition has sp === 11", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ExpHealIsl");
+    const idB = await mustCreateIsland(hako, "DefHealIsl");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    // 1) 両者 sp === 11 のミラーマッチ: 同速 (noAttack) で戦闘継続し、防衛側 (islB) のみ HP+5 回復
+    islA.petMonster = {
+      name: "ExpHealer",
+      imageUrl: "",
+      kind: 30,
+      hp: 20,
+      maxHp: 40,
+      atk: 5,
+      def: 5,
+      spd: 10,
+      skl: 10,
+      exp: 0,
+      stage: 5,
+      special: 11,
+      away: true,
+      targetId: idB,
+      wins: 0,
+      winh: 0,
+      loses: 0,
+    } as PetMonsterExt;
+    islB.petMonster = {
+      name: "DefHealer",
+      imageUrl: "",
+      kind: 30,
+      hp: 20,
+      maxHp: 40,
+      atk: 5,
+      def: 5,
+      spd: 10,
+      skl: 10,
+      exp: 0,
+      stage: 5,
+      special: 11,
+      away: false,
+      targetId: idA,
+      wins: 0,
+      winh: 0,
+      loses: 0,
+    } as PetMonsterExt;
+
+    const mirrorLogs: Array<{
+      kind: string;
+      eventKey?: string;
+      island?: string;
+      target?: string;
+      monsterName?: string;
+      amount?: number;
+    }> = [];
+    const { ctx: mirrorCtx } = makeTestCtx(hako, 15, () => 0);
+    mirrorCtx.logEvent = (event) => {
+      mirrorLogs.push(event as (typeof mirrorLogs)[number]);
+    };
+
+    processPetMonsterBattles(mirrorCtx, hako, () => 0);
+
+    expect(islB.petMonster.hp).toBe(25);
+    expect(islA.petMonster.hp).toBe(20);
+    const recoverEvents = mirrorLogs.filter(
+      (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "recover",
+    );
+    expect(recoverEvents).toHaveLength(1);
+    expect(recoverEvents[0]?.island).toBe(islB.name);
+    expect(recoverEvents[0]?.target).toBe(islA.name);
+    expect(recoverEvents[0]?.monsterName).toBe("DefHealer");
+    expect(recoverEvents[0]?.amount).toBe(5);
+
+    // 2) 遠征側のみ sp === 11 の場合は遠征側が HP+5 回復
+    islB.petMonster.kind = 1;
+    islB.petMonster.special = 0;
+    // MONSTER_BATTLE_AGI[30](9) + 10 === MONSTER_BATTLE_AGI[1](5) + 14 で同速 (noAttack)
+    islB.petMonster.spd = 14;
+    islA.petMonster.hp = 20;
+    islB.petMonster.hp = 20;
+
+    const expOnlyLogs: typeof mirrorLogs = [];
+    const { ctx: expOnlyCtx } = makeTestCtx(hako, 16, () => 0);
+    expOnlyCtx.logEvent = (event) => {
+      expOnlyLogs.push(event as (typeof mirrorLogs)[number]);
+    };
+
+    processPetMonsterBattles(expOnlyCtx, hako, () => 0);
+
+    expect(islA.petMonster.hp).toBe(25);
+    expect(islB.petMonster.hp).toBe(20);
+    const expRecoverEvents = expOnlyLogs.filter(
+      (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "recover",
+    );
+    expect(expRecoverEvents).toHaveLength(1);
+    expect(expRecoverEvents[0]?.island).toBe(islA.name);
+    expect(expRecoverEvents[0]?.monsterName).toBe("ExpHealer");
+    expect(expRecoverEvents[0]?.amount).toBe(5);
+  });
+});
