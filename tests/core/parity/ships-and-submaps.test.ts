@@ -4782,3 +4782,157 @@ describe("qhako parity w2_10: ocean missile launch base scan follows rpx/rpy ran
     expect(isl.lands[1][1].value).toBe(0);
   });
 });
+
+describe("qhako parity w2_10: ocean missile strict cost boundary (>) and independent evil===0 UN protection", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("requires strictly greater resource (> unitCost) to fire ocean missiles in normal and war modes (Perl hako-turn.cgi:4067)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "OceanCostA");
+    const idB = await mustCreateIsland(hako, "OceanCostB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islB.turnsu = 100;
+    islB.evil = 100;
+    // Lv2基地 (2発発射可能) を配置
+    islA.lands[1][1] = { kind: LandKind.Base, value: 25 };
+
+    hako.oceanMap.grid[3][3] = {
+      kind: LandKind.OceanPlayer,
+      value: idB,
+      value2: 5,
+    };
+
+    const unitCost = 50;
+
+    // 1) money === unitCost (ちょうど同額) は > 判定を満たさず不発
+    islA.money = unitCost;
+    const resExact = executeOceanCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 2 },
+      unitCost,
+    );
+    expect(resExact).toBe(0);
+    expect(islA.money).toBe(unitCost);
+    expect(hako.oceanMap.grid[3][3].value2).toBe(5);
+
+    // 2) money === unitCost * 2 のとき 1発目 (100 > 50) は発射、2発目 (50 > 50 は偽) は不発
+    islA.money = unitCost * 2;
+    const resTwoX = executeOceanCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 2 },
+      unitCost,
+    );
+    expect(resTwoX).toBe(1);
+    expect(islA.money).toBe(unitCost);
+    expect(hako.oceanMap.grid[3][3].value2).toBe(4);
+
+    // 3) money === unitCost + 1 のとき 1発発射して残金 1
+    islA.money = unitCost + 1;
+    const resPlusOne = executeOceanCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 1 },
+      unitCost,
+    );
+    expect(resPlusOne).toBe(1);
+    expect(islA.money).toBe(1);
+    expect(hako.oceanMap.grid[3][3].value2).toBe(3);
+
+    // 4) 戦争モード (cost < 500 -> unitCost = trunc(50/10) = 5 兵器消費): weapon === 5 は不発、weapon === 6 は1発発射
+    applyRuleset("qhako", { unProtectionTurns: 0, gameMode: "war" });
+    const warUnitCost = Math.trunc(unitCost / 10);
+    islA.weapon = warUnitCost;
+    const warCtx = { ...makeSubmapCtx(hako, () => 0), warMode: true };
+    const resWarExact = executeOceanCommand(
+      warCtx,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 1 },
+      unitCost,
+    );
+    expect(resWarExact).toBe(0);
+    expect(islA.weapon).toBe(warUnitCost);
+    expect(hako.oceanMap.grid[3][3].value2).toBe(3);
+
+    islA.weapon = warUnitCost + 1;
+    const resWarPlusOne = executeOceanCommand(
+      warCtx,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 1 },
+      unitCost,
+    );
+    expect(resWarPlusOne).toBe(1);
+    expect(islA.weapon).toBe(1);
+    expect(hako.oceanMap.grid[3][3].value2).toBe(2);
+  });
+
+  it("enforces UN protection for target evil===0 independently of unProtectionTurns===0 on ocean missiles (Perl hako-turn.cgi:4100)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "OceanUNAtk");
+    const idB = await mustCreateIsland(hako, "OceanUNDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.money = 10000;
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+
+    // turnsu=100 だが evil=0 -> unProtectionTurns===0 でも国連保護対象（シールド減算・Meteo加算されない）
+    islB.turnsu = 100;
+    islB.evil = 0;
+    hako.oceanMap.grid[4][4] = {
+      kind: LandKind.OceanPlayer,
+      value: idB,
+      value2: 3,
+    };
+
+    const loggedEvents: Array<Record<string, unknown>> = [];
+    const ctx = {
+      ...makeSubmapCtx(hako, () => 0),
+      logEvent: (ev: Record<string, unknown>) => {
+        loggedEvents.push(ev);
+      },
+    };
+    const resShield = executeOceanCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 4, y: 4, arg: 1 },
+      50,
+    );
+    expect(resShield).toBe(1);
+    expect(hako.oceanMap.grid[4][4].value2).toBe(3);
+    expect((islB as typeof islB & { meteo?: number }).meteo ?? 0).toBe(0);
+    expect(
+      loggedEvents.some(
+        (e) => e.kind === "qhako.oceanEvent" && e.eventKey === "missileSplash",
+      ),
+    ).toBe(true);
+
+    // シールド0でも evil===0 なら空中爆破 (Meteo加算されない)
+    hako.oceanMap.grid[4][4].value2 = 0;
+    const resZeroShield = executeOceanCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 4, y: 4, arg: 1 },
+      50,
+    );
+    expect(resZeroShield).toBe(1);
+    expect((islB as typeof islB & { meteo?: number }).meteo ?? 0).toBe(0);
+
+    // evil > 0 かつ unProtectionTurns === 0 なら保護解除され Meteo += 5 が適用される
+    islB.evil = 10;
+    const ctxHit = makeSubmapCtx(hako, (n) => (n === 100 ? 50 : 0));
+    const resUnlocked = executeOceanCommand(
+      ctxHit,
+      islA,
+      { kind: coms.coms.oceanMissilePP.id, target: idB, x: 4, y: 4, arg: 1 },
+      50,
+    );
+    expect(resUnlocked).toBe(1);
+    expect((islB as typeof islB & { meteo?: number }).meteo).toBe(5);
+  });
+});

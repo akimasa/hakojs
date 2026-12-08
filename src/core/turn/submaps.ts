@@ -467,10 +467,11 @@ export function executeOceanCommand(
   let fired = 0;
   for (const base of bases) {
     let shots = base.level;
+    // Perl hako-turn.cgi:4067: while(($level > 0) && ($island->{$mcost} > $cost))
     while (
       shots > 0 &&
       remaining > 0 &&
-      (useWeapon ? island.weapon >= unitCost : island.money >= unitCost)
+      (useWeapon ? island.weapon > unitCost : island.money > unitCost)
     ) {
       shots--;
       remaining--;
@@ -497,10 +498,12 @@ export function executeOceanCommand(
         // Perl hako-turn.cgi:4099-4113: 他島攻撃（国連保護チェック→シールド減算→巨大隕石/隕石）
         const targetIsl = ctx.getIsland(cell.value);
         if (!targetIsl) continue;
+        // Perl hako-turn.cgi:4100: ($tIsland->{'turnsu'} + $tIsland->{'evil'} < $HdisUN) || ($tIsland->{'evil'} == 0)
+        // evil === 0 は unProtectionTurns === 0 でも独立して国連保護対象
         const underUN =
-          settings.unProtectionTurns > 0 &&
-          (targetIsl.turnsu + targetIsl.evil < settings.unProtectionTurns ||
-            targetIsl.evil === 0);
+          (settings.unProtectionTurns > 0 &&
+            targetIsl.turnsu + targetIsl.evil < settings.unProtectionTurns) ||
+          targetIsl.evil === 0;
         if (underUN) {
           ctx.logEvent(
             {
