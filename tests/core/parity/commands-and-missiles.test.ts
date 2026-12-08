@@ -4521,3 +4521,160 @@ describe("qhako parity: auto-cut forest before ground construction (no pre-cost 
     }
   });
 });
+
+describe("qhako 5.54 parity (w2_07 monster mutation HP upper bound)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  async function setupMissileIslands() {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      unProtectionTurns: 0,
+      attackRestrictTurn: 0,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 50; // 実行時 turn=51 (奇数ターン: いのらゴースト/ジバクレイ非硬化)
+    const idA = await mustCreateIsland(hako, "MutAtk");
+    const idB = await mustCreateIsland(hako, "MutDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    for (const isl of [islA, islB]) {
+      isl.money = 100000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    return { hako, idA, idB, islA, islB };
+  }
+
+  it("caps Jibakurei(15) mutation HP at BHP + DHP - 1 when random returns max (Perl hako-turn.cgi:2715-2718)", async () => {
+    const { hako, idB, islA, islB } = await setupMissileIslands();
+    islB.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(5, 1),
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+
+    turnMain(hako, {
+      random: (n) => {
+        if (n === 7) return 0; // 直撃
+        if (n === 5) return 0; // 1/5 でジバクレイ変異
+        return n > 0 ? n - 1 : 0; // 最大乱数
+      },
+    });
+
+    const jibakurei = islB.lands
+      .flat()
+      .find(
+        (c) => c.kind === LandKind.Monster && monsterSpec(c.value).kind === 15,
+      );
+    expect(jibakurei).toBeDefined();
+    if (jibakurei) {
+      const bhp15 = settings.monsterBHP[15] ?? 2;
+      const dhp15 = settings.monsterDHP[15] ?? 2;
+      expect(monsterSpec(jibakurei.value).hp).toBe(bhp15 + dhp15 - 1);
+    }
+  });
+
+  it("caps bio-missile mutation Idaten(13) and Rapid(14) HP at BHP + DHP - 1 when random returns max (Perl hako-turn.cgi:2772-2778)", async () => {
+    // 1) イダテン(13)
+    {
+      const { hako, idB, islA, islB } = await setupMissileIslands();
+      islB.lands[5][5] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(7, 3), // キングいのら (HP=3, 硬化なし)
+      };
+      islA.commands[0] = {
+        kind: coms.coms.bioMissile.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 1,
+      };
+
+      let sawBioTrigger = false;
+      let pickedMutKind = false;
+      turnMain(hako, {
+        random: (n) => {
+          if (n === 7) return 0; // 直撃
+          if (n === 4) {
+            sawBioTrigger = true;
+            return 0; // 1/4 でバイオ変異
+          }
+          if (sawBioTrigger && !pickedMutKind && n === 2) {
+            pickedMutKind = true;
+            return 0; // イダテン(13)を選択
+          }
+          return n > 0 ? n - 1 : 0; // 最大乱数
+        },
+      });
+
+      const idaten = islB.lands
+        .flat()
+        .find(
+          (c) =>
+            c.kind === LandKind.Monster && monsterSpec(c.value).kind === 13,
+        );
+      expect(idaten).toBeDefined();
+      if (idaten) {
+        const bhp13 = settings.monsterBHP[13] ?? 1;
+        const dhp13 = settings.monsterDHP[13] ?? 2;
+        expect(monsterSpec(idaten.value).hp).toBe(bhp13 + dhp13 - 1);
+      }
+    }
+
+    // 2) ラピットいのら(14)
+    {
+      const { hako, idB, islA, islB } = await setupMissileIslands();
+      islB.lands[5][5] = {
+        kind: LandKind.Monster,
+        value: encodeMonsterValue(7, 3), // キングいのら (HP=3, 硬化なし)
+      };
+      islA.commands[0] = {
+        kind: coms.coms.bioMissile.id,
+        target: idB,
+        x: 5,
+        y: 5,
+        arg: 1,
+      };
+
+      turnMain(hako, {
+        random: (n) => {
+          if (n === 7) return 0; // 直撃
+          if (n === 4) return 0; // 1/4 でバイオ変異
+          return n > 0 ? n - 1 : 0; // mutKind=14(n=2->1) および最大乱数
+        },
+      });
+
+      const rapid = islB.lands
+        .flat()
+        .find(
+          (c) =>
+            c.kind === LandKind.Monster && monsterSpec(c.value).kind === 14,
+        );
+      expect(rapid).toBeDefined();
+      if (rapid) {
+        const bhp14 = settings.monsterBHP[14] ?? 2;
+        const dhp14 = settings.monsterDHP[14] ?? 2;
+        expect(monsterSpec(rapid.value).hp).toBe(bhp14 + dhp14 - 1);
+      }
+    }
+  });
+});

@@ -1703,7 +1703,7 @@ export function executeQhakoMissileUnified(
           if (mSpec.kind === 5 && ctx.random(5) === 0) {
             const jHp =
               (settings.monsterBHP[15] ?? 2) +
-              ctx.random((settings.monsterDHP[15] ?? 2) + 1);
+              ctx.random(settings.monsterDHP[15] ?? 2);
             tLand[tx][ty].value = encodeMonsterValue(15, jHp);
             ctx.logEvent(
               {
@@ -1804,7 +1804,7 @@ export function executeQhakoMissileUnified(
             const mutKind = ctx.random(2) === 0 ? 13 : 14;
             const mutHp =
               (settings.monsterBHP[mutKind] ?? 2) +
-              ctx.random((settings.monsterDHP[mutKind] ?? 2) + 1);
+              ctx.random(settings.monsterDHP[mutKind] ?? 2);
             tLand[tx][ty].value = encodeMonsterValue(mutKind, mutHp);
             ctx.logEvent(
               {
