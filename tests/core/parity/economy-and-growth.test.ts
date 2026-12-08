@@ -109,7 +109,7 @@ async function createCleanIsland(
   isl.oil = 0;
   isl.weapon = 0;
   isl.evil = 0;
-  isl.weather = 2224; // 曇り (weatherFactor = 1.0, whp = 4)
+  isl.weather = 2224; // 曇り (whp = 4)
   return isl;
 }
 
@@ -262,6 +262,60 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(meta.trumpFlags[7]).toBe(true);
       expect(meta.trumpFlags[14]).toBe(true);
       expect(meta.trumpFlags[1]).toBe(false);
+    });
+
+    it("removes custom weatherFactor and matches Perl weapon/money branching (hako-turn.cgi:627-637, 693-723)", async () => {
+      const hako = new Hakojima();
+
+      // 1) 快晴(0)・曇り(2)・豪雨(4) で食料・資金生産が同一（天候倍率補正なし）
+      const results: Array<{ food: number; money: number }> = [];
+      for (const weatherCode of [1004, 2224, 4444]) {
+        const isl = await createCleanIsland(hako, `Weather_${weatherCode}`);
+        isl.weather = weatherCode;
+        isl.pop = 2000;
+        isl.farm = 50; // farmCap = 500
+        isl.sfarm = 0;
+        isl.mountain = 0;
+        isl.factory = 20; // factory * 10 = 200 < remainingPop(1500)
+        isl.port = 0;
+        isl.tower = 500;
+        isl.ore = 10;
+        isl.oil = 10;
+        isl.weapon = 0;
+        isl.food = 0;
+        isl.money = 0;
+        isl.orderFlags = 0;
+        // agRoll = 500 -> 通常作 (harvestMult = 1)
+        applyQhakoIncome(isl, () => 500);
+        results.push({ food: isl.food, money: isl.money });
+        // 兵器: min(20, 10, 10) = 10
+        expect(isl.weapon).toBe(10);
+        // 資金: min(floor((1500 - 10) / 10), 500) = 149 (Perl L714: (pop - produced) / 10)
+        expect(isl.money).toBe(149);
+      }
+      expect(results[0]).toEqual(results[1]);
+      expect(results[1]).toEqual(results[2]);
+
+      // 2) remainingPop <= factory * 10 のときは兵器を生産せず、資金 += floor(pop / 10) (tower上限なし)
+      const islLowPop = await createCleanIsland(hako, "LowPopFactoryIsl");
+      islLowPop.pop = 1500;
+      islLowPop.farm = 100; // farmCap = 1000 -> remainingPop = 500
+      islLowPop.sfarm = 0;
+      islLowPop.mountain = 0;
+      islLowPop.factory = 60; // factory * 10 = 600 >= remainingPop(500)
+      islLowPop.port = 0;
+      islLowPop.tower = 0; // tower = 0 でも else 側は上限なし
+      islLowPop.ore = 50;
+      islLowPop.oil = 50;
+      islLowPop.weapon = 0;
+      islLowPop.money = 0;
+      islLowPop.food = 1000;
+      islLowPop.orderFlags = 0;
+      applyQhakoIncome(islLowPop, () => 500);
+      expect(islLowPop.weapon).toBe(0);
+      expect(islLowPop.ore).toBe(50);
+      expect(islLowPop.oil).toBe(50);
+      expect(islLowPop.money).toBe(50); // floor(500 / 10) = 50
     });
   });
 

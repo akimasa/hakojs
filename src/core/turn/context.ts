@@ -25,6 +25,7 @@ export interface IslandMemo {
 
 export interface TurnContext {
   readonly turn: number;
+  readonly warMode?: boolean;
   readonly logData: Log;
   readonly islandMemo: Record<number, IslandMemo>;
   readonly oceanMap?: Island.SubmapState;

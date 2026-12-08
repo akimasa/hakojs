@@ -559,14 +559,13 @@ export function HomePage() {
       });
       const maxMonster =
         monsterIcons.length > 0 ? monsterIcons[monsterIcons.length - 1] : -1;
-      const rawCommentText =
-        !island.comment || island.comment === "(未登録)"
-          ? locale.ui.home.commentUnregistered
-          : island.comment;
+      const sourceComment = isDetail
+        ? (island.fullComment ?? island.comment)
+        : island.comment;
       const commentText =
-        !isDetail && rawCommentText.length > 70
-          ? `${rawCommentText.slice(0, 70)}…`
-          : rawCommentText;
+        !sourceComment || sourceComment === "(未登録)"
+          ? locale.ui.home.commentUnregistered
+          : sourceComment;
       const turnPrizeCount = parsedPrize.turns.length;
       const vprizeCount = (island.vprizes ?? []).reduce((a, b) => a + b, 0);
       const presentCount = (island.presents ?? []).reduce((a, b) => a + b, 0);

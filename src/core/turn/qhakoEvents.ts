@@ -1,3 +1,4 @@
+import { isSurvivalMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   chkAround,
@@ -850,6 +851,7 @@ export function evaluateDepartmentPrizes(
       ), // 13: 園芸王 (Vprize14)
   ];
 
+  const survival = isSurvivalMode(hako);
   metrics.forEach((metricFn, prizeIdx) => {
     let bestIsland = hako.islands[0];
     let bestValue = metricFn(bestIsland);
@@ -865,6 +867,10 @@ export function evaluateDepartmentPrizes(
       bestIsland.vprizes[prizeIdx] = (bestIsland.vprizes[prizeIdx] ?? 0) + 1;
       // Perl $HturnPrizePoint = 50
       bestIsland.rankPoint += 50;
+      if (survival) {
+        // Perl hako-turn.cgi:192-307: サバイバルモード時は全部門賞で +2000億
+        bestIsland.money = Math.min(settings.maxMoney, bestIsland.money + 2000);
+      }
       ctx.logEvent(
         {
           v: 1,

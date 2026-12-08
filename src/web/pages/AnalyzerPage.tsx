@@ -12,7 +12,7 @@ export interface AnalyzerRecentEntry {
   ip?: string;
   ua?: string;
   userAgent?: string;
-  islandId?: number;
+  islandId?: number | string;
 }
 
 export interface AnalyzerStats {
@@ -27,6 +27,7 @@ export interface AnalyzerStats {
   byIp?: Record<string, number>;
   byUa?: Record<string, number>;
   byIsland?: Record<string, number>;
+  refererHide?: boolean;
 }
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -106,27 +107,25 @@ export function buildDerivedAnalyzerStats(stats: AnalyzerStats) {
     byPath.set(entry.path, (byPath.get(entry.path) ?? 0) + 1);
     const dayKey = toJstDayKey(entry.at);
     byDayMap.set(dayKey, (byDayMap.get(dayKey) ?? 0) + 1);
-    if (entry.referer) {
-      byRefererMap.set(
-        entry.referer,
-        (byRefererMap.get(entry.referer) ?? 0) + 1,
-      );
-    }
-    if (entry.host) {
-      const normHost = normalizeAnalyzerHost(entry.host);
-      byHostMap.set(normHost, (byHostMap.get(normHost) ?? 0) + 1);
-    }
-    if (entry.ip) {
-      byIpMap.set(entry.ip, (byIpMap.get(entry.ip) ?? 0) + 1);
-    }
-    const uaValue = entry.userAgent ?? entry.ua;
-    if (uaValue) {
-      byUaMap.set(uaValue, (byUaMap.get(uaValue) ?? 0) + 1);
-    }
-    if (entry.islandId !== undefined) {
-      const key = `#${entry.islandId}`;
-      byIslandMap.set(key, (byIslandMap.get(key) ?? 0) + 1);
-    }
+    const refKey = entry.referer || "none";
+    byRefererMap.set(refKey, (byRefererMap.get(refKey) ?? 0) + 1);
+
+    const hostKey = entry.host ? normalizeAnalyzerHost(entry.host) : "none";
+    byHostMap.set(hostKey, (byHostMap.get(hostKey) ?? 0) + 1);
+
+    const ipKey = entry.ip || "none";
+    byIpMap.set(ipKey, (byIpMap.get(ipKey) ?? 0) + 1);
+
+    const uaKey = entry.userAgent ?? entry.ua ?? "none";
+    byUaMap.set(uaKey, (byUaMap.get(uaKey) ?? 0) + 1);
+
+    const islandKey =
+      entry.islandId !== undefined
+        ? typeof entry.islandId === "number"
+          ? `#${entry.islandId}`
+          : entry.islandId
+        : "none";
+    byIslandMap.set(islandKey, (byIslandMap.get(islandKey) ?? 0) + 1);
   }
 
   const dailySource = stats.byDate ?? stats.byDay;
@@ -134,36 +133,43 @@ export function buildDerivedAnalyzerStats(stats: AnalyzerStats) {
     ? Object.entries(dailySource).sort((a, b) => b[0].localeCompare(a[0]))
     : [...byDayMap.entries()].sort((a, b) => b[0].localeCompare(a[0]));
 
-  const recentTotal = Math.max(1, stats.recent.length);
-  const hourTotal = Math.max(
+  // Perl analyzer.cgi:249, 264: 全カテゴリで全アクセス件数 $all を分母にする
+  const allTotal = Math.max(
     1,
-    byHour.reduce((acc, v) => acc + v, 0),
+    stats.total > 0 ? stats.total : stats.recent.length,
   );
-  const dailyTotal = Math.max(
-    1,
-    dailyEntries.reduce((acc, [, v]) => acc + v, 0),
-  );
+  const recentTotal = allTotal;
+  const hourTotal = allTotal;
+  const dailyTotal = allTotal;
   const maxHour = Math.max(1, ...byHour);
   const maxDay = Math.max(1, ...dailyEntries.map(([, v]) => v));
-  const topPaths = [...byPath.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 10);
+  const topPaths = [...byPath.entries()].sort((a, b) => b[1] - a[1]);
 
+  // Perl analyzer.cgi:259-266: 空値は 'none' として計上し、Top 10 打ち切りせず全件降順表示
   const toSortedTop = (
     apiRec: Record<string, number> | undefined,
     fallback: Map<string, number>,
   ): { rows: Array<[string, number]>; total: number } => {
-    const src =
-      apiRec && Object.keys(apiRec).length > 0
-        ? Object.entries(apiRec)
-        : [...fallback.entries()];
-    const total = Math.max(
-      1,
-      src.reduce((acc, [, v]) => acc + v, 0),
-    );
+    const map = new Map<string, number>();
+    if (apiRec && Object.keys(apiRec).length > 0) {
+      for (const [k, v] of Object.entries(apiRec)) {
+        const key = k === "" ? "none" : k;
+        map.set(key, (map.get(key) ?? 0) + v);
+      }
+      if (stats.total > 0) {
+        const sum = [...map.values()].reduce((acc, v) => acc + v, 0);
+        if (sum < stats.total) {
+          map.set("none", (map.get("none") ?? 0) + (stats.total - sum));
+        }
+      }
+    } else {
+      for (const [k, v] of fallback.entries()) {
+        map.set(k, v);
+      }
+    }
     return {
-      rows: src.sort((a, b) => b[1] - a[1]).slice(0, 10),
-      total,
+      rows: [...map.entries()].sort((a, b) => b[1] - a[1]),
+      total: allTotal,
     };
   };
 
@@ -273,6 +279,8 @@ export function AnalyzerPage() {
       )
     : 0;
 
+  const refererHide = stats?.refererHide ?? true;
+
   const extraSections: Array<{
     key: string;
     title: string;
@@ -282,40 +290,42 @@ export function AnalyzerPage() {
     isReferer?: boolean;
   }> = derived
     ? [
-        {
-          key: "referer",
-          title: isJa ? "リファラ別上位 (Top 10)" : "Top Referers (Top 10)",
-          label: isJa ? "リファラ" : "Referer",
-          rows: derived.topReferers.rows,
-          total: derived.topReferers.total,
-          isReferer: true,
-        },
+        ...(refererHide
+          ? []
+          : [
+              {
+                key: "referer",
+                title: isJa ? "リファラ別集計" : "By Referer",
+                label: isJa ? "リファラ" : "Referer",
+                rows: derived.topReferers.rows,
+                total: derived.topReferers.total,
+                isReferer: true,
+              },
+            ]),
         {
           key: "host",
-          title: isJa ? "ホスト別上位 (Top 10)" : "Top Hosts (Top 10)",
+          title: isJa ? "ホスト別集計" : "By Host",
           label: isJa ? "ホスト" : "Host",
           rows: derived.topHosts.rows,
           total: derived.topHosts.total,
         },
         {
           key: "ip",
-          title: isJa ? "IP別上位 (Top 10)" : "Top IPs (Top 10)",
+          title: isJa ? "IP別集計" : "By IP",
           label: "IP",
           rows: derived.topIps.rows,
           total: derived.topIps.total,
         },
         {
           key: "ua",
-          title: isJa
-            ? "ユーザーエージェント別上位 (Top 10)"
-            : "Top User Agents (Top 10)",
+          title: isJa ? "ユーザーエージェント別集計" : "By User Agent",
           label: "UA",
           rows: derived.topUas.rows,
           total: derived.topUas.total,
         },
         {
           key: "island",
-          title: isJa ? "島ID別上位 (Top 10)" : "Top Islands (Top 10)",
+          title: isJa ? "島ID別集計" : "By Island",
           label: isJa ? "島" : "Island",
           rows: derived.topIslands.rows,
           total: derived.topIslands.total,
@@ -440,7 +450,7 @@ export function AnalyzerPage() {
 
           {derived.topPaths.length > 0 && (
             <div>
-              <h2>{isJa ? "パス別上位 (Top 10)" : "Top Paths (Top 10)"}</h2>
+              <h2>{isJa ? "パス別集計" : "By Path"}</h2>
               <table>
                 <thead>
                   <tr>
@@ -516,12 +526,18 @@ export function AnalyzerPage() {
                       <th>{isJa ? "ホスト" : "Host"}</th>
                       <th>IP</th>
                       <th>{isJa ? "ブラウザ (UA)" : "Agent"}</th>
-                      <th>{isJa ? "リファラ / パス" : "Referer / Path"}</th>
+                      {!refererHide && <th>{isJa ? "リファラ" : "Referer"}</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {stats.recent.slice(0, 50).map((entry, idx) => {
                       const uaVal = entry.userAgent ?? entry.ua ?? "-";
+                      const islandLabel =
+                        entry.islandId !== undefined
+                          ? typeof entry.islandId === "number"
+                            ? `#${entry.islandId}`
+                            : entry.islandId
+                          : "-";
                       return (
                         <tr key={`${entry.at}-${idx}`}>
                           <td className="whitespace-nowrap font-mono">
@@ -530,28 +546,26 @@ export function AnalyzerPage() {
                               { timeZone: "Asia/Tokyo" },
                             )}
                           </td>
-                          <td className="font-mono">
-                            {entry.islandId !== undefined
-                              ? `#${entry.islandId}`
-                              : "-"}
-                          </td>
+                          <td className="font-mono">{islandLabel}</td>
                           <td className="max-w-36 truncate">
                             {entry.host || "-"}
                           </td>
                           <td className="font-mono">{entry.ip || "-"}</td>
                           <td className="max-w-44 truncate">{uaVal}</td>
-                          <td className="max-w-52 truncate">
-                            {entry.referer && isSafeHttpUrl(entry.referer) ? (
-                              <Link
-                                to={`/analyzer?url=${encodeURIComponent(entry.referer)}`}
-                                className="underline"
-                              >
-                                {entry.referer}
-                              </Link>
-                            ) : (
-                              entry.referer || entry.path
-                            )}
-                          </td>
+                          {!refererHide && (
+                            <td className="max-w-52 truncate">
+                              {entry.referer && isSafeHttpUrl(entry.referer) ? (
+                                <Link
+                                  to={`/analyzer?url=${encodeURIComponent(entry.referer)}`}
+                                  className="underline"
+                                >
+                                  {entry.referer}
+                                </Link>
+                              ) : (
+                                entry.referer || "-"
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

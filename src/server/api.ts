@@ -48,16 +48,20 @@ import { type Island, type Land, lands as LandKind } from "../core/Island";
 import {
   canViewBbsEntry,
   changeIslandInfo,
+  checkPassLocalBbs,
   createBattleField,
   createNewIsland,
   deleteIslandBbs,
   maskBbsForViewer,
   parseBbsEntry,
   postIslandBbs,
+  resolveBbsClientAddr,
   updateIslandComment,
 } from "../core/islandActions";
 import {
+  cutColumnEuc,
   encodepass,
+  sanitizeControlText,
   verifyMasterPassword,
   verifySpecialPassword,
 } from "../core/lib";
@@ -85,14 +89,14 @@ const newIslandSchema = z.object({
   name: z.string(),
   password: z.string(),
   password2: z.string(),
-  ownerName: z.string().max(40).optional(),
+  ownerName: z.string().optional(),
   masterPassword: z.string().optional(),
 });
 
 const islandSettingsSchema = z.object({
   password: z.string(),
   orderFlags: z.number().int().min(0).max(4095).optional(),
-  ownerName: z.string().max(40).optional(),
+  ownerName: z.string().optional(),
   commentLabels: z.array(z.string().max(24)).max(5).optional(),
 });
 
@@ -138,7 +142,7 @@ const changeIslandSchema = z.object({
   oldPassword: z.string(),
   password: z.string(),
   password2: z.string(),
-  ownerName: z.string().max(40).optional(),
+  ownerName: z.string().optional(),
 });
 
 const postBbsSchema = z.object({
@@ -341,7 +345,7 @@ const adminBfSchema = z.object({
   bfPassword2: z.string().optional(),
   islandPassword: z.string().optional(),
   islandPassword2: z.string().optional(),
-  ownerName: z.string().max(40).optional(),
+  ownerName: z.string().optional(),
 });
 
 const adminGameSettingsSchema = z.object({
@@ -423,19 +427,6 @@ function formatOrderMarks(orderFlags: number): string {
   ).join("");
 }
 
-function cutColumnEuc(raw: string, maxCols: number): string {
-  let cols = 0;
-  let out = "";
-  for (const ch of raw) {
-    const code = ch.codePointAt(0) ?? 0;
-    const width = code <= 0x7f ? 1 : 2;
-    if (cols + width > maxCols) break;
-    out += ch;
-    cols += width;
-  }
-  return out;
-}
-
 function sanitizeProfileCss(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
@@ -453,6 +444,8 @@ function formatAnalyzerResponse(
   const byDate = stats.byDate ?? {};
   const byHost = stats.byHost ?? {};
   const byUa = stats.byUa ?? {};
+  // Perl analyzer.cgi:40, 98: 未認証時は強制非表示、認証時も $referer_hide 既定で非表示
+  const refererHide = !authenticated || settings.refererHide;
   if (!authenticated) {
     return {
       total: stats.total,
@@ -466,6 +459,7 @@ function formatAnalyzerResponse(
       byIsland: {},
       recent: [],
       authenticated: false,
+      refererHide: true,
     };
   }
   return {
@@ -473,11 +467,17 @@ function formatAnalyzerResponse(
     byDate,
     byDay: byDate,
     byHost,
-    recent: stats.recent.map((entry) => ({
-      ...entry,
-      ...(entry.userAgent ? { ua: entry.userAgent } : {}),
-    })),
+    byReferer: refererHide ? {} : (stats.byReferer ?? {}),
+    recent: stats.recent.map((entry) => {
+      const { referer, ...rest } = entry;
+      return {
+        ...rest,
+        ...(!refererHide && referer ? { referer } : {}),
+        ...(entry.userAgent ? { ua: entry.userAgent } : {}),
+      };
+    }),
     authenticated: true,
+    refererHide,
   };
 }
 
@@ -543,26 +543,61 @@ export type CommunityWithSecurityChecks = Hakojima["community"] & {
   };
 };
 
-export function sanitizeControlText(raw: string): string {
-  let out = "";
-  for (const ch of raw) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code >= 0x20 && code !== 0x7f) {
-      out += ch;
+export { cutColumnEuc, sanitizeControlText };
+
+export function isHotlinkExemptPath(reqPath: string): boolean {
+  if (reqPath.startsWith("/api/maintenance")) return true;
+  if (reqPath === "/api/ocean" || reqPath === "/api/space") return true;
+  return /^\/api\/island\/\d+(?:\/(?:visit|login))?$/.test(reqPath);
+}
+
+function getRequestSelfOrigin(c: Context): string | undefined {
+  const originHeader = c.req.header("origin")?.trim();
+  const forwardedProto = c.req
+    .header("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  const host =
+    c.req.header("x-forwarded-host")?.split(",")[0]?.trim() ||
+    c.req.header("host")?.trim();
+  try {
+    const reqUrl = new URL(c.req.url);
+    const proto = forwardedProto || reqUrl.protocol.replace(/:$/, "");
+    const effectiveHost = host || reqUrl.host;
+    if (effectiveHost) {
+      return `${proto}://${effectiveHost}`;
     }
+  } catch {
+    // ignore malformed URL
   }
-  return out;
+  if (originHeader && originHeader !== "null") {
+    return originHeader;
+  }
+  return undefined;
 }
 
 export function checkHotlink(
   referer: string | undefined,
   allowedOrigins: readonly string[],
+  selfOrigin?: string,
 ): boolean {
-  if (allowedOrigins.length === 0) return true;
   if (!referer) return false;
-  return allowedOrigins.some(
-    (origin) => origin !== "" && referer.startsWith(origin),
-  );
+  const nonEmptyAllowed = allowedOrigins.filter((origin) => origin !== "");
+  if (nonEmptyAllowed.some((origin) => referer.startsWith(origin))) {
+    return true;
+  }
+  if (selfOrigin && selfOrigin !== "") {
+    const normalizedSelf = selfOrigin.endsWith("/")
+      ? selfOrigin.slice(0, -1)
+      : selfOrigin;
+    if (
+      referer === normalizedSelf ||
+      referer.startsWith(`${normalizedSelf}/`)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function checkOwnerIdGuard(
@@ -586,7 +621,12 @@ export function checkOwnerIdGuard(
 export function checkLocalImageGuard(
   imgLine: string | undefined,
   defaultImageDir = "/img",
+  islandId?: number,
+  freePassIds: readonly number[] = [],
 ): boolean {
+  if (islandId !== undefined && freePassIds.includes(islandId)) {
+    return true;
+  }
   const trimmed = (imgLine ?? "").trim();
   if (!trimmed || trimmed === defaultImageDir) return false;
   return true;
@@ -806,11 +846,29 @@ function getSubmapRecentLogs(
   });
 }
 
+function extractClientNetworkInfo(c: {
+  req: { header: (name: string) => string | undefined };
+}): { clientIp?: string; clientHost?: string } {
+  const forwardedFor = c.req.header("x-forwarded-for");
+  const clientIp =
+    c.req.header("cf-connecting-ip") ??
+    (forwardedFor ? forwardedFor.split(",")[0]?.trim() : undefined) ??
+    c.req.header("x-real-ip") ??
+    undefined;
+  const clientHost =
+    c.req.header("x-remote-host")?.trim() ||
+    c.req.header("x-client-host")?.trim() ||
+    c.req.header("remote-host")?.trim() ||
+    undefined;
+  return { clientIp, clientHost };
+}
+
 async function handleSubmapBbsPost(
   hako: Hakojima,
   repo: GameRepository,
   submap: "ocean" | "space",
   body: z.infer<typeof submapBbsSchema>,
+  clientInfo?: { clientIp?: string; clientHost?: string },
 ): Promise<
   | { ok: true; bbs: string[] }
   | { ok: false; status: 400 | 403; errCode: ErrorCode }
@@ -821,7 +879,7 @@ async function handleSubmapBbsPost(
   const postType = body.postType ?? "public";
   const rawName = postType === "anon" && !body.name.trim() ? "匿名" : body.name;
   const cleanName = sanitizeControlText(rawName).trim();
-  const cleanMsg = sanitizeControlText(body.message).trim();
+  const cleanMsg = cutColumnEuc(sanitizeControlText(body.message).trim(), 100);
   if (!cleanName || !cleanMsg) {
     return { ok: false, status: 400, errCode: "BBS_EMPTY" };
   }
@@ -829,33 +887,31 @@ async function handleSubmapBbsPost(
     return { ok: false, status: 400, errCode: "BBS_DISABLED" };
   }
   const inputPass = body.password ?? "";
-  const isMaster = inputPass !== "" && (await verifyMasterPassword(inputPass));
-  const isGuest =
-    inputPass !== "" &&
-    Boolean(settings.guestPassword) &&
-    inputPass === settings.guestPassword;
   const foreignerId = body.foreignerId ?? body.islandId;
+  // Perl hako-io.cgi:135-150 (checkPasslocalbbs): 3:管理人, 2:GUEST, 1:島名, 0:不一致
+  const passCheck = await checkPassLocalBbs(hako, foreignerId, inputPass);
+  const isMaster = passCheck === 3;
+  const { host: clientHostMeta, addrSuffix } = resolveBbsClientAddr(
+    clientInfo?.clientIp,
+    clientInfo?.clientHost,
+  );
   let verifiedForeignerId: number | undefined;
   let speaker = "";
   if (postType === "anon") {
-    speaker = "匿名";
-  } else if (isMaster) {
-    speaker = "管理人";
-  } else if (isGuest) {
-    speaker = "GUEST";
+    speaker =
+      settings.lipdisp && clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
+  } else if (passCheck === 3) {
+    speaker = `管理人${addrSuffix}`;
+  } else if (passCheck === 2) {
+    speaker = `GUEST${addrSuffix}`;
   } else if (foreignerId !== undefined) {
-    if (!inputPass) {
+    if (passCheck !== 1) {
       return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
     }
-    try {
-      await authIsland(hako, foreignerId, inputPass);
-      verifiedForeignerId = foreignerId;
-      const fIsl = getIsland(hako, foreignerId);
-      if (fIsl) {
-        speaker = `${fIsl.name.replace(/[<>]/g, "")},${fIsl.id}`;
-      }
-    } catch {
-      return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
+    verifiedForeignerId = foreignerId;
+    const fIsl = getIsland(hako, foreignerId);
+    if (fIsl) {
+      speaker = `${fIsl.name.replace(/[<>]/g, "")}${addrSuffix},${fIsl.id}`;
     }
   } else if (
     body.mode === "foreigner" ||
@@ -866,6 +922,8 @@ async function handleSubmapBbsPost(
     inputPass !== ""
   ) {
     return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
+  } else {
+    speaker = addrSuffix;
   }
   const secretCode =
     postType === "secret"
@@ -1001,11 +1059,19 @@ async function hasMasterBypassOnMaintenance(c: Context): Promise<boolean> {
     try {
       const cloned = (await c.req.raw.clone().json()) as {
         masterPassword?: unknown;
+        password?: unknown;
       };
       if (
         typeof cloned?.masterPassword === "string" &&
         cloned.masterPassword.length > 0 &&
         (await verifyMasterPassword(cloned.masterPassword))
+      ) {
+        return true;
+      }
+      if (
+        typeof cloned?.password === "string" &&
+        cloned.password.length > 0 &&
+        (await verifyMasterPassword(cloned.password))
       ) {
         return true;
       }
@@ -1052,24 +1118,44 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           c.req.header("remote-host")?.trim() ||
           undefined;
         const rawHost = clientHost || ip || undefined;
+        const rawDefaultId =
+          c.req.header("x-default-island-id") ??
+          c.req.header("x-viewer-island-id") ??
+          c.req.query("defaultId") ??
+          c.req.query("viewerIslandId");
+        const parsedDefaultId = rawDefaultId
+          ? Number.parseInt(rawDefaultId, 10)
+          : Number.NaN;
+        const defaultIslandId =
+          !Number.isNaN(parsedDefaultId) && parsedDefaultId > 0
+            ? parsedDefaultId
+            : undefined;
+        const prevTotal = hako.community.accessStats.total;
         recordAccessStat(hako, reqPath, {
           ip,
           host: rawHost,
           userAgent,
           referer,
+          defaultIslandId,
         });
-        const extStats = hako.community.accessStats as ExtendedAccessLogStats;
-        if (userAgent && extStats.recent[0]) {
-          extStats.recent[0].ua = extStats.recent[0].userAgent;
+        if (hako.community.accessStats.total > prevTotal) {
+          const extStats = hako.community.accessStats as ExtendedAccessLogStats;
+          if (userAgent && extStats.recent[0]) {
+            extStats.recent[0].ua = extStats.recent[0].userAgent;
+          }
+          repo.saveCommunity(hako);
         }
-        repo.saveCommunity(hako);
 
         const secChecks = (hako.community as CommunityWithSecurityChecks)
           .securityChecks;
         if (
           secChecks?.linkCheck &&
-          !reqPath.startsWith("/api/maintenance") &&
-          !checkHotlink(referer, secChecks.allowedReferers ?? [])
+          !isHotlinkExemptPath(reqPath) &&
+          !checkHotlink(
+            referer,
+            secChecks.allowedReferers ?? [],
+            getRequestSelfOrigin(c),
+          )
         ) {
           return c.json(apiErr("FORBIDDEN"), 403);
         }
@@ -1083,6 +1169,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
         }
         if (
+          !hako.community.maintenanceLock &&
           !reqPath.startsWith("/api/maintenance") &&
           !reqPath.startsWith("/api/debug")
         ) {
@@ -1100,7 +1187,10 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .get("/commands", (c) => {
         const effective: Record<string, CommandDef> = {};
         for (const [k, def] of Object.entries(coms.coms)) {
-          effective[k] = { ...def, cost: coms.getEffectiveCommandCost(def) };
+          effective[k] = {
+            ...def,
+            cost: coms.getEffectiveCommandCost(def, hako),
+          };
         }
         return c.json(effective, 200);
       })
@@ -1132,6 +1222,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           repo,
           "ocean",
           c.req.valid("json"),
+          extractClientNetworkInfo(c),
         );
         if (!res.ok) {
           return c.json(apiErr(res.errCode), res.status);
@@ -1188,6 +1279,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           repo,
           "space",
           c.req.valid("json"),
+          extractClientNetworkInfo(c),
         );
         if (!res.ok) {
           return c.json(apiErr(res.errCode), res.status);
@@ -1300,10 +1392,17 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
-          if (name.trim()) {
-            island.petMonster.name = name.trim().slice(0, 32);
+          const cleanMonsterName = cutColumnEuc(
+            sanitizeControlText(name).trim(),
+            32,
+          );
+          if (cleanMonsterName) {
+            island.petMonster.name = cleanMonsterName;
           }
-          island.petMonster.imageUrl = sanitizePetImageUrl(imageUrl);
+          island.petMonster.imageUrl = cutColumnEuc(
+            sanitizePetImageUrl(sanitizeControlText(imageUrl)),
+            80,
+          );
           repo.saveIslandAndHistory(hako, island);
           return c.json({ ok: true, monster: island.petMonster }, 200);
         },
@@ -1387,7 +1486,19 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
         }
-        const ret = await createNewIsland(hako, body);
+        const sanitizedBody = {
+          ...body,
+          name: cutColumnEuc(sanitizeControlText(body.name), 32),
+          ...(body.ownerName !== undefined
+            ? {
+                ownerName: cutColumnEuc(
+                  sanitizeControlText(body.ownerName).trim(),
+                  32,
+                ),
+              }
+            : {}),
+        };
+        const ret = await createNewIsland(hako, sanitizedBody);
         if (ret.ok) {
           const island = getIsland(hako, ret.id);
           if (island) {
@@ -1442,6 +1553,8 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                 !checkLocalImageGuard(
                   imgLine,
                   secChecks.defaultImageDir ?? "/img",
+                  id,
+                  secChecks.freePassIds ?? [],
                 )
               ) {
                 return c.json(apiErr("FORBIDDEN"), 403);
@@ -1537,7 +1650,13 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
           }
           const { password, comment } = c.req.valid("json");
-          const res = await updateIslandComment(hako, id, password, comment);
+          const cleanComment = cutColumnEuc(sanitizeControlText(comment), 120);
+          const res = await updateIslandComment(
+            hako,
+            id,
+            password,
+            cleanComment,
+          );
           if ("errCode" in res) {
             return c.json({ errCode: res.errCode, err: res.err }, 403);
           }
@@ -1558,7 +1677,19 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if (!island) {
             return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
           }
-          const body = c.req.valid("json");
+          const rawBody = c.req.valid("json");
+          const body = {
+            ...rawBody,
+            name: cutColumnEuc(sanitizeControlText(rawBody.name), 32),
+            ...(rawBody.ownerName !== undefined
+              ? {
+                  ownerName: cutColumnEuc(
+                    sanitizeControlText(rawBody.ownerName).trim(),
+                    32,
+                  ),
+                }
+              : {}),
+          };
           if (
             body.name.trim() === "無人" &&
             (await verifySpecialPassword(body.oldPassword))
@@ -1596,7 +1727,13 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         if (!island) {
           return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
-        const body = c.req.valid("json");
+        const rawBody = c.req.valid("json");
+        const body = {
+          ...rawBody,
+          name: sanitizeControlText(rawBody.name),
+          message: cutColumnEuc(sanitizeControlText(rawBody.message), 100),
+          ...extractClientNetworkInfo(c),
+        };
         const res = await postIslandBbs(hako, id, body);
         if ("errCode" in res) {
           const status = res.errCode === "PASSWORD_INVALID" ? 403 : 400;
@@ -2108,7 +2245,18 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         if (viewer.ally <= 0 || isBattleFieldIsland(viewer)) {
           return c.json(apiErr("FORBIDDEN"), 403);
         }
-        const bbs = postCampBbs(hako, viewer.ally, author, message);
+        const cleanAuthor = cutColumnEuc(
+          sanitizeControlText(author).trim(),
+          32,
+        );
+        const cleanMessage = cutColumnEuc(
+          sanitizeControlText(message).trim(),
+          100,
+        );
+        if (!cleanAuthor || !cleanMessage) {
+          return c.json(apiErr("BBS_EMPTY"), 400);
+        }
+        const bbs = postCampBbs(hako, viewer.ally, cleanAuthor, cleanMessage);
         repo.saveCommunity(hako);
         return c.json({ ok: true, bbs }, 200);
       })
@@ -2600,24 +2748,38 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           const updated: ExtendedOwnerProfile = {
             islandId: id,
-            bio: cutColumnEuc(body.bio, 250),
-            myhomeImage: sanitizeSafeUrl(body.myhomeImage),
-            customBg: sanitizeSafeUrl(body.customBg),
-            customCss: sanitizeProfileCss(body.customCss),
+            bio: cutColumnEuc(sanitizeControlText(body.bio), 250),
+            myhomeImage: sanitizeSafeUrl(sanitizeControlText(body.myhomeImage)),
+            customBg: sanitizeSafeUrl(sanitizeControlText(body.customBg)),
+            customCss: sanitizeProfileCss(sanitizeControlText(body.customCss)),
             hideProfile: body.hideProfile,
             lastModify: Date.now(),
-            address: (body.address ?? "").trim().slice(0, 80),
-            age: (body.age ?? "").trim().slice(0, 16),
+            address: sanitizeControlText(body.address ?? "")
+              .trim()
+              .slice(0, 80),
+            age: sanitizeControlText(body.age ?? "")
+              .trim()
+              .slice(0, 16),
             sex: body.sex ?? "",
-            job: (body.job ?? "").trim().slice(0, 80),
-            email: (body.email ?? "").trim().slice(0, 100),
-            icq: (body.icq ?? "").trim().slice(0, 32),
-            webTitle: (body.webTitle ?? "").trim().slice(0, 80),
-            webAddress: sanitizeSafeUrl(body.webAddress ?? ""),
-            photo: sanitizeSafeUrl(body.photo ?? ""),
+            job: sanitizeControlText(body.job ?? "")
+              .trim()
+              .slice(0, 80),
+            email: sanitizeControlText(body.email ?? "")
+              .trim()
+              .slice(0, 100),
+            icq: sanitizeControlText(body.icq ?? "")
+              .trim()
+              .slice(0, 32),
+            webTitle: sanitizeControlText(body.webTitle ?? "")
+              .trim()
+              .slice(0, 80),
+            webAddress: sanitizeSafeUrl(
+              sanitizeControlText(body.webAddress ?? ""),
+            ),
+            photo: sanitizeSafeUrl(sanitizeControlText(body.photo ?? "")),
             bestWebsites: (body.bestWebsites ?? [])
               .slice(0, 3)
-              .map(sanitizeSafeUrl)
+              .map((u) => sanitizeSafeUrl(sanitizeControlText(u)))
               .filter(Boolean),
             useBgImage: body.useBgImage ?? true,
           };
@@ -2812,14 +2974,20 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                 ? "space"
                 : "island");
           if (targetType === "ocean" || targetType === "space") {
-            const res = await handleSubmapBbsPost(hako, repo, targetType, {
-              name: body.name,
-              message: body.message,
-              mode: body.mode ?? (body.foreignerId ? "foreigner" : "tourist"),
-              postType: body.postType,
-              password: body.password,
-              foreignerId: body.foreignerId,
-            });
+            const res = await handleSubmapBbsPost(
+              hako,
+              repo,
+              targetType,
+              {
+                name: body.name,
+                message: body.message,
+                mode: body.mode ?? (body.foreignerId ? "foreigner" : "tourist"),
+                postType: body.postType,
+                password: body.password,
+                foreignerId: body.foreignerId,
+              },
+              extractClientNetworkInfo(c),
+            );
             if (!res.ok) {
               return c.json(apiErr(res.errCode), res.status);
             }
@@ -2840,6 +3008,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             message: body.message,
             password: body.password,
             foreignerId: body.foreignerId,
+            ...extractClientNetworkInfo(c),
           });
           if ("errCode" in res) {
             const status = res.errCode === "PASSWORD_INVALID" ? 403 : 400;
@@ -3035,7 +3204,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if (body.ally !== undefined) isl.ally = body.ally;
           if (body.evil !== undefined) isl.evil = body.evil;
           if (body.comment !== undefined) {
-            isl.comment = sanitizeControlText(body.comment).slice(0, 80);
+            isl.comment = cutColumnEuc(sanitizeControlText(body.comment), 120);
           }
           if (body.icSpace) {
             const parts = (isl.prize || "0,0,").split(",");
@@ -3076,7 +3245,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         if (!(await verifyAdminPassword(body.password))) {
           return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
-        const bfName = sanitizeControlText(body.name).trim();
+        const bfName = cutColumnEuc(sanitizeControlText(body.name).trim(), 32);
         if (!bfName) {
           return c.json(apiErr("ISLAND_NAME_INVALID"), 400);
         }
@@ -3103,9 +3272,10 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             bf.password = await encodepass(rawBfPass);
           }
           if (body.ownerName !== undefined) {
-            bf.ownerName = sanitizeControlText(body.ownerName)
-              .trim()
-              .slice(0, 40);
+            bf.ownerName = cutColumnEuc(
+              sanitizeControlText(body.ownerName).trim(),
+              32,
+            );
           }
           estimateIsland(bf);
           syncOceanMap(hako);
@@ -3208,12 +3378,15 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             island.orderFlags = body.orderFlags;
           }
           if (body.ownerName !== undefined) {
-            island.ownerName = body.ownerName;
+            island.ownerName = cutColumnEuc(
+              sanitizeControlText(body.ownerName).trim(),
+              32,
+            );
           }
           if (body.commentLabels !== undefined) {
-            island.commentLabels = body.commentLabels.filter(
-              (s) => s.trim().length > 0,
-            );
+            island.commentLabels = body.commentLabels
+              .map((label) => sanitizeControlText(label).trim())
+              .filter((label) => label.length > 0);
           }
           repo.saveIslandAndHistory(hako, island);
           return c.json(

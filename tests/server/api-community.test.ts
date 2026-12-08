@@ -1061,6 +1061,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         checkImg?: boolean;
         linkCheck?: boolean;
         allowedReferers?: string[];
+        freePassIds?: number[];
       };
     };
 
@@ -1077,6 +1078,33 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       headers: { referer: "https://allowed.example.com/top" },
     });
     expect(goodRef.status).toBe(200);
+
+    // Hlinkcheck with empty allowedReferers: allows self-origin only, rejects missing/external referer
+    extCommunity.securityChecks = {
+      linkCheck: true,
+      allowedReferers: [],
+    };
+    const emptyAllowedNoRef = await app.request("/api/islands");
+    expect(emptyAllowedNoRef.status).toBe(403);
+    const emptyAllowedExtRef = await app.request("/api/islands", {
+      headers: { referer: "https://evil.example.com/" },
+    });
+    expect(emptyAllowedExtRef.status).toBe(403);
+    const emptyAllowedSelfRef = await app.request("/api/islands", {
+      headers: { referer: "http://localhost/top" },
+    });
+    expect(emptyAllowedSelfRef.status).toBe(200);
+
+    // Exempt paths (visit / owner login / ocean / space) bypass Hlinkcheck even without referer
+    expect((await app.request(`/api/island/${idA}`)).status).toBe(200);
+    expect((await app.request("/api/ocean")).status).toBe(200);
+    expect((await app.request("/api/space")).status).toBe(200);
+    const exemptLogin = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(exemptLogin.status).toBe(200);
 
     // checkID & checkImg on owner login
     extCommunity.securityChecks = {
@@ -1114,6 +1142,35 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       body: JSON.stringify({ password: "pwA" }),
     });
     expect(validLogin.status).toBe(200);
+
+    // freePassIds exempts matching island from checkImg
+    extCommunity.securityChecks = {
+      checkID: true,
+      checkImg: true,
+      freePassIds: [idA],
+    };
+    const freePassLogin = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `OWNISLANDID=(${idA})`,
+      },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(freePassLogin.status).toBe(200);
+
+    const nonFreePassMissingImg = await app.request(
+      `/api/island/${idB}/login`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `OWNISLANDID=(${idB})`,
+        },
+        body: JSON.stringify({ password: "pwB" }),
+      },
+    );
+    expect(nonFreePassMissingImg.status).toBe(403);
   });
 
   it("7. /api/lbbs/post for ocean/space enforces auth, lbbsAuth/lbbsAnon, sanitization, and masks secret posts; submap delete supports foreignerId and legacy islandId", async () => {
@@ -1357,5 +1414,105 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       phase: "戦闘♪",
       time: "1月 1日 8時 0分",
     });
+  });
+
+  it("10. submap & island BBS APIs enforce 4-tier checkPasslocalbbs (master/guest/island/reject) and lipdisp IP/host recording", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "BbsA", "pwA");
+    repo.saveAll(hako);
+    settings.lbbsAuth = 1;
+    settings.lbbsAnon = 1;
+    settings.guestPassword = "guest-pw";
+    settings.lipdisp = 1;
+
+    // 1) 海域BBS: GUESTパスワード認証 (level 2) + IP付記
+    const guestOcean = await app.request("/api/ocean/bbs", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.20",
+      },
+      body: JSON.stringify({
+        name: "SeaGuest",
+        message: "Hello from guest",
+        password: "guest-pw",
+      }),
+    });
+    expect(guestOcean.status).toBe(200);
+    const guestOceanJson = (await guestOcean.json()) as { bbs: string[] };
+    expect(guestOceanJson.bbs[0]).toContain("0<GUEST(198.51.100.20)<0>");
+
+    // 2) 宇宙BBS: マスターPW認証 (level 3) + IP付記
+    const masterSpace = await app.request("/api/space/bbs", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "198.51.100.21",
+      },
+      body: JSON.stringify({
+        name: "Admin",
+        message: "Admin notice",
+        password: settings.masterPassword,
+      }),
+    });
+    expect(masterSpace.status).toBe(200);
+    const masterSpaceJson = (await masterSpace.json()) as { bbs: string[] };
+    expect(masterSpaceJson.bbs[0]).toContain("0<管理人(198.51.100.21)<1>");
+
+    // 3) 海域BBS: 匿名投稿時にクライアントホスト名を記録
+    const anonOcean = await app.request("/api/ocean/bbs", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.22",
+        "x-remote-host": "ocean-anon.example.net",
+      },
+      body: JSON.stringify({
+        name: "",
+        message: "Anon sea message",
+        postType: "anon",
+      }),
+    });
+    expect(anonOcean.status).toBe(200);
+    const anonOceanJson = (await anonOcean.json()) as { bbs: string[] };
+    expect(anonOceanJson.bbs[0]).toContain("3<匿名(ocean-anon.example.net)<0>");
+
+    // 4) 島BBS (/api/island/:id/bbs): lipdisp=1 で他島オーナー投稿に IP 付記かつ ID 保持
+    const islandBbs = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-real-ip": "198.51.100.23",
+      },
+      body: JSON.stringify({
+        mode: "foreigner",
+        foreignerId: idA,
+        password: "pwA",
+        name: "CapA",
+        message: "Island msg",
+      }),
+    });
+    expect(islandBbs.status).toBe(200);
+    const islandBbsJson = (await islandBbs.json()) as { bbs: string[] };
+    expect(islandBbsJson.bbs[0]).toContain(`0<BbsA(198.51.100.23),${idA}<0>`);
+
+    // 5) lipdisp=0 に戻すと IP は付記されない
+    settings.lipdisp = 0;
+    const noIpOcean = await app.request("/api/ocean/bbs", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.24",
+      },
+      body: JSON.stringify({
+        name: "SeaGuest2",
+        message: "No ip",
+        password: "guest-pw",
+      }),
+    });
+    expect(noIpOcean.status).toBe(200);
+    const noIpJson = (await noIpOcean.json()) as { bbs: string[] };
+    expect(noIpJson.bbs[0]).toContain("0<GUEST<0>");
+    expect(noIpJson.bbs[0]).not.toContain("198.51.100.24");
   });
 });

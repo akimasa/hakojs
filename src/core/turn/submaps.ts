@@ -49,8 +49,6 @@ interface SpaceIslandExt extends Island.Island {
   spop2?: number;
   spaceHasFarm?: number;
   spaceHasFactory?: number;
-  spa?: number;
-  popspace?: number;
   comsfood?: number;
   displus?: number;
 }
@@ -117,8 +115,9 @@ function ensureSpaceEarth(space: Island.SubmapState): {
   ex: number;
   ey: number;
 } {
-  const ex = Math.min(7, Math.max(0, Math.floor((space.size - 1) / 2)));
-  const ey = Math.min(7, Math.max(0, Math.floor((space.size - 1) / 2)));
+  const center = Math.max(0, Math.floor(space.size / 2) - 1);
+  const ex = center;
+  const ey = center;
   // 既に地球があればその座標を返す
   for (let x = 0; x < space.size; x++) {
     for (let y = 0; y < space.size; y++) {
@@ -334,7 +333,7 @@ export function executeOceanCommand(
         c.kind === Island.lands.Dokan ||
         (c.kind === Island.lands.Defence && c.value === 3)
       ) {
-        bases.push({ bx, by, level: Math.max(1, expToLevel(c)) });
+        bases.push({ bx, by, level: Math.max(1, expToLevel(c, ctx.warMode)) });
       }
     }
   }
@@ -801,7 +800,11 @@ export function executeSpaceCommand(
       for (let by = 0; by < space.size; by++) {
         const c = space.grid[bx][by];
         if (c.kind === Island.lands.SpaceBase && c.nation === island.id) {
-          bases.push({ bx, by, level: Math.max(1, expToLevel(c)) });
+          bases.push({
+            bx,
+            by,
+            level: Math.max(1, expToLevel(c, ctx.warMode)),
+          });
         }
       }
     }

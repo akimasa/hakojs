@@ -25,6 +25,7 @@ export interface Command {
 export interface DelayedCommand {
   id?: number;
   executeTurn: number;
+  turn2?: number;
   islandId: number;
   kind: number;
   target: number;
@@ -112,7 +113,7 @@ export class Island {
   public windmill: number; // 風車数
   public school: number; // 学校数
   public weather: number; // 天候コード (day2*1000 + day1*100 + today*10 + whp)
-  public weatherHistory: number[]; // 過去10T天候履歴
+  public weatherHistory: number[]; // 過去11T天候履歴（現在〜10ターン前、index 0 が最新）
   public presents: number[]; // プレゼント在庫 [0..13]
   public vprizes: number[]; // 部門賞 [0..13]
   public rankPoint: number; // 順位点
@@ -129,6 +130,8 @@ export class Island {
   public esa: number;
   public allex: number; // 育成怪獣の餌ストック
   public missileA: number; // ミサイル累積発射数
+  public popspace: number; // 宇宙人口
+  public spa: number; // 宇宙資産スコア
 
   constructor() {
     this.name = "";
@@ -189,6 +192,8 @@ export class Island {
     this.esa = 0;
     this.allex = 0;
     this.missileA = 0;
+    this.popspace = 0;
+    this.spa = 0;
   }
 }
 

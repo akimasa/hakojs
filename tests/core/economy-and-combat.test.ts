@@ -340,7 +340,7 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     }
 
     expect(hako.islandTurn).toBe(121);
-    expect(isl.weatherHistory).toHaveLength(10);
+    expect(isl.weatherHistory).toHaveLength(11);
     expect(Number.isFinite(isl.money)).toBe(true);
     expect(Number.isFinite(isl.food)).toBe(true);
     expect(Number.isFinite(isl.ore)).toBe(true);

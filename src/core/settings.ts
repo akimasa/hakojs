@@ -43,6 +43,7 @@ export interface Settings {
   lbbsMax: number; // ローカル掲示板行数
   lbbsAuth: number; // ローカル掲示板のパスワード認証 (0:無, 1:有) ($HlbbsAuth)
   lbbsAnon: number; // ローカル掲示板の匿名発言許可 (0:禁止, 1:許可) ($HlbbsAnon)
+  lipdisp: number; // ローカル掲示板IP表示 (0:しない, 1:する) ($Hlipdisp)
   allyFlg: number; // 陣営機能 (0:無効, 1:有効) ($Hallyflg)
   allyBbs: number; // 同陣営内極秘通信の認証観光閲覧 (0:無効, 1:有効) ($Hallybbs)
   allyDisp: number; // 同陣営内命令・戦力の作戦本部参照 (0:無効, 1:有効) ($HallyDisp)
@@ -85,6 +86,11 @@ export interface Settings {
   costChangeName: number; // 名前変更のコスト
   eatenFood: number; // 人口1単位あたりの食料消費量
   bigcityFood?: number; // 大都市食料追加消費無効化 ($HbigcityFood: 0=400消費あり, 1=なし)
+
+  // アクセスログ・解析設定 (Perl init-game.cgi:62,67 / analyzer.cgi:40)
+  topAxes: 0 | 1 | 2; // 0:記録しない, 1:通常記録(リファラ非記録・遷移記録), 2:トップ系のみ記録
+  axesMax: number; // 生アクセスログ最大保持件数 ($HaxesMax, 既定500)
+  refererHide: boolean; // リファラ非表示フラグ ($referer_hide, 既定true)
 
   // 基地の経験値
   maxExpPoint: number; // 経験値の最大値（ただし、最大でも255まで）
@@ -206,6 +212,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     sendMonsterDelayTurns: 1,
     lbbsAuth: 0,
     lbbsAnon: 1,
+    lipdisp: 0,
     allyFlg: 0,
     allyBbs: 0,
     allyDisp: 0,
@@ -295,6 +302,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     sendMonsterDelayTurns: 1,
     lbbsAuth: 1,
     lbbsAnon: 0,
+    lipdisp: 0,
     allyFlg: 0,
     allyBbs: 0,
     allyDisp: 1,
@@ -516,6 +524,9 @@ const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
   ? rawPartial.ruleset
   : "classic";
 const defaultSettings: Settings = {
+  topAxes: 1,
+  axesMax: 500,
+  refererHide: true,
   ...structuredClone(rawPartial),
   ...structuredClone(RULESET_PRESETS[initialRuleset]),
   ruleset: initialRuleset,
@@ -543,16 +554,51 @@ export function isDisasterHalvingTurn(turn: number): boolean {
   );
 }
 
+export interface WarFlagLikeSettings {
+  ruleset?: Ruleset;
+  gameMode?: GameMode;
+  gameModeFlags?: { war?: boolean };
+  warFlg?: number | boolean;
+}
+
+export interface WarFlagLikeHako {
+  community?: {
+    settingsOverrides?: {
+      gameModeFlags?: { war?: boolean };
+    };
+  };
+}
+
+/**
+ * 戦争モードフラグ ($HwarFlg) が有効か判定する。
+ * 単一 gameMode === "war" に加え、独立 gameModeFlags.war / hako オーバーライドを参照する。
+ */
+export function isWarFlagEnabled(
+  currentSettings: WarFlagLikeSettings = settings as WarFlagLikeSettings,
+  hako?: WarFlagLikeHako,
+): boolean {
+  const overrideWar = hako?.community?.settingsOverrides?.gameModeFlags?.war;
+  return (
+    Boolean(
+      overrideWar ??
+        currentSettings.gameModeFlags?.war ??
+        currentSettings.warFlg,
+    ) || currentSettings.gameMode === "war"
+  );
+}
+
 export function getEffectiveBaseLevelUp(
   currentSettings: Pick<
     Settings,
     "ruleset" | "gameMode" | "baseLevelUp"
   > = settings,
+  warModeOrHako?: boolean | WarFlagLikeHako,
 ): number[] {
-  if (
-    currentSettings.ruleset === "qhako" &&
-    currentSettings.gameMode === "war"
-  ) {
+  const isWar =
+    typeof warModeOrHako === "boolean"
+      ? warModeOrHako
+      : isWarFlagEnabled(currentSettings as WarFlagLikeSettings, warModeOrHako);
+  if (currentSettings.ruleset === "qhako" && isWar) {
     return [...WAR_BASE_LEVEL_UP];
   }
   return currentSettings.baseLevelUp;
@@ -563,11 +609,13 @@ export function getEffectiveSBaseLevelUp(
     Settings,
     "ruleset" | "gameMode" | "sBaseLevelUp"
   > = settings,
+  warModeOrHako?: boolean | WarFlagLikeHako,
 ): number[] {
-  if (
-    currentSettings.ruleset === "qhako" &&
-    currentSettings.gameMode === "war"
-  ) {
+  const isWar =
+    typeof warModeOrHako === "boolean"
+      ? warModeOrHako
+      : isWarFlagEnabled(currentSettings as WarFlagLikeSettings, warModeOrHako);
+  if (currentSettings.ruleset === "qhako" && isWar) {
     return [...WAR_SBASE_LEVEL_UP];
   }
   return currentSettings.sBaseLevelUp;
@@ -578,8 +626,9 @@ export function getMaxBaseLevel(
     Settings,
     "ruleset" | "gameMode" | "baseLevelUp"
   > = settings,
+  warModeOrHako?: boolean | WarFlagLikeHako,
 ): number {
-  return getEffectiveBaseLevelUp(currentSettings).length + 1;
+  return getEffectiveBaseLevelUp(currentSettings, warModeOrHako).length + 1;
 }
 
 export function getMaxSBaseLevel(
@@ -587,8 +636,9 @@ export function getMaxSBaseLevel(
     Settings,
     "ruleset" | "gameMode" | "sBaseLevelUp"
   > = settings,
+  warModeOrHako?: boolean | WarFlagLikeHako,
 ): number {
-  return getEffectiveSBaseLevelUp(currentSettings).length + 1;
+  return getEffectiveSBaseLevelUp(currentSettings, warModeOrHako).length + 1;
 }
 
 export function resetSettingsToDefaults(): void {

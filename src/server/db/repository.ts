@@ -2,7 +2,11 @@ import {
   createDefaultCommunityState,
   type WorldCommunityState,
 } from "../../core/community";
-import { createSubmap, type Hakojima } from "../../core/Hakojima";
+import {
+  createSpaceMap,
+  createSubmap,
+  type Hakojima,
+} from "../../core/Hakojima";
 import { estimateIsland } from "../../core/hex";
 import {
   type Command,
@@ -227,6 +231,7 @@ export const DEFAULT_MIGRATIONS: readonly Migration[] = [
         `CREATE TABLE IF NOT EXISTS delayed_commands (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           execute_turn INTEGER NOT NULL,
+          turn2 INTEGER NOT NULL DEFAULT -1,
           island_id INTEGER NOT NULL,
           kind INTEGER NOT NULL,
           target INTEGER NOT NULL,
@@ -382,6 +387,8 @@ interface IslandMetaJson {
   esa?: number;
   allex?: number;
   missileA?: number;
+  popspace?: number;
+  spa?: number;
 }
 
 function serializeIslandMeta(island: Island): string {
@@ -431,6 +438,8 @@ function serializeIslandMeta(island: Island): string {
   if (island.esa) meta.esa = island.esa;
   if (island.allex) meta.allex = island.allex;
   if (island.missileA) meta.missileA = island.missileA;
+  if (island.popspace) meta.popspace = island.popspace;
+  if (island.spa) meta.spa = island.spa;
   return JSON.stringify(meta);
 }
 
@@ -488,6 +497,8 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.esa === "number") island.esa = meta.esa;
     if (typeof meta.allex === "number") island.allex = meta.allex;
     if (typeof meta.missileA === "number") island.missileA = meta.missileA;
+    if (typeof meta.popspace === "number") island.popspace = meta.popspace;
+    if (typeof meta.spa === "number") island.spa = meta.spa;
   } catch {
     // ignore malformed meta
   }
@@ -679,7 +690,7 @@ export class GameRepository {
       "SELECT id, execute_turn, turn2, island_id, kind, target, x, y, arg, tx, ty FROM delayed_commands ORDER BY execute_turn ASC, id ASC",
     );
     hako.delayedCommands = delayedRows.map((row): DelayedCommand => {
-      const cmd: DelayedCommand & { turn2?: number } = {
+      const cmd: DelayedCommand = {
         id: row.id,
         executeTurn: row.execute_turn,
         islandId: row.island_id,
@@ -712,7 +723,7 @@ export class GameRepository {
     );
     hako.spaceMap = spaceRow
       ? (JSON.parse(spaceRow.data_json) as SubmapState)
-      : createSubmap(16);
+      : createSpaceMap(settings.islandSize, hako.islandTurn);
     const commRow = this.driver.get<{ data_json: string }>(
       "SELECT data_json FROM submaps WHERE key = 'community'",
     );
@@ -1006,11 +1017,10 @@ export class GameRepository {
     this.ensureDelayedTurn2Column();
     this.driver.exec("DELETE FROM delayed_commands;");
     for (const cmd of delayed) {
-      const turn2 = (cmd as DelayedCommand & { turn2?: number }).turn2;
       this.driver.run(
         "INSERT INTO delayed_commands (execute_turn, turn2, island_id, kind, target, x, y, arg, tx, ty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         cmd.executeTurn,
-        turn2 ?? -1,
+        cmd.turn2 ?? -1,
         cmd.islandId,
         cmd.kind,
         cmd.target,

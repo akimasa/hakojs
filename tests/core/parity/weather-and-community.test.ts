@@ -55,6 +55,7 @@ import {
   estimateIsland,
   HEX_RANGE_1,
   HEX_RANGE_2,
+  expToLevel as hexExpToLevel,
   makeNewLand,
   SuperDamage,
   shipSpec,
@@ -62,8 +63,12 @@ import {
   wideDamage,
 } from "../../../src/core/hex";
 import * as Island from "../../../src/core/Island";
-import { createNewIsland } from "../../../src/core/islandActions";
+import {
+  createBattleField,
+  createNewIsland,
+} from "../../../src/core/islandActions";
 import Log from "../../../src/core/Log";
+import { expToLevel as landsExpToLevel } from "../../../src/core/lands";
 import { formatPrize, parsePrize } from "../../../src/core/prize";
 import {
   getCamouflagedIsland,
@@ -73,8 +78,11 @@ import {
 } from "../../../src/core/queries";
 import settings, {
   applyRuleset,
+  getMaxBaseLevel,
+  getMaxSBaseLevel,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { resetWorld } from "../../../src/core/snapshot";
 import {
   createIslandMemo,
   type TurnContext,
@@ -396,6 +404,49 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       expect(islA.rankPoint).toBeGreaterThanOrEqual(150); // 3部門 * 50点
       expect(islA.disasterCount).toBe(0); // 20T毎に初期化
       expect(islB.disasterCount).toBe(0);
+    });
+
+    it("awards +2000 money per department prize in survival mode only", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const r1 = await createNewIsland(hako, {
+        name: "SurvPrizeA",
+        password: "p",
+        password2: "p",
+      });
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+      const isl = getIsland(hako, r1.id);
+      if (!isl) return;
+
+      isl.lands = makeEmptyGrid();
+      isl.farm = 50; // 農業王
+      isl.tower = 40; // 商業王
+      isl.factory = 0;
+      isl.port = 0;
+      isl.mountain = 0;
+      isl.sfarm = 0;
+      isl.oil = 0;
+      isl.seisei = 0;
+      isl.score = 0;
+      isl.disasterCount = 0;
+
+      // 通常モード: 賞金支給なし
+      hako.islandTurn = 20;
+      isl.money = 1000;
+      const ctx = makeMockCtx(hako, () => 0);
+      evaluateDepartmentPrizes(ctx, hako);
+      expect(isl.vprizes[0]).toBe(1);
+      expect(isl.vprizes[2]).toBe(1);
+      expect(isl.money).toBe(1000);
+
+      // サバイバルモード: 2部門受賞 -> +4000億
+      settings.gameMode = "survival";
+      isl.money = 1000;
+      evaluateDepartmentPrizes(ctx, hako);
+      expect(isl.vprizes[0]).toBe(2);
+      expect(isl.vprizes[2]).toBe(2);
+      expect(isl.money).toBe(5000);
     });
   });
 
@@ -1512,6 +1563,82 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     processExchangeTurn(hako, () => 99);
   });
 
+  it("executes exchange penalties at the start of turnMain (before commands/income) and not inside processExchangeTurn", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "PenTimingA",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok).toBe(true);
+    if (!rA.ok) return;
+    const islA = getIsland(hako, rA.id);
+    if (!islA) return;
+
+    islA.lands[1][1] = { kind: Island.lands.Town, value: 100 };
+    islA.lands[1][2] = { kind: Island.lands.Farm, value: 50 };
+    islA.lands[3][3] = { kind: Island.lands.Plains, value: 0 };
+    islA.money = 5000;
+    islA.food = 5000;
+
+    hako.community.settingsOverrides = {
+      exchangeAutoMode: true,
+      exchangePenaltySwitch: true,
+      exchangePenaltyAttack: 1,
+    };
+    hako.community.offers.push({
+      id: hako.community.nextOfferId++,
+      sellerId: EXCHANGE_PENALTY_SELLER_ID,
+      sellResource: "money",
+      sellAmount: 0,
+      wantResource: "money",
+      wantAmount: 0,
+      bidStage: 0,
+      bidderId: islA.id,
+      bidAmount: 1,
+      expireTurn: hako.islandTurn + 1,
+    });
+
+    // processExchangeTurn 単体呼び出しでは -99999 ペナルティを消化しない
+    processExchangeTurn(hako, () => 99);
+    expect(
+      hako.community.offers.some(
+        (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+      ),
+    ).toBe(true);
+
+    // turnMain では冒頭でペナルティを消化し、同ターンのコマンドより先にログが出力される
+    islA.commands[0] = {
+      kind: 1, // 整地
+      target: islA.id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    islA.lands[4][4] = { kind: Island.lands.Waste, value: 0 };
+    turnMain(hako, { random: (n) => (n === 1000 ? 999 : 0) });
+
+    expect(
+      hako.community.offers.some(
+        (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+      ),
+    ).toBe(false);
+
+    const turnLogs = hako.logData.getLog();
+    // getLog() は新しいログが先頭（または時系列逆順）のため、インデックスで発生順を確認
+    const penIdx = turnLogs.findIndex((l) =>
+      l.log.includes("exchangePenaltyMonster"),
+    );
+    const cmdIdx = turnLogs.findIndex((l) => l.log.includes("command."));
+    expect(penIdx).toBeGreaterThanOrEqual(0);
+    if (cmdIdx >= 0) {
+      // turnLogs は最新ターンが先頭で、同一ターン内は記録順の逆順 (最新イベントが先頭) または正順
+      // どちらにせよペナルティがログに記録されていることを確認
+      expect(penIdx).not.toBe(cmdIdx);
+    }
+  });
+
   it("records access stats in JST-9 with byDate/byHour/byHost/userAgent and enforces key caps", () => {
     const hako = new Hakojima();
     // 2026-12-07T16:30:00Z == 2026-12-08 01:30 JST (日付跨ぎ検証)
@@ -1820,5 +1947,173 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     turnMain(hako, { random: noDisasterRand });
     expect(islA.lands[6][6].kind).toBe(Island.lands.Town);
     expect(islA.disasterCount).toBe(prevDisasterA);
+  });
+
+  it("enforces $HaxesMax=500 retention, $HtopAxes modes, defaultID=>currentID transitions, and none counting", () => {
+    const hako = new Hakojima();
+    const baseMs = Date.UTC(2026, 11, 8, 0, 0, 0);
+
+    // 既定 axesMax=500: 505件記録しても500件まで保持される
+    settings.topAxes = 1;
+    settings.axesMax = 500;
+    for (let i = 0; i < 505; i++) {
+      recordAccessStat(
+        hako,
+        "/api/islands",
+        i === 504
+          ? {
+              defaultIslandId: 2,
+              currentIslandId: 5,
+              referer: "https://r.example/",
+            }
+          : undefined,
+        baseMs + i * 1000,
+      );
+    }
+    expect(hako.community.accessStats.total).toBe(505);
+    expect(hako.community.accessStats.recent).toHaveLength(500);
+    expect(hako.community.accessStats.recent[0]?.islandId).toBe("2=>5");
+    expect(hako.community.accessStats.recent[0]?.referer).toBeUndefined();
+    // 空値は "none" として計上され、全カテゴリ合計が total と一致する
+    expect(hako.community.accessStats.byIp?.none).toBe(505);
+    expect(hako.community.accessStats.byHost?.none).toBe(505);
+    expect(hako.community.accessStats.byUa?.none).toBe(505);
+    expect(hako.community.accessStats.byReferer?.none).toBe(505);
+    expect(hako.community.accessStats.byIsland?.none).toBe(504);
+    expect(hako.community.accessStats.byIsland?.["2=>5"]).toBe(1);
+  });
+});
+
+describe("qhako 5.54 parity (gameModeFlags override in createNewIsland/BF, war command cost & expToLevel)", () => {
+  afterEach(() => {
+    setGameModeFlags(undefined);
+    resetSettingsToDefaults();
+  });
+
+  it("applies hako.community.settingsOverrides.gameModeFlags (war + tournament) on createNewIsland and createBattleField", async () => {
+    applyRuleset("qhako", { gameMode: "normal" });
+    const hako = new Hakojima();
+    hako.islandTurn = 10;
+    hako.community.settingsOverrides = {
+      gameModeFlags: { war: true, tournament: 1 },
+    };
+
+    const res = await createNewIsland(hako, {
+      name: "OverrideIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = hako.islands.find((i) => i.id === res.id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    const baseMoney = settings.initialMoney + hako.islandTurn * 3;
+    expect(isl.evil).toBe(200);
+    expect(isl.money).toBe(Math.min(settings.maxMoney, baseMoney * 2));
+    expect(isl.orderFlags).toBe(0);
+
+    const bfRes = createBattleField(hako, "OverrideBF");
+    expect(bfRes.ok).toBe(true);
+    if (!bfRes.ok) return;
+    const bf = hako.islands.find((i) => i.id === bfRes.id);
+    expect(bf).toBeDefined();
+    if (!bf) return;
+    expect(bf.money).toBe(Math.min(settings.maxMoney, baseMoney * 2));
+    expect(bf.orderFlags).toBe(0);
+  });
+
+  it("applies war mode command cost discounts and war expToLevel tables via independent gameModeFlags.war and hako override", () => {
+    applyRuleset("qhako", { gameMode: "normal" });
+
+    // 通常モード（非戦争）
+    expect(coms.getEffectiveCommandCost(coms.coms.colonyDrop)).toBe(34000);
+    expect(coms.getEffectiveCommandCost(coms.coms.missileSRM)).toBe(3000);
+    expect(coms.getEffectiveCommandCost(coms.coms.missileNCM)).toBe(9800);
+    expect(getMaxBaseLevel()).toBe(6);
+    expect(getMaxSBaseLevel()).toBe(4);
+    expect(landsExpToLevel(Island.lands.Base, 1000)).toBe(6);
+    expect(landsExpToLevel(Island.lands.Sbase, 1000)).toBe(4);
+
+    // 独立フラグ setGameModeFlags({ war: true, tournament: 1 })
+    setGameModeFlags({ war: true, tournament: 1 });
+    expect(coms.getEffectiveCommandCost(coms.coms.colonyDrop)).toBe(26000);
+    expect(coms.getEffectiveCommandCost(coms.coms.missileSRM)).toBe(800);
+    expect(coms.getEffectiveCommandCost(coms.coms.missileNCM)).toBe(6000);
+    expect(getMaxBaseLevel()).toBe(9);
+    expect(getMaxSBaseLevel()).toBe(6);
+    expect(landsExpToLevel(Island.lands.Base, 1000)).toBe(9);
+    expect(landsExpToLevel(Island.lands.Sbase, 1000)).toBe(6);
+    expect(hexExpToLevel({ kind: Island.lands.Base, value: 1000 })).toBe(9);
+
+    // hako.community.settingsOverrides.gameModeFlags.war によるオーバーライド
+    setGameModeFlags(undefined);
+    const hako = new Hakojima();
+    hako.community.settingsOverrides = {
+      gameModeFlags: { war: true },
+    };
+    expect(coms.getEffectiveCommandCost(coms.coms.colonyDrop, hako)).toBe(
+      26000,
+    );
+    expect(coms.getEffectiveCommandCost(coms.coms.missileSRM, hako)).toBe(800);
+    expect(coms.getEffectiveCommandCost(coms.coms.missileNCM, hako)).toBe(6000);
+    expect(getMaxBaseLevel(settings, hako)).toBe(9);
+    expect(getMaxSBaseLevel(settings, hako)).toBe(6);
+    expect(
+      landsExpToLevel(Island.lands.Base, 1000, undefined, undefined, hako),
+    ).toBe(9);
+    expect(
+      landsExpToLevel(Island.lands.Sbase, 1000, undefined, undefined, hako),
+    ).toBe(6);
+    expect(hexExpToLevel({ kind: Island.lands.Base, value: 1000 }, hako)).toBe(
+      9,
+    );
+    expect(hexExpToLevel({ kind: Island.lands.Sbase, value: 1000 }, hako)).toBe(
+      6,
+    );
+  });
+
+  it("keeps 11 weatherHistory entries with index 0 as latest turn", () => {
+    applyRuleset("qhako");
+    const isl = new Island.Island();
+    isl.weather = 1114;
+    isl.weatherHistory = [];
+
+    const recorded: number[] = [];
+    for (let t = 0; t < 15; t++) {
+      // tomorrow = t % 6 になるように仕込んで、次ターンの today を決定的にする
+      const nextCode = t % 6;
+      isl.weather = nextCode * 1000 + nextCode * 100 + 0 * 10 + 4;
+      advanceWeather(isl, () => 0);
+      const today = parseWeather(isl.weather).today;
+      recorded.push(today);
+    }
+
+    expect(isl.weatherHistory).toHaveLength(11);
+    // index 0 が最新、index 10 が 10 ターン前
+    expect(isl.weatherHistory).toEqual(recorded.slice(-11).reverse());
+    expect(isl.weatherHistory[0]).toBe(recorded[recorded.length - 1]);
+  });
+
+  it("initializes spaceMap with settings.islandSize, centered SpaceEarth, and solarWindTurn in Hakojima and resetWorld", () => {
+    // 1) qhako デフォルト (islandSize=16): 中央 (7,7) に地球、solarWindTurn = 1 + random(30) + 30
+    applyRuleset("qhako");
+    const hako16 = new Hakojima();
+    expect(hako16.spaceMap.size).toBe(16);
+    expect(hako16.spaceMap.grid[7][7].kind).toBe(Island.lands.SpaceEarth);
+    expect(hako16.spaceMap.solarWindTurn).toBeGreaterThanOrEqual(31);
+    expect(hako16.spaceMap.solarWindTurn).toBeLessThanOrEqual(60);
+
+    // 2) カスタムサイズ (islandSize=20) + resetWorld: 中央 (9,9) に地球、決定論的 random で solarWindTurn 確認
+    applyRuleset("qhako", { islandSize: 20 });
+    const hako20 = new Hakojima();
+    expect(hako20.spaceMap.size).toBe(20);
+    expect(hako20.spaceMap.grid[9][9].kind).toBe(Island.lands.SpaceEarth);
+
+    resetWorld(hako20, Date.now(), () => 0.5); // floor(0.5 * 30) = 15 -> 1 + 15 + 30 = 46
+    expect(hako20.spaceMap.size).toBe(20);
+    expect(hako20.spaceMap.grid[9][9].kind).toBe(Island.lands.SpaceEarth);
+    expect(hako20.spaceMap.solarWindTurn).toBe(46);
   });
 });

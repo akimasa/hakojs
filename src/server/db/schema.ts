@@ -75,6 +75,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS delayed_commands (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     execute_turn INTEGER NOT NULL,
+    turn2 INTEGER NOT NULL DEFAULT -1,
     island_id INTEGER NOT NULL,
     kind INTEGER NOT NULL,
     target INTEGER NOT NULL,

@@ -183,11 +183,11 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(normalized[0]?.totalMoney).toBe(3000);
     });
 
-    it("aligns weather history header turns without 1-turn offset and caps at 10", () => {
+    it("aligns weather history header turns without 1-turn offset and caps at 11", () => {
       expect(buildWeatherHistoryTurns(15, 12)).toEqual([
-        15, 14, 13, 12, 11, 10, 9, 8, 7, 6,
+        15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5,
       ]);
-      expect(buildWeatherHistoryTurns(3, 10)).toEqual([3, 2, 1]);
+      expect(buildWeatherHistoryTurns(3, 11)).toEqual([3, 2, 1]);
     });
   });
 
@@ -332,6 +332,34 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       );
       expect(isSafeHttpUrl("https://example.com/a")).toBe(true);
       expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    });
+
+    it("uses total requests as denominator, counts empty values as none, and does not truncate at Top 10", () => {
+      const byHost: Record<string, number> = {};
+      for (let i = 1; i <= 12; i++) {
+        byHost[`host${i}.example.net`] = i;
+      }
+      // 合計 1+2+...+12 = 78、全アクセス 100 -> 残り 22 が none として補完される
+      const derived = buildDerivedAnalyzerStats({
+        total: 100,
+        byCategory: { api: 100 },
+        byHost,
+        recent: Array.from({ length: 12 }, (_, idx) => ({
+          path: `/api/p${idx}`,
+          category: "api",
+          at: Date.UTC(2026, 11, 7, 1, 0, 0),
+        })),
+      });
+
+      // Top 10 で打ち切られず全13件 (12ホスト + none) が降順で返る
+      expect(derived.topHosts.rows).toHaveLength(13);
+      expect(derived.topHosts.total).toBe(100);
+      expect(derived.topHosts.rows[0]).toEqual(["none", 22]);
+      expect(derived.topHosts.rows[1]).toEqual(["host12.example.net", 12]);
+      expect(derived.topPaths).toHaveLength(12);
+      expect(derived.recentTotal).toBe(100);
+      expect(derived.dailyTotal).toBe(100);
+      expect(derived.hourTotal).toBe(100);
     });
   });
 

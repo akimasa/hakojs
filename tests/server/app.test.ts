@@ -671,12 +671,19 @@ describe("Hono API routes", () => {
     const lockedSummary = await app.request("/api/islands");
     expect(lockedSummary.status).toBe(503);
 
+    const analyzerBlockedRes = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "wrong-password" }),
+    });
+    expect(analyzerBlockedRes.status).toBe(503);
+
     const analyzerRes = await app.request("/api/analyzer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: settings.masterPassword }),
     });
-    expect(analyzerRes.status).toBe(503); // maintenanceLock 中は /api/maintenance/* のみ許可
+    expect(analyzerRes.status).toBe(200); // body.password がマスターパスワードならメンテナンスロック中でもバイパス
 
     // ロック解除 -> アクセス解析 200
     await app.request("/api/maintenance/lock", {

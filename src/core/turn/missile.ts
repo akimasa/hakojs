@@ -352,10 +352,11 @@ function getLaunchBaseLevel(
   island: Island.Island,
   bx: number,
   by: number,
+  warMode?: boolean,
 ): number {
   const cell = island.lands[bx][by];
   if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-    return expToLevel(cell);
+    return expToLevel(cell, warMode);
   }
   if (cell.kind === Island.lands.Defence && cell.value === 3) {
     return 1;
@@ -992,7 +993,7 @@ export function executeQhakoMissileUnified(
     }
     if (count >= totalPoints) break;
 
-    let level = getLaunchBaseLevel(island, bx, by);
+    let level = getLaunchBaseLevel(island, bx, by, ctx.warMode);
     if (level <= 0) {
       count++;
       continue;
@@ -1056,7 +1057,9 @@ export function executeQhakoMissileUnified(
         destMissile = isDestructiveMissile(kind);
         isStealth = kind === Commands.missileST.id;
         const nextDef = coms.comFromId(kind);
-        cost = nextDef ? coms.getEffectiveCommandCost(nextDef) : cost;
+        cost = nextDef
+          ? coms.getEffectiveCommandCost(nextDef, ctx.warMode)
+          : cost;
         costSpec = computeCostSpec(target, cost);
 
         if (
@@ -1984,7 +1987,7 @@ export function executeMissileCommand(
     }
 
     flag = 1;
-    let level = expToLevel(island.lands[bx][by]);
+    let level = expToLevel(island.lands[bx][by], ctx.warMode);
     const effectiveCost = Math.max(
       1,
       Math.floor(cost * getWeaponCostMultiplier()),

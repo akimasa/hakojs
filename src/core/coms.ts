@@ -1,4 +1,8 @@
-import settings, { isQhakoRuleset } from "./settings";
+import settings, {
+  isQhakoRuleset,
+  isWarFlagEnabled,
+  type WarFlagLikeHako,
+} from "./settings";
 
 export interface CommandDef {
   name: string;
@@ -723,8 +727,15 @@ export function isAutoCommand(id: number): boolean {
   );
 }
 
-export function getEffectiveCommandCost(com: CommandDef): number {
-  if (settings.gameMode === "war" && com.warCost !== undefined) {
+export function getEffectiveCommandCost(
+  com: CommandDef,
+  warModeOrHako?: boolean | WarFlagLikeHako,
+): number {
+  const isWar =
+    typeof warModeOrHako === "boolean"
+      ? warModeOrHako
+      : isWarFlagEnabled(settings, warModeOrHako);
+  if (isWar && com.warCost !== undefined) {
     return com.warCost;
   }
   if (isQhakoRuleset() && com.qhakoCost !== undefined) {

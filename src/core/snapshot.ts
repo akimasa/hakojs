@@ -1,5 +1,6 @@
 import { createDefaultCommunityState } from "./community";
 import Hakojima, {
+  createSpaceMap,
   createSubmap,
   type HakojimaSnapshot,
   type HakojimaSnapshotInput,
@@ -98,7 +99,7 @@ export function resetWorld(
   if (isQhakoRuleset()) {
     populateOceanUninhabitedIslands(hako.oceanMap, settings.maxIsland, random);
   }
-  hako.spaceMap = createSubmap(16);
+  hako.spaceMap = createSpaceMap(settings.islandSize, hako.islandTurn, random);
   const prevOverrides = hako.community?.settingsOverrides
     ? { ...hako.community.settingsOverrides }
     : {};
@@ -199,6 +200,8 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       esa: raw.esa ?? 0,
       allex: raw.allex ?? 0,
       missileA: raw.missileA ?? 0,
+      popspace: raw.popspace ?? 0,
+      spa: raw.spa ?? 0,
     };
   });
 
@@ -220,7 +223,8 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
     ? json.delayedCommands
     : [];
   hako.oceanMap = json.oceanMap ?? createSubmap(12);
-  hako.spaceMap = json.spaceMap ?? createSubmap(16);
+  hako.spaceMap =
+    json.spaceMap ?? createSpaceMap(settings.islandSize, hako.islandTurn);
   const defaultCommunity = createDefaultCommunityState();
   hako.community = json.community
     ? {

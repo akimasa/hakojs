@@ -33,6 +33,7 @@ export interface ExtendedIslandSummary extends Island.IslandSummary {
   prevRank: number;
   turnsu: number;
   allex: number;
+  fullComment?: string;
 }
 
 export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
@@ -48,7 +49,7 @@ interface IslandExtendedRuntimeFields {
   missileA?: number;
 }
 
-function computeRawMissileK(island: Island.Island): number {
+function computeRawMissileK(island: Island.Island, hako?: Hakojima): number {
   let total = 0;
   const size = settings.islandSize;
   for (let x = 0; x < size; x++) {
@@ -56,7 +57,7 @@ function computeRawMissileK(island: Island.Island): number {
       const cell = island.lands[x]?.[y];
       if (!cell) continue;
       if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-        total += expToLevel(cell);
+        total += expToLevel(cell, hako);
       }
     }
   }
@@ -72,10 +73,13 @@ function computeRawMissileK(island: Island.Island): number {
     for (const row of slot.grid) {
       for (const uCell of row) {
         if (uCell.kind === 7) {
-          total += expToLevel({
-            kind: Island.lands.Base,
-            value: uCell.value,
-          });
+          total += expToLevel(
+            {
+              kind: Island.lands.Base,
+              value: uCell.value,
+            },
+            hako,
+          );
         }
       }
     }
@@ -215,7 +219,7 @@ export function getCamouflagedIsland(
   // Perl hako-map.cgi:729-770: MissileK / MissileA は owner・admin・hideMoneyMode===1 のみ実値表示、観光時は機密(null)
   const canSeeSecretMilitary =
     isPrivilegedViewer || settings.hideMoneyMode === 1;
-  const rawMissileK = computeRawMissileK(island);
+  const rawMissileK = computeRawMissileK(island, hako);
   const ext = island as unknown as IslandExtendedRuntimeFields;
   const rawMissileA = typeof ext.missileA === "number" ? ext.missileA : 0;
 
@@ -375,7 +379,9 @@ export function getIslandsCamouflagedSummary(
       id: island.id,
       prize: island.prize,
       absent: island.absent,
-      comment: island.comment,
+      // Perl hako-top.cgi:496: トップ一覧表示時は 70 カラムへ切り揃え（詳細表示用に fullComment も保持）
+      comment: lib.cutColumnEuc(island.comment, 70),
+      fullComment: island.comment,
       money: toPublicMoney(island.money),
       food: island.food,
       pop: island.pop,

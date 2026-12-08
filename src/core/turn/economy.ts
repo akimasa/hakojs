@@ -1,13 +1,7 @@
 import { countAround, inBounds } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
-import {
-  parseWeather,
-  WEATHER_CLEAR,
-  WEATHER_FOG,
-  WEATHER_HEAVY_RAIN,
-  WEATHER_SUNNY,
-} from "../weather";
+import { parseWeather } from "../weather";
 import type { IslandMemo, TurnContext } from "./context";
 
 export const ORDER_FLAG_STOP_ORE = 1;
@@ -259,14 +253,8 @@ export function applyQhakoIncome(
     towerD = 1000;
   }
 
-  // 天候による生産補正（快晴/晴れ +10%、豪雨/濃霧 -10%）
+  // Perl hako-turn.cgi:627-637: 天候 whp は大豊作・豊作の発動条件のみ（生産倍率補正なし）
   const weather = parseWeather(island.weather);
-  const weatherFactor =
-    weather.today === WEATHER_CLEAR || weather.today === WEATHER_SUNNY
-      ? 1.1
-      : weather.today === WEATHER_HEAVY_RAIN || weather.today === WEATHER_FOG
-        ? 0.9
-        : 1.0;
 
   // Perl (hako-turn.cgi:627-637): 大豊作(1%, x4) / 豊作(5%, x2) / 凶作(4%, x0) + whp条件 (1 < whp < 8)
   const agRoll = randomFn(1000);
@@ -319,7 +307,7 @@ export function applyQhakoIncome(
   void windmillFarmBonus;
   const farmCap = (island.farm + island.sfarm) * 10;
   if (remainingPop > farmCap) {
-    island.food += Math.trunc(farmCap * weatherFactor * harvestMult);
+    island.food += Math.trunc(farmCap * harvestMult);
     remainingPop -= farmCap;
 
     // 2. 鉱石生産（採掘場: mountain*10 労働消費で +mountain、不足時は int(pop/10)）
@@ -350,34 +338,33 @@ export function applyQhakoIncome(
       }
     }
 
-    // 4. 兵器生産（Perl L706-717: 工場が鉱石・原油を各1消費して兵器+1）
-    if (
-      (island.orderFlags & ORDER_FLAG_STOP_WEAPON) === 0 &&
-      factory > 0 &&
-      remainingPop > 0
-    ) {
-      const laborCap =
-        remainingPop > factory * 10 ? factory : Math.floor(remainingPop / 10);
-      const produced = Math.min(laborCap, island.ore, island.oil);
-      if (produced > 0) {
-        island.ore -= produced;
-        island.oil -= produced;
-        island.weapon += produced;
-        remainingPop = Math.max(0, remainingPop - produced * 10);
+    // 4. 兵器・資金生産（Perl hako-turn.cgi:706-717）
+    // remainingPop > factory * 10: 兵器生産(鉱石・原油消費) + 資金 += min(int((pop - produced) / 10), tower)
+    // else (remainingPop <= factory * 10): 兵器生産なし + 資金 += int(pop / 10)（tower 上限なし）
+    let workIncome = 0;
+    if (remainingPop > factory * 10) {
+      let produced = 0;
+      if ((island.orderFlags & ORDER_FLAG_STOP_WEAPON) === 0 && factory > 0) {
+        produced = Math.min(factory, island.ore, island.oil);
+        if (produced > 0) {
+          island.ore -= produced;
+          island.oil -= produced;
+          island.weapon += produced;
+        }
       }
+      workIncome = Math.min(Math.floor((remainingPop - produced) / 10), tower);
+    } else {
+      workIncome = Math.floor(remainingPop / 10);
     }
 
     // 5. 資金生産（残余労働 + 商業施設 + 港 + プレゼント施設; 銀行収入は qhakoEvents.ts、精製場収入は growth.ts で Perl 準拠処理）
-    const workIncome = Math.trunc(
-      Math.min(Math.floor(remainingPop / 10), tower) * weatherFactor,
-    );
     island.money = Math.max(
       0,
       island.money + workIncome + island.port * 10 + commerceBonus,
     );
   } else {
     // 農業だけで手一杯の場合（全員野良仕事）
-    island.food += Math.trunc(remainingPop * weatherFactor * harvestMult);
+    island.food += Math.trunc(remainingPop * harvestMult);
     remainingPop = 0;
     island.money = Math.max(0, island.money + island.port * 10 + commerceBonus);
   }

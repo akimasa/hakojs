@@ -233,7 +233,9 @@ export interface AccessLogMeta {
   host?: string;
   userAgent?: string;
   referer?: string;
-  islandId?: number;
+  islandId?: number | string;
+  defaultIslandId?: number;
+  currentIslandId?: number;
 }
 
 export interface AccessLogStats {
@@ -245,7 +247,7 @@ export interface AccessLogStats {
   byHost?: Record<string, number>;
   byUa?: Record<string, number>;
   byReferer?: Record<string, number>;
-  byIsland?: Record<number, number>;
+  byIsland?: Record<string, number>;
   recent: Array<{
     path: string;
     category: string;
@@ -254,7 +256,7 @@ export interface AccessLogStats {
     host?: string;
     userAgent?: string;
     referer?: string;
-    islandId?: number;
+    islandId?: number | string;
   }>;
 }
 
@@ -491,8 +493,16 @@ export function recordAccessStat(
   meta?: AccessLogMeta,
   nowMs = Date.now(),
 ): void {
-  const stats = hako.community.accessStats;
+  const topAxes = settings.topAxes ?? 1;
+  if (topAxes === 0) {
+    return;
+  }
   const category = classifyAccessPath(reqPath);
+  if (topAxes === 2 && category !== "top") {
+    return;
+  }
+
+  const stats = hako.community.accessStats;
   const now = nowMs;
   stats.total++;
   stats.byCategory[category] = (stats.byCategory[category] ?? 0) + 1;
@@ -504,51 +514,77 @@ export function recordAccessStat(
   if (!stats.byHour) stats.byHour = {};
   incrementCappedRecord(stats.byHour, hourKey, 24);
 
-  if (meta?.ip) {
-    if (!stats.byIp) stats.byIp = {};
-    incrementCappedRecord(stats.byIp, meta.ip.slice(0, 64), 200);
-  }
-  const normalizedHost = meta?.host ? normalizeAccessHost(meta.host) : "";
-  if (normalizedHost) {
-    if (!stats.byHost) stats.byHost = {};
-    incrementCappedRecord(stats.byHost, normalizedHost, 200);
-  }
-  if (meta?.userAgent) {
-    if (!stats.byUa) stats.byUa = {};
-    incrementCappedRecord(stats.byUa, meta.userAgent.slice(0, 80), 200);
-  }
-  if (meta?.referer) {
-    if (!stats.byReferer) stats.byReferer = {};
-    incrementCappedRecord(stats.byReferer, meta.referer.slice(0, 120), 200);
-  }
+  const ipVal = meta?.ip ? meta.ip.slice(0, 64) : "";
+  if (!stats.byIp) stats.byIp = {};
+  incrementCappedRecord(stats.byIp, ipVal || "none", 200);
 
-  let islandId = meta?.islandId;
-  if (islandId === undefined) {
+  const normalizedHost = meta?.host ? normalizeAccessHost(meta.host) : "";
+  if (!stats.byHost) stats.byHost = {};
+  incrementCappedRecord(stats.byHost, normalizedHost || "none", 200);
+
+  const uaVal = meta?.userAgent ? meta.userAgent.slice(0, 80) : "";
+  if (!stats.byUa) stats.byUa = {};
+  incrementCappedRecord(stats.byUa, uaVal || "none", 200);
+
+  // Perl hako-io.cgi:193: $HtopAxes == 1 のときはリファラを記録しない
+  const refererVal =
+    topAxes === 1 ? "" : meta?.referer ? meta.referer.trim().slice(0, 120) : "";
+  if (!stats.byReferer) stats.byReferer = {};
+  incrementCappedRecord(stats.byReferer, refererVal || "none", 200);
+
+  // Perl hako-io.cgi:209-214: $HtopAxes == 1 のとき defaultID=>currentID 遷移を記録
+  let currentId =
+    meta?.currentIslandId !== undefined && meta.currentIslandId > 0
+      ? meta.currentIslandId
+      : typeof meta?.islandId === "number" && meta.islandId > 0
+        ? meta.islandId
+        : undefined;
+  if (currentId === undefined) {
     const match = reqPath.match(/^\/api\/island\/([0-9]+)(?:\/|$)/);
     if (match) {
       const parsed = Number.parseInt(match[1], 10);
       if (!Number.isNaN(parsed) && parsed > 0) {
-        islandId = parsed;
+        currentId = parsed;
       }
     }
   }
-  if (islandId !== undefined && islandId > 0) {
-    if (!stats.byIsland) stats.byIsland = {};
-    stats.byIsland[islandId] = (stats.byIsland[islandId] ?? 0) + 1;
+  const defaultId =
+    meta?.defaultIslandId !== undefined && meta.defaultIslandId > 0
+      ? meta.defaultIslandId
+      : undefined;
+
+  let islandIdValue: number | string | undefined;
+  if (typeof meta?.islandId === "string" && meta.islandId.trim()) {
+    islandIdValue = meta.islandId.trim().slice(0, 32);
+  } else if (topAxes === 1 && defaultId !== undefined) {
+    islandIdValue =
+      currentId !== undefined && currentId !== defaultId
+        ? `${defaultId}=>${currentId}`
+        : defaultId;
+  } else if (defaultId !== undefined) {
+    islandIdValue = defaultId;
+  } else if (currentId !== undefined) {
+    islandIdValue = currentId;
   }
+
+  if (!stats.byIsland) stats.byIsland = {};
+  const islandKey =
+    islandIdValue !== undefined ? String(islandIdValue) : "none";
+  incrementCappedRecord(stats.byIsland, islandKey, 200);
 
   stats.recent.unshift({
     path: reqPath,
     category,
     at: now,
-    ...(meta?.ip ? { ip: meta.ip.slice(0, 64) } : {}),
+    ...(ipVal ? { ip: ipVal } : {}),
     ...(normalizedHost ? { host: normalizedHost } : {}),
-    ...(meta?.userAgent ? { userAgent: meta.userAgent.slice(0, 80) } : {}),
-    ...(meta?.referer ? { referer: meta.referer.slice(0, 120) } : {}),
-    ...(islandId !== undefined && islandId > 0 ? { islandId } : {}),
+    ...(uaVal ? { userAgent: uaVal } : {}),
+    ...(refererVal ? { referer: refererVal } : {}),
+    ...(islandIdValue !== undefined ? { islandId: islandIdValue } : {}),
   });
-  if (stats.recent.length > 50) {
-    stats.recent = stats.recent.slice(0, 50);
+  const maxRecent = Math.max(1, settings.axesMax ?? 500);
+  if (stats.recent.length > maxRecent) {
+    stats.recent = stats.recent.slice(0, maxRecent);
   }
 }
 
@@ -1493,9 +1529,7 @@ export function processExchangeTurn(
   hako: Hakojima,
   random: (n: number) => number = (n) => Math.floor(Math.random() * n),
 ): void {
-  // 前ターンまでに予約された -99999 制裁を実行 (Perl exchange.cgi:388-436)
-  processExchangePenalties(hako, random);
-
+  // ペナルティ予約 (-99999) の実行は turnMain 冒頭の processExchangePenalties で行う (Perl hako-turn.cgi:41)
   const snapshotOffers = hako.community.offers.filter(
     (o) => o.sellerId !== EXCHANGE_PENALTY_SELLER_ID,
   );
@@ -1664,7 +1698,10 @@ export function recordWorldStatsHistory(hako: Hakojima): void {
   }
 }
 
-function computeIslandMissileKForCamp(island: Island.Island): number {
+function computeIslandMissileKForCamp(
+  island: Island.Island,
+  hako?: Hakojima,
+): number {
   let total = 0;
   const size = settings.islandSize;
   for (let x = 0; x < size; x++) {
@@ -1672,7 +1709,7 @@ function computeIslandMissileKForCamp(island: Island.Island): number {
       const cell = island.lands[x]?.[y];
       if (!cell) continue;
       if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-        total += expToLevel(cell);
+        total += expToLevel(cell, hako);
       }
     }
   }
@@ -1687,7 +1724,10 @@ function computeIslandMissileKForCamp(island: Island.Island): number {
     for (const row of slot.grid) {
       for (const uCell of row) {
         if (uCell.kind === 7) {
-          total += expToLevel({ kind: Island.lands.Base, value: uCell.value });
+          total += expToLevel(
+            { kind: Island.lands.Base, value: uCell.value },
+            hako,
+          );
         }
       }
     }
@@ -1724,7 +1764,7 @@ export function computeCampInfoList(hako: Hakojima): CampInfoEntry[] {
       totalMoney: 0,
       totalMilitary: 0,
     };
-    const missileK = computeIslandMissileKForCamp(isl);
+    const missileK = computeIslandMissileKForCamp(isl, hako);
     const prizeFlags = parsePrize(isl.prize).flags;
     cur.islandCount++;
     cur.totalPop += Math.max(0, isl.pop);

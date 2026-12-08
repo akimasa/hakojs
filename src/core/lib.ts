@@ -134,3 +134,34 @@ export async function checkPassword(
     throw new Error("password check failed");
   }
 }
+
+/**
+ * Perl hako-main.cgi:1354 準拠: 制御文字 (\x00-\x1f, \x7f) を除去する。
+ */
+export function sanitizeControlText(raw: string): string {
+  let out = "";
+  for (const ch of raw) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code !== 0x7f) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * Perl hako-main.cgi:2159-2179 (sub cutColumn) 準拠:
+ * EUC-JP 基準で半角(ASCII)1カラム・全角2カラムとして指定カラム数以内に切り揃える。
+ */
+export function cutColumnEuc(raw: string, maxCols: number): string {
+  let cols = 0;
+  let out = "";
+  for (const ch of raw) {
+    const code = ch.codePointAt(0) ?? 0;
+    const width = code <= 0x7f ? 1 : 2;
+    if (cols + width > maxCols) break;
+    out += ch;
+    cols += width;
+  }
+  return out;
+}

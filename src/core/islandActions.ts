@@ -1,6 +1,6 @@
 import { type ErrorCode, formatError } from "../i18n";
 import coms from "./coms";
-import { applyWarModeToNewIsland } from "./gameMode";
+import { applyWarModeToNewIsland, isTournamentMode } from "./gameMode";
 import type Hakojima from "./Hakojima";
 import { estimateIsland, makeNewLand } from "./hex";
 import * as Island from "./Island";
@@ -46,6 +46,8 @@ export interface PostBbsArg {
   message: string;
   password?: string;
   foreignerId?: number;
+  clientIp?: string;
+  clientHost?: string;
 }
 
 export interface DeleteBbsArg {
@@ -303,17 +305,21 @@ export async function createNewIsland(
   if (countNonBattleFieldIslands(hako) >= settings.maxIsland) {
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
+  const cleanName = lib.cutColumnEuc(
+    lib.sanitizeControlText(arg.name ?? ""),
+    32,
+  );
   // 名前があるかチェック
-  if (arg.name === "" || arg.name === undefined) {
+  if (cleanName === "") {
     return { ok: false, ...actionErr("ISLAND_NAME_REQUIRED") };
   }
   // 名前が正当かチェック
-  if (isForbiddenIslandName(arg.name)) {
+  if (isForbiddenIslandName(cleanName)) {
     return { ok: false, ...actionErr("ISLAND_NAME_INVALID") };
   }
   // 名前の重複チェック
   for (const i of hako.islands) {
-    if (i.name === arg.name) {
+    if (i.name === cleanName) {
       return { ok: false, ...actionErr("ISLAND_NAME_TAKEN") };
     }
   }
@@ -331,7 +337,7 @@ export async function createNewIsland(
     return { ok: false, ...actionErr("ISLAND_FULL") };
   }
   for (const i of hako.islands) {
-    if (i.name === arg.name) {
+    if (i.name === cleanName) {
       return { ok: false, ...actionErr("ISLAND_NAME_TAKEN") };
     }
   }
@@ -349,9 +355,12 @@ export async function createNewIsland(
   // 新しい島を作成し、地形と各種の値を設定
   const island = new Island.Island();
   island.lands = makeNewLand(random);
-  island.name = arg.name;
+  island.name = cleanName;
   if (arg.ownerName !== undefined) {
-    island.ownerName = arg.ownerName.trim().slice(0, 40);
+    island.ownerName = lib.cutColumnEuc(
+      lib.sanitizeControlText(arg.ownerName).trim(),
+      32,
+    );
   }
   island.id = allocatedId;
   island.score = 0;
@@ -377,17 +386,13 @@ export async function createNewIsland(
     island.oil = 30;
     island.weapon = 10;
     island.orderFlags = 128;
-    island.evil =
-      settings.gameMode === "tournament" ||
-      settings.gameMode === "tournament_monster"
-        ? 200
-        : 1;
+    island.evil = isTournamentMode(hako) ? 200 : 1;
   } else {
     island.money = settings.initialMoney;
     island.food = settings.initialFood;
     island.evil = 0;
   }
-  applyWarModeToNewIsland(island);
+  applyWarModeToNewIsland(island, hako);
   // 初期掲示板を作成
   island.bbs = Array.from({ length: settings.lbbsMax }, () => "0>>");
   // 初期コマンドを生成
@@ -411,7 +416,7 @@ export async function createNewIsland(
   pushHistoryEvent(hako, {
     v: 1,
     kind: "history.discover",
-    island: arg.name,
+    island: cleanName,
   });
   return { ok: true, id: island.id };
 }
@@ -460,7 +465,10 @@ export function createBattleField(
   island.lands = makeBattleFieldLand(preset, random);
   island.name = name;
   if (options.ownerName !== undefined) {
-    island.ownerName = options.ownerName.trim().slice(0, 40);
+    island.ownerName = lib.cutColumnEuc(
+      lib.sanitizeControlText(options.ownerName).trim(),
+      32,
+    );
   }
   island.id = allocatedId;
   island.score = 0;
@@ -486,7 +494,7 @@ export function createBattleField(
     island.oil = 30;
     island.weapon = 10;
     island.orderFlags = 128;
-    applyWarModeToNewIsland(island);
+    applyWarModeToNewIsland(island, hako);
   } else {
     island.money = settings.initialMoney;
     island.food = settings.initialFood;
@@ -533,8 +541,8 @@ export async function updateIslandComment(
   } catch {
     return actionErr("PASSWORD_INVALID");
   }
-  // メッセージを更新
-  island.comment = comment.slice(0, 80);
+  // メッセージを更新 (Perl hako-main.cgi:1354, 1403: 制御文字除去 + 120カラム切り揃え)
+  island.comment = lib.cutColumnEuc(lib.sanitizeControlText(comment), 120);
   return { ok: true };
 }
 
@@ -567,15 +575,16 @@ export async function changeIslandInfo(
     return actionErr("PASSWORD_MISMATCH");
   }
 
+  const cleanName = lib.cutColumnEuc(lib.sanitizeControlText(arg.name), 32);
   let changed = false;
-  if (arg.name !== "") {
+  if (cleanName !== "") {
     // 名前変更の場合
     // 名前が正当かチェック
-    if (isForbiddenIslandName(arg.name)) {
+    if (isForbiddenIslandName(cleanName)) {
       return actionErr("ISLAND_NAME_INVALID");
     }
     // 名前の重複チェック
-    if (hako.islands.some((item) => item.name === arg.name)) {
+    if (hako.islands.some((item) => item.name === cleanName)) {
       return actionErr("ISLAND_NAME_TAKEN");
     }
     // 金が足りない
@@ -591,16 +600,22 @@ export async function changeIslandInfo(
       v: 1,
       kind: "history.rename",
       oldName: island.name,
-      newName: arg.name,
+      newName: cleanName,
     });
-    island.name = arg.name;
+    island.name = cleanName;
     changed = true;
   }
 
   // オーナー名変更の場合
-  if (arg.ownerName !== undefined && arg.ownerName.trim() !== "") {
-    island.ownerName = arg.ownerName.trim().slice(0, 40);
-    changed = true;
+  if (arg.ownerName !== undefined) {
+    const cleanOwner = lib.cutColumnEuc(
+      lib.sanitizeControlText(arg.ownerName).trim(),
+      32,
+    );
+    if (cleanOwner !== "") {
+      island.ownerName = cleanOwner;
+      changed = true;
+    }
   }
 
   // password変更の場合
@@ -618,6 +633,55 @@ export async function changeIslandInfo(
   return { ok: true };
 }
 
+/**
+ * Perl hako-io.cgi:135-150 (`checkPasslocalbbs`) 準拠の4段階認証。
+ * 3: マスターPW (管理人), 2: ゲストPW (GUEST), 1: 島PW (島名), 0: 不一致
+ */
+export async function checkPassLocalBbs(
+  hako: Hakojima,
+  islandId: number | undefined,
+  inputPassword: string,
+): Promise<0 | 1 | 2 | 3> {
+  if (!inputPassword) {
+    return 0;
+  }
+  if (await lib.verifyMasterPassword(inputPassword)) {
+    return 3;
+  }
+  if (settings.guestPassword && inputPassword === settings.guestPassword) {
+    return 2;
+  }
+  if (islandId !== undefined && islandId > 0) {
+    try {
+      await authIsland(hako, islandId, inputPassword);
+      return 1;
+    } catch {
+      return 0;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Perl hako-io.cgi:167-183 (`get_host`) 準拠のローカル掲示板向けクライアントIP/ホスト整形。
+ */
+export function resolveBbsClientAddr(
+  clientIp?: string,
+  clientHost?: string,
+): { host: string; addrSuffix: string } {
+  const sanitize = (v?: string): string =>
+    (v ?? "")
+      .replace(/[<>,"\r\n]/g, "")
+      .trim()
+      .slice(0, 128);
+  const cleanIp = sanitize(clientIp);
+  const cleanHost = sanitize(clientHost);
+  const host = cleanHost || cleanIp;
+  const addr = cleanIp || cleanHost;
+  const addrSuffix = settings.lipdisp && addr ? `(${addr})` : "";
+  return { host, addrSuffix };
+}
+
 // ローカル掲示板への記帳
 export async function postIslandBbs(
   hako: Hakojima,
@@ -629,9 +693,17 @@ export async function postIslandBbs(
     return actionErr("ISLAND_NOT_FOUND");
   }
   const postType: BbsPostType = arg.postType ?? "public";
-  const rawName = postType === "anon" && !arg.name.trim() ? "匿名" : arg.name;
+  const sanitizedInputName = lib.sanitizeControlText(arg.name);
+  const rawName =
+    postType === "anon" && !sanitizedInputName.trim()
+      ? "匿名"
+      : sanitizedInputName;
+  const cleanMessage = lib.cutColumnEuc(
+    lib.sanitizeControlText(arg.message),
+    100,
+  );
   // 名前かメッセージがない場合
-  if (!rawName.trim() || !arg.message.trim()) {
+  if (!rawName.trim() || !cleanMessage.trim()) {
     return actionErr("BBS_EMPTY");
   }
 
@@ -643,55 +715,56 @@ export async function postIslandBbs(
   let ownerFlag = 0;
   let speaker = "";
   const inputPass = arg.password ?? "";
-  const isMaster =
-    inputPass !== "" && (await lib.verifyMasterPassword(inputPass));
-  const isGuest =
-    inputPass !== "" &&
-    Boolean(settings.guestPassword) &&
-    inputPass === settings.guestPassword;
+  const { host: clientHostMeta, addrSuffix } = resolveBbsClientAddr(
+    arg.clientIp,
+    arg.clientHost,
+  );
+  const passCheck = await checkPassLocalBbs(
+    hako,
+    arg.mode === "owner" ? id : arg.foreignerId,
+    inputPass,
+  );
 
   if (arg.mode === "owner") {
-    if (isMaster) {
+    if (passCheck === 3) {
       ownerFlag = 1;
-      speaker = "管理人";
+      speaker = `管理人${addrSuffix}`;
+    } else if (passCheck === 1) {
+      ownerFlag = 1;
+      speaker = addrSuffix;
     } else {
-      try {
-        await authIsland(hako, id, inputPass);
-        ownerFlag = 1;
-      } catch {
-        return actionErr("PASSWORD_INVALID");
-      }
+      return actionErr("PASSWORD_INVALID");
     }
   } else if (arg.mode === "foreigner") {
     if (postType === "anon") {
-      speaker = "匿名";
-    } else if (isMaster) {
-      speaker = "管理人";
-    } else if (isGuest) {
-      speaker = "GUEST";
+      speaker =
+        settings.lipdisp && clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
+    } else if (passCheck === 3) {
+      speaker = `管理人${addrSuffix}`;
+    } else if (passCheck === 2) {
+      speaker = `GUEST${addrSuffix}`;
     } else if (arg.foreignerId !== undefined && arg.foreignerId > 0) {
       const fIsland = getIsland(hako, arg.foreignerId);
       if (!fIsland) {
         return actionErr("ISLAND_NOT_FOUND");
       }
-      try {
-        await authIsland(hako, arg.foreignerId, inputPass);
-      } catch {
+      if (passCheck !== 1) {
         return actionErr("PASSWORD_INVALID");
       }
       const safeForeignName = fIsland.name.replace(/[<>]/g, "");
-      speaker = `${safeForeignName},${fIsland.id}`;
+      speaker = `${safeForeignName}${addrSuffix},${fIsland.id}`;
     } else {
       return actionErr("PASSWORD_INVALID");
     }
   } else {
     // tourist モード: $HlbbsAuth 有効時は認証（管理人/GUEST/他島認証）または許可された匿名発言を必須化
     if (postType === "anon") {
-      speaker = "匿名";
-    } else if (isMaster) {
-      speaker = "管理人";
-    } else if (isGuest) {
-      speaker = "GUEST";
+      speaker =
+        settings.lipdisp && clientHostMeta ? `匿名(${clientHostMeta})` : "匿名";
+    } else if (passCheck === 3) {
+      speaker = `管理人${addrSuffix}`;
+    } else if (passCheck === 2) {
+      speaker = `GUEST${addrSuffix}`;
     } else if (
       arg.foreignerId !== undefined &&
       arg.foreignerId > 0 &&
@@ -701,15 +774,15 @@ export async function postIslandBbs(
       if (!fIsland) {
         return actionErr("ISLAND_NOT_FOUND");
       }
-      try {
-        await authIsland(hako, arg.foreignerId, inputPass);
-      } catch {
+      if (passCheck !== 1) {
         return actionErr("PASSWORD_INVALID");
       }
       const safeForeignName = fIsland.name.replace(/[<>]/g, "");
-      speaker = `${safeForeignName},${fIsland.id}`;
+      speaker = `${safeForeignName}${addrSuffix},${fIsland.id}`;
     } else if (settings.lbbsAuth) {
       return actionErr("PASSWORD_INVALID");
+    } else {
+      speaker = addrSuffix;
     }
   }
 
@@ -718,8 +791,8 @@ export async function postIslandBbs(
   const safeSpeaker = speaker.replace(/[<>]/g, "");
   const entry =
     secretCode === 0 && safeSpeaker === ""
-      ? `${ownerFlag}>${hako.islandTurn}：${safeName}>${arg.message}`
-      : `${secretCode}<${safeSpeaker}<${ownerFlag}>${hako.islandTurn}：${safeName}>${arg.message}`;
+      ? `${ownerFlag}>${hako.islandTurn}：${safeName}>${cleanMessage}`
+      : `${secretCode}<${safeSpeaker}<${ownerFlag}>${hako.islandTurn}：${safeName}>${cleanMessage}`;
 
   island.bbs.unshift(entry);
   while (island.bbs.length < settings.lbbsMax) {

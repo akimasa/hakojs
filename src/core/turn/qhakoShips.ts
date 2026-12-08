@@ -1414,7 +1414,9 @@ export function processQhakoShips(
   const lands = island.lands;
   const size = settings.islandSize;
   const totalPoints = size * size;
-  const moved = new Set<string>();
+  const shipMove: number[][] = Array.from({ length: size }, () =>
+    Array<number>(size).fill(0),
+  );
   const ext = island as QhakoShipIslandExt;
   const underUnProtection = isUnderUnProtection(island);
 
@@ -1435,7 +1437,8 @@ export function processQhakoShips(
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
-    if (moved.has(`${x},${y}`)) continue;
+    const moveState = shipMove[x][y];
+    if (moveState === 2) continue;
     const cell = lands[x][y];
     if (!isShipKind(cell.kind)) continue;
 
@@ -1483,8 +1486,8 @@ export function processQhakoShips(
       continue;
     }
 
-    // 自動回復 (HshipKAI)
-    if (meta.kai > 0 && spec.hp < meta.hp) {
+    // 自動回復 (HshipKAI: Perl hako-turn.cgi:5089-5095 準拠で初回行動時のみ)
+    if (moveState === 0 && meta.kai > 0 && spec.hp < meta.hp) {
       const nextHp = Math.min(meta.hp, spec.hp + meta.kai);
       cell.value = encodeShipValue(spec.order, nextHp, spec.ownerId);
       spec = shipSpec(cell.value);
@@ -1504,13 +1507,13 @@ export function processQhakoShips(
       }
     }
 
-    // 維持費 (Perl hako-turn.cgi:5113-5117: 自島滞在時)
-    if (spec.ownerId === island.id) {
+    // 維持費 (Perl hako-turn.cgi:5113-5117: 自島滞在時・初回行動時のみ、食料は0クランプしない)
+    if (spec.ownerId === island.id && moveState === 0) {
       if (meta.moneyCost > 0) {
         island.money = Math.max(0, island.money - meta.moneyCost);
       }
       if (meta.foodCost > 0) {
-        island.food = Math.max(0, island.food - meta.foodCost);
+        island.food -= meta.foodCost;
       }
     }
 
@@ -1519,20 +1522,22 @@ export function processQhakoShips(
       if (spec.hp < meta.hp) {
         cell.value = encodeShipValue(2, spec.hp + 1, spec.ownerId);
       }
-      moved.add(`${x},${y}`);
+      shipMove[x][y] = 2;
       continue;
     }
 
-    // 行動・移動（速力 HshipSP に応じて 1〜2回行動）
-    const maxSteps = meta.sp >= 1 ? 2 : 1;
-    let curX = x;
-    let curY = y;
-    for (let step = 0; step < maxSteps; step++) {
-      const nextPos = runShipActionStep(ctx, island, curX, curY);
-      if (!nextPos) break;
-      curX = nextPos.nx;
-      curY = nextPos.ny;
-      moved.add(`${curX},${curY}`);
+    // 行動・移動（Perl hako-turn.cgi:5127-5142: $shipMove 配列による速力制御）
+    const nextPos = runShipActionStep(ctx, island, x, y);
+    if (!nextPos) continue;
+    if (meta.sp === 2) {
+      // とても早い船（幽霊船・宝船・翼竜）: 残り走査で再踏破される限り連続行動可能
+      shipMove[nextPos.nx][nextPos.ny] = 1;
+    } else if (meta.sp === 1) {
+      // 速い船: 移動先が残り走査で再踏破された場合のみ2歩目（最大2歩）
+      shipMove[nextPos.nx][nextPos.ny] = moveState + 1;
+    } else {
+      // 普通の船: 1歩で終了
+      shipMove[nextPos.nx][nextPos.ny] = 2;
     }
   }
 

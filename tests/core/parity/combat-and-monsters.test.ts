@@ -571,9 +571,14 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
       x: 0,
       y: 0,
       arg: 2,
+      tx: 4,
+      ty: 5,
     };
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
     expect(hako.delayedCommands.length).toBe(1);
+    expect(hako.delayedCommands[0]?.turn2).toBe(hako.islandTurn);
+    expect(hako.delayedCommands[0]?.tx).toBe(4);
+    expect(hako.delayedCommands[0]?.ty).toBe(5);
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
     expect(isSss2ActiveTurn(islB, hako.islandTurn)).toBe(true);
 
@@ -592,6 +597,8 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
       x: 6,
       y: 6,
       arg: 0,
+      tx: 7,
+      ty: 8,
     };
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
     expect(islA.evil).toBeGreaterThanOrEqual(evilBeforeColony + 200);
@@ -600,6 +607,9 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     );
     expect(queued).toBeDefined();
     expect(queued?.executeTurn).toBe(hako.islandTurn + 2);
+    expect(queued?.turn2).toBe(hako.islandTurn);
+    expect(queued?.tx).toBe(7);
+    expect(queued?.ty).toBe(8);
 
     // 2T後に着弾 -> 中心(6,6)が山隆起、1hex(7,6)が深海
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
@@ -1206,13 +1216,15 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
       kind: LandKind.Monster,
       value: encodeMonsterValue(20, 3),
     };
+    isl.lands[11][6] = { kind: LandKind.Sea, value: 0 };
     (isl as typeof isl & { manipulate?: number }).manipulate = 2;
     const { ctx: ctxHeal } = makeTestCtx(hako, 11, (n) => (n > 0 ? n - 1 : 0));
     processQhakoMonsters(ctxHeal, hako, isl, rpx, rpy);
     const healedPt = stepHex(4, 4, 2);
     expect(isl.lands[healedPt.sx][healedPt.sy].kind).toBe(LandKind.Monster);
     expect(monsterSpec(isl.lands[healedPt.sx][healedPt.sy].value).hp).toBe(5);
-    expect(getSpaceInoraMeteoBonus(isl)).toBe(40);
+    // スペースいのら (kind=20, special=2) は $monsterMove を立てないため (6,6)->(10,6) の4歩で 20*4=80
+    expect(getSpaceInoraMeteoBonus(isl)).toBe(80);
 
     // 3) 先移動怪獣 (special == 6) 用関数 processPriorityMonsters
     // monsterSpecial[13] = 6 (イダテン)
@@ -1581,5 +1593,257 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     expect(sp7Moves).toBeGreaterThanOrEqual(3);
     expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
     expect(isl.lands[10][10].kind).toBe(LandKind.Waste);
+  });
+
+  it("matches Perl $shipMove sp=0/1/2 stepping semantics and unclamped ship food upkeep", async () => {
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipSpeedIsl", "pw");
+    const isl = getIsland(hako, id);
+    if (!isl) return;
+    isl.evil = 100;
+
+    // 全面海にして東方向 (dir=2: x+1) に連続移動可能な環境を作る
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const { rpx, rpy } = makePoints();
+
+    // 1) sp=0 (FishSShip): 移動先 (3,4) が後続走査されても 1歩で終了 (shipMove=2)
+    isl.lands[2][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, id),
+    };
+    // 2) sp=1 (ProbeShip, foodCost=100): (2,6)->(3,6)->(4,6) と最大2歩で停止し、維持食料は初回のみ減算され負値になり得る
+    isl.lands[2][6] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(1, 2, id),
+    };
+    // 3) sp=2 (GhostShip): (2,8)->(3,8)->(4,8)->... と後続走査で再踏破される限り3歩以上連続移動
+    isl.lands[2][8] = {
+      kind: LandKind.GhostShip,
+      value: encodeShipValue(1, 1, 0),
+    };
+    isl.food = 30;
+
+    // random(6) === 1 => dir = 2 (東: x+1), 探査船の特殊イベント回避のため他ロールは最大値寄り
+    const { ctx } = makeTestCtx(hako, 30, (n) =>
+      n === 6 ? 1 : n > 0 ? n - 1 : 0,
+    );
+    processQhakoShips(ctx, isl, rpx, rpy);
+
+    // sp=0: 1歩のみ (2,4)->(3,4)
+    expect(isl.lands[3][4].kind).toBe(LandKind.FishSShip);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Sea);
+
+    // sp=1: 最大2歩 (2,6)->(3,6)->(4,6) で停止
+    expect(isl.lands[4][6].kind).toBe(LandKind.ProbeShip);
+    expect(isl.lands[5][6].kind).toBe(LandKind.Sea);
+
+    // 維持食料: 30 + 30(FishSShip収入) - 100(ProbeShip初回維持食料) = -40（0クランプされず、2歩目で二重減算されない）
+    expect(isl.food).toBe(-40);
+
+    // sp=2: 3歩以上移動 (x >= 5 へ到達)
+    expect(isl.lands[2][8].kind).toBe(LandKind.Sea);
+    expect(isl.lands[3][8].kind).toBe(LandKind.Sea);
+    expect(isl.lands[4][8].kind).toBe(LandKind.Sea);
+    let ghostX = -1;
+    for (let x = 5; x < settings.islandSize; x++) {
+      if (isl.lands[x][8].kind === LandKind.GhostShip) {
+        ghostX = x;
+        break;
+      }
+    }
+    expect(ghostX).toBeGreaterThanOrEqual(5);
+
+    // sp=1 で移動先が後続走査に含まれない場合は1歩のみ
+    const revRpx = [...rpx].reverse();
+    const revRpy = [...rpy].reverse();
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[2][6] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(1, 2, id),
+    };
+    const { ctx: ctxRev } = makeTestCtx(hako, 31, (n) =>
+      n === 6 ? 1 : n > 0 ? n - 1 : 0,
+    );
+    processQhakoShips(ctxRev, isl, revRpx, revRpy);
+    expect(isl.lands[3][6].kind).toBe(LandKind.ProbeShip);
+    expect(isl.lands[4][6].kind).toBe(LandKind.Sea);
+  });
+
+  it("matches Perl $monsterMove special=0/1/2/7 semantics and allows trampling Hugecity", async () => {
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "MonSpeedIsl", "pw");
+    const isl = getIsland(hako, id);
+    if (!isl) return;
+    isl.evil = 100;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    // (3,2) に超巨大都市を配置し、通常怪獣が踏み荒らせることを確認
+    isl.lands[3][2] = { kind: LandKind.Hugecity, value: 0 };
+
+    // kind=1 (special=0, いのら): (2,2)->(3,2) の1歩のみ（Hugecity を踏破して停止）
+    isl.lands[2][2] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    // kind=4 (special=1, 高速): (2,4)->(3,4)->(4,4) の最大2歩で停止
+    isl.lands[2][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(4, 3),
+    };
+    // kind=5 (special=2, 超高速): (2,6)->(3,6)->(4,6)->... 3歩以上移動
+    isl.lands[2][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(5, 3),
+    };
+    // kind=14 (special=7, ラピットいのら) + manipulate=2: 3歩以上移動
+    isl.lands[2][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(14, 3),
+    };
+
+    const { rpx, rpy } = makePoints();
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2; // 東 (x+1)
+    const { ctx } = makeTestCtx(hako, 40, (n) => (n > 0 ? n - 1 : 0));
+    processQhakoMonsters(ctx, hako, isl, rpx, rpy);
+
+    // special=0: Hugecity (3,2) を踏み荒らし、1歩で停止
+    expect(isl.lands[2][2].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][2].kind).toBe(LandKind.Monster);
+    expect(isl.lands[4][2].kind).toBe(LandKind.Plains);
+
+    // special=1: 最大2歩 (2,4)->(3,4)->(4,4) で停止
+    expect(isl.lands[2][4].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][4].kind).toBe(LandKind.Waste);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Monster);
+    expect(isl.lands[5][4].kind).toBe(LandKind.Plains);
+
+    // special=2: 3歩以上移動して東端まで到達
+    expect(isl.lands[2][6].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][6].kind).toBe(LandKind.Waste);
+    expect(isl.lands[4][6].kind).toBe(LandKind.Waste);
+    expect(isl.lands[settings.islandSize - 1][6].kind).toBe(LandKind.Monster);
+
+    // special=7: 3歩以上移動して東端まで到達
+    expect(isl.lands[2][8].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][8].kind).toBe(LandKind.Waste);
+    expect(isl.lands[4][8].kind).toBe(LandKind.Waste);
+    expect(isl.lands[settings.islandSize - 1][8].kind).toBe(LandKind.Monster);
+
+    // special=1 で後続走査に移動先が含まれない場合は1歩のみ
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[2][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(4, 3),
+    };
+    const revRpx = [...rpx].reverse();
+    const revRpy = [...rpy].reverse();
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2; // 東 (x+1)
+    const { ctx: ctxRev } = makeTestCtx(hako, 41, (n) => (n > 0 ? n - 1 : 0));
+    processQhakoMonsters(ctxRev, hako, isl, revRpx, revRpy);
+    expect(isl.lands[3][4].kind).toBe(LandKind.Monster);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
+  });
+
+  it("consumes the turn without running queued commands when auto monster missile (order & 16) fires, and skips when top command is SpecialSPP(200)", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFalldown: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      unProtectionTurns: 0,
+      attackRestrictTurn: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "AutoMgmIsl");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 100;
+    isl.money = 5000;
+    isl.food = 5000;
+    isl.weapon = 500;
+    isl.weather = 1114;
+    isl.orderFlags = 16; // ORDER_FLAG_AUTO_MONSTER_MISSILE
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    isl.lands[2][2] = { kind: LandKind.Base, value: 200 };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+    // 先頭に農場建設を積む: 強制怪獣誘導弾が発射されれば消費されず同ターンに実行されない
+    isl.commands[0] = {
+      kind: coms.coms.farm.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    // 先頭コマンド(農場建設)は消費されず残っており、(4,4)も平地のまま
+    expect(isl.commands[0].kind).toBe(coms.coms.farm.id);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
+
+    // 先頭コマンドが $HcomSpecialSPP(200) の場合は強制怪獣誘導弾を割り込ませない
+    isl.commands.unshift({
+      kind: 200,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 1,
+    });
+    isl.commands.length = settings.commandMax;
+    isl.weather = 1114;
+    const missileABeforeSpp = isl.missileA;
+    turnMain(hako, { random: safeRand });
+    // SpecialSPP(200) が先頭のため強制怪獣誘導弾は割り込まず、キュー先頭(200)が消化される
+    expect(isl.commands[0].kind).toBe(coms.coms.farm.id);
+    expect(isl.missileA).toBe(missileABeforeSpp);
+
+    // 基地がない場合は強制怪獣誘導弾が不発となり、通常コマンド(農場建設)が実行される
+    isl.weather = 1114;
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 5),
+    };
+    isl.commands[0] = {
+      kind: coms.coms.farm.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRand });
+    expect(isl.lands[4][4].kind).toBe(LandKind.Farm);
   });
 });

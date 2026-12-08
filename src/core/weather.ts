@@ -237,11 +237,10 @@ export function advanceWeather(
   });
 
   island.weather = encodeWeather(nextDayAfter, nextTomorrow, nextToday, whp);
-  island.weatherHistory.push(nextToday);
-  if (island.weatherHistory.length > 10) {
-    island.weatherHistory = island.weatherHistory.slice(
-      island.weatherHistory.length - 10,
-    );
+  // Perl hako-turn.cgi:4629-4637: index 0 を最新として 11件（現在〜10ターン前）保持
+  island.weatherHistory.unshift(nextToday);
+  if (island.weatherHistory.length > 11) {
+    island.weatherHistory = island.weatherHistory.slice(0, 11);
   }
 }
 

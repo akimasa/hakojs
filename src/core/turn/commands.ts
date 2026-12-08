@@ -275,7 +275,7 @@ export function executeSingleCommand(
   if (!comDef) {
     return 1;
   }
-  let cost = coms.getEffectiveCommandCost(comDef);
+  let cost = coms.getEffectiveCommandCost(comDef, ctx.warMode);
   const point: [number, number] = [x, y];
   const turn = ctx.turn;
   const memo = ctx.islandMemo[island.id];
@@ -1305,12 +1305,15 @@ export function executeSingleCommand(
       );
       ctx.enqueueDelayedCommand({
         executeTurn: turn + 1,
+        turn2: turn,
         islandId: id,
         kind,
         target,
         x,
         y,
         arg,
+        ...(command.tx !== undefined ? { tx: command.tx } : {}),
+        ...(command.ty !== undefined ? { ty: command.ty } : {}),
       });
       return 1;
     }

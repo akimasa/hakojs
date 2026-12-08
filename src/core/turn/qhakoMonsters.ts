@@ -194,17 +194,17 @@ function canMonsterStep(
   lv: number,
   mKind: number,
 ): boolean {
-  // SS防衛施設、山、究想いのら、マイホーム、富士山、記念碑、海底記念碑、怪獣、超巨大都市は不可
+  // Perl hako-turn.cgi:10223-10228: SS防衛施設、山、究想いのら、マイホーム、無人島(Ocean)、富士山、記念碑、海底記念碑、怪獣は不可（超巨大都市は移動可能）
   if (
     (kind === Island.lands.Defence && lv === 3) ||
     kind === Island.lands.Mountain ||
     kind === Island.lands.KInora ||
     kind === Island.lands.Myhome ||
+    kind === Island.lands.OceanIsland ||
     kind === Island.lands.Fuji ||
     kind === Island.lands.Monument ||
     kind === Island.lands.SMonument ||
-    kind === Island.lands.Monster ||
-    kind === Island.lands.Hugecity
+    kind === Island.lands.Monster
   ) {
     return false;
   }
@@ -288,7 +288,7 @@ function moveMonsterStep(
   mKind: number,
   mHp: number,
   manipulateDir: number,
-  processed: Set<string>,
+  monsterMove: number[][],
 ): { nx: number; ny: number; hp: number; kind: number } | null {
   const lands = island.lands;
   let sx = x;
@@ -342,7 +342,7 @@ function moveMonsterStep(
         };
         curHp = curHp - nhp;
         lands[sx][sy].value = encodeMonsterValue(27, curHp);
-        processed.add(`${x},${y}`);
+        monsterMove[x][y] = 2;
       } else {
         lands[sx][sy] = { kind: destroyKind, value: 0 };
         lands[x][y] = { kind: destroyKind, value: 0 };
@@ -589,7 +589,9 @@ export function processPriorityMonsters(
   }
 
   const totalPoints = size * size;
-  const processed = new Set<string>();
+  const monsterMove: number[][] = Array.from({ length: size }, () =>
+    Array<number>(size).fill(0),
+  );
   let movedCount = 0;
 
   for (let i = 0; i < totalPoints; i++) {
@@ -602,7 +604,7 @@ export function processPriorityMonsters(
     const special = settings.monsterSpecial[mSpec.kind] ?? 0;
     if (special !== 6 && special !== 7) continue;
 
-    moveMonsterStep(ctx, island, x, y, mSpec.kind, mSpec.hp, 0, processed);
+    moveMonsterStep(ctx, island, x, y, mSpec.kind, mSpec.hp, 0, monsterMove);
     movedCount++;
     if (special === 6) {
       break;
@@ -876,13 +878,16 @@ export function processQhakoMonsters(
     );
 
   // 2. 既存怪獣 & 究想いのらの処理（先移動 special 6/7 を優先処理）
-  const processed = new Set<string>();
+  const monsterMove: number[][] = Array.from({ length: size }, () =>
+    Array<number>(size).fill(0),
+  );
   const runMonsterCell = (
     x: number,
     y: number,
     priorityOnly: boolean,
   ): void => {
-    if (processed.has(`${x},${y}`)) return;
+    const moveState = monsterMove[x][y];
+    if (moveState === 2) return;
     const cell = lands[x][y];
     if (cell.kind !== Island.lands.Monster) return;
 
@@ -890,8 +895,6 @@ export function processQhakoMonsters(
     const special = settings.monsterSpecial[mSpec.kind] ?? 0;
     const isPriority = special === 6 || special === 7;
     if (priorityOnly !== isPriority) return;
-
-    processed.add(`${x},${y}`);
 
     // 国連保護中の自動成敗（evil == 0 含む）
     if (underUnProtection) {
@@ -914,9 +917,9 @@ export function processQhakoMonsters(
       return;
     }
 
-    let curX = x;
-    let curY = y;
-    let curKind = mSpec.kind;
+    const curX = x;
+    const curY = y;
+    const curKind = mSpec.kind;
     let curHp = mSpec.hp;
 
     // 硬化チェック（Perl hako-turn.cgi:5401-5406）
@@ -983,25 +986,26 @@ export function processQhakoMonsters(
       return;
     }
 
-    // 移動歩数: 全通常怪獣(special 0,3,4,8,9)も最低1歩移動、special 1/2/7 は2歩移動
-    const steps = special === 1 || special === 2 || special === 7 ? 2 : 1;
-    for (let step = 0; step < steps; step++) {
-      const moved = moveMonsterStep(
-        ctx,
-        island,
-        curX,
-        curY,
-        curKind,
-        curHp,
-        manipulateDir,
-        processed,
-      );
-      if (!moved) return;
-      curX = moved.nx;
-      curY = moved.ny;
-      curHp = moved.hp;
-      curKind = moved.kind;
-      processed.add(`${curX},${curY}`);
+    // Perl hako-turn.cgi:5414-5426: $monsterMove 配列方式による移動制御
+    const moved = moveMonsterStep(
+      ctx,
+      island,
+      curX,
+      curY,
+      curKind,
+      curHp,
+      manipulateDir,
+      monsterMove,
+    );
+    if (!moved) return;
+    if (special === 2 || special === 7) {
+      // 超高速: 移動済みフラグを立てない（ランダム走査で再踏破される限り連続移動可能）
+    } else if (special === 1) {
+      // 速い怪獣: 再踏破時のみ最大2歩
+      monsterMove[moved.nx][moved.ny] = moveState + 1;
+    } else {
+      // 普通の怪獣: 1歩で終了
+      monsterMove[moved.nx][moved.ny] = 2;
     }
   };
 

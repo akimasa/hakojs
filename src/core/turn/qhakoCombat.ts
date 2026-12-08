@@ -363,22 +363,28 @@ export function executeQhakoCombatCommand(
         }
         ctx.enqueueDelayedCommand({
           executeTurn: turn + 3,
+          turn2: turn,
           islandId: id,
           kind,
           target,
           x,
           y,
           arg: 0,
+          ...(command.tx !== undefined ? { tx: command.tx } : {}),
+          ...(command.ty !== undefined ? { ty: command.ty } : {}),
         });
       } else if (arg === 1) {
         ctx.enqueueDelayedCommand({
           executeTurn: turn + 1,
+          turn2: turn,
           islandId: id,
           kind,
           target,
           x,
           y,
           arg: 1,
+          ...(command.tx !== undefined ? { tx: command.tx } : {}),
+          ...(command.ty !== undefined ? { ty: command.ty } : {}),
         });
       } else {
         // arg >= 2: 即時相手食料20%減少
@@ -539,12 +545,15 @@ export function executeQhakoCombatCommand(
         island.money -= cost;
         ctx.enqueueDelayedCommand({
           executeTurn: turn + 1,
+          turn2: turn,
           islandId: id,
           kind,
           target: id,
           x,
           y,
           arg: 2,
+          ...(command.tx !== undefined ? { tx: command.tx } : {}),
+          ...(command.ty !== undefined ? { ty: command.ty } : {}),
         });
         return 1;
       }
@@ -651,12 +660,15 @@ export function executeQhakoCombatCommand(
       // Perl $HcomcolonyTurn = 2 (遅延2T)
       ctx.enqueueDelayedCommand({
         executeTurn: turn + 2,
+        turn2: turn,
         islandId: id,
         kind,
         target,
         x,
         y,
         arg,
+        ...(command.tx !== undefined ? { tx: command.tx } : {}),
+        ...(command.ty !== undefined ? { ty: command.ty } : {}),
       });
       return 1;
     }
@@ -800,12 +812,15 @@ export function executeQhakoCombatCommand(
       );
       ctx.enqueueDelayedCommand({
         executeTurn: turn + 2,
+        turn2: turn,
         islandId: id,
         kind,
         target,
         x,
         y,
         arg,
+        ...(command.tx !== undefined ? { tx: command.tx } : {}),
+        ...(command.ty !== undefined ? { ty: command.ty } : {}),
       });
       return 1;
     }
@@ -983,15 +998,23 @@ export function runAutoMonsterMissile(
   island: Island.Island,
   rpx: number[],
   rpy: number[],
-): void {
-  if ((island.orderFlags & ORDER_FLAG_AUTO_MONSTER_MISSILE) === 0) return;
+): boolean {
+  if ((island.orderFlags & ORDER_FLAG_AUTO_MONSTER_MISSILE) === 0) {
+    return false;
+  }
+  // Perl hako-turn.cgi:844: 海獣掃討艇による特殊SPP(200)が先頭のときは割り込まない
+  if (island.commands[0]?.kind === 200) {
+    return false;
+  }
   const monsterPos = findMonsterOnIsland(island.lands);
-  if (!monsterPos) return;
+  if (!monsterPos) return false;
   const def = coms.coms.missileMGM;
-  const mgmCost = coms.getEffectiveCommandCost(def);
-  if (island.money < mgmCost) return;
+  const mgmCost = coms.getEffectiveCommandCost(def, ctx.warMode);
+  if (island.money < mgmCost) return false;
 
-  executeQhakoCombatCommand(
+  const prevAfMissile = ctx.islandMemo[island.id]?.afMissile ?? 0;
+  const prevMissileA = island.missileA;
+  const result = executeQhakoCombatCommand(
     ctx,
     island,
     {
@@ -1004,6 +1027,13 @@ export function runAutoMonsterMissile(
     mgmCost,
     rpx,
     rpy,
+  );
+  // executeQhakoMissileUnified は MGM 発射成功時に afMissile=2 / missileA++ かつ return 0 を返すため、
+  // 発射成立時は強制怪獣誘導弾によるターン消費 (true) とみなす
+  return (
+    (result !== null && result !== 0) ||
+    (ctx.islandMemo[island.id]?.afMissile ?? 0) > prevAfMissile ||
+    island.missileA > prevMissileA
   );
 }
 

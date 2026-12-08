@@ -12,6 +12,7 @@ import {
 
 interface DelayedCommandDto {
   executeTurn: number;
+  turn2?: number;
   registeredTurn?: number;
   islandId: number;
   islandName?: string;
@@ -150,14 +151,14 @@ export function normalizeWorldStatsHistory(
 }
 
 /**
- * Perl history.cgi:344-354: weatherHistory stores up to 10 entries ending at currentTurn.
- * Header columns run from currentTurn down to max(1, currentTurn - len + 1).
+ * Perl history.cgi:344-354: weatherHistory stores up to 11 entries (currentTurn down to currentTurn - 10),
+ * with index 0 being the latest turn.
  */
 export function buildWeatherHistoryTurns(
   currentTurn: number,
   maxLen: number,
 ): number[] {
-  const count = Math.min(10, Math.max(0, maxLen));
+  const count = Math.min(11, Math.max(0, maxLen));
   const turns: number[] = [];
   for (let idx = 0; idx < count; idx++) {
     const t = currentTurn - idx;
@@ -352,7 +353,7 @@ export function HistoryPage() {
   const maxChartVal = Math.max(1, ...chartSeries.map((pt) => pt.value));
 
   const maxWeatherHistoryLen = Math.min(
-    10,
+    11,
     Math.max(
       0,
       ...(stats?.islands.map((i) => (i.weatherHistory ?? []).length) ?? [0]),
@@ -365,7 +366,7 @@ export function HistoryPage() {
   const sortedDelayedCommands = [...(stats?.delayedCommands ?? [])].sort(
     (a, b) =>
       a.executeTurn - b.executeTurn ||
-      (a.registeredTurn ?? 0) - (b.registeredTurn ?? 0),
+      (a.turn2 ?? a.registeredTurn ?? 0) - (b.turn2 ?? b.registeredTurn ?? 0),
   );
 
   const recentLogTurns = stats
@@ -661,9 +662,7 @@ export function HistoryPage() {
                 <tbody>
                   {stats.islands.map((i) => {
                     const w = parseWeather(i.weather);
-                    const recentHist = (i.weatherHistory ?? [])
-                      .slice(-10)
-                      .reverse();
+                    const recentHist = (i.weatherHistory ?? []).slice(0, 11);
                     return (
                       <tr key={`w-${i.id}`}>
                         <td>{locale.format.islandName(i.name)}</td>
@@ -738,8 +737,8 @@ export function HistoryPage() {
                     <tr key={`dc-${dc.executeTurn}-${dc.islandId}-${idx}`}>
                       <td className="font-mono">
                         T{dc.executeTurn}
-                        {dc.registeredTurn !== undefined
-                          ? ` (${isJa ? "登録" : "Reg"} T${dc.registeredTurn})`
+                        {(dc.turn2 ?? dc.registeredTurn) !== undefined
+                          ? ` (${isJa ? "登録" : "Reg"} T${dc.turn2 ?? dc.registeredTurn})`
                           : ""}
                       </td>
                       <td>

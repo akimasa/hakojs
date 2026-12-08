@@ -312,7 +312,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
   });
 
   it("1-6. fixes adminOnlyCreate for master/special password, maintenance status flags, and maintenanceLock master bypass", async () => {
-    const { app } = setupServer();
+    const { app, hako } = setupServer();
 
     // Enable both maintenanceLock and adminOnlyCreate
     const lockRes = await app.request("/api/maintenance/lock", {
@@ -348,6 +348,38 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       headers: { "X-Master-Password": settings.masterPassword },
     });
     expect(bypassed.status).toBe(200);
+
+    // body.password matching masterPassword also bypasses maintenanceLock
+    const bodyBypassed = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "LockMasterIsl",
+        password: settings.masterPassword,
+        password2: settings.masterPassword,
+      }),
+    });
+    expect(bodyBypassed.status).toBe(200);
+
+    const bodyWrongPw = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "LockWrongIsl",
+        password: "wrong-password",
+        password2: "wrong-password",
+      }),
+    });
+    expect(bodyWrongPw.status).toBe(503);
+
+    // During maintenanceLock, master bypass must NOT trigger automatic maybeAdvanceTurn
+    const turnBeforeLockAccess = hako.islandTurn;
+    hako.islandLastTime = Date.now() - settings.unitTime * 1000 * 5;
+    const lockAccessRes = await app.request("/api/islands", {
+      headers: { "X-Master-Password": settings.masterPassword },
+    });
+    expect(lockAccessRes.status).toBe(200);
+    expect(hako.islandTurn).toBe(turnBeforeLockAccess);
 
     // Turn off maintenanceLock, keep adminOnlyCreate=true
     await app.request("/api/maintenance/lock", {
@@ -783,15 +815,53 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       byIp: Record<string, number>;
       byUa: Record<string, number>;
       byReferer: Record<string, number>;
-      byIsland: Record<number, number>;
+      byIsland: Record<string, number>;
+      refererHide: boolean;
+      recent: Array<{ referer?: string }>;
     };
     expect(Object.keys(analyzerJson.byDate).length).toBeGreaterThan(0);
     expect(analyzerJson.byIp["203.0.113.10"]).toBeGreaterThanOrEqual(1);
     expect(analyzerJson.byUa["TestBrowser/1.0"]).toBeGreaterThanOrEqual(1);
+    // 既定 ($HtopAxes=1, $referer_hide=1) ではリファラは非記録・非表示
+    expect(analyzerJson.refererHide).toBe(true);
+    expect(analyzerJson.byReferer).toEqual({});
+    expect(analyzerJson.recent.every((r) => r.referer === undefined)).toBe(
+      true,
+    );
+    expect(analyzerJson.byIsland[String(idA)]).toBeGreaterThanOrEqual(1);
+
+    // $HtopAxes=2 & $referer_hide=0 に切替するとトップ系アクセスでリファラが記録・表示される
+    settings.topAxes = 2;
+    settings.refererHide = false;
+    await app.request("/api/islands", {
+      headers: {
+        "x-forwarded-for": "203.0.113.10",
+        "user-agent": "TestBrowser/1.0",
+        referer: "https://example.com/top",
+      },
+    });
+    const okAnalyzerRef = await app.request("/api/analyzer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(okAnalyzerRef.status).toBe(200);
+    const analyzerRefJson = (await okAnalyzerRef.json()) as {
+      byReferer: Record<string, number>;
+      refererHide: boolean;
+      recent: Array<{ referer?: string }>;
+    };
+    expect(analyzerRefJson.refererHide).toBe(false);
     expect(
-      analyzerJson.byReferer["https://example.com/top"],
+      analyzerRefJson.byReferer["https://example.com/top"],
     ).toBeGreaterThanOrEqual(1);
-    expect(analyzerJson.byIsland[idA]).toBeGreaterThanOrEqual(1);
+    expect(
+      analyzerRefJson.recent.some(
+        (r) => r.referer === "https://example.com/top",
+      ),
+    ).toBe(true);
+    settings.topAxes = 1;
+    settings.refererHide = true;
 
     // Queries: weather fog does NOT fog entire island (only local fog monster does)
     islA.weather = 1134; // WEATHER_FOG
@@ -870,13 +940,13 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(badData.status).toBe(200);
     expect(isl.petMonster?.imageUrl).toBe("");
 
-    // 有効な https URL は制御文字除去のうえ保存され、200文字上限が適用される
+    // 有効な https URL は制御文字除去のうえ保存され、Perl L1428 準拠で 80 カラム上限が適用される
     const okRes = await app.request(`/api/island/${id}/monster/profile`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         password: "pwPet",
-        name: "Pochi2",
+        name: "Pochi2\t\n",
         imageUrl: "  https://example.com/pet.png\r\n\u0007 ",
       }),
     });
@@ -889,11 +959,188 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         password: "pwPet",
-        name: "Pochi2",
+        name: "あ".repeat(20), // 全角20文字=40カラム -> 32カラム(16文字)へ切り揃え
         imageUrl: `https://example.com/${"x".repeat(250)}`,
       }),
     });
     expect(longRes.status).toBe(200);
-    expect(isl.petMonster?.imageUrl).toHaveLength(200);
+    expect(isl.petMonster?.name).toBe("あ".repeat(16));
+    expect(isl.petMonster?.imageUrl).toHaveLength(80);
+  });
+
+  it("strips control chars (\x00-\x1f) and applies cutColumnEuc limits across POST endpoints and top summary comment (Perl hako-main.cgi:1354, 1370-1454, hako-top.cgi:496)", async () => {
+    const { hako, app } = setupServer();
+    settings.allyFlg = 1;
+    settings.useLbbs = 1;
+
+    // 1. 島作成: 制御文字除去 + 島名32カラム / オーナー名32カラム
+    const createRes = await app.request("/api/island/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: `島名\t\r\n${"あ".repeat(20)}`,
+        password: "pw1",
+        password2: "pw1",
+        ownerName: `主\u0000\n${"い".repeat(20)}`,
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const { id } = (await createRes.json()) as { id: number };
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+    // "島名"(4) + "あ"*14(28) = 32 カラム
+    expect(isl.name).toBe(`島名${"あ".repeat(14)}`);
+    // "主"(2) + "い"*15(30) = 32 カラム
+    expect(isl.ownerName).toBe(`主${"い".repeat(15)}`);
+
+    // 2. 島情報変更: 制御文字除去 + 32カラム
+    isl.money = 10000;
+    const changeRes = await app.request(`/api/island/${id}/change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: `新\n${"う".repeat(20)}`,
+        oldPassword: "pw1",
+        password: "",
+        password2: "",
+        ownerName: `改\t${"え".repeat(20)}`,
+      }),
+    });
+    expect(changeRes.status).toBe(200);
+    expect(isl.name).toBe(`新${"う".repeat(15)}`);
+    expect(isl.ownerName).toBe(`改${"え".repeat(15)}`);
+
+    // 3. コメント更新: 制御文字除去 + 120カラム保存、トップ一覧(GET /api/islands)では 70カラム切り揃え
+    const longComment = `冒頭\r\n\t${"漢".repeat(70)}`; // 4 + 140 = 144 cols -> 保存は 4 + 116(58文字) = 120 cols
+    const commentRes = await app.request(`/api/island/${id}/comment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw1", comment: longComment }),
+    });
+    expect(commentRes.status).toBe(200);
+    expect(isl.comment).toBe(`冒頭${"漢".repeat(58)}`);
+
+    const summaryRes = await app.request("/api/islands");
+    expect(summaryRes.status).toBe(200);
+    const summary = (await summaryRes.json()) as {
+      islands: Array<{ id: number; comment: string; fullComment?: string }>;
+    };
+    const row = summary.islands.find((i) => i.id === id);
+    // トップ表示は 70 カラム: "冒頭"(4) + "漢"*33(66) = 70 cols
+    expect(row?.comment).toBe(`冒頭${"漢".repeat(33)}`);
+    expect(row?.fullComment).toBe(`冒頭${"漢".repeat(58)}`);
+
+    // 4. 島ローカル掲示板: 制御文字除去 + 本文100カラム
+    const bbsRes = await app.request(`/api/island/${id}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "owner",
+        name: "名\t前\n",
+        message: `本文\r\n${"字".repeat(60)}`, // 4 + 120 -> 4 + 96(48文字) = 100 cols
+        password: "pw1",
+      }),
+    });
+    expect(bbsRes.status).toBe(200);
+    expect(isl.bbs[0]).toContain("名前");
+    expect(isl.bbs[0]).toContain(`本文${"字".repeat(48)}`);
+    expect(
+      [...isl.bbs[0]].every((ch) => (ch.codePointAt(0) ?? 0) >= 0x20),
+    ).toBe(true);
+
+    // 5. 陣営BBS: 制御文字除去 + 本文100カラム
+    isl.ally = 1;
+    const campRes = await app.request("/api/camp/bbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: id,
+        password: "pw1",
+        author: "隊\t長\n",
+        message: `作\r\n戦${"案".repeat(60)}`, // 4 + 120 -> 4 + 96(48文字) = 100 cols
+      }),
+    });
+    expect(campRes.status).toBe(200);
+    const campEntry = hako.community.campBbs.find((e) => e.ally === 1);
+    expect(campEntry?.author).toBe("隊長");
+    expect(campEntry?.message).toBe(`作戦${"案".repeat(48)}`);
+
+    // 6. プロフィール更新 & 島設定更新: 制御文字除去
+    const profRes = await app.request(`/api/profiles/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pw1",
+        bio: "自己\r\n紹介\tテスト",
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: false,
+        address: "東京\t都\n",
+        job: "開\r発",
+      }),
+    });
+    expect(profRes.status).toBe(200);
+    const prof = hako.community.profiles[id] as {
+      bio: string;
+      address?: string;
+      job?: string;
+    };
+    expect(prof.bio).toBe("自己紹介テスト");
+    expect(prof.address).toBe("東京都");
+    expect(prof.job).toBe("開発");
+
+    const setRes = await app.request(`/api/island/${id}/settings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pw1",
+        ownerName: `設定\n${"主".repeat(20)}`,
+        commentLabels: ["平\t和", "同\n盟"],
+      }),
+    });
+    expect(setRes.status).toBe(200);
+    expect(isl.ownerName).toBe(`設定${"主".repeat(14)}`);
+    expect(isl.commentLabels).toEqual(["平和", "同盟"]);
+  });
+
+  it("supports $HtopAxes modes (0/1/2), defaultID=>currentID transitions, and $referer_hide toggle", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "AxesA", "pwA");
+    const idB = await mustCreateIsland(hako, "AxesB", "pwB");
+
+    // topAxes=1: 遷移記録 (defaultID=>currentID) を行い、リファラは記録しない
+    settings.topAxes = 1;
+    settings.refererHide = true;
+    await app.request(`/api/island/${idB}`, {
+      headers: {
+        "x-default-island-id": String(idA),
+        referer: "https://hidden.example.com/",
+      },
+    });
+    expect(hako.community.accessStats.recent[0]?.islandId).toBe(
+      `${idA}=>${idB}`,
+    );
+    expect(hako.community.accessStats.byIsland?.[`${idA}=>${idB}`]).toBe(1);
+    expect(hako.community.accessStats.recent[0]?.referer).toBeUndefined();
+
+    // topAxes=0: 記録しない
+    const beforeZero = hako.community.accessStats.total;
+    settings.topAxes = 0;
+    await app.request("/api/islands");
+    expect(hako.community.accessStats.total).toBe(beforeZero);
+
+    // topAxes=2: トップ系のみ記録（/api/island/:id はスキップ、/api/islands は記録）
+    settings.topAxes = 2;
+    await app.request(`/api/island/${idA}`);
+    expect(hako.community.accessStats.total).toBe(beforeZero);
+    await app.request("/api/islands", {
+      headers: { referer: "https://top-ref.example.com/" },
+    });
+    expect(hako.community.accessStats.total).toBe(beforeZero + 1);
+    expect(hako.community.accessStats.recent[0]?.referer).toBe(
+      "https://top-ref.example.com/",
+    );
   });
 });

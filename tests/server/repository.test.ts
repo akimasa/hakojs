@@ -18,7 +18,7 @@ import {
   GameRepository,
   type Migration,
 } from "../../src/server/db/repository";
-import { CURRENT_SCHEMA_VERSION } from "../../src/server/db/schema";
+import { CURRENT_SCHEMA_VERSION, SCHEMA_SQL } from "../../src/server/db/schema";
 
 describe("GameRepository (SQLite with lands_json)", () => {
   const repos: GameRepository[] = [];
@@ -619,5 +619,57 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(legacyIsl?.hospital).toBe(1);
     expect(legacyIsl?.windmill).toBe(1);
     expect(legacyIsl?.school).toBe(1);
+  });
+
+  it("includes turn2 in SCHEMA_SQL delayed_commands and round-trips island popspace/spa and delayedCommand turn2/tx/ty", async () => {
+    applyRuleset("qhako");
+    // SCHEMA_SQL 初期 DDL に turn2 カラムが存在すること
+    expect(SCHEMA_SQL).toContain("turn2 INTEGER NOT NULL DEFAULT -1");
+
+    const repo = openMemoryRepo();
+    const cols = repo.driver.all<{ name: string }>(
+      "PRAGMA table_info(delayed_commands)",
+    );
+    expect(cols.some((c) => c.name === "turn2")).toBe(true);
+
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "SpaceMetaIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    isl.popspace = 340;
+    isl.spa = 1280;
+    hako.delayedCommands.push({
+      executeTurn: 25,
+      turn2: 23,
+      islandId: isl.id,
+      kind: coms.coms.colonyDrop.id,
+      target: isl.id,
+      x: 5,
+      y: 6,
+      arg: 0,
+      tx: 9,
+      ty: 10,
+    });
+
+    repo.saveAll(hako);
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    const restoredIsl = getIsland(restored, res.id);
+    expect(restoredIsl?.popspace).toBe(340);
+    expect(restoredIsl?.spa).toBe(1280);
+    expect(restored.delayedCommands).toHaveLength(1);
+    expect(restored.delayedCommands[0]?.executeTurn).toBe(25);
+    expect(restored.delayedCommands[0]?.turn2).toBe(23);
+    expect(restored.delayedCommands[0]?.tx).toBe(9);
+    expect(restored.delayedCommands[0]?.ty).toBe(10);
   });
 });

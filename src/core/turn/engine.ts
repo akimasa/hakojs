@@ -1,6 +1,7 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
   type PunishQueueEntry,
+  processExchangePenalties,
   processExchangeTurn,
   recordCampShareHistory,
   recordPrizeMoney,
@@ -10,6 +11,7 @@ import {
   getEffectiveUnitTime,
   isGameEnded,
   isTournamentMode,
+  isWarMode,
   processGameModeTurnEnd,
 } from "../gameMode";
 import type Hakojima from "../Hakojima";
@@ -107,6 +109,9 @@ function createTurnContext(
   return {
     get turn() {
       return hako.islandTurn;
+    },
+    get warMode() {
+      return isWarMode(hako);
     },
     get logData() {
       return hako.logData;
@@ -282,6 +287,11 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       hako.community.punishQueue = [];
     }
 
+    // 0. 資源取引のペナルティ処理 (Perl hako-turn.cgi:41: 収入・コマンド・成長・災害の前)
+    if (qhakoMode) {
+      processExchangePenalties(hako, randomFn);
+    }
+
     // 1. 収入、消費フェイズ (Perl hako-turn.cgi:73-82)
     // 天候遷移は各島成長フェイズ (doEachHex) へ移動し1ターンずれを解消
     for (let i = 0; i < hako.islands.length; i++) {
@@ -332,11 +342,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && island.predelete) {
         continue;
       }
-      if (qhakoMode) {
-        runAutoMonsterMissile(ctx, island, rpx, rpy);
-      }
-      while (executeCommand(ctx, island, rpx, rpy) === 0) {
-        // コマンドがターンを消費しない間は続けて実行する
+      const consumedByAutoMgm =
+        qhakoMode && runAutoMonsterMissile(ctx, island, rpx, rpy);
+      if (!consumedByAutoMgm) {
+        while (executeCommand(ctx, island, rpx, rpy) === 0) {
+          // コマンドがターンを消費しない間は続けて実行する
+        }
       }
       if (qhakoMode && islandMemo[island.id].prepareCount > 0) {
         ctx.logEvent(

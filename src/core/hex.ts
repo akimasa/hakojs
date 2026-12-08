@@ -1,7 +1,7 @@
 import { getLocale, type LogEvent } from "../i18n";
 import * as Island from "./Island";
 import { expToLevel as computeExpToLevel } from "./lands";
-import settings, { isQhakoRuleset } from "./settings";
+import settings, { isQhakoRuleset, type WarFlagLikeHako } from "./settings";
 
 // 周囲4ヘックス（61マス）の座標テーブル
 export const AX = [
@@ -377,12 +377,16 @@ export function landName(
 }
 
 // 経験値からレベルを算出
-export function expToLevel(land: Island.Land): number {
+export function expToLevel(
+  land: Island.Land,
+  warModeOrHako?: boolean | WarFlagLikeHako,
+): number {
   return computeExpToLevel(
     land.kind,
     land.value,
     settings.baseLevelUp,
     settings.sBaseLevelUp,
+    warModeOrHako,
   );
 }
 

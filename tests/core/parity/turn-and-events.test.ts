@@ -8,9 +8,11 @@ import {
 import Hakojima from "../../../src/core/Hakojima";
 import { monsterSpec } from "../../../src/core/hex";
 import {
+  checkPassLocalBbs,
   createBattleField,
   createNewIsland,
   maskBbsForViewer,
+  parseBbsEntry,
   postIslandBbs,
 } from "../../../src/core/islandActions";
 import { expToLevel, lands } from "../../../src/core/lands";
@@ -464,6 +466,101 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
       viewerAlly: 1,
     });
     expect(maskedOn[0]).toContain("SecretMsg");
+  });
+
+  it("supports checkPassLocalBbs 4-tier auth and lipdisp IP/host recording in postIslandBbs", async () => {
+    applyRuleset("qhako", { lbbsAuth: 1, lbbsAnon: 1, guestPassword: "guest" });
+    // Perl init-game.cgi:87 デフォルト確認 ($Hlipdisp = 0)
+    expect(settings.lipdisp).toBe(0);
+
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "LipHost",
+      password: "pwa",
+      password2: "pwa",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "LipGuest",
+      password: "pwb",
+      password2: "pwb",
+    });
+    expect(resA.ok && resB.ok).toBe(true);
+    if (!resA.ok || !resB.ok) return;
+
+    // 4段階認証 (3:管理人, 2:GUEST, 1:島PW, 0:不一致)
+    expect(
+      await checkPassLocalBbs(hako, resB.id, settings.masterPassword),
+    ).toBe(3);
+    expect(await checkPassLocalBbs(hako, resB.id, "guest")).toBe(2);
+    expect(await checkPassLocalBbs(hako, resB.id, "pwb")).toBe(1);
+    expect(await checkPassLocalBbs(hako, resB.id, "wrong")).toBe(0);
+    expect(await checkPassLocalBbs(hako, resB.id, "")).toBe(0);
+
+    // lipdisp=0: IPは付記されない
+    const offRes = await postIslandBbs(hako, resA.id, {
+      mode: "foreigner",
+      name: "GuestB",
+      message: "NoIpMsg",
+      foreignerId: resB.id,
+      password: "pwb",
+      clientIp: "203.0.113.10",
+    });
+    expect("ok" in offRes).toBe(true);
+    if (!("ok" in offRes)) return;
+    expect(offRes.bbs[0]).not.toContain("203.0.113.10");
+
+    // lipdisp=1: 島主・他島・GUEST・管理人・匿名すべてに IP/ホストが付記される
+    settings.lipdisp = 1;
+
+    const fRes = await postIslandBbs(hako, resA.id, {
+      mode: "foreigner",
+      name: "GuestB",
+      message: "ForeignWithIp",
+      foreignerId: resB.id,
+      password: "pwb",
+      clientIp: "203.0.113.10",
+    });
+    expect("ok" in fRes).toBe(true);
+    if (!("ok" in fRes)) return;
+    const parsedF = parseBbsEntry(fRes.bbs[0]);
+    expect(parsedF?.speakerName).toBe("LipGuest(203.0.113.10)");
+    expect(parsedF?.speakerIslandId).toBe(resB.id);
+
+    const gRes = await postIslandBbs(hako, resA.id, {
+      mode: "tourist",
+      name: "Visitor",
+      message: "GuestWithIp",
+      password: "guest",
+      clientIp: "203.0.113.11",
+    });
+    expect("ok" in gRes).toBe(true);
+    if (!("ok" in gRes)) return;
+    expect(parseBbsEntry(gRes.bbs[0])?.speakerName).toBe("GUEST(203.0.113.11)");
+
+    const oRes = await postIslandBbs(hako, resA.id, {
+      mode: "owner",
+      name: "OwnerA",
+      message: "OwnerWithIp",
+      password: "pwa",
+      clientIp: "203.0.113.12",
+    });
+    expect("ok" in oRes).toBe(true);
+    if (!("ok" in oRes)) return;
+    expect(parseBbsEntry(oRes.bbs[0])?.speakerName).toBe("(203.0.113.12)");
+
+    const anonRes = await postIslandBbs(hako, resA.id, {
+      mode: "tourist",
+      postType: "anon",
+      name: "",
+      message: "AnonWithHost",
+      clientIp: "203.0.113.13",
+      clientHost: "client.example.jp",
+    });
+    expect("ok" in anonRes).toBe(true);
+    if (!("ok" in anonRes)) return;
+    expect(parseBbsEntry(anonRes.bbs[0])?.speakerName).toBe(
+      "匿名(client.example.jp)",
+    );
   });
 
   it("populates uninhabited OceanIsland(71) cells on resetWorld in qhako mode", () => {

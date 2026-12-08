@@ -1,6 +1,8 @@
 import settings, {
   getEffectiveBaseLevelUp,
   getEffectiveSBaseLevelUp,
+  isWarFlagEnabled,
+  type WarFlagLikeHako,
 } from "./settings";
 
 // 地形番号
@@ -99,17 +101,22 @@ export function expToLevel(
   exp: number,
   baseLevelUp?: number[],
   sBaseLevelUp?: number[],
+  warModeOrHako?: boolean | WarFlagLikeHako,
 ): number {
   if (kind === lands.Dokan) {
     return exp % 100;
   }
-  const isWarMode = settings.ruleset === "qhako" && settings.gameMode === "war";
-  const effectiveBase = isWarMode
-    ? getEffectiveBaseLevelUp()
-    : (baseLevelUp ?? getEffectiveBaseLevelUp());
-  const effectiveSBase = isWarMode
-    ? getEffectiveSBaseLevelUp()
-    : (sBaseLevelUp ?? getEffectiveSBaseLevelUp());
+  const isWar =
+    settings.ruleset === "qhako" &&
+    (typeof warModeOrHako === "boolean"
+      ? warModeOrHako
+      : isWarFlagEnabled(settings, warModeOrHako));
+  const effectiveBase = isWar
+    ? getEffectiveBaseLevelUp(settings, true)
+    : (baseLevelUp ?? getEffectiveBaseLevelUp(settings, warModeOrHako));
+  const effectiveSBase = isWar
+    ? getEffectiveSBaseLevelUp(settings, true)
+    : (sBaseLevelUp ?? getEffectiveSBaseLevelUp(settings, warModeOrHako));
   // ミサイル基地 / 宇宙ミサイル基地 / 海底基地に応じた経験値テーブルを選択
   const table =
     kind === lands.Base || kind === lands.SpaceBase
