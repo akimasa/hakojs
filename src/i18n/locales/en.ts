@@ -1668,10 +1668,12 @@ export const en = {
     "qhako.missileSummary": (e) => [
       missileActor(e.island),
       " fired ",
+      pBold(`${e.fired}`),
+      " ",
       pCmd(getCmdName(e.comId)),
-      " at ",
-      pName(fmtIsland(e.target)),
-      ` (fired ${e.fired}, hit ${e.hits}, intercepted ${e.intercepted}, miss ${e.misses}).`,
+      " toward ",
+      pName(`${fmtIsland(e.target)} ${fmtPoint(e.point)}`),
+      ` (hit ${e.hits}, harmless ${e.harmless}, weather ${e.weather}, intercepted ${e.intercepted}).`,
     ],
     "qhako.shipEvent": (e) => {
       const shipActions: Record<string, string> = {

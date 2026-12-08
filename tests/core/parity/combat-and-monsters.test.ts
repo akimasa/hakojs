@@ -231,6 +231,100 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     expect(islB.lands[8][8].kind).toBe(LandKind.Waste);
   });
 
+  it("records target point and separates harmless vs weather misses in qhako.missileSummary", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SumAtk");
+    const idB = await mustCreateIsland(hako, "SumDef");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.weapon = 100;
+    islB.turnsu = 100;
+    islB.evil = 10;
+    islA.absent = 0;
+    islB.absent = 0;
+    islA.weather = 14; // 晴れ
+    islB.weather = 14;
+    islA.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    clearDefences(islB);
+
+    // Case 1: 深い海への無害着弾 (harmless=1, weather=0)
+    islB.lands[6][7] = { kind: LandKind.Sea, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 6,
+      y: 7,
+      arg: 1,
+    };
+    turnMain(hako, { random: bullseyeRandom });
+
+    const logs1 = hako.logData.getIslandLogs(idA, true, 1);
+    const raw1 = logs1.find((e) => {
+      const ev = parseLogEvent(e.log);
+      return ev?.kind === "qhako.missileSummary";
+    });
+    if (!raw1) throw new Error("raw1 missing");
+    const ev1 = parseLogEvent(raw1.log);
+    expect(ev1).toMatchObject({
+      kind: "qhako.missileSummary",
+      island: "SumAtk",
+      target: "SumDef",
+      point: [6, 7],
+      fired: 1,
+      hits: 0,
+      harmless: 1,
+      weather: 0,
+      intercepted: 0,
+    });
+    const jaText1 = formatLogText(raw1.log, ja);
+    const enText1 = formatLogText(raw1.log, en);
+    expect(jaText1).toContain("SumDef島(6, 7)地点に向けて");
+    expect(jaText1).toContain("無害1、天候0");
+    expect(enText1).toContain("SumDef Island (6, 7)");
+    expect(enText1).toContain("harmless 1, weather 0");
+
+    // Case 2: 悪天候による外れ (harmless=0, weather=1)
+    islA.weather = 44; // 雨 (today >= 2)
+    islA.satellites[3] = 0; // 軍事衛星なし
+    islB.lands[4][5] = { kind: LandKind.Plains, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.missileNM.id,
+      target: idB,
+      x: 4,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 6 ? 0 : bullseyeRandom(n)) });
+
+    const logs2 = hako.logData.getIslandLogs(idA, true, 1);
+    const raw2 = logs2.find((e) => {
+      const ev = parseLogEvent(e.log);
+      return ev?.kind === "qhako.missileSummary" && ev.point[0] === 4;
+    });
+    if (!raw2) throw new Error("raw2 missing");
+    const ev2 = parseLogEvent(raw2.log);
+    expect(ev2).toMatchObject({
+      kind: "qhako.missileSummary",
+      island: "SumAtk",
+      target: "SumDef",
+      point: [4, 5],
+      fired: 1,
+      hits: 0,
+      harmless: 0,
+      weather: 1,
+      intercepted: 0,
+    });
+    const jaText2 = formatLogText(raw2.log, ja);
+    const enText2 = formatLogText(raw2.log, en);
+    expect(jaText2).toContain("SumDef島(4, 5)地点に向けて");
+    expect(jaText2).toContain("無害0、天候1");
+    expect(enText2).toContain("SumDef Island (4, 5)");
+    expect(enText2).toContain("harmless 0, weather 1");
+  });
+
   it("prevents stealth log sender leak for missileST and manipulateMonsterST (secret + late 2-log)", async () => {
     applyRuleset("qhako", { attackRestrictTurn: 0 });
     const hako = new Hakojima();
@@ -273,7 +367,11 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
       return (
         e.secret &&
         ev?.kind === "qhako.missileSummary" &&
-        ev.island === islA.name
+        ev.island === islA.name &&
+        ev.point[0] === 5 &&
+        ev.point[1] === 5 &&
+        ev.harmless === 0 &&
+        ev.weather === 0
       );
     });
     expect(atkHasSecret).toBe(true);
@@ -285,7 +383,9 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
       return (
         !e.secret &&
         ev?.kind === "qhako.missileSummary" &&
-        ev.island === undefined
+        ev.island === undefined &&
+        ev.point[0] === 5 &&
+        ev.point[1] === 5
       );
     });
     expect(defHasLate).toBe(true);

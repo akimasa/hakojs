@@ -707,11 +707,13 @@ export type LogEvent =
       kind: "qhako.missileSummary";
       island?: string;
       target: string;
+      point: Point;
       comId: number;
       fired: number;
       hits: number;
+      harmless: number;
+      weather: number;
       intercepted: number;
-      misses: number;
     }
   | {
       v: 1;
