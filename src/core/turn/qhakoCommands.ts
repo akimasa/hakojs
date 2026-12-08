@@ -1052,7 +1052,12 @@ export function executeQhakoCommand(
   const simpleBuilds: Readonly<
     Record<
       number,
-      { land: Island.lands; initVal: number; stepVal?: number; maxVal?: number }
+      {
+        land: Island.lands;
+        initVal: number | (() => number);
+        stepVal?: number;
+        maxVal?: number;
+      }
     >
   > = {
     [Commands.tower.id]: {
@@ -1072,7 +1077,7 @@ export function executeQhakoCommand(
     [Commands.hospital.id]: { land: Island.lands.Hospital, initVal: 0 },
     [Commands.flower.id]: {
       land: Island.lands.Flower,
-      initVal: ctx.random(13) + 1,
+      initVal: () => ctx.random(13) + 1,
     },
     [Commands.trump.id]: { land: Island.lands.Trump, initVal: 0 },
   };
@@ -1087,7 +1092,10 @@ export function executeQhakoCommand(
     } else if (isBuildableGround(landKind)) {
       island.lands[x][y] = {
         kind: buildSpec.land,
-        value: buildSpec.initVal,
+        value:
+          typeof buildSpec.initVal === "function"
+            ? buildSpec.initVal()
+            : buildSpec.initVal,
       };
     } else {
       ctx.logData.logLandFail({

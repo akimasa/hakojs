@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
 import {
@@ -19,6 +19,10 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
 import {
   isTrumpCancelled,
@@ -27,6 +31,7 @@ import {
   superDamageQhako,
   wideDamageQhako,
 } from "../../../src/core/turn/missile";
+import { executeQhakoCommand } from "../../../src/core/turn/qhakoCommands";
 import { spawnKInoraMultiHex } from "../../../src/core/turn/qhakoMonsters";
 import {
   en,
@@ -5342,5 +5347,83 @@ describe("qhako 5.54 parity (onsen dig & derived build/sell logs, w2_04, w2_05)"
         "Undersea Deathtrap Construction",
       );
     }
+  });
+});
+
+describe("qhako 5.54 parity (w5_07: simpleBuilds flower lazy random)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("consumes ctx.random(13) only when building flower on buildable ground, not on other simpleBuilds or failed flower builds", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "LazyRand");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    isl.lands[2][2] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][5] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][6] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[2][7] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[3][2] = { kind: LandKind.Sea, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+
+    const randomSpy = vi.fn((n: number) => Math.min(5, Math.max(0, n - 1)));
+    const ctx: TurnContext = {
+      hako,
+      turn: 1,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (islandId) => getIsland(hako, islandId),
+      random: randomSpy,
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    // flower 以外の簡易建設では ctx.random を一切消費しない
+    const nonFlowerBuilds = [
+      { kind: coms.coms.tower.id, x: 2, y: 2 },
+      { kind: coms.coms.seisei.id, x: 2, y: 3 },
+      { kind: coms.coms.windmill.id, x: 2, y: 4 },
+      { kind: coms.coms.police.id, x: 2, y: 5 },
+      { kind: coms.coms.hospital.id, x: 2, y: 6 },
+      { kind: coms.coms.trump.id, x: 2, y: 7 },
+    ];
+    for (const cmd of nonFlowerBuilds) {
+      const res = executeQhakoCommand(
+        ctx,
+        isl,
+        { kind: cmd.kind, target: id, x: cmd.x, y: cmd.y, arg: 0 },
+        10,
+      );
+      expect(res).toBe(1);
+    }
+    expect(randomSpy).not.toHaveBeenCalled();
+
+    // flower でも不適地形（海）への建設失敗時は ctx.random を消費しない
+    const failRes = executeQhakoCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.flower.id, target: id, x: 3, y: 2, arg: 0 },
+      10,
+    );
+    expect(failRes).toBe(0);
+    expect(randomSpy).not.toHaveBeenCalled();
+
+    // flower を建設可能地形に建てるときのみ ctx.random(13) が 1 回呼ばれる
+    const flowerRes = executeQhakoCommand(
+      ctx,
+      isl,
+      { kind: coms.coms.flower.id, target: id, x: 3, y: 3, arg: 0 },
+      10,
+    );
+    expect(flowerRes).toBe(1);
+    expect(randomSpy).toHaveBeenCalledTimes(1);
+    expect(randomSpy).toHaveBeenCalledWith(13);
+    expect(isl.lands[3][3]).toEqual({ kind: LandKind.Flower, value: 6 });
   });
 });
