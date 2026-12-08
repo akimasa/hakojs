@@ -5427,3 +5427,103 @@ describe("qhako 5.54 parity (w5_07: simpleBuilds flower lazy random)", () => {
     expect(isl.lands[3][3]).toEqual({ kind: LandKind.Flower, value: 6 });
   });
 });
+
+describe("qhako 5.54 parity (w5_07: deathtrap / myhome logLandFail on invalid terrain)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs command.cancel.landFail when deathtrap or myhome targets invalid terrain, while keeping silent abort for duplicate myhome on valid terrain", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "LandFailTest");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    isl.lands[2][2] = { kind: LandKind.Mountain, value: 0 };
+    isl.lands[2][3] = { kind: LandKind.Sea, value: 1 }; // 浅瀬 (deathtrap 不適)
+    isl.lands[3][2] = { kind: LandKind.Sea, value: 0 }; // 海 (myhome 不適)
+    isl.lands[3][3] = { kind: LandKind.Myhome, value: 0 }; // 既存マイホーム
+    isl.lands[3][4] = { kind: LandKind.Plains, value: 0 }; // 2軒目マイホーム候補（平地）
+
+    const ctx: TurnContext = {
+      hako,
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (islandId) => getIsland(hako, islandId),
+      random: (n) => (n > 0 ? n - 1 : 0),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    // 1) deathtrap on Mountain -> logLandFail & return 0
+    expect(
+      executeQhakoCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.deathtrap.id, target: id, x: 2, y: 2, arg: 0 },
+        100,
+      ),
+    ).toBe(0);
+    // 2) deathtrap on Shoal (Sea lv=1) -> logLandFail & return 0
+    expect(
+      executeQhakoCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.deathtrap.id, target: id, x: 2, y: 3, arg: 0 },
+        100,
+      ),
+    ).toBe(0);
+    // 3) myhome on Sea (even when island already has myhome) -> logLandFail & return 0 (Perl L1222-1244)
+    expect(
+      executeQhakoCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.myhome.id, target: id, x: 3, y: 2, arg: 0 },
+        100,
+      ),
+    ).toBe(0);
+
+    const landFailLogs = hako.logData
+      .getLog()
+      .filter((entry) => entry.log.includes('"command.cancel.landFail"'));
+    expect(landFailLogs).toHaveLength(3);
+    expect(
+      landFailLogs.some(
+        (e) =>
+          e.log.includes(`"comId":${coms.coms.deathtrap.id}`) &&
+          e.log.includes('"point":[2,2]'),
+      ),
+    ).toBe(true);
+    expect(
+      landFailLogs.some(
+        (e) =>
+          e.log.includes(`"comId":${coms.coms.deathtrap.id}`) &&
+          e.log.includes('"point":[2,3]'),
+      ),
+    ).toBe(true);
+    expect(
+      landFailLogs.some(
+        (e) =>
+          e.log.includes(`"comId":${coms.coms.myhome.id}`) &&
+          e.log.includes('"point":[3,2]'),
+      ),
+    ).toBe(true);
+
+    // 4) myhome on Plains when island already has myhome -> silent return 0 (no additional landFail, Perl L1551-1554)
+    expect(
+      executeQhakoCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.myhome.id, target: id, x: 3, y: 4, arg: 0 },
+        100,
+      ),
+    ).toBe(0);
+    const landFailLogsAfter = hako.logData
+      .getLog()
+      .filter((entry) => entry.log.includes('"command.cancel.landFail"'));
+    expect(landFailLogsAfter).toHaveLength(3);
+  });
+});

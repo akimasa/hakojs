@@ -932,6 +932,15 @@ export function executeQhakoCommand(
     } else if (isBuildableGround(landKind)) {
       island.lands[x][y] = { kind: Island.lands.Deathtrap, value: 1 };
     } else {
+      ctx.logData.logLandFail({
+        id,
+        name,
+        comId: kind,
+        landKind,
+        landValue: lv,
+        point,
+        turn,
+      });
       return 0;
     }
     deductCommandCost(island, cost);
@@ -1029,6 +1038,18 @@ export function executeQhakoCommand(
     if (landKind === Island.lands.Myhome) {
       island.lands[x][y].value = Math.min(12, lv + 3);
     } else {
+      if (!isBuildableGround(landKind)) {
+        ctx.logData.logLandFail({
+          id,
+          name,
+          comId: kind,
+          landKind,
+          landValue: lv,
+          point,
+          turn,
+        });
+        return 0;
+      }
       let hasMyhome = false;
       for (let mx = 0; mx < settings.islandSize && !hasMyhome; mx++) {
         for (let my = 0; my < settings.islandSize; my++) {
@@ -1038,7 +1059,7 @@ export function executeQhakoCommand(
           }
         }
       }
-      if (hasMyhome || !isBuildableGround(landKind)) {
+      if (hasMyhome) {
         return 0;
       }
       island.lands[x][y] = { kind: Island.lands.Myhome, value: 0 };
