@@ -54,8 +54,18 @@ interface IslandHeaderProps {
     turnsu?: number;
     zyuni?: number;
     prevRank?: number;
+    solarWindActive?: boolean;
   };
   settings?: SummarySettings;
+  solarWindActive?: boolean;
+}
+
+export function formatSolarWindIndicator(
+  active: boolean | undefined,
+  isJa: boolean,
+): string | null {
+  if (!active) return null;
+  return isJa ? "(太陽風発生中)" : "(Solar Wind Active)";
 }
 
 function computeMilitaryStats(
@@ -116,7 +126,11 @@ function computeMilitaryStats(
   };
 }
 
-export function IslandHeader({ island, settings }: IslandHeaderProps) {
+export function IslandHeader({
+  island,
+  settings,
+  solarWindActive,
+}: IslandHeaderProps) {
   const { locale } = useI18n();
   const isJa = locale.code === "ja";
   const scale = formatIslandScale(island, locale);
@@ -274,8 +288,18 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
     const towerText = towerVal === 0 ? noneText : locale.format.scale(towerVal);
     const portText = portVal === 0 ? noneText : locale.format.scale(portVal);
 
+    const solarWindText = formatSolarWindIndicator(
+      solarWindActive ?? (isOwner ? island.solarWindActive : false),
+      isJa,
+    );
+
     return (
       <div className="island-header">
+        {solarWindText && (
+          <div className="text-xs text-center mb-1 font-bold text-[#cc3333]">
+            {solarWindText}
+          </div>
+        )}
         {showAlly && (
           <div className="text-xs text-center mb-1 font-bold">
             {isJa ? "所属陣営" : "Camp"}: {allyMark} {allyName}

@@ -10,7 +10,10 @@ import { getSummary } from "../../src/core/queries";
 import { en } from "../../src/i18n/locales/en";
 import { ja } from "../../src/i18n/locales/ja";
 import { CommandListPanel } from "../../src/web/components/CommandListPanel";
-import { IslandHeader } from "../../src/web/components/IslandHeader";
+import {
+  formatSolarWindIndicator,
+  IslandHeader,
+} from "../../src/web/components/IslandHeader";
 import {
   isSpeakerIslandAlive,
   LocalBbs,
@@ -732,6 +735,48 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
     );
     // 戦争モード: Base(250)=Lv9 + Sbase(250)=Lv6 => 15
     expect(html).toContain("<td>15</td>");
+  });
+
+  it("shows solar wind indicator in owner IslandHeader when solarWindActive is true (Perl hako-map.cgi:2076)", () => {
+    expect(formatSolarWindIndicator(true, true)).toBe("(太陽風発生中)");
+    expect(formatSolarWindIndicator(true, false)).toBe("(Solar Wind Active)");
+    expect(formatSolarWindIndicator(false, true)).toBeNull();
+
+    const baseIsland = {
+      id: 1,
+      name: "太陽風テスト島",
+      pop: 500,
+      money: 1000,
+      food: 500,
+      area: 20,
+      farm: 5,
+      factory: 5,
+      mountain: 2,
+      weather: 1114,
+    };
+    const activeHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: { ...baseIsland, solarWindActive: true },
+        settings: baseSettings,
+      }),
+    );
+    expect(activeHtml).toContain("太陽風発生中");
+
+    const inactiveHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: { ...baseIsland, solarWindActive: false },
+        settings: baseSettings,
+      }),
+    );
+    expect(inactiveHtml).not.toContain("太陽風発生中");
+
+    const touristHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: { ...baseIsland, money: null, solarWindActive: true },
+        settings: baseSettings,
+      }),
+    );
+    expect(touristHtml).not.toContain("太陽風発生中");
   });
 
   it("shows 海(島名) / 海(所属不明) for ocean Sea cells with nation > 0", () => {

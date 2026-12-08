@@ -1203,7 +1203,11 @@ export function LoginPage() {
         {renderLogParts(locale.ui.loginPage.planTitle(formattedIslandName))}
       </div>
       <div className="mb-2 flex justify-center">
-        <IslandHeader island={islandData} settings={settings} />
+        <IslandHeader
+          island={islandData}
+          settings={settings}
+          solarWindActive={islandData.solarWindActive}
+        />
       </div>
       {settings.ruleset === "qhako" &&
         updatedExchangeOffers.length > 0 &&

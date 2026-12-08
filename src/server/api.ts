@@ -78,6 +78,7 @@ import {
   getIslandNames,
   getIslandRank,
   getPublicProfile,
+  getSolarWindForecast,
   getSummary,
   pushHistory,
   toPublicMoney,
@@ -424,11 +425,16 @@ function toOwnerIsland(
     islandId: island.id,
   });
   const fogActive = lands.some((col) => col.some((cell) => cell.fog));
+  const solarWindActive = getSolarWindForecast(
+    hako.islandTurn,
+    hako.spaceMap.solarWindTurn,
+  ).active;
   const metrics = computeIslandMetrics(island, hako.spaceMap);
   return {
     ...safeIsland,
     lands,
     fogActive,
+    solarWindActive,
     rank,
     ...metrics,
     profile: getPublicProfile(hako, island.id),
