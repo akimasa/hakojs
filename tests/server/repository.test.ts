@@ -554,7 +554,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       value: 30,
       kind2: LandKind.Farm,
       value2: 12,
-    }; // sfarm: 12 + 30 = 42 (Perl: 養殖場は value をそのまま加算)
+    }; // farm: 12 (海底農場), sfarm: 30 (Perl: 養殖場のみ sfarm に加算)
     isl.lands[1][0] = { kind: LandKind.Tower, value: 25 };
     isl.lands[2][0] = { kind: LandKind.Seisei, value: 18 };
     isl.lands[3][0] = { kind: LandKind.Bank, value: 0 };
@@ -575,7 +575,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       res.id,
     );
     const meta = JSON.parse(row?.meta_json ?? "{}") as Record<string, unknown>;
-    expect(meta.sfarm).toBe(42);
+    expect(meta.sfarm).toBe(30);
     expect(meta.tower).toBe(25);
     expect(meta.seisei).toBe(18);
     expect(meta.bank).toBe(1);
@@ -591,7 +591,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const restored = new Hakojima();
     expect(repo.loadInto(restored)).toBe(true);
     const restoredIsl = getIsland(restored, res.id);
-    expect(restoredIsl?.sfarm).toBe(42);
+    expect(restoredIsl?.sfarm).toBe(30);
     expect(restoredIsl?.tower).toBe(25);
     expect(restoredIsl?.seisei).toBe(18);
     expect(restoredIsl?.bank).toBe(1);
@@ -608,7 +608,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const legacyRestored = new Hakojima();
     expect(repo.loadInto(legacyRestored)).toBe(true);
     const legacyIsl = getIsland(legacyRestored, res.id);
-    expect(legacyIsl?.sfarm).toBe(42);
+    expect(legacyIsl?.sfarm).toBe(30);
     expect(legacyIsl?.tower).toBe(25);
     expect(legacyIsl?.seisei).toBe(18);
     expect(legacyIsl?.bank).toBe(1);

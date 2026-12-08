@@ -303,9 +303,9 @@ export function applyQhakoIncome(
 
   let ugOilProcessedInEconomy = false;
 
-  // 1. 食料生産（農場 + 海底農場; 風車周囲2hexの2倍ボーナスは estimateIsland 側で island.farm に反映済み）
+  // 1. 食料生産（農場・巨大農場・海底農場は10倍、養殖場 sfarm は1倍: Perl hako-turn.cgi:618）
   void windmillFarmBonus;
-  const farmCap = (island.farm + island.sfarm) * 10;
+  const farmCap = island.farm * 10 + island.sfarm;
   if (remainingPop > farmCap) {
     island.food += Math.trunc(farmCap * harvestMult);
     remainingPop -= farmCap;

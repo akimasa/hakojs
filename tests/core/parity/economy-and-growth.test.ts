@@ -1276,17 +1276,18 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     // 空港・博覧会: 各 tower +50
     isl.lands[2][3] = { kind: LandKind.Airport, value: 0 }; // tower +50
     isl.lands[2][4] = { kind: LandKind.Expo, value: 0 }; // tower +50
-    // Perl形式 海底都市 (Oil lv>=35) & 海底農場 (Oil lv>=10)
+    // Perl形式 海底都市 (Oil lv>=35) & 海底農場 (Oil lv>=10 -> farm) & 養殖場 (Sea lv>=10 -> sfarm)
     isl.lands[3][0] = { kind: LandKind.Oil, value: 45 }; // pop +45
-    isl.lands[3][1] = { kind: LandKind.Oil, value: 20 }; // sfarm +20
+    isl.lands[3][1] = { kind: LandKind.Oil, value: 20 }; // farm +20
+    isl.lands[3][2] = { kind: LandKind.Sea, value: 25 }; // sfarm +25
 
     estimateIsland(isl);
 
     expect(isl.pop).toBe(200 + 1000 + 300 + 300 + 400 + 400 + 45);
     expect(isl.factory).toBe(200 + 200);
     expect(isl.tower).toBe(200 + 300 + 300 + 50 + 50);
-    expect(isl.farm).toBe(60 + 60);
-    expect(isl.sfarm).toBe(20);
+    expect(isl.farm).toBe(60 + 60 + 20);
+    expect(isl.sfarm).toBe(25);
 
     // 周囲2hexに風車を配置: Hugecity農場(85) が 60->120、MegaFarm が 60->120、通常Farm(25) が 25->50
     isl.lands[8][8] = { kind: LandKind.Windmill, value: 0 };
@@ -1296,7 +1297,7 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
 
     estimateIsland(isl);
 
-    expect(isl.farm).toBe(60 + 60 + 120 + 120 + 50);
+    expect(isl.farm).toBe(60 + 60 + 20 + 120 + 120 + 50);
   });
 
   it("uses Perl fire denominator wf (500/1000/2000/4000), logs fireExtinguish, and records onsen prizeMoney for oil/onsen income", async () => {
@@ -1408,5 +1409,55 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
         .getLog()
         .some((l) => l.log.includes('"eventKey":"hugeCityCollapse"')),
     ).toBe(true);
+  });
+
+  it("treats yousyoku (Sea value>=10) as 1x sfarm and undersea farm (Oil>=10 / Sea kind2=Farm) as 10x farm in economy (hako-turn.cgi:618, 9646-9688)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "YousyokuCapIsl");
+    // Town pop=300, Mountain=10, Sea(yousyoku)=30, Oil(undersea farm)=10, Sea(kind2=Farm)=5
+    isl.lands[0][0] = { kind: LandKind.Town, value: 150 };
+    isl.lands[0][1] = { kind: LandKind.Town, value: 150 };
+    isl.lands[0][2] = { kind: LandKind.Mountain, value: 10 };
+    isl.lands[1][0] = { kind: LandKind.Sea, value: 30 }; // 養殖場 -> sfarm +30 (1x)
+    isl.lands[1][1] = { kind: LandKind.Oil, value: 10 }; // 海底農場 -> farm +10 (10x)
+    isl.lands[1][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 5,
+    }; // 海底農場 (kind2) -> farm +5 (10x)
+    estimateIsland(isl);
+
+    expect(isl.pop).toBe(300);
+    expect(isl.farm).toBe(15);
+    expect(isl.sfarm).toBe(30);
+
+    // farmCap = farm * 10 + sfarm = 15 * 10 + 30 = 180
+    // remainingPop after farm = 300 - 180 = 120 > mountain*10 (100) -> ore += 10
+    // food consumption = trunc(300 * 0.2) = 60 -> net food delta = +180 - 60 = +120
+    isl.food = 1000;
+    isl.ore = 0;
+    isl.money = 0;
+    applyQhakoIncome(isl, () => 999);
+
+    expect(isl.food).toBe(1000 + 180 - 60);
+    expect(isl.ore).toBe(10);
+
+    // Pure yousyoku only (farm=0, sfarm=30, pop=100):
+    // farmCap = 30 (NOT 300), so food += 30 - 20 = +10 and remainingPop = 70 -> ore += 7
+    const islY = await createCleanIsland(hako, "PureYousyokuIsl");
+    islY.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islY.lands[0][1] = { kind: LandKind.Mountain, value: 20 };
+    islY.lands[1][0] = { kind: LandKind.Sea, value: 30 };
+    estimateIsland(islY);
+    expect(islY.farm).toBe(0);
+    expect(islY.sfarm).toBe(30);
+
+    islY.food = 500;
+    islY.ore = 0;
+    applyQhakoIncome(islY, () => 999);
+
+    expect(islY.food).toBe(500 + 30 - 20);
+    expect(islY.ore).toBe(7);
   });
 });

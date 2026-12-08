@@ -457,20 +457,22 @@ export function estimateIsland(island: Island.Island): void {
         if (cell.kind2 === Island.lands.Town) {
           pop += cell.value2 ?? 0;
         } else if (cell.kind2 === Island.lands.Farm) {
-          sfarm += cell.value2 ?? 0;
+          // 海底農場は farm に計上（10倍対象: Perl hako-turn.cgi:9665-9688）
+          farm += cell.value2 ?? 0;
         }
         if (value >= 10) {
+          // 養殖場のみ sfarm (yousyoku 相当) に計上（1倍対象: Perl hako-turn.cgi:9646-9648）
           sfarm += value;
         }
         continue;
       }
 
       if (qhakoMode && kind === Island.lands.Oil) {
-        // Perl estimateS/E: Oil lv>=35 は海底都市、lv>=10 は海底農場
+        // Perl estimateS/E (hako-turn.cgi:9649-9688): Oil lv>=35 は海底都市、lv>=10 は海底農場 ($farm += $value)
         if (value >= 35) {
           pop += value;
         } else if (value >= 10) {
-          sfarm += value;
+          farm += value;
         }
         continue;
       }
