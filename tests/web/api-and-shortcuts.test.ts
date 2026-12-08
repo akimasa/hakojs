@@ -7,6 +7,7 @@ function renderLogPartsText(parts: LogPart[]): string {
   return parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
 }
 
+import { isPopupCommandHidden } from "../../src/web/components/CommandPopupMenu";
 import {
   formatIslandScale,
   type LandCell,
@@ -403,6 +404,16 @@ describe("Agent 08 qhako 5.54 parity (Group 2: commandEditor & api.ts)", () => {
       disableBuyCommand: false,
     });
     expect(withBuy.some((c) => isBuyCommand(c.id))).toBe(true);
+    expect(
+      filterCommandsByCategory(allCmds, "manage", {
+        disableBuyCommand: true,
+      }).some((c) => isBuyCommand(c.id)),
+    ).toBe(false);
+    expect(isPopupCommandHidden(107, { disableBuyCommand: true })).toBe(true);
+    expect(isPopupCommandHidden(108, { disableBuyCommand: true })).toBe(true);
+    expect(isPopupCommandHidden(109, { disableBuyCommand: true })).toBe(true);
+    expect(isPopupCommandHidden(101, { disableBuyCommand: true })).toBe(false);
+    expect(isPopupCommandHidden(107, { disableBuyCommand: false })).toBe(false);
 
     expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.plant.id);
     expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.farm.id);

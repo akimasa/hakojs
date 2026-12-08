@@ -1317,6 +1317,35 @@ describe("Hono API routes", () => {
     expect(snapIsland?.cmdId).toBe(id);
     expect(snapIsland?.cmdtime).toBe(updateBody.cmdtime);
   });
+
+  it("excludes resource buy commands from /api/commands when disableBuyCommand is enabled (Perl hako-map.cgi:38-42)", async () => {
+    const { app } = setupServer();
+    applyRuleset("qhako");
+
+    settings.disableBuyCommand = false;
+    const enabledRes = await app.request("/api/commands");
+    expect(enabledRes.status).toBe(200);
+    const enabledBody = (await enabledRes.json()) as Record<
+      string,
+      { id: number }
+    >;
+    expect(enabledBody.buyOre?.id).toBe(coms.coms.buyOre.id);
+    expect(enabledBody.buyOil?.id).toBe(coms.coms.buyOil.id);
+    expect(enabledBody.buyWeapon?.id).toBe(coms.coms.buyWeapon.id);
+
+    settings.disableBuyCommand = true;
+    const disabledRes = await app.request("/api/commands");
+    expect(disabledRes.status).toBe(200);
+    const disabledBody = (await disabledRes.json()) as Record<
+      string,
+      { id: number }
+    >;
+    expect(disabledBody.buyOre).toBeUndefined();
+    expect(disabledBody.buyOil).toBeUndefined();
+    expect(disabledBody.buyWeapon).toBeUndefined();
+    expect(disabledBody.prepare?.id).toBe(coms.coms.prepare.id);
+    expect(disabledBody.sellOre?.id).toBe(coms.coms.sellOre.id);
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {

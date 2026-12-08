@@ -5,6 +5,7 @@ import { useI18n } from "../i18n/I18nContext";
 import type { CommandDefMap } from "../lib/api";
 import {
   getShortcutKeyForCommand,
+  isBuyCommand,
   POPUP_ATTACK_IDS,
   POPUP_BUILD_IDS,
   POPUP_DEVELOP_IDS,
@@ -30,6 +31,7 @@ interface CommandPopupMenuProps {
   point2?: { tx: number; ty: number };
   mode: PopupMenuMode;
   ruleset?: string;
+  disableBuyCommand?: boolean;
   presents?: number[];
   commandsMap: CommandDefMap;
   onSelectCommand: (cmdId: number, overrideArg?: number) => void;
@@ -38,12 +40,20 @@ interface CommandPopupMenuProps {
   onClose: () => void;
 }
 
+export function isPopupCommandHidden(
+  cmdId: number,
+  options?: { disableBuyCommand?: boolean },
+): boolean {
+  return Boolean(options?.disableBuyCommand && isBuyCommand(cmdId));
+}
+
 export function CommandPopupMenu({
   anchor,
   point,
   point2,
   mode,
   ruleset = "qhako",
+  disableBuyCommand = false,
   presents,
   commandsMap,
   onSelectCommand,
@@ -120,6 +130,7 @@ export function CommandPopupMenu({
   }
 
   function renderCmdButton(cmdId: number) {
+    if (isPopupCommandHidden(cmdId, { disableBuyCommand })) return null;
     const def = defsById.get(cmdId);
     if (!def) return null;
     const label = locale.commands[def.id] ?? def.name;

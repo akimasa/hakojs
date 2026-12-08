@@ -1236,6 +1236,15 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         >) {
           // Perl init-game.cgi 非存在の独自拡張コマンドは標準コマンドリストから除外
           if (def.hakojsExt) continue;
+          // Perl hako-map.cgi:38-42 ($Hbuycommand): disableBuyCommand 時は資源購入系コマンドを除外
+          if (
+            settings.disableBuyCommand &&
+            (def.id === coms.coms.buyOre.id ||
+              def.id === coms.coms.buyOil.id ||
+              def.id === coms.coms.buyWeapon.id)
+          ) {
+            continue;
+          }
           effective[k] = {
             ...def,
             cost: coms.getEffectiveCommandCost(def, hako),

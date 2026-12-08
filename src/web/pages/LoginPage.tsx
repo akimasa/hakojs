@@ -600,8 +600,11 @@ export function LoginPage() {
   }, [commandsMap]);
 
   const filteredCommands = useMemo(
-    () => filterCommandsByCategory(commandList, category),
-    [category, commandList],
+    () =>
+      filterCommandsByCategory(commandList, category, {
+        disableBuyCommand: settings?.disableBuyCommand,
+      }),
+    [category, commandList, settings?.disableBuyCommand],
   );
 
   function resolveFeedback(fb: ApiFeedback | null): string | null {
@@ -1324,6 +1327,7 @@ export function LoginPage() {
                   const nextList = filterCommandsByCategory(
                     commandList,
                     nextCat,
+                    { disableBuyCommand: settings.disableBuyCommand },
                   );
                   if (
                     nextList.length > 0 &&
@@ -1746,6 +1750,7 @@ export function LoginPage() {
           point2={popupMode === "underground" ? { tx, ty } : undefined}
           mode={popupMode}
           ruleset={settings.ruleset}
+          disableBuyCommand={settings.disableBuyCommand}
           presents={islandData.presents}
           commandsMap={commandsMap}
           onSelectCommand={(cmdId, overrideArg) =>
