@@ -77,9 +77,9 @@ describe("qhako monster specials & KInora parity", () => {
         );
       expect(regenMon).toBeDefined();
       if (regenMon) expect(monsterSpec(regenMon.value).hp).toBe(5);
-      // カネゴンが資金を奪い、てるてるいのらが天候を改善していること
+      // カネゴンが資金をもたらし、てるてるいのらは天候の今日値を直接書き換えないこと（Perl仕様）
       expect(island.money).toBeGreaterThan(0);
-      expect(Math.floor((island.weather % 100) / 10)).toBeLessThan(4);
+      expect(Math.floor((island.weather % 100) / 10)).toBe(4);
       // 究想いのら討伐で bit11 (2048) 賞フラグが立つこと
       expect((parsePrize(island.prize).flags & 2048) !== 0).toBe(true);
     } finally {

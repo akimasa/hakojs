@@ -16,7 +16,6 @@ import * as Island from "../Island";
 import { expToLevel } from "../lands";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
-import { encodeWeather, parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 
 // Perl init-game.cgi:333-337 @HmonsterL1..L5（人口 1000/2500/4000/6000/8000）
@@ -1088,38 +1087,6 @@ export function processQhakoMonsters(
       }
     }
 
-    // てるてるいのら(28) / 逆さてるてる(29): 天候バイアス影響
-    if (curKind === 28) {
-      const w = parseWeather(island.weather);
-      island.weather = encodeWeather(
-        Math.max(0, w.dayAfter - 1),
-        Math.max(0, w.tomorrow - 1),
-        Math.max(0, w.today - 1),
-        Math.max(0, w.whp - 1),
-      );
-    } else if (curKind === 29) {
-      const w = parseWeather(island.weather);
-      island.weather = encodeWeather(
-        Math.min(5, w.dayAfter + 1),
-        Math.min(5, w.tomorrow + 1),
-        Math.min(5, w.today + 1),
-        Math.min(9, w.whp + 1),
-      );
-    }
-
-    // ジバクレイ(15): 瀕死または1/12で周囲を巻き込み自爆
-    if (curKind === 15 && (curHp <= 1 || ctx.random(12) === 0)) {
-      wideDamage({
-        id: island.id,
-        name: island.name,
-        lands,
-        x: curX,
-        y: curY,
-        logEvent: (event, targetId) => ctx.logEvent(event, targetId),
-      });
-      return;
-    }
-
     if (alreadyManipulatedThisTurn) {
       return;
     }
@@ -1138,13 +1105,13 @@ export function processQhakoMonsters(
       rpy,
     );
     if (!moved) return;
-    if (special === 2 || special === 7) {
+    if (special === 2) {
       // 超高速: 移動済みフラグを立てない（ランダム走査で再踏破される限り連続移動可能）
     } else if (special === 1) {
       // 速い怪獣: 再踏破時のみ最大2歩
       monsterMove[moved.nx][moved.ny] = moveState + 1;
     } else {
-      // 普通の怪獣: 1歩で終了
+      // 普通の怪獣（special == 6, 7 含む）: 1歩で終了
       monsterMove[moved.nx][moved.ny] = 2;
     }
   };

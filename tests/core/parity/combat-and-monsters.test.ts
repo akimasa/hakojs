@@ -1284,8 +1284,8 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     const healedPt = stepHex(4, 4, 2);
     expect(isl.lands[healedPt.sx][healedPt.sy].kind).toBe(LandKind.Monster);
     expect(monsterSpec(isl.lands[healedPt.sx][healedPt.sy].value).hp).toBe(5);
-    // スペースいのら (kind=20, special=2) は $monsterMove を立てないため (6,6)->(10,6) の4歩で 20*4=80
-    expect(getSpaceInoraMeteoBonus(isl)).toBe(80);
+    // スペースいのら (kind=20, special=7) は Perl L5418-5426 準拠で $monsterMove=2 となり1歩のみ移動して Meteo += 20
+    expect(getSpaceInoraMeteoBonus(isl)).toBe(20);
 
     // 3) 先移動怪獣 (special == 6) 用関数 processPriorityMonsters
     // monsterSpecial[13] = 6 (イダテン)
@@ -1801,7 +1801,7 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
       kind: LandKind.Monster,
       value: encodeMonsterValue(5, 3),
     };
-    // kind=14 (special=7, ラピットいのら) + manipulate=2: 3歩以上移動
+    // kind=14 (special=7, ラピットいのら) + manipulate=2: Perl L5418-5426 準拠で monsterMove=2 となり1歩で停止
     isl.lands[2][8] = {
       kind: LandKind.Monster,
       value: encodeMonsterValue(14, 3),
@@ -1829,11 +1829,10 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     expect(isl.lands[4][6].kind).toBe(LandKind.Waste);
     expect(isl.lands[settings.islandSize - 1][6].kind).toBe(LandKind.Monster);
 
-    // special=7: 3歩以上移動して東端まで到達
+    // special=7: Perl L5418-5426 準拠で monsterMove=2 となり1歩 (2,8)->(3,8) で停止
     expect(isl.lands[2][8].kind).toBe(LandKind.Waste);
-    expect(isl.lands[3][8].kind).toBe(LandKind.Waste);
-    expect(isl.lands[4][8].kind).toBe(LandKind.Waste);
-    expect(isl.lands[settings.islandSize - 1][8].kind).toBe(LandKind.Monster);
+    expect(isl.lands[3][8].kind).toBe(LandKind.Monster);
+    expect(isl.lands[4][8].kind).toBe(LandKind.Plains);
 
     // special=1 で後続走査に移動先が含まれない場合は1歩のみ
     for (let x = 0; x < settings.islandSize; x++) {
@@ -1852,6 +1851,58 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     processQhakoMonsters(ctxRev, hako, isl, revRpx, revRpy);
     expect(isl.lands[3][4].kind).toBe(LandKind.Monster);
     expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
+  });
+
+  it("does not run non-Perl Teruteru weather rewrite or Jibakurei pre-move self-destruct in processQhakoMonsters (Perl hako-turn.cgi:5384-5426)", async () => {
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "NonPerlMonIsl", "pw");
+    const isl = getIsland(hako, id);
+    if (!isl) return;
+    isl.evil = 100;
+    isl.weather = 3335;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+
+    // てるてるいのら (kind=28) と 逆さてるてる (kind=29)
+    isl.lands[2][2] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(28, 3),
+    };
+    isl.lands[2][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(29, 3),
+    };
+
+    // ジバクレイ (kind=15) HP=1 (瀕死) かつ周囲に町を配置し random=0 でも移動前自爆しないことを確認
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(15, 1),
+    };
+    isl.lands[6][5] = { kind: LandKind.Town, value: 50 };
+    isl.lands[5][6] = { kind: LandKind.Town, value: 50 };
+
+    const { rpx, rpy } = makePoints();
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2; // 東 (x+1)
+    const { ctx, events } = makeTestCtx(hako, 50, () => 0);
+    processQhakoMonsters(ctx, hako, isl, rpx, rpy);
+
+    // てるてる/逆さてるてるによる weather 直接書き換えは発生しない
+    expect(isl.weather).toBe(3335);
+
+    // ジバクレイは自爆 (wideDamage) せず通常移動し、周囲の町は壊滅しない
+    expect(isl.lands[6][5].kind).toBe(LandKind.Town);
+    expect(isl.lands[5][6].kind).toBe(LandKind.Town);
+    const hasWideDamage = events.some((e) => e.kind.startsWith("wideDamage."));
+    expect(hasWideDamage).toBe(false);
+    // ジバクレイは special=2 なので東端まで移動して生存している
+    expect(isl.lands[settings.islandSize - 1][6].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(isl.lands[settings.islandSize - 1][6].value).kind).toBe(
+      15,
+    );
   });
 
   it("runs auto monster missile (order & 16) inside doCommand loop: fires after SpecialSPP(200), allows post-missile domestic builds, and defers blocked commands", async () => {
