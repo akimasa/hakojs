@@ -325,3 +325,25 @@ describe("qhako spacePioneer(143) & surrender(144) categorization", () => {
     expect(resolveShortcutCommandId("y", false, "qhako", coms.coms)).toBe(57);
   });
 });
+
+describe("present command arg clamping (hako-js.cgi L561-593)", () => {
+  it("clamps present(20) and presentAid(98) arg >= 11 to 11 in updateCommandArg and formatCellCommands", () => {
+    const slots = makeSlots([
+      makeCmd(20, 2, 3, 10),
+      makeCmd(20, 2, 3, 11),
+      makeCmd(20, 2, 3, 12),
+      makeCmd(98, 0, 0, 99, 2),
+    ]);
+
+    expect(updateCommandArg(slots, 0, 10).commands[0].arg).toBe(10);
+    expect(updateCommandArg(slots, 0, 11).commands[0].arg).toBe(11);
+    expect(updateCommandArg(slots, 0, 12).commands[0].arg).toBe(11);
+    expect(updateCommandArg(slots, 3, 50).commands[3].arg).toBe(11);
+    expect(updateCommandArg(slots, 3, -3).commands[3].arg).toBe(0);
+
+    const formatted = formatCellCommands(slots, coms.coms, 2, 3, ja);
+    expect(formatted).toContain("[1]プレゼント建設(怪獣記念碑)");
+    expect(formatted).toContain("[2]プレゼント建設(災害の碑)");
+    expect(formatted).toContain("[3]プレゼント建設(災害の碑)");
+  });
+});

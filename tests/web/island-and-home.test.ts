@@ -256,6 +256,35 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     expect(renderText(bfByFlagParts)).toContain("(Battle Field)");
   });
 
+  it("clamps present(20) and presentAid(98) arg >= 11 to 災害の碑 in CommandListPanel", () => {
+    const html = renderWithProviders(
+      createElement(CommandListPanel, {
+        commands: [
+          { kind: 20, x: 1, y: 2, arg: 10, target: 0 },
+          { kind: 20, x: 1, y: 2, arg: 11, target: 0 },
+          { kind: 20, x: 1, y: 2, arg: 12, target: 0 },
+          { kind: 98, x: 0, y: 0, arg: 99, target: 2 },
+          { kind: 20, x: 1, y: 2, arg: -1, target: 0 },
+        ],
+        commandsMap: coms.coms as unknown as CommandDefMap,
+        slotNumber: 1,
+        commandsDirty: false,
+        getIslandDisplayName: (id: number) =>
+          id === 2 ? "テスト島" : "無人島",
+        onSelectSlot: () => {},
+        onOpenQuantityPopup: () => {},
+        onMoveCommand: () => {},
+        onDeleteCommandAt: () => {},
+        onExecuteAutoCommand: () => {},
+      }),
+    );
+    expect(html).toContain("(怪獣記念碑)");
+    expect(html).toContain("(災害の碑)");
+    expect(html).toContain("(公園)");
+    const disasterMatches = html.match(/\(災害の碑\)/g) ?? [];
+    expect(disasterMatches).toHaveLength(3);
+  });
+
   it("renders Battle Field simplified header and notice in IslandHeader", () => {
     const html = renderWithProviders(
       createElement(IslandHeader, {

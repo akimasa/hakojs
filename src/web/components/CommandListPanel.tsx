@@ -405,7 +405,12 @@ export function CommandListPanel({
 
     const presentName =
       c.kind === 20 || c.kind === 98
-        ? locale.ui.loginPage.presentNames[c.arg]
+        ? locale.ui.loginPage.presentNames[
+            Math.max(
+              0,
+              Math.min(locale.ui.loginPage.presentNames.length - 1, c.arg),
+            )
+          ]
         : undefined;
     const ugFacName =
       c.kind === 86 ? locale.ui.loginPage.ugFacilityNames[c.arg] : undefined;

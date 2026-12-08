@@ -374,7 +374,10 @@ export function updateCommandArg(
 ): CommandEditResult {
   if (commands.length === 0) return { commands: [], nextIndex: 0 };
   const idx = clampSlotIndex(index, commands.length);
-  const clampedArg = Math.max(0, Math.min(Math.floor(arg), 950));
+  const targetCmd = commands[idx];
+  const maxArg =
+    targetCmd && (targetCmd.kind === 20 || targetCmd.kind === 98) ? 11 : 950;
+  const clampedArg = Math.max(0, Math.min(Math.floor(arg), maxArg));
   const updated = commands.map((cmd, i) =>
     i === idx ? { ...cmd, arg: clampedArg } : cmd,
   );
@@ -559,7 +562,11 @@ export function formatCellCommands(
     ) {
       detail = `(${locale.format.repeatCount(cmd.arg)})`;
     } else if (cmd.kind === 20) {
-      const pName = locale.ui.loginPage.presentNames[cmd.arg];
+      const presentIdx = Math.max(
+        0,
+        Math.min(locale.ui.loginPage.presentNames.length - 1, cmd.arg),
+      );
+      const pName = locale.ui.loginPage.presentNames[presentIdx];
       if (pName) detail = `(${pName})`;
     } else if (cmd.kind === 86) {
       const fName = locale.ui.loginPage.ugFacilityNames[cmd.arg];
