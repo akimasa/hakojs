@@ -1410,6 +1410,9 @@ export const ja = {
         `で整地系コマンドを ${e.count} 回実行しました。`,
       ];
     },
+    "qhako.worldStats": (e) => [
+      `箱庭諸島統計：総人口 ${fmtPop(e.pop)}、総面積 ${fmtArea(e.area)}、総資金 ${fmtMoney(e.money)}${e.bank > 0 ? `、総預金 ${fmtMoney(e.bank * 1000)}` : ""}`,
+    ],
     "qhako.resourceTrade": (e) => {
       const resLabel =
         e.resource === "ore" ? "鉱石" : e.resource === "oil" ? "原油" : "兵器";

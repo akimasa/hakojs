@@ -782,7 +782,11 @@ export function evaluateDepartmentPrizes(
   ctx: TurnContext,
   hako: Hakojima,
 ): void {
-  if (hako.islands.length === 0 || ctx.turn % 20 !== 0) {
+  if (
+    hako.islands.length === 0 ||
+    settings.turnPrizeVarious <= 0 ||
+    ctx.turn % settings.turnPrizeVarious !== 0
+  ) {
     return;
   }
 

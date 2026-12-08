@@ -118,6 +118,7 @@ import {
   isWinterMonth,
   parseWeather,
 } from "../../../src/core/weather";
+import { formatLogText, getLocale } from "../../../src/i18n";
 
 function makeEmptyGrid(size = settings.islandSize): Island.Land[][] {
   return Array.from({ length: size }, () =>
@@ -4021,5 +4022,128 @@ describe("settleExchangeOffer manual mode defaulted player trade log (w6_06)", (
     expect(seller.money).toBe(500);
     expect(buyer.money).toBe(20);
     expect(buyer.oil).toBe(0);
+  });
+});
+
+describe("qhako world statistics public log and department-prize turn history (w2_02)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("emits public world statistics log every turn (ja/en, with/without bank) and appends 12-field snapshot only on turnPrizeVarious turns", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "StatTest",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+
+    // 盤面を安定化（災害・変動を抑え、施設と森林・養殖場を配置）
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+    }
+    isl.lands[2][2] = { kind: Island.lands.Town, value: 50 };
+    isl.lands[2][3] = { kind: Island.lands.Farm, value: 20 };
+    isl.lands[2][4] = { kind: Island.lands.Factory, value: 15 };
+    isl.lands[2][5] = { kind: Island.lands.Tower, value: 10 };
+    isl.lands[3][2] = { kind: Island.lands.Forest, value: 30 };
+    isl.lands[3][3] = { kind: Island.lands.Sea, value: 12 }; // 養殖場
+    (isl as unknown as { missileA: number }).missileA = 7;
+
+    // Battle Field 島も追加し、負の人口が総人口に混入しないことを確認
+    createBattleField(hako, "BFTest");
+
+    const noEventRandom = (n: number) => Math.max(0, n - 1);
+
+    // ターン2（非部門賞ターン）: 毎ターン公開統計ログが出力され、銀行なしのため総預金は出ない
+    turnMain(hako, { random: noEventRandom });
+    expect(hako.islandTurn).toBe(2);
+    const ja = getLocale("ja");
+    const en = getLocale("en");
+    const turn1Logs = hako.logData
+      .getPublicLogs(1)
+      .filter((e) => e.turn === 2 && e.id === 0);
+    const statLog1 = turn1Logs.find((e) =>
+      formatLogText(e.log, ja).startsWith("箱庭諸島統計："),
+    );
+    expect(statLog1).toBeDefined();
+    expect(statLog1?.secret).toBe(false);
+    expect(statLog1?.targetId).toBe(0);
+
+    const snap1 = computeWorldStatsSnapshot(hako);
+    const jaText1 = formatLogText(statLog1?.log ?? "", ja);
+    const enText1 = formatLogText(statLog1?.log ?? "", en);
+    expect(jaText1).toBe(
+      `箱庭諸島統計：総人口 ${snap1.totalPop}00人、総面積 ${snap1.totalArea}00万坪、総資金 ${snap1.totalMoney}億円`,
+    );
+    expect(jaText1).not.toContain("総預金");
+    expect(enText1).toContain("World Statistics:");
+    expect(enText1).not.toContain("Total Deposits");
+    expect(snap1.totalPop).toBeGreaterThan(0);
+
+    // 非部門賞ターン（Turn 1）では統計履歴は追記されない
+    expect(hako.community.worldStatsHistory).toHaveLength(0);
+
+    // 銀行を配置し、部門賞ターン（Turn 20）へ進行
+    isl.lands[3][4] = { kind: Island.lands.Bank, value: 5 };
+    hako.islandTurn = settings.turnPrizeVarious - 1; // 次ターンが部門賞ターン (20)
+    turnMain(hako, { random: noEventRandom });
+    expect(hako.islandTurn).toBe(settings.turnPrizeVarious);
+
+    const turn20Logs = hako.logData
+      .getPublicLogs(settings.turnPrizeVarious)
+      .filter((e) => e.turn === settings.turnPrizeVarious && e.id === 0);
+    const statLog20 = turn20Logs.find((e) =>
+      formatLogText(e.log, ja).startsWith("箱庭諸島統計："),
+    );
+    expect(statLog20).toBeDefined();
+    const jaText20 = formatLogText(statLog20?.log ?? "", ja);
+    const enText20 = formatLogText(statLog20?.log ?? "", en);
+    expect(jaText20).toContain("、総預金 5000億円");
+    expect(enText20).toContain(", Total Deposits $5,000M");
+
+    // 部門賞ターンに12項目の統計履歴が追記保存されていること
+    const history = hako.community.worldStatsHistory ?? [];
+    expect(history).toHaveLength(1);
+    const entry = history[0];
+    expect(entry).toBeDefined();
+    expect(Object.keys(entry ?? {}).sort()).toEqual(
+      [
+        "islandCount",
+        "totalArea",
+        "totalBank",
+        "totalFarm",
+        "totalForest",
+        "totalIndustry",
+        "totalMissileA",
+        "totalMoney",
+        "totalPop",
+        "totalTower",
+        "totalYousyoku",
+        "turn",
+      ].sort(),
+    );
+    expect(entry?.turn).toBe(settings.turnPrizeVarious);
+    expect(entry?.totalBank).toBe(5);
+    expect(entry?.totalMissileA).toBe(7);
+    expect(entry?.totalFarm).toBeGreaterThan(0);
+    expect(entry?.totalIndustry).toBeGreaterThan(0);
+    expect(entry?.totalTower).toBeGreaterThan(0);
+    expect(entry?.totalYousyoku).toBeGreaterThan(0);
+    expect(entry?.totalForest).toBeGreaterThanOrEqual(30);
+    expect(entry?.islandCount).toBe(hako.islands.length);
+
+    // 次の非部門賞ターン（Turn 21）では履歴が増えないこと
+    turnMain(hako, { random: noEventRandom });
+    expect(hako.islandTurn).toBe(settings.turnPrizeVarious + 1);
+    expect(hako.community.worldStatsHistory).toHaveLength(1);
   });
 });

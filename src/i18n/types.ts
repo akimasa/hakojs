@@ -610,6 +610,14 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "qhako.worldStats";
+      pop: number;
+      area: number;
+      money: number;
+      bank: number;
+    }
+  | {
+      v: 1;
       kind: "qhako.resourceTrade";
       island: string;
       target?: string;

@@ -1959,6 +1959,10 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
   let totalForest = 0;
 
   for (const isl of hako.islands) {
+    // Perl hako-turn.cgi:124, 5777-5810: 削除予約島・Battle Field 島は統計集計対象外
+    if (isl.predelete || isl.isBattleField || isl.id > 90) {
+      continue;
+    }
     totalPop += isl.pop;
     totalMoney += isl.money;
     totalArea += isl.area;
@@ -1967,22 +1971,27 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
     totalIndustry += isl.factory + isl.port + isl.mountain;
     // isl.sfarm は estimateIsland で養殖場(Sea, value>=10)を含めて集計済みのため二重計上しない
     totalYousyoku += isl.sfarm;
-    totalForest += isl.forest;
     // Perl hako-turn.cgi:9954: $allMissileA += $island->{'MissileA'} (発射総数、基地value合計ではない)
     const ext = isl as unknown as { missileA?: number };
     if (typeof ext.missileA === "number" && Number.isFinite(ext.missileA)) {
       totalMissileA += Math.max(0, ext.missileA);
     }
-    // Perl hako-turn.cgi:9646-9648 / history.cgi:436: totalBank は銀行預金額 (cell.value) の合計
+    // Perl hako-turn.cgi:9658, 9827, 9959: totalBank は銀行預金額合計、totalForest は森の木数 ($forestV) 合計
+    let forestTrees = 0;
+    let hasForestCell = false;
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = isl.lands[x]?.[y];
         if (!cell) continue;
         if (cell.kind === Island.lands.Bank) {
           totalBank += cell.value;
+        } else if (cell.kind === Island.lands.Forest) {
+          hasForestCell = true;
+          forestTrees += cell.value;
         }
       }
     }
+    totalForest += hasForestCell ? forestTrees : isl.forest;
   }
 
   return {
@@ -2001,16 +2010,19 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
   };
 }
 
-export function recordWorldStatsHistory(hako: Hakojima): void {
+export function recordWorldStatsHistory(
+  hako: Hakojima,
+  snapshot?: WorldStatsSnapshot,
+): void {
   if (!hako.community.worldStatsHistory) {
     hako.community.worldStatsHistory = [];
   }
+  const interval = settings.turnPrizeVarious;
   const shouldRecord =
-    hako.islandTurn % 20 === 0 ||
-    (hako.community.worldStatsHistory.length === 0 && hako.islandTurn >= 1);
+    hako.islandTurn > 0 && interval > 0 && hako.islandTurn % interval === 0;
   if (!shouldRecord) return;
 
-  const snap = computeWorldStatsSnapshot(hako);
+  const snap = snapshot ?? computeWorldStatsSnapshot(hako);
   const existingIdx = hako.community.worldStatsHistory.findIndex(
     (s) => s.turn === snap.turn,
   );

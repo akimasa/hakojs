@@ -286,6 +286,30 @@ export default class Log {
     );
   }
 
+  // 毎ターンの「箱庭諸島統計」全体公開ログ (Perl hako-turn.cgi:167-174)
+  public logWorldStats(obj: {
+    turn: number;
+    pop: number;
+    area: number;
+    money: number;
+    bank: number;
+  }): void {
+    this.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.worldStats",
+        pop: obj.pop,
+        area: obj.area,
+        money: obj.money,
+        bank: obj.bank,
+      },
+      obj.turn,
+      0,
+      0,
+      "public",
+    );
+  }
+
   public logMissileEvent(obj: {
     id: number;
     name: string;

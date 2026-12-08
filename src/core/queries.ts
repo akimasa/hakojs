@@ -562,7 +562,9 @@ export function getSummary(hako: Hakojima) {
       flexTime,
       turnPrizeUnit: settings.turnPrizeUnit,
       turnPrizeInterval: settings.turnPrizeUnit,
-      ...(settings.ruleset === "qhako" ? { turnPrizeVarious: 20 } : {}),
+      ...(settings.ruleset === "qhako"
+        ? { turnPrizeVarious: settings.turnPrizeVarious }
+        : {}),
       adminOnlyCreate,
       adminMode: adminOnlyCreate ? 1 : 0,
       monsterImage: settings.monsterImage,

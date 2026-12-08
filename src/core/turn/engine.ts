@@ -1,5 +1,6 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
+  computeWorldStatsSnapshot,
   type PunishQueueEntry,
   processExchangePenalties,
   processExchangeTurn,
@@ -7,6 +8,7 @@ import {
   recordMonsterKill,
   recordPrizeMoney,
   recordShipSink,
+  recordWorldStatsHistory,
   updateRankingsOnTurn,
 } from "../community";
 import {
@@ -576,7 +578,20 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 8. ターン終盤フェイズ (Perl hako-turn.cgi:176-485 準拠)
+    // 8. ターン終盤フェイズ (Perl hako-turn.cgi:167-485 準拠)
+    // 8-0. 毎ターンの「箱庭諸島統計」全体公開ログおよび部門賞ターンの統計履歴記録 (Perl hako-turn.cgi:167-182)
+    if (qhakoMode) {
+      const worldStats = computeWorldStatsSnapshot(hako);
+      hako.logData.logWorldStats({
+        turn: hako.islandTurn,
+        pop: worldStats.totalPop,
+        area: worldStats.totalArea,
+        money: worldStats.totalMoney,
+        bank: worldStats.totalBank,
+      });
+      recordWorldStatsHistory(hako, worldStats);
+    }
+
     // 8-1. 占有勝敗・ターン杯占有集計・部門賞（人口ソート前: 前ターン順位順タイブレーク）
     if (qhakoMode) {
       checkPossessVictory(ctx, hako);

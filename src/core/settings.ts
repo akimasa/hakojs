@@ -162,6 +162,7 @@ export interface Settings {
 
   // 賞関係
   turnPrizeUnit: number; // ターン杯を何ターン毎に出すか
+  turnPrizeVarious: number; // 部門賞・統計履歴記録を何ターン毎に行うか
   prize: string[]; // 賞の名前
 
   // 地形番号
@@ -540,6 +541,7 @@ const defaultSettings: Settings = {
   bigCityMFlg: 1,
   axesMax: 500,
   refererHide: true,
+  turnPrizeVarious: 20,
   ...structuredClone(rawPartial),
   ...structuredClone(RULESET_PRESETS[initialRuleset]),
   ruleset: initialRuleset,

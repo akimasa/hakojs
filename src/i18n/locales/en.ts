@@ -1427,6 +1427,9 @@ export const en = {
         ` executed ${e.count} land-clearing commands.`,
       ];
     },
+    "qhako.worldStats": (e) => [
+      `World Statistics: Total Population ${fmtPopWithUnit(e.pop)}, Total Area ${fmtArea(e.area)}, Total Funds ${fmtMoney(e.money)}${e.bank > 0 ? `, Total Deposits ${fmtMoney(e.bank * 1000)}` : ""}`,
+    ],
     "qhako.resourceTrade": (e) => {
       const resLabel =
         e.resource === "ore" ? "ore" : e.resource === "oil" ? "oil" : "weapons";
