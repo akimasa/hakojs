@@ -342,6 +342,14 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "growth.slum";
+      island: string;
+      point: Point;
+      landKind: number;
+      landValue: number;
+    }
+  | {
+      v: 1;
       kind: "growth.monsterDbaseTrigger";
       island: string;
       point: Point;

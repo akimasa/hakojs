@@ -915,6 +915,14 @@ export const ja = {
       pBold(getLandName(e.landKind, e.landValue)),
       "は枯渇したようです",
     ],
+    "growth.slum": (e) => [
+      pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
+      "の",
+      pBold(getLandName(e.landKind, e.landValue)),
+      "が貧困により",
+      pDis("スラム街"),
+      "に変化しました。",
+    ],
     "growth.monsterDbaseTrigger": (e) => {
       const lName = getLandName(e.landKind, e.landValue);
       return [

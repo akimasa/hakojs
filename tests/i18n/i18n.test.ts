@@ -285,6 +285,14 @@ const ALL_LOG_EVENTS: LogEvent[] = [
   },
   {
     v: 1,
+    kind: "growth.slum",
+    island: "Alpha",
+    point: [3, 4],
+    landKind: lands.Town,
+    landValue: 50,
+  },
+  {
+    v: 1,
     kind: "growth.monsterDbaseTrigger",
     island: "Alpha",
     point: [1, 0],

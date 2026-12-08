@@ -920,6 +920,15 @@ export const en = {
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " appears to have run dry.",
     ],
+    "growth.slum": (e) => [
+      "The ",
+      pBold(getLandName(e.landKind, e.landValue)),
+      " at ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " turned into a ",
+      pDis("slum"),
+      " due to poverty.",
+    ],
     "growth.monsterDbaseTrigger": (e) => {
       const lName = getLandName(e.landKind, e.landValue);
       return [

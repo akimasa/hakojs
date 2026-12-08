@@ -3700,4 +3700,138 @@ describe("qhako 5.54 parity (onsen dry-up growth.oilDry log)", () => {
       ),
     ).toBe(false);
   });
+
+  it("logs dedicated growth.slum event (not crime) with original town name and point on slumification (Perl hako-turn.cgi:4899, 8384-8387)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "SlumLogIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl.lands[2][3] = { kind: lands.Town, value: 50 };
+    isl.pop = 5000;
+    isl.farm = 0;
+    isl.food = 10000;
+    isl.money = 1000;
+    isl.police = 1; // 犯罪多発を抑止してスラム化ログのみを検証
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let y = 0; y < settings.islandSize; y++) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const events: LogEvent[] = [];
+    const ctx: TurnContext = {
+      turn: 15,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: (n) => {
+        if (n === 100000) return 0; // スラム化発火
+        return n - 1;
+      },
+      logEvent: (ev) => {
+        events.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processEachHex(ctx, isl, rpx, rpy);
+
+    expect(isl.lands[2][3]).toEqual({ kind: lands.Slum, value: 50 });
+    const slumEvents = events.filter((e) => e.kind === "growth.slum");
+    expect(slumEvents).toHaveLength(1);
+    expect(slumEvents[0]).toEqual({
+      v: 1,
+      kind: "growth.slum",
+      island: "SlumLogIsl",
+      point: [2, 3],
+      landKind: lands.Town,
+      landValue: 50,
+    });
+    expect(
+      events.some((e) => e.kind === "qhako.event" && e.eventKey === "crime"),
+    ).toBe(false);
+
+    const jaText = formatLogText(encodeLogEvent(slumEvents[0]), ja);
+    expect(jaText).toContain("(2, 3)");
+    expect(jaText).toContain("町");
+    expect(jaText).toContain("スラム街");
+    const enText = formatLogText(encodeLogEvent(slumEvents[0]), en);
+    expect(enText).toContain("(2, 3)");
+    expect(enText).toContain("Town");
+    expect(enText).toContain("slum");
+
+    // qhakoEvents.ts 側のフォールバックパス (handledInGrowth=false) でも growth.slum を出力し crime にならないこと
+    const res2 = await createNewIsland(hako, {
+      name: "SlumFallback",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res2.ok) throw new Error("create island failed");
+    const isl2 = getIsland(hako, res2.id);
+    if (!isl2) throw new Error("missing island");
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl2.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    isl2.lands[4][1] = { kind: lands.Town, value: 110 };
+    isl2.pop = 5000;
+    isl2.farm = 0;
+    isl2.food = 10000;
+    isl2.money = 1000;
+    isl2.police = 1;
+    isl2.hospital = 1;
+
+    const fallbackEvents: LogEvent[] = [];
+    const fallbackCtx: TurnContext = {
+      ...ctx,
+      islandMemo: { [isl2.id]: createIslandMemo() },
+      random: (n) => (n === 1000 ? 0 : n - 1),
+      logEvent: (ev) => {
+        fallbackEvents.push(ev);
+      },
+    };
+    processQhakoDisastersAndEvents(fallbackCtx, isl2, rpx, rpy);
+
+    expect(isl2.lands[4][1]).toEqual({ kind: lands.Slum, value: 110 });
+    const fallbackSlum = fallbackEvents.filter((e) => e.kind === "growth.slum");
+    expect(fallbackSlum).toHaveLength(1);
+    expect(fallbackSlum[0]).toEqual({
+      v: 1,
+      kind: "growth.slum",
+      island: "SlumFallback",
+      point: [4, 1],
+      landKind: lands.Town,
+      landValue: 110,
+    });
+    expect(
+      fallbackEvents.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "crime",
+      ),
+    ).toBe(false);
+    expect(formatLogText(encodeLogEvent(fallbackSlum[0]), ja)).toContain(
+      "都市",
+    );
+    expect(formatLogText(encodeLogEvent(fallbackSlum[0]), en)).toContain(
+      "City",
+    );
+  });
 });

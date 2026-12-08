@@ -438,9 +438,19 @@ export function processQhakoDisastersAndEvents(
         slumThreshold > 0 &&
         ctx.random(1000) < (slumThreshold * 1000) / crimeDenom
       ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.slum",
+            island: island.name,
+            point: [px, py],
+            landKind: cell.kind,
+            landValue: cell.value,
+          },
+          island.id,
+        );
         lands[px][py] = { kind: Island.lands.Slum, value: cell.value };
         island.disasterCount++;
-        logQhakoEvent(ctx, island, "crime", undefined, [px, py]);
       } else if (cell.kind === Island.lands.Slum && cell.value >= 130) {
         // Perl hako-turn.cgi:9487-9494: スラム規模130以上は通常都市へ自動復帰
         lands[px][py] = { kind: Island.lands.Town, value: cell.value };

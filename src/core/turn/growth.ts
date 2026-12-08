@@ -566,18 +566,19 @@ export function processEachHex(
           slumThreshold > 0 &&
           ctx.random(preHexEvents.crimeDenom) < slumThreshold
         ) {
-          island.lands[x][y] = { kind: Island.lands.Slum, value: lv };
-          island.disasterCount++;
           ctx.logEvent(
             {
               v: 1,
-              kind: "qhako.event",
-              eventKey: "crime",
+              kind: "growth.slum",
               island: name,
               point: [x, y],
+              landKind,
+              landValue: lv,
             },
             id,
           );
+          island.lands[x][y] = { kind: Island.lands.Slum, value: lv };
+          island.disasterCount++;
           continue;
         }
         if (landKind === Island.lands.Slum && lv >= 130) {
