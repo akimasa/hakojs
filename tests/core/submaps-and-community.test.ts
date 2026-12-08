@@ -87,10 +87,12 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     expect(camo?.underground?.[0]?.x).toBe(-1);
     expect(camo?.underground?.[0]?.y).toBe(-1);
 
-    // 食料不足で地下施設が崩壊する（空き枠 Road=3 へ戻る）
+    // Perl hako-turn.cgi:9839-9862 準拠: 食料不足で崩壊するのは地下都市(kind=4)のみで、地下合成石油工場(kind=8)は維持される
+    isl.underground[0].grid[0][2] = { kind: 4, value: 5 };
     isl.food = -100;
     turnMain(hako, { random: safeRandom });
-    expect(isl.underground[0]?.grid[0][1].kind).toBe(3);
+    expect(isl.underground[0]?.grid[0][1].kind).toBe(8);
+    expect(isl.underground[0]?.grid[0][2].kind).toBe(3);
   });
 
   it("4b & 4c: syncs ocean map, fires ocean missile, launches space facilities & satellites", async () => {

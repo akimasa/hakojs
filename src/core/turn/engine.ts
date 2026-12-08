@@ -406,7 +406,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           memo: islandMemo[island.id],
           logEvent: ctx.logEvent,
         });
-        processUndergroundEconomy(ctx, island);
       } else {
         if (!isBattleFieldIsland(island)) {
           island.turnsu++;
@@ -509,6 +508,11 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       const isBf = qhakoMode && isBattleFieldIsland(island);
       const islandPunish = punishByIsland.get(island.id);
       if (!isBf) {
+        if (qhakoMode) {
+          // Perl hako-turn.cgi:9835-9864 (estimateE):
+          // 地下都市増減・地下基地の土管 value++ をターン終了時の estimateIsland 直前に実行し当ターン集計へ即反映
+          processUndergroundEconomy(ctx, island);
+        }
         processIslandDisastersAndPrizes(ctx, island, rpx, rpy, islandPunish);
         if (qhakoMode) {
           processQhakoDisastersAndEvents(ctx, island, rpx, rpy);

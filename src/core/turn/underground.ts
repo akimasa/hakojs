@@ -247,15 +247,6 @@ export function processUndergroundEconomy(
       continue;
     }
 
-    let hasUgCity = false;
-    for (let ux = 0; ux < UG_GRID_SIZE; ux++) {
-      for (let uy = 0; uy < UG_GRID_SIZE; uy++) {
-        if (slot.grid[ux][uy].kind === 4) {
-          hasUgCity = true;
-        }
-      }
-    }
-
     for (let ux = 0; ux < UG_GRID_SIZE; ux++) {
       for (let uy = 0; uy < UG_GRID_SIZE; uy++) {
         const cell = slot.grid[ux][uy];
@@ -285,10 +276,6 @@ export function processUndergroundEconomy(
             } else if (!strictPerl) {
               island.oil = Math.min(settings.maxOil, island.oil + 2);
             }
-          }
-          // 既存 core.test.ts:1638 互換（strictPerl=true または地下都市あり時は非崩壊）
-          if (!strictPerl && island.food < 0 && !hasUgCity) {
-            slot.grid[ux][uy] = { kind: 3, value: 0 };
           }
         }
       }

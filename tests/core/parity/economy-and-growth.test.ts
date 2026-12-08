@@ -1684,6 +1684,63 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     expect(meta.towerD).toBe(1041);
   });
 
+  it("reflects underground city growth immediately in same-turn island.pop and preserves underground synthetic oil factory on starvation without strictPerl (Perl hako-turn.cgi:9835-9864)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "UgGrowthTimingIsl");
+    isl.food = 50000;
+    isl.money = 50000;
+    isl.ore = 20;
+    // 地上人口は固定値の大都市(1000)のみにし、自然成長による変動を排除
+    isl.lands[1][1] = { kind: LandKind.Bigcity, value: 0 };
+    isl.lands[4][4] = { kind: LandKind.Dokan, value: 0 };
+    isl.underground.push({
+      x: 4,
+      y: 4,
+      grid: [
+        [
+          { kind: 0, value: 0 },
+          { kind: 4, value: 15 }, // 地下都市 (初期15)
+          { kind: 3, value: 0 },
+        ],
+        [
+          { kind: 1, value: 0 },
+          { kind: 2, value: 0 },
+          { kind: 2, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 7, value: 0 }, // 地下基地
+          { kind: 8, value: 30 }, // 地下合成石油工場
+        ],
+      ],
+    });
+
+    // random(10) -> 7 を返す決定論的乱数（災害発生は回避するよう n>10 では n-1 を返す）
+    const detRandom = (n: number) => {
+      if (n === 10) return 7;
+      return n > 0 ? n - 1 : 0;
+    };
+
+    turnMain(hako, { random: detRandom });
+
+    // 地下都市が 15 + 7 = 22 に成長し、当ターンの island.pop (= 1000 + 22) に即座に反映されること
+    expect(isl.underground[0].grid[0][1].value).toBe(22);
+    expect(isl.pop).toBe(1022);
+    expect(isl.lands[4][4].value).toBe(1);
+
+    // 地下都市が無い状態で食糧不足にしても、非 strictPerl で地下合成石油工場(kind=8)が崩壊しないこと
+    isl.underground[0].grid[0][1] = { kind: 3, value: 0 };
+    isl.food = -100;
+    const ctx = makeMockCtx(hako, isl, detRandom);
+    processUndergroundEconomy(ctx, isl);
+    expect(isl.underground[0].grid[2][2]).toEqual({ kind: 8, value: 30 });
+
+    // turnMain 経由でも食糧不足で地下合成石油工場が維持されること
+    isl.food = -100;
+    turnMain(hako, { random: detRandom });
+    expect(isl.underground[0].grid[2][2]).toEqual({ kind: 8, value: 30 });
+  });
+
   it("excludes Breakwater and SMonument (@HseaChk=3) from estimateIsland area while keeping SMonument green count (hako-turn.cgi:9380, 9619, w4_01)", async () => {
     const hako = new Hakojima();
     const isl = await createCleanIsland(hako, "BreakwaterAreaIsl");
