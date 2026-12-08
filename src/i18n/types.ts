@@ -948,6 +948,16 @@ export interface LocaleBundle {
       postFailed: string;
       deletedOk: string;
       deleteFailed: string;
+      filterSourceLabel: string;
+      filterAll: string;
+      filterIslands: string;
+      filterSpace: string;
+      filterOcean: string;
+      filterVisibilityLabel: string;
+      typePublic: string;
+      typeSecret: string;
+      postTargetLabel: string;
+      postTypeLabel: string;
     };
     home: {
       fetchError: string;

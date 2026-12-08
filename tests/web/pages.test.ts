@@ -47,8 +47,13 @@ import {
   resolvePetMonsterImageUrl,
 } from "../../src/web/pages/IslandPage";
 import {
+  filterLbbsEntries,
   formatOrderFlags,
   isRecentLbbsTurn,
+  isSecretLbbsEntry,
+  LbbsListPage,
+  parseDirectPostTarget,
+  shouldShowBoardForSourceFilter,
   sortLbbsEntriesSpaceFirst,
 } from "../../src/web/pages/LbbsListPage";
 import {
@@ -850,6 +855,84 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         { source: "Space" },
       ]);
       expect(ordered.map((e) => e.source)).toEqual(["Alpha", "Space", "Ocean"]);
+    });
+
+    it("filters entries by Space/Ocean/Island source and public/secret visibility", () => {
+      const sample = [
+        {
+          source: "Alpha",
+          sourceIslandId: 1,
+          secret: false,
+          postType: "public" as const,
+        },
+        {
+          source: "Alpha",
+          sourceIslandId: 1,
+          secret: true,
+          postType: "secret" as const,
+        },
+        {
+          source: "Alpha",
+          sourceIslandId: 1,
+          secret: true,
+          postType: "ally_secret" as const,
+        },
+        { source: "Space", secret: false, postType: "public" as const },
+        { source: "Space", secret: true, masked: true },
+        { source: "Ocean", secret: false, postType: "anon" as const },
+        { source: "Ocean", secret: true, postType: "secret" as const },
+      ];
+
+      expect(isSecretLbbsEntry(sample[0])).toBe(false);
+      expect(isSecretLbbsEntry(sample[1])).toBe(true);
+      expect(isSecretLbbsEntry(sample[2])).toBe(true);
+      expect(isSecretLbbsEntry(sample[4])).toBe(true);
+      expect(isSecretLbbsEntry(sample[5])).toBe(false);
+
+      expect(filterLbbsEntries(sample, "all", "all")).toHaveLength(7);
+      expect(filterLbbsEntries(sample, "space", "all")).toHaveLength(2);
+      expect(filterLbbsEntries(sample, "space", "public")).toHaveLength(1);
+      expect(filterLbbsEntries(sample, "space", "secret")).toHaveLength(1);
+      expect(filterLbbsEntries(sample, "ocean", "public")).toHaveLength(1);
+      expect(filterLbbsEntries(sample, "ocean", "secret")).toHaveLength(1);
+      expect(filterLbbsEntries(sample, "island", "public")).toHaveLength(1);
+      expect(filterLbbsEntries(sample, "island", "secret")).toHaveLength(2);
+
+      expect(shouldShowBoardForSourceFilter("space", "all")).toBe(true);
+      expect(shouldShowBoardForSourceFilter("space", "space")).toBe(true);
+      expect(shouldShowBoardForSourceFilter("ocean", "space")).toBe(false);
+      expect(shouldShowBoardForSourceFilter("island", "ocean")).toBe(false);
+
+      expect(parseDirectPostTarget("space")).toEqual({ kind: "space" });
+      expect(parseDirectPostTarget("ocean")).toEqual({ kind: "ocean" });
+      expect(parseDirectPostTarget("12")).toEqual({ kind: "island", id: 12 });
+      expect(parseDirectPostTarget("invalid")).toBeNull();
+    });
+
+    it("renders Space/Ocean board selector and Public/Secret visibility selector in LbbsListPage", () => {
+      const origLs = (globalThis as { localStorage?: Storage }).localStorage;
+      (globalThis as { localStorage?: Partial<Storage> }).localStorage = {
+        getItem: (key: string) => (key === "islandid" ? "1" : null),
+        setItem: () => {},
+      };
+      try {
+        const html = renderToStaticMarkup(
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(I18nProvider, null, createElement(LbbsListPage)),
+          ),
+        );
+        expect(html).toContain('aria-label="表示対象："');
+        expect(html).toContain('value="space"');
+        expect(html).toContain('value="ocean"');
+        expect(html).toContain('aria-label="公開区分："');
+        expect(html).toContain('value="public"');
+        expect(html).toContain('value="secret"');
+        expect(html).toContain('aria-label="投稿種別"');
+      } finally {
+        (globalThis as { localStorage?: Storage }).localStorage = origLs;
+      }
     });
   });
 

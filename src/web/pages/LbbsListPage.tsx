@@ -77,6 +77,77 @@ export function sortLbbsEntriesSpaceFirst<
   return [...islands, ...space, ...ocean, ...other];
 }
 
+export type LbbsSourceFilter = "all" | "island" | "space" | "ocean";
+export type LbbsVisibilityFilter = "all" | "public" | "secret";
+
+export function isSecretLbbsEntry(
+  entry: Pick<LbbsEntry, "secret" | "masked" | "postType">,
+): boolean {
+  return Boolean(
+    entry.masked ||
+      entry.secret ||
+      entry.postType === "secret" ||
+      entry.postType === "ally_secret",
+  );
+}
+
+export function matchesLbbsSourceFilter(
+  entry: Pick<LbbsEntry, "source" | "sourceIslandId">,
+  sourceFilter: LbbsSourceFilter,
+): boolean {
+  if (sourceFilter === "all") return true;
+  const isIsland =
+    entry.sourceIslandId !== undefined && entry.sourceIslandId > 0;
+  if (sourceFilter === "island") return isIsland;
+  if (sourceFilter === "space") {
+    return (
+      !isIsland && (entry.source === "Space" || entry.source === "宇宙マップ")
+    );
+  }
+  return (
+    !isIsland && (entry.source === "Ocean" || entry.source === "海域マップ")
+  );
+}
+
+export function filterLbbsEntries<
+  T extends Pick<
+    LbbsEntry,
+    "source" | "sourceIslandId" | "secret" | "masked" | "postType"
+  >,
+>(
+  entries: T[],
+  sourceFilter: LbbsSourceFilter,
+  visibilityFilter: LbbsVisibilityFilter,
+): T[] {
+  return entries.filter((entry) => {
+    if (!matchesLbbsSourceFilter(entry, sourceFilter)) return false;
+    if (visibilityFilter === "public") return !isSecretLbbsEntry(entry);
+    if (visibilityFilter === "secret") return isSecretLbbsEntry(entry);
+    return true;
+  });
+}
+
+export function shouldShowBoardForSourceFilter(
+  boardKind: "island" | "space" | "ocean",
+  sourceFilter: LbbsSourceFilter,
+): boolean {
+  return sourceFilter === "all" || boardKind === sourceFilter;
+}
+
+export function parseDirectPostTarget(
+  targetValue: string,
+):
+  | { kind: "island"; id: number }
+  | { kind: "space" }
+  | { kind: "ocean" }
+  | null {
+  if (targetValue === "space") return { kind: "space" };
+  if (targetValue === "ocean") return { kind: "ocean" };
+  const id = Number.parseInt(targetValue, 10);
+  if (!Number.isNaN(id) && id > 0) return { kind: "island", id };
+  return null;
+}
+
 interface IslandBoardMeta {
   id: number;
   name: string;
@@ -108,6 +179,10 @@ export function LbbsListPage() {
     Record<string, "public" | "secret">
   >({});
   const [postStatus, setPostStatus] = useState<string | null>(null);
+  const [sourceFilter, setSourceFilter] = useState<LbbsSourceFilter>("all");
+  const [visibilityFilter, setVisibilityFilter] =
+    useState<LbbsVisibilityFilter>("all");
+  const [flatPostTarget, setFlatPostTarget] = useState<string>("space");
 
   const load = useCallback(
     async (opts?: {
@@ -266,12 +341,17 @@ export function LbbsListPage() {
     }
   }
 
+  const filteredEntries = useMemo(
+    () => filterLbbsEntries(entries, sourceFilter, visibilityFilter),
+    [entries, sourceFilter, visibilityFilter],
+  );
+
   const groupedBoards = useMemo(() => {
     const byIsland = new Map<number, LbbsEntry[]>();
     const spaceItems: LbbsEntry[] = [];
     const oceanItems: LbbsEntry[] = [];
 
-    for (const e of entries) {
+    for (const e of filteredEntries) {
       if (e.sourceIslandId !== undefined && e.sourceIslandId > 0) {
         const arr = byIsland.get(e.sourceIslandId) ?? [];
         arr.push(e);
@@ -343,8 +423,10 @@ export function LbbsListPage() {
       items: oceanItems,
     });
 
-    return boards;
-  }, [entries, isJa, islandMetas, locale.format]);
+    return boards.filter((b) =>
+      shouldShowBoardForSourceFilter(b.target.kind, sourceFilter),
+    );
+  }, [filteredEntries, isJa, islandMetas, locale.format, sourceFilter]);
 
   const showDirectPostForm =
     Boolean(masterPassword) ||
@@ -517,6 +599,37 @@ export function LbbsListPage() {
               : "Group by Island"}
         </button>
       </form>
+      <div className="flex flex-wrap items-center gap-3 my-2 text-xs">
+        <label className="inline-flex items-center gap-1">
+          <span>{locale.ui.bbs.filterSourceLabel}</span>
+          <select
+            value={sourceFilter}
+            onChange={(e) =>
+              setSourceFilter(e.target.value as LbbsSourceFilter)
+            }
+            aria-label={locale.ui.bbs.filterSourceLabel}
+          >
+            <option value="all">{locale.ui.bbs.filterAll}</option>
+            <option value="island">{locale.ui.bbs.filterIslands}</option>
+            <option value="space">{locale.ui.bbs.filterSpace}</option>
+            <option value="ocean">{locale.ui.bbs.filterOcean}</option>
+          </select>
+        </label>
+        <label className="inline-flex items-center gap-1">
+          <span>{locale.ui.bbs.filterVisibilityLabel}</span>
+          <select
+            value={visibilityFilter}
+            onChange={(e) =>
+              setVisibilityFilter(e.target.value as LbbsVisibilityFilter)
+            }
+            aria-label={locale.ui.bbs.filterVisibilityLabel}
+          >
+            <option value="all">{locale.ui.bbs.filterAll}</option>
+            <option value="public">{locale.ui.bbs.typePublic}</option>
+            <option value="secret">{locale.ui.bbs.typeSecret}</option>
+          </select>
+        </label>
+      </div>
       {error && <p className="text-red-700 text-xs mb-2">{error}</p>}
       {postStatus && <p className="text-xs font-semibold mb-2">{postStatus}</p>}
 
@@ -574,21 +687,19 @@ export function LbbsListPage() {
                     placeholder={isJa ? "直接投稿メッセージ" : "Quick post"}
                     className="flex-1 min-w-40"
                   />
-                  {board.target.kind === "island" && (
-                    <select
-                      value={postTypes[board.key] ?? "public"}
-                      onChange={(e) =>
-                        setPostTypes((prev) => ({
-                          ...prev,
-                          [board.key]: e.target.value as "public" | "secret",
-                        }))
-                      }
-                      aria-label={isJa ? "投稿種別" : "Post type"}
-                    >
-                      <option value="public">{isJa ? "公開" : "Public"}</option>
-                      <option value="secret">{isJa ? "極秘" : "Secret"}</option>
-                    </select>
-                  )}
+                  <select
+                    value={postTypes[board.key] ?? "public"}
+                    onChange={(e) =>
+                      setPostTypes((prev) => ({
+                        ...prev,
+                        [board.key]: e.target.value as "public" | "secret",
+                      }))
+                    }
+                    aria-label={locale.ui.bbs.postTypeLabel}
+                  >
+                    <option value="public">{locale.ui.bbs.typePublic}</option>
+                    <option value="secret">{locale.ui.bbs.typeSecret}</option>
+                  </select>
                   <button
                     type="button"
                     className="classic-btn"
@@ -640,39 +751,109 @@ export function LbbsListPage() {
             </div>
           ))}
         </div>
-      ) : entries.length === 0 ? (
-        <p className="center text-[#666666] text-sm">
-          {locale.ui.bbs.emptyEntry}
-        </p>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr>
-              <th>{isJa ? "掲示板" : "Board"}</th>
-              <th>{isJa ? "種別" : "Type"}</th>
-              <th>{isJa ? "内容" : "Message"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((e, idx) => {
-              const recent =
-                !e.masked &&
-                (e.isRecent || isRecentLbbsTurn(e.turn, currentTurn));
-              return (
-                <tr
-                  key={`lbbs-all-${idx}`}
-                  className={recent ? "font-semibold" : "opacity-80"}
-                >
-                  <td className="whitespace-nowrap">{renderSourceLink(e)}</td>
-                  <td className="center whitespace-nowrap text-xs">
-                    {renderTypeBadge(e)}
-                  </td>
-                  <td>{renderMessageCell(e)}</td>
+        <div>
+          {showDirectPostForm && (
+            <div className="flex flex-wrap items-center gap-1.5 my-1.5 text-xs bg-[#f4faf4] p-1.5 border border-[#ddeeee]">
+              <input
+                type="text"
+                value={postName}
+                onChange={(e) => setPostName(e.target.value)}
+                placeholder={isJa ? "名前" : "Name"}
+                className="w-24"
+              />
+              <select
+                value={flatPostTarget}
+                onChange={(e) => setFlatPostTarget(e.target.value)}
+                aria-label={locale.ui.bbs.postTargetLabel}
+              >
+                {buildIslandSelectOptions(islands, {
+                  settings: getCachedSettings(),
+                  formatName: locale.format.islandName,
+                }).map((opt) => (
+                  <option key={opt.id} value={String(opt.id)}>
+                    {opt.label}
+                  </option>
+                ))}
+                <option value="space">{locale.ui.bbs.filterSpace}</option>
+                <option value="ocean">{locale.ui.bbs.filterOcean}</option>
+              </select>
+              <input
+                type="text"
+                value={postDrafts["flat-post"] ?? ""}
+                onChange={(e) =>
+                  setPostDrafts((prev) => ({
+                    ...prev,
+                    "flat-post": e.target.value,
+                  }))
+                }
+                placeholder={isJa ? "直接投稿メッセージ" : "Quick post"}
+                className="flex-1 min-w-40"
+              />
+              <select
+                value={postTypes["flat-post"] ?? "public"}
+                onChange={(e) =>
+                  setPostTypes((prev) => ({
+                    ...prev,
+                    "flat-post": e.target.value as "public" | "secret",
+                  }))
+                }
+                aria-label={locale.ui.bbs.postTypeLabel}
+              >
+                <option value="public">{locale.ui.bbs.typePublic}</option>
+                <option value="secret">{locale.ui.bbs.typeSecret}</option>
+              </select>
+              <button
+                type="button"
+                className="classic-btn"
+                onClick={() => {
+                  const target = parseDirectPostTarget(flatPostTarget);
+                  if (target) {
+                    void handleDirectPost("flat-post", target);
+                  }
+                }}
+              >
+                {locale.ui.bbs.postButton}
+              </button>
+            </div>
+          )}
+          {filteredEntries.length === 0 ? (
+            <p className="center text-[#666666] text-sm">
+              {locale.ui.bbs.emptyEntry}
+            </p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th>{isJa ? "掲示板" : "Board"}</th>
+                  <th>{isJa ? "種別" : "Type"}</th>
+                  <th>{isJa ? "内容" : "Message"}</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {filteredEntries.map((e, idx) => {
+                  const recent =
+                    !e.masked &&
+                    (e.isRecent || isRecentLbbsTurn(e.turn, currentTurn));
+                  return (
+                    <tr
+                      key={`lbbs-all-${idx}`}
+                      className={recent ? "font-semibold" : "opacity-80"}
+                    >
+                      <td className="whitespace-nowrap">
+                        {renderSourceLink(e)}
+                      </td>
+                      <td className="center whitespace-nowrap text-xs">
+                        {renderTypeBadge(e)}
+                      </td>
+                      <td>{renderMessageCell(e)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
       )}
 
       <p className="text-xs text-[#666666] mt-3">
