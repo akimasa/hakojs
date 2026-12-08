@@ -6,6 +6,7 @@ import {
   recordMonsterKill,
   recordPrizeMoney,
   recordShipSink,
+  recordVprize,
   updateRankingsOnTurn,
 } from "../../src/core/community";
 import Hakojima from "../../src/core/Hakojima";
@@ -2506,6 +2507,105 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     expect(fetched.profile.bio).toBe(
       "1行目\n2行目\n3行目\n制御文字とタブESCDEL",
     );
+    repo.close();
+  });
+
+  it("filters monsterKills, vprizes, prizeMoney, and shipSinks by startTurn query and excludes pre-startTurn events on ID reuse", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    hako.islandTurn = 1;
+    const repo = openNodeRepository(":memory:");
+    const idA = await mustCreateIsland(hako, "PeriodA", "pwA");
+    const idB = await mustCreateIsland(hako, "PeriodB", "pwB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    // ターン 10 に発生したイベント
+    hako.islandTurn = 10;
+    recordMonsterKill(hako, idA, idA, 0); // いのら (5pt)
+    islA.vprizes[0] = (islA.vprizes[0] ?? 0) + 1;
+    recordVprize(hako, idA, 0, 10);
+    recordPrizeMoney(hako, idA, "monster", 1000);
+    recordShipSink(hako, idA, 0, false); // 海賊船 (6pt)
+
+    // ターン 60 に発生したイベント
+    hako.islandTurn = 60;
+    recordMonsterKill(hako, idA, idA, 1); // レッドいのら (3pt)
+    recordMonsterKill(hako, idB, idA, 0); // 他島いのら (2.5pt)
+    islA.vprizes[2] = (islA.vprizes[2] ?? 0) + 1;
+    recordVprize(hako, idA, 2, 60);
+    recordPrizeMoney(hako, idA, "treasure", 2500);
+    recordShipSink(hako, idA, 4, true); // 幽霊船ミサイル撃沈 (5.5pt)
+
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+
+    // startTurn=50 -> ターン 60 分のみ集計
+    const res50 = await app.request("/api/ranking?startTurn=50");
+    expect(res50.status).toBe(200);
+    const body50 = (await res50.json()) as {
+      startTurn: number;
+      monsterKills: Array<{ id: number; count: number; points: number }>;
+      vprizes: Array<{ id: number; total: number; vprizes: number[] }>;
+      prizeMoney: Record<number, number>;
+      prizeMoneyRanking: Array<{
+        id: number;
+        total: number;
+        breakdown: Record<string, number>;
+      }>;
+      shipSinks: Record<number, number>;
+      shipSinkRanking: Array<{ id: number; count: number; points: number }>;
+    };
+
+    expect(body50.startTurn).toBe(50);
+    const mkA50 = body50.monsterKills.find((r) => r.id === idA);
+    const mkB50 = body50.monsterKills.find((r) => r.id === idB);
+    expect(mkA50?.count).toBe(1);
+    expect(mkA50?.points).toBe(3);
+    expect(mkB50?.count).toBe(1);
+    expect(mkB50?.points).toBe(2.5);
+
+    const vpA50 = body50.vprizes.find((r) => r.id === idA);
+    expect(vpA50?.total).toBe(1);
+    expect(vpA50?.vprizes[0]).toBe(0);
+    expect(vpA50?.vprizes[2]).toBe(1);
+
+    const pmA50 = body50.prizeMoneyRanking.find((r) => r.id === idA);
+    expect(pmA50?.total).toBe(2500);
+    expect(pmA50?.breakdown.monster).toBe(0);
+    expect(pmA50?.breakdown.treasure).toBe(2500);
+    expect(body50.prizeMoney[idA]).toBe(2500);
+
+    const ssA50 = body50.shipSinkRanking.find((r) => r.id === idA);
+    expect(ssA50?.count).toBe(1);
+    expect(ssA50?.points).toBe(5.5);
+    expect(body50.shipSinks[idA]).toBe(1);
+
+    // startTurn=1 -> 全期間（ターン 10 + ターン 60）を集計
+    const res1 = await app.request("/api/ranking?startTurn=1");
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as typeof body50;
+    const mkA1 = body1.monsterKills.find((r) => r.id === idA);
+    expect(mkA1?.count).toBe(2);
+    expect(mkA1?.points).toBe(8);
+    expect(body1.vprizes.find((r) => r.id === idA)?.total).toBe(2);
+    expect(body1.prizeMoney[idA]).toBe(3500);
+    expect(body1.shipSinkRanking.find((r) => r.id === idA)?.points).toBe(11.5);
+
+    // ID再利用相当: islA.startTurn=30 の場合、startTurn=5 でもターン 10 の旧島イベントは除外される
+    islA.startTurn = 30;
+    const resReuse = await app.request("/api/ranking?startTurn=5");
+    expect(resReuse.status).toBe(200);
+    const bodyReuse = (await resReuse.json()) as typeof body50;
+    expect(bodyReuse.monsterKills.find((r) => r.id === idA)?.points).toBe(3);
+    expect(bodyReuse.vprizes.find((r) => r.id === idA)?.total).toBe(1);
+    expect(bodyReuse.prizeMoney[idA]).toBe(2500);
+    expect(bodyReuse.shipSinkRanking.find((r) => r.id === idA)?.points).toBe(
+      5.5,
+    );
+
     repo.close();
   });
 });

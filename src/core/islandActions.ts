@@ -399,6 +399,26 @@ export async function createNewIsland(
     if (rankings.shipSinkDetails) {
       delete rankings.shipSinkDetails[allocatedId];
     }
+    if (rankings.monsterKillEvents) {
+      rankings.monsterKillEvents = rankings.monsterKillEvents.filter(
+        (ev) => ev.killerId !== allocatedId,
+      );
+    }
+    if (rankings.vprizeEvents) {
+      rankings.vprizeEvents = rankings.vprizeEvents.filter(
+        (ev) => ev.islandId !== allocatedId,
+      );
+    }
+    if (rankings.prizeMoneyEvents) {
+      rankings.prizeMoneyEvents = rankings.prizeMoneyEvents.filter(
+        (ev) => ev.islandId !== allocatedId,
+      );
+    }
+    if (rankings.shipSinkEvents) {
+      rankings.shipSinkEvents = rankings.shipSinkEvents.filter(
+        (ev) => ev.attackerId !== allocatedId,
+      );
+    }
   }
 
   // 新しい島を作成し、地形と各種の値を設定

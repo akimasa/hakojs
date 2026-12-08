@@ -15,6 +15,7 @@ import {
   MONSTER_RANKING_POINTS,
   type OwnerProfile,
   PRIZE_MONEY_CATEGORIES,
+  type PrizeMoneyCategory,
   postCampBbs,
   type ResourceKey,
   recordAccessStat,
@@ -2388,6 +2389,15 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           Number.isNaN(startTurnRaw) || startTurnRaw < 1 ? 1 : startTurnRaw;
         const withinRange = hako.islandTurn >= startTurn;
         const rankings = hako.community.rankings;
+        // Perl ranking.cgi:31, 241, 289, 323, 359: startTurn以降かつID再利用時の旧島(turn <= sturn)を除外
+        const isEventInPeriod = (
+          evTurn: number,
+          islandStartTurn: number,
+        ): boolean => {
+          if (evTurn < startTurn) return false;
+          if (islandStartTurn > 0 && evTurn <= islandStartTurn) return false;
+          return true;
+        };
 
         // 1. 怪獣撃退ランキング（種別ポイント重み・他島0.5倍・範囲外index 20pt丸め・現役島対象[predelete含む]）
         // Perl ranking.cgi:103, 466-476: index 32..35=宇宙怪獣、index 36=究想いのら、STミサイル撃退は除外
@@ -2402,11 +2412,62 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           settings.monsterName[k] ?? EXTRA_MONSTER_NAMES[k] ?? `怪獣#${k}`;
         const hasMonsterKillTracking =
           rankings.monsterKillDetails !== undefined;
+        const monsterKillEvents = rankings.monsterKillEvents;
+        const hasMonsterKillEvents =
+          Array.isArray(monsterKillEvents) && monsterKillEvents.length > 0;
         const monsterKills = hako.islands
           .map((isl, _idx) => {
-            const detail = withinRange
-              ? rankings.monsterKillDetails?.[isl.id]
-              : undefined;
+            const legacyDetail = rankings.monsterKillDetails?.[isl.id];
+            const useEventsForIsland =
+              hasMonsterKillEvents && (startTurn > 1 || !legacyDetail);
+            let detail:
+              | { own: Record<number, number>; ext: Record<number, number> }
+              | undefined;
+            if (useEventsForIsland) {
+              const filteredOwn: Record<number, number> = {};
+              const filteredExt: Record<number, number> = {};
+              const allEventOwn: Record<number, number> = {};
+              const allEventExt: Record<number, number> = {};
+              for (const ev of monsterKillEvents) {
+                if (ev.killerId !== isl.id) continue;
+                const isExt = ev.killerId !== ev.targetIslandId;
+                if (isExt) {
+                  allEventExt[ev.monsterKind] =
+                    (allEventExt[ev.monsterKind] ?? 0) + 1;
+                } else {
+                  allEventOwn[ev.monsterKind] =
+                    (allEventOwn[ev.monsterKind] ?? 0) + 1;
+                }
+                if (!isEventInPeriod(ev.turn, isl.startTurn)) continue;
+                if (isExt) {
+                  filteredExt[ev.monsterKind] =
+                    (filteredExt[ev.monsterKind] ?? 0) + 1;
+                } else {
+                  filteredOwn[ev.monsterKind] =
+                    (filteredOwn[ev.monsterKind] ?? 0) + 1;
+                }
+              }
+              // イベント未記録の手動注入・レガシー差分は withinRange 時に後方互換として維持
+              if (withinRange && legacyDetail) {
+                for (const [kStr, v] of Object.entries(legacyDetail.own)) {
+                  const k = Number(kStr);
+                  const diff = v - (allEventOwn[k] ?? 0);
+                  if (diff > 0) {
+                    filteredOwn[k] = (filteredOwn[k] ?? 0) + diff;
+                  }
+                }
+                for (const [kStr, v] of Object.entries(legacyDetail.ext)) {
+                  const k = Number(kStr);
+                  const diff = v - (allEventExt[k] ?? 0);
+                  if (diff > 0) {
+                    filteredExt[k] = (filteredExt[k] ?? 0) + diff;
+                  }
+                }
+              }
+              detail = { own: filteredOwn, ext: filteredExt };
+            } else if (withinRange) {
+              detail = legacyDetail;
+            }
             const own: number[] = Array(MONSTER_RANKING_POINTS.length).fill(0);
             const ext: number[] = Array(MONSTER_RANKING_POINTS.length).fill(0);
             const breakdown: Record<string, number> = {};
@@ -2472,25 +2533,73 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           .map(({ _idx: _, ...row }) => row);
 
         // 2. 部門賞ランキング（総部門賞数を第1キー、配列順を第2キーでソート）
+        const vprizeEvents = rankings.vprizeEvents;
+        const hasVprizeEvents =
+          Array.isArray(vprizeEvents) && vprizeEvents.length > 0;
         const vprizes = hako.islands
-          .map((isl, _idx) => ({
-            _idx,
-            id: isl.id,
-            name: isl.name,
-            vprizes: isl.vprizes,
-            total: withinRange ? isl.vprizes.reduce((a, b) => a + b, 0) : 0,
-            rankPoint: isl.rankPoint,
-          }))
+          .map((isl, _idx) => {
+            const hasLegacyVprizes = isl.vprizes.some((v) => v > 0);
+            const useEventsForIsland =
+              hasVprizeEvents && (startTurn > 1 || !hasLegacyVprizes);
+            let counts: number[];
+            if (useEventsForIsland) {
+              counts = Array(isl.vprizes.length).fill(0);
+              for (const ev of vprizeEvents) {
+                if (ev.islandId !== isl.id) continue;
+                if (!isEventInPeriod(ev.turn, isl.startTurn)) continue;
+                if (ev.prizeIndex >= 0 && ev.prizeIndex < counts.length) {
+                  counts[ev.prizeIndex] = (counts[ev.prizeIndex] ?? 0) + 1;
+                }
+              }
+            } else {
+              counts = withinRange
+                ? isl.vprizes
+                : Array(isl.vprizes.length).fill(0);
+            }
+            return {
+              _idx,
+              id: isl.id,
+              name: isl.name,
+              vprizes: counts,
+              total: counts.reduce((a, b) => a + b, 0),
+              rankPoint: isl.rankPoint,
+            };
+          })
           .sort((a, b) => b.total - a.total || a._idx - b._idx)
           .map(({ _idx: _, ...row }) => row);
 
         // 3. 船撃沈ランキング（艦種別ポイント・ミサイル0.5倍・現役島のみ対象[predelete含む]）
+        const shipSinkEvents = rankings.shipSinkEvents;
+        const hasShipSinkEvents =
+          Array.isArray(shipSinkEvents) && shipSinkEvents.length > 0;
         const filteredShipSinks: Record<number, number> = {};
         const shipSinkRanking = hako.islands
           .map((isl, _idx) => {
-            const detail = withinRange
-              ? rankings.shipSinkDetails?.[isl.id]
-              : undefined;
+            const legacyDetail = rankings.shipSinkDetails?.[isl.id];
+            const useEventsForIsland =
+              hasShipSinkEvents && (startTurn > 1 || !legacyDetail);
+            let detail:
+              | {
+                  ship: Record<number, number>;
+                  missile: Record<number, number>;
+                }
+              | undefined;
+            if (useEventsForIsland) {
+              const ship: Record<number, number> = {};
+              const missile: Record<number, number> = {};
+              for (const ev of shipSinkEvents) {
+                if (ev.attackerId !== isl.id) continue;
+                if (!isEventInPeriod(ev.turn, isl.startTurn)) continue;
+                if (ev.byMissile) {
+                  missile[ev.shipIndex] = (missile[ev.shipIndex] ?? 0) + 1;
+                } else {
+                  ship[ev.shipIndex] = (ship[ev.shipIndex] ?? 0) + 1;
+                }
+              }
+              detail = { ship, missile };
+            } else if (withinRange) {
+              detail = legacyDetail;
+            }
             const byShip: number[] = Array(SHIP_RANKING_POINTS.length).fill(0);
             const byMissile: number[] = Array(SHIP_RANKING_POINTS.length).fill(
               0,
@@ -2511,7 +2620,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                   breakdown[shipLabel] = sv + mv;
                 }
               }
-            } else if (withinRange) {
+            } else if (withinRange && !useEventsForIsland) {
               points = rankings.shipSinks[isl.id] ?? 0;
               count = points;
             }
@@ -2533,12 +2642,28 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           .map(({ _idx: _, ...row }) => row);
 
         // 4. 賞金ランキング（6カテゴリ内訳・現役島のみ対象[predelete含む]）
+        const prizeMoneyEvents = rankings.prizeMoneyEvents;
+        const hasPrizeMoneyEvents =
+          Array.isArray(prizeMoneyEvents) && prizeMoneyEvents.length > 0;
         const filteredPrizeMoney: Record<number, number> = {};
         const prizeMoneyRanking = hako.islands
           .map((isl, _idx) => {
-            const detail = withinRange
-              ? rankings.prizeMoneyDetails?.[isl.id]
-              : undefined;
+            const legacyDetail = rankings.prizeMoneyDetails?.[isl.id];
+            const useEventsForIsland =
+              hasPrizeMoneyEvents && (startTurn > 1 || !legacyDetail);
+            let detail: Partial<Record<PrizeMoneyCategory, number>> | undefined;
+            if (useEventsForIsland) {
+              const filtered: Partial<Record<PrizeMoneyCategory, number>> = {};
+              for (const ev of prizeMoneyEvents) {
+                if (ev.islandId !== isl.id) continue;
+                if (!isEventInPeriod(ev.turn, isl.startTurn)) continue;
+                filtered[ev.category] =
+                  (filtered[ev.category] ?? 0) + ev.amount;
+              }
+              detail = filtered;
+            } else if (withinRange) {
+              detail = legacyDetail;
+            }
             const breakdown: Record<string, number> = {};
             let total = 0;
             for (const cat of PRIZE_MONEY_CATEGORIES) {
@@ -2548,6 +2673,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             }
             if (
               withinRange &&
+              !useEventsForIsland &&
               total === 0 &&
               (rankings.prizeMoney[isl.id] ?? 0) > 0
             ) {

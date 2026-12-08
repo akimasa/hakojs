@@ -1,3 +1,4 @@
+import { recordVprize } from "../community";
 import { isSurvivalMode, isWarMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
@@ -966,6 +967,7 @@ export function evaluateDepartmentPrizes(
     }
     if (bestValue > 0) {
       bestIsland.vprizes[prizeIdx] = (bestIsland.vprizes[prizeIdx] ?? 0) + 1;
+      recordVprize(hako, bestIsland.id, prizeIdx, ctx.turn);
       // Perl $HturnPrizePoint = 50
       bestIsland.rankPoint += 50;
       if (survival) {

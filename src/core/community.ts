@@ -251,6 +251,33 @@ export interface MaxPopRankingEntry {
   alive: boolean;
 }
 
+export interface MonsterKillEvent {
+  turn: number;
+  killerId: number;
+  targetIslandId: number;
+  monsterKind: number;
+}
+
+export interface VprizeEvent {
+  turn: number;
+  islandId: number;
+  prizeIndex: number;
+}
+
+export interface PrizeMoneyEvent {
+  turn: number;
+  islandId: number;
+  category: PrizeMoneyCategory;
+  amount: number;
+}
+
+export interface ShipSinkEvent {
+  turn: number;
+  attackerId: number;
+  shipIndex: number;
+  byMissile: boolean;
+}
+
 export interface RankingStats {
   monsterKills: Record<number, number>;
   prizeMoney: Record<number, number>;
@@ -263,6 +290,10 @@ export interface RankingStats {
     number,
     Partial<Record<PrizeMoneyCategory, number>>
   >;
+  monsterKillEvents?: MonsterKillEvent[];
+  vprizeEvents?: VprizeEvent[];
+  prizeMoneyEvents?: PrizeMoneyEvent[];
+  shipSinkEvents?: ShipSinkEvent[];
 }
 
 export interface AccessLogMeta {
@@ -411,6 +442,10 @@ export function createDefaultCommunityState(): WorldCommunityState {
       monsterKillDetails: {},
       shipSinkDetails: {},
       prizeMoneyDetails: {},
+      monsterKillEvents: [],
+      vprizeEvents: [],
+      prizeMoneyEvents: [],
+      shipSinkEvents: [],
     },
     accessStats: {
       total: 0,
@@ -710,6 +745,13 @@ export function recordMonsterKill(
   const pts = basePts * (isExternal ? 0.5 : 1);
   rankings.monsterKills[killerId] =
     (rankings.monsterKills[killerId] ?? 0) + pts;
+  if (!rankings.monsterKillEvents) rankings.monsterKillEvents = [];
+  rankings.monsterKillEvents.push({
+    turn: hako.islandTurn,
+    killerId,
+    targetIslandId,
+    monsterKind: inRange ? kind : rawKind,
+  });
 }
 
 export function recordShipSink(
@@ -736,6 +778,13 @@ export function recordShipSink(
   rankings.shipSinkDetails[attackerId] = entry;
   const pts = SHIP_RANKING_POINTS[idx] * (byMissile ? 0.5 : 1);
   rankings.shipSinks[attackerId] = (rankings.shipSinks[attackerId] ?? 0) + pts;
+  if (!rankings.shipSinkEvents) rankings.shipSinkEvents = [];
+  rankings.shipSinkEvents.push({
+    turn: hako.islandTurn,
+    attackerId,
+    shipIndex: idx,
+    byMissile,
+  });
 }
 
 export function recordPrizeMoney(
@@ -752,6 +801,28 @@ export function recordPrizeMoney(
   detail[category] = (detail[category] ?? 0) + val;
   rankings.prizeMoneyDetails[islandId] = detail;
   rankings.prizeMoney[islandId] = (rankings.prizeMoney[islandId] ?? 0) + val;
+  if (!rankings.prizeMoneyEvents) rankings.prizeMoneyEvents = [];
+  rankings.prizeMoneyEvents.push({
+    turn: hako.islandTurn,
+    islandId,
+    category,
+    amount: val,
+  });
+}
+
+export function recordVprize(
+  hako: Hakojima,
+  islandId: number,
+  prizeIndex: number,
+  turn?: number,
+): void {
+  const rankings = hako.community.rankings;
+  if (!rankings.vprizeEvents) rankings.vprizeEvents = [];
+  rankings.vprizeEvents.push({
+    turn: turn ?? hako.islandTurn,
+    islandId,
+    prizeIndex,
+  });
 }
 
 /**
