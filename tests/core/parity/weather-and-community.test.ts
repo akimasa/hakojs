@@ -2900,8 +2900,8 @@ describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalY
     // 土管ありスロットのみ集計、地下工場は value=45 加算
     expect(isl.pop).toBe(40);
     expect(isl.factory).toBe(45);
-    // 養殖場は value=30 がそのまま sfarm に加算
-    expect(isl.sfarm).toBe(30);
+    // 養殖場は独立集計 ($yousyoku) のため sfarm には合算されない
+    expect(isl.sfarm).toBe(0);
 
     // computeWorldStatsSnapshot: totalBank は預金額合計(200)、totalYousyoku は二重計上なし(30)
     const snap = computeWorldStatsSnapshot(hako);

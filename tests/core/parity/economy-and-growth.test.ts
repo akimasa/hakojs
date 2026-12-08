@@ -39,7 +39,10 @@ import {
   mergeGiantFacilities,
 } from "../../../src/core/turn/merge";
 import { queueFireAutoRecoverCommands } from "../../../src/core/turn/qhakoCommands";
-import { processQhakoDisastersAndEvents } from "../../../src/core/turn/qhakoEvents";
+import {
+  evaluateDepartmentPrizes,
+  processQhakoDisastersAndEvents,
+} from "../../../src/core/turn/qhakoEvents";
 import { processUndergroundEconomy } from "../../../src/core/turn/underground";
 import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
 
@@ -1284,10 +1287,10 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     // 空港・博覧会: 各 tower +50
     isl.lands[2][3] = { kind: LandKind.Airport, value: 0 }; // tower +50
     isl.lands[2][4] = { kind: LandKind.Expo, value: 0 }; // tower +50
-    // Perl形式 海底都市 (Oil lv>=35) & 海底農場 (Oil lv>=10 -> farm) & 養殖場 (Sea lv>=10 -> sfarm)
+    // Perl形式 海底都市 (Oil lv>=35) & 海底農場 (Oil lv>=10 -> farm) & 養殖場 (Sea lv>=10 は独立集計のため sfarm=0)
     isl.lands[3][0] = { kind: LandKind.Oil, value: 45 }; // pop +45
     isl.lands[3][1] = { kind: LandKind.Oil, value: 20 }; // farm +20
-    isl.lands[3][2] = { kind: LandKind.Sea, value: 25 }; // sfarm +25
+    isl.lands[3][2] = { kind: LandKind.Sea, value: 25 }; // 養殖場 -> sfarm に合算しない
 
     estimateIsland(isl);
 
@@ -1295,7 +1298,7 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     expect(isl.factory).toBe(200 + 200);
     expect(isl.tower).toBe(200 + 300 + 300 + 50 + 50);
     expect(isl.farm).toBe(60 + 60 + 20);
-    expect(isl.sfarm).toBe(25);
+    expect(isl.sfarm).toBe(0);
 
     // 周囲2hexに風車を配置: Hugecity農場(85) が 60->120、MegaFarm が 60->120、通常Farm(25) が 25->50
     isl.lands[8][8] = { kind: LandKind.Windmill, value: 0 };
@@ -1438,7 +1441,7 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
 
     expect(isl.pop).toBe(300);
     expect(isl.farm).toBe(15);
-    expect(isl.sfarm).toBe(30);
+    expect(isl.sfarm).toBe(0);
 
     // farmCap = farm * 10 + sfarm = 15 * 10 + 30 = 180
     // remainingPop after farm = 300 - 180 = 120 > mountain*10 (100) -> ore += 10
@@ -1459,7 +1462,7 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     islY.lands[1][0] = { kind: LandKind.Sea, value: 30 };
     estimateIsland(islY);
     expect(islY.farm).toBe(0);
-    expect(islY.sfarm).toBe(30);
+    expect(islY.sfarm).toBe(0);
 
     islY.food = 500;
     islY.ore = 0;
@@ -1700,6 +1703,40 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     estimateIsland(isl);
     expect(isl.area).toBe(2);
     expect(isl.forest).toBe(3);
+  });
+
+  it("does not add yousyoku (Sea value>=10) to sfarm in estimateIsland, keeps it out of agriculture prize, and avoids double-counting in fishery prize (hako-turn.cgi:9646-9688, w4_01)", async () => {
+    const hako = new Hakojima();
+    // 島B (配列先頭): 養殖場 2 マス (20 + 20 = 40) -> 二重計上/マス数×10混入があれば 60 になり誤受賞する
+    const islB = await createCleanIsland(hako, "YousyokuTwoCellsIsl");
+    islB.lands[1][1] = { kind: LandKind.Sea, value: 20 };
+    islB.lands[1][2] = { kind: LandKind.Sea, value: 20 };
+
+    // 島A (配列2番目): 養殖場 1 マス (45) -> 正しい水産王スコアは 45 > 40
+    const islA = await createCleanIsland(hako, "YousyokuSingleCellIsl");
+    islA.lands[1][1] = { kind: LandKind.Sea, value: 45 };
+
+    estimateIsland(islB);
+    estimateIsland(islA);
+
+    // 養殖場のみの島では farm === 0 かつ sfarm === 0
+    expect(islB.farm).toBe(0);
+    expect(islB.sfarm).toBe(0);
+    expect(islA.farm).toBe(0);
+    expect(islA.sfarm).toBe(0);
+
+    // 20ターン部門賞を評価
+    hako.islandTurn = 20;
+    const ctx = makeMockCtx(hako, islA, () => 999);
+    evaluateDepartmentPrizes(ctx, hako);
+
+    // 農業王 (index 0) には養殖場が混入しない
+    expect(islA.vprizes[0] ?? 0).toBe(0);
+    expect(islB.vprizes[0] ?? 0).toBe(0);
+
+    // 水産王 (index 3) は二重計上されず、規模合計 45 > 40 の島Aのみ受賞する
+    expect(islA.vprizes[3] ?? 0).toBe(1);
+    expect(islB.vprizes[3] ?? 0).toBe(0);
   });
 });
 

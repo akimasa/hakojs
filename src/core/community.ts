@@ -1969,8 +1969,7 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
     totalFarm += isl.farm;
     totalTower += isl.tower;
     totalIndustry += isl.factory + isl.port + isl.mountain;
-    // isl.sfarm は estimateIsland で養殖場(Sea, value>=10)を含めて集計済みのため二重計上しない
-    totalYousyoku += isl.sfarm;
+    // totalYousyoku は下のマップ走査で養殖場 (Sea, value >= 10) の規模合計を集計 (Perl hako-turn.cgi:9646-9648, 9958)
     // Perl hako-turn.cgi:9954: $allMissileA += $island->{'MissileA'} (発射総数、基地value合計ではない)
     const ext = isl as unknown as { missileA?: number };
     if (typeof ext.missileA === "number" && Number.isFinite(ext.missileA)) {
@@ -1988,6 +1987,8 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
         } else if (cell.kind === Island.lands.Forest) {
           hasForestCell = true;
           forestTrees += cell.value;
+        } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
+          totalYousyoku += cell.value;
         }
       }
     }

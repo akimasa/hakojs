@@ -83,6 +83,7 @@ function countBonusFacilities(
   trumpFlags: boolean[];
   hasTreasureShip: boolean;
   surfaceMissileK: number;
+  yousyoku: number;
 } {
   let slumPop = 0;
   let bigcityCount = 0;
@@ -92,6 +93,7 @@ function countBonusFacilities(
   const trumpFlags = Array<boolean>(16).fill(false);
   let hasTreasureShip = false;
   let surfaceMissileK = 0;
+  let yousyoku = 0;
 
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
@@ -140,6 +142,9 @@ function countBonusFacilities(
         }
       } else if (cell.kind === Island.lands.TreasureS) {
         hasTreasureShip = true;
+      } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
+        // Perl estimateE (hako-turn.cgi:9646-9648): 養殖場 ($yousyoku)
+        yousyoku += cell.value;
       }
     }
   }
@@ -152,6 +157,7 @@ function countBonusFacilities(
     trumpFlags,
     hasTreasureShip,
     surfaceMissileK,
+    yousyoku,
   };
 }
 
@@ -175,6 +181,7 @@ export function applyQhakoIncome(
     trumpFlags,
     hasTreasureShip,
     surfaceMissileK,
+    yousyoku,
   } = countBonusFacilities(island, randomFn);
 
   const { ugOilFactory, ugBases } = countActiveUndergroundResources(island);
@@ -275,9 +282,9 @@ export function applyQhakoIncome(
 
   let ugOilProcessedInEconomy = false;
 
-  // 1. 食料生産（農場・巨大農場・海底農場は10倍、養殖場 sfarm は1倍: Perl hako-turn.cgi:618）
+  // 1. 食料生産（農場・巨大農場・海底農場は10倍、養殖場 yousyoku は1倍: Perl hako-turn.cgi:618）
   void windmillFarmBonus;
-  const farmCap = island.farm * 10 + island.sfarm;
+  const farmCap = island.farm * 10 + island.sfarm + yousyoku;
   if (remainingPop > farmCap) {
     island.food += Math.trunc(farmCap * harvestMult);
     remainingPop -= farmCap;

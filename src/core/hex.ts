@@ -424,6 +424,20 @@ export function addBaseExp(
   }
 }
 
+// Perl estimateE (hako-turn.cgi:9646-9648): 養殖場 (Sea, value >= 10) の規模合計 ($yousyoku)
+export function countYousyoku(island: Island.Island): number {
+  let total = 0;
+  for (let y = 0; y < settings.islandSize; y++) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      const cell = island.lands[x]?.[y];
+      if (cell && cell.kind === Island.lands.Sea && cell.value >= 10) {
+        total += cell.value;
+      }
+    }
+  }
+  return total;
+}
+
 // 人口その他の値を算出
 export function estimateIsland(island: Island.Island): void {
   let pop = 0;
@@ -431,7 +445,6 @@ export function estimateIsland(island: Island.Island): void {
   let farm = 0;
   let factory = 0;
   let mountain = 0;
-  let sfarm = 0;
   let tower = 0;
   let seisei = 0;
   let bank = 0;
@@ -460,10 +473,7 @@ export function estimateIsland(island: Island.Island): void {
           // 海底農場は farm に計上（10倍対象: Perl hako-turn.cgi:9665-9688）
           farm += cell.value2 ?? 0;
         }
-        if (value >= 10) {
-          // 養殖場のみ sfarm (yousyoku 相当) に計上（1倍対象: Perl hako-turn.cgi:9646-9648）
-          sfarm += value;
-        }
+        // Perl estimateE (hako-turn.cgi:9646-9648): 養殖場 (Sea, value >= 10) は $yousyoku として独立集計し farm/sfarm に合算しない
         continue;
       }
 
@@ -616,7 +626,7 @@ export function estimateIsland(island: Island.Island): void {
   island.farm = farm;
   island.factory = factory;
   island.mountain = mountain;
-  island.sfarm = sfarm;
+  island.sfarm = 0;
   island.tower = tower;
   island.seisei = seisei;
   island.bank = bank;

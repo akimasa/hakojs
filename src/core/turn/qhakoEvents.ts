@@ -5,6 +5,7 @@ import {
   computeIslandMetrics,
   countAround,
   countAroundEX,
+  countYousyoku,
   encodeMonsterValue,
   encodeShipValue,
   getSeaCheckType,
@@ -897,11 +898,10 @@ export function evaluateDepartmentPrizes(
     (i) => i.factory + i.port + i.mountain, // 1: 工業王 (Vprize2: factory+port+mountain)
     (i) => i.tower, // 2: 商業王 (Vprize3)
     (i) =>
-      i.sfarm +
+      countYousyoku(i) +
       countIslandCells(
         i,
         (c) =>
-          (c.kind === Island.lands.Sea && c.value >= 10) ||
           c.kind === Island.lands.FishSShip ||
           c.kind === Island.lands.FishMShip ||
           c.kind === Island.lands.FishLShip,
