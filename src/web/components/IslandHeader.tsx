@@ -221,14 +221,14 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
         ? `${island.militaryPower ?? 0}P`
         : secretText;
 
-    // Perl hako-map.cgi:708-709, 807: 新規島(turnsu===0 && pop===10)は順位 "-"、順位欄は "${rank}(${rankPoint})"
+    // Perl hako-map.cgi:708-709, 807: 新規島(turnsu===0 && pop===10)は順位 "-"、順位欄は "${rank}(${zyuni})"
     const isNewIsland = island.turnsu === 0 && island.pop === 10;
     const baseRankText = isNewIsland
       ? "-"
       : island.rank && island.rank > 0
         ? String(island.rank)
         : "-";
-    const rankSubValue = island.rankPoint ?? island.prevRank ?? island.zyuni;
+    const rankSubValue = island.zyuni ?? island.prevRank;
     const rankDisplay =
       rankSubValue !== undefined
         ? `${baseRankText}(${rankSubValue})`
