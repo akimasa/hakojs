@@ -775,10 +775,10 @@ function _buildTournamentSchedule(hako: Hakojima): {
 
   let turn = Math.max(1, hako.islandTurn);
   let lastTimeSec = Math.floor((hako.islandLastTime || Date.now()) / 1000);
-  let islandNumber = Math.max(
-    2,
-    hako.islands.filter((i) => !isBattleFieldIsland(i)).length || 4,
-  );
+  let islandNumber = hako.islands.filter((i) => !isBattleFieldIsland(i)).length;
+  if (islandNumber <= 1) {
+    return { rows: [], alistText: "" };
+  }
   let fturn = 0;
   if (islandNumber <= 2) fightTurn = finalTurn;
   while (turn >= yosenTurn + developeTurn + fightTurn + fturn) {
@@ -803,7 +803,7 @@ function _buildTournamentSchedule(hako: Hakojima): {
     time: string;
   }> = [];
   const lines = ["ターン\t島数\t進行状態\t更新時間"];
-  const maxSteps = 200;
+  const maxSteps = 10000;
   let steps = 0;
   while (islandNumber > 1 && steps < maxSteps) {
     steps++;

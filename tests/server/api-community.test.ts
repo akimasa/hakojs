@@ -2137,6 +2137,8 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     applyRuleset("qhako", { gameMode: "tournament", yosenTurn: 12 });
     const hako = new Hakojima();
     hako.islandTurn = 1;
+    await mustCreateIsland(hako, "YosenA", "pw1");
+    await mustCreateIsland(hako, "YosenB", "pw2");
     const repo = openNodeRepository(":memory:");
     repo.saveAll(hako);
     const app = createApp(hako, repo);
@@ -2365,5 +2367,87 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     );
 
     repo.close();
+  });
+
+  it("returns empty tournament schedule when 0 or 1 non-BF islands exist and outputs full 16-island tournament through final without 200-step truncation", async () => {
+    // 0島時は空配列・空文字
+    applyRuleset("qhako", { gameMode: "tournament", yosenTurn: 48 });
+    const hakoEmpty = new Hakojima();
+    hakoEmpty.islandTurn = 1;
+    hakoEmpty.islandLastTime = Date.now();
+    const repoEmpty = openNodeRepository(":memory:");
+    repoEmpty.saveAll(hakoEmpty);
+    const appEmpty = createApp(hakoEmpty, repoEmpty);
+
+    const res0 = await appEmpty.request(
+      "/api/rules?includeTournamentSchedule=1",
+    );
+    expect(res0.status).toBe(200);
+    const body0 = (await res0.json()) as {
+      tournamentSchedule: Array<{
+        turn: number;
+        islandCount: number;
+        phase: string;
+        time: string;
+      }>;
+      tournamentAlist: string;
+    };
+    expect(body0.tournamentSchedule).toEqual([]);
+    expect(body0.tournamentAlist).toBe("");
+
+    // 1島のみ（非BF島が1島）時も空配列・空文字
+    await mustCreateIsland(hakoEmpty, "SoloIsl", "pw1");
+    const res1 = await appEmpty.request(
+      "/api/rules?includeTournamentSchedule=1",
+    );
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as {
+      tournamentSchedule: Array<{
+        turn: number;
+        islandCount: number;
+        phase: string;
+        time: string;
+      }>;
+      tournamentAlist: string;
+    };
+    expect(body1.tournamentSchedule).toEqual([]);
+    expect(body1.tournamentAlist).toBe("");
+    repoEmpty.close();
+
+    // 16島のフル規模トーナメント（yosenTurn=200 で 200 ステップを超える構成）でも決勝戦最終ターンまで打ち切られず出力される
+    applyRuleset("qhako", { gameMode: "tournament", yosenTurn: 200 });
+    const hakoFull = new Hakojima();
+    hakoFull.islandTurn = 1;
+    hakoFull.islandLastTime = Date.now();
+    for (let i = 1; i <= 16; i++) {
+      await mustCreateIsland(hakoFull, `FullTourn${i}`, `pw${i}`);
+    }
+    const repoFull = openNodeRepository(":memory:");
+    repoFull.saveAll(hakoFull);
+    const appFull = createApp(hakoFull, repoFull);
+
+    const resFull = await appFull.request(
+      "/api/rules?includeTournamentSchedule=1",
+    );
+    expect(resFull.status).toBe(200);
+    const bodyFull = (await resFull.json()) as {
+      tournamentSchedule: Array<{
+        turn: number;
+        islandCount: number;
+        phase: string;
+        time: string;
+      }>;
+      tournamentAlist: string;
+    };
+    // 予選 1..199 (199) + 16島(14) + 8島(14) + 4島(14) + 決勝2島(8+12=20) = 261行
+    expect(bodyFull.tournamentSchedule.length).toBeGreaterThan(200);
+    expect(bodyFull.tournamentSchedule.length).toBe(261);
+    const lastRow =
+      bodyFull.tournamentSchedule[bodyFull.tournamentSchedule.length - 1];
+    expect(lastRow?.turn).toBe(261);
+    expect(lastRow?.islandCount).toBe(2);
+    expect(lastRow?.phase).toBe("戦闘♪");
+    expect(bodyFull.tournamentAlist.split("\n").length).toBe(262); // header + 261 rows
+    repoFull.close();
   });
 });
