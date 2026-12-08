@@ -447,7 +447,7 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
     });
     expect("errCode" in unauth && unauth.errCode).toBe("PASSWORD_INVALID");
 
-    // lbbsAnon=0 では匿名投稿不可
+    // lbbsAnon=0 では匿名投稿不可 (lbbsAuth=1)
     const anonDenied = await postIslandBbs(hako, islA.id, {
       mode: "tourist",
       postType: "anon",
@@ -457,6 +457,29 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
     expect("errCode" in anonDenied && anonDenied.errCode).toBe(
       "PASSWORD_INVALID",
     );
+
+    // lbbsAuth=0 かつ lbbsAnon=0 でも匿名投稿不可 (w4_06)
+    settings.lbbsAuth = 0;
+    const anonDeniedNoAuth = await postIslandBbs(hako, islA.id, {
+      mode: "tourist",
+      postType: "anon",
+      name: "",
+      message: "AnonNoAuth",
+    });
+    expect("errCode" in anonDeniedNoAuth && anonDeniedNoAuth.errCode).toBe(
+      "PASSWORD_INVALID",
+    );
+    const anonDeniedForeignerNoAuth = await postIslandBbs(hako, islA.id, {
+      mode: "foreigner",
+      postType: "anon",
+      name: "",
+      message: "AnonForeignerNoAuth",
+    });
+    expect(
+      "errCode" in anonDeniedForeignerNoAuth &&
+        anonDeniedForeignerNoAuth.errCode,
+    ).toBe("PASSWORD_INVALID");
+    settings.lbbsAuth = 1;
 
     // lbbsAnon=1 で匿名投稿許可
     settings.lbbsAnon = 1;

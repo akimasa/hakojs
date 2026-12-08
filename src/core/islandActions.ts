@@ -766,8 +766,8 @@ export async function postIslandBbs(
     return actionErr("BBS_EMPTY");
   }
 
-  // 匿名発言が禁止されている場合は拒否 ($HlbbsAuth && !$HlbbsAnon)
-  if (postType === "anon" && settings.lbbsAuth && !settings.lbbsAnon) {
+  // 匿名発言が禁止されている場合は lbbsAuth に関係なく拒否 (!$HlbbsAnon)
+  if (postType === "anon" && !settings.lbbsAnon) {
     return actionErr("PASSWORD_INVALID");
   }
 
