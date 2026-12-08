@@ -766,4 +766,78 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(sumB?.loseP).toBe(2);
     expect(sumB?.possess).toBe(islB.lands.length * islB.lands.length - 2);
   });
+
+  it("persists and restores island.oceanX and island.oceanY including coordinate 0 across DB and snapshot (w1_08)", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "OceanZeroX",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "OceanZeroY",
+      password: "pw",
+      password2: "pw",
+    });
+    const resC = await createNewIsland(hako, {
+      name: "OceanUnset",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resA.ok && resB.ok && resC.ok).toBe(true);
+    if (!resA.ok || !resB.ok || !resC.ok) return;
+
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    const islC = getIsland(hako, resC.id);
+    if (!islA || !islB || !islC) throw new Error("missing islands");
+
+    islA.oceanX = 0;
+    islA.oceanY = 7;
+    islB.oceanX = 9;
+    islB.oceanY = 0;
+    islC.oceanX = undefined;
+    islC.oceanY = undefined;
+
+    repo.saveAll(hako);
+
+    const rowA = repo.driver.get<{ meta_json: string }>(
+      "SELECT meta_json FROM islands WHERE id = ?",
+      resA.id,
+    );
+    const metaA = JSON.parse(rowA?.meta_json ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(metaA.oceanX).toBe(0);
+    expect(metaA.oceanY).toBe(7);
+
+    const dbRestored = new Hakojima();
+    expect(repo.loadInto(dbRestored)).toBe(true);
+    const dbIslA = getIsland(dbRestored, resA.id);
+    const dbIslB = getIsland(dbRestored, resB.id);
+    const dbIslC = getIsland(dbRestored, resC.id);
+    expect(dbIslA?.oceanX).toBe(0);
+    expect(dbIslA?.oceanY).toBe(7);
+    expect(dbIslB?.oceanX).toBe(9);
+    expect(dbIslB?.oceanY).toBe(0);
+    expect(dbIslC?.oceanX).toBeUndefined();
+    expect(dbIslC?.oceanY).toBeUndefined();
+
+    // Snapshot シリアライズ・復元でも oceanX / oceanY が保持されること
+    const snapJson = serializeSnapshot(hako);
+    const snapRestored = new Hakojima();
+    loadSnapshot(snapRestored, snapJson);
+    const snapIslA = getIsland(snapRestored, resA.id);
+    const snapIslB = getIsland(snapRestored, resB.id);
+    const snapIslC = getIsland(snapRestored, resC.id);
+    expect(snapIslA?.oceanX).toBe(0);
+    expect(snapIslA?.oceanY).toBe(7);
+    expect(snapIslB?.oceanX).toBe(9);
+    expect(snapIslB?.oceanY).toBe(0);
+    expect(snapIslC?.oceanX).toBeUndefined();
+    expect(snapIslC?.oceanY).toBeUndefined();
+  });
 });

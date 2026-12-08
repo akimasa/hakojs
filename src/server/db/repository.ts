@@ -395,6 +395,8 @@ interface IslandMetaJson {
   possess?: number;
   cmdTurn?: number;
   cmdIp?: string;
+  oceanX?: number;
+  oceanY?: number;
   cmdId?: number;
   cmdtime?: number;
 }
@@ -452,6 +454,8 @@ function serializeIslandMeta(island: Island): string {
   if (island.loseP) meta.loseP = island.loseP;
   if (island.winS) meta.winS = island.winS;
   if (island.possess) meta.possess = island.possess;
+  if (typeof island.oceanX === "number") meta.oceanX = island.oceanX;
+  if (typeof island.oceanY === "number") meta.oceanY = island.oceanY;
   if (island.cmdTurn) meta.cmdTurn = island.cmdTurn;
   if (island.cmdIp) meta.cmdIp = island.cmdIp;
   if (island.cmdId) meta.cmdId = island.cmdId;
@@ -519,6 +523,8 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.loseP === "number") island.loseP = meta.loseP;
     if (typeof meta.winS === "number") island.winS = meta.winS;
     if (typeof meta.possess === "number") island.possess = meta.possess;
+    if (typeof meta.oceanX === "number") island.oceanX = meta.oceanX;
+    if (typeof meta.oceanY === "number") island.oceanY = meta.oceanY;
     if (typeof meta.cmdTurn === "number") island.cmdTurn = meta.cmdTurn;
     if (typeof meta.cmdIp === "string") island.cmdIp = meta.cmdIp;
     if (typeof meta.cmdId === "number") island.cmdId = meta.cmdId;

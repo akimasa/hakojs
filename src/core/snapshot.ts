@@ -216,6 +216,8 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       loseP: raw.loseP ?? 0,
       winS: raw.winS ?? 0,
       possess: raw.possess ?? 0,
+      oceanX: typeof raw.oceanX === "number" ? raw.oceanX : undefined,
+      oceanY: typeof raw.oceanY === "number" ? raw.oceanY : undefined,
       cmdTurn: raw.cmdTurn ?? 0,
       cmdIp: raw.cmdIp ?? "",
       cmdId: raw.cmdId ?? 0,
