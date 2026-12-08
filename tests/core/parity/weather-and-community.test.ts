@@ -4367,3 +4367,93 @@ describe("getSummary Battle Field rank exclusion (hako-top.cgi / w6_01)", () => 
     expect(getCamouflagedIsland(hako, bf1.id)?.rank).toBe(0);
   });
 });
+
+describe("processExchangeTurn deterministic randomFn propagation (exchange.cgi / w6_05)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  function createSeededRandom(seed: number): (n: number) => number {
+    let state = seed >>> 0;
+    return (n: number) => {
+      if (n <= 1) return 0;
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % n;
+    };
+  }
+
+  it("produces identical NPC guild offers for the same deterministic randomFn", () => {
+    applyRuleset("qhako");
+    const hakoA = new Hakojima();
+    const hakoB = new Hakojima();
+
+    processExchangeTurn(hakoA, createSeededRandom(42), 1_700_000_000);
+    processExchangeTurn(hakoB, createSeededRandom(42), 1_700_000_000);
+
+    expect(hakoA.community.offers.length).toBeGreaterThan(0);
+    expect(hakoA.community.offers).toEqual(hakoB.community.offers);
+
+    // Always returning n - 1 suppresses all 4 NPC guilds (99 >= 80, 60, 50, 40)
+    const hakoC = new Hakojima();
+    processExchangeTurn(hakoC, (n) => Math.max(0, n - 1), 1_700_000_000);
+    expect(hakoC.community.offers).toHaveLength(0);
+  });
+
+  it("propagates turnMain options.random to processExchangeTurn so NPC offers are deterministic", async () => {
+    applyRuleset("qhako");
+
+    // 1. Suppress all NPC spawns deterministically via turnMain randomFn
+    const hakoSuppressed = new Hakojima();
+    const created = await createNewIsland(hakoSuppressed, {
+      name: "DetExchange",
+      password: "p",
+      password2: "p",
+    });
+    expect(created.ok).toBe(true);
+    await turnMain(hakoSuppressed, {
+      random: (n) => Math.max(0, n - 1),
+    });
+    expect(
+      hakoSuppressed.community.offers.filter((o) => o.sellerId === 0),
+    ).toHaveLength(0);
+
+    // 2. Identical seeded randomFn in turnMain yields identical NPC offers
+    const runWithSeed = async (seed: number) => {
+      const hako = new Hakojima();
+      const res = await createNewIsland(hako, {
+        name: "SeededIsland",
+        password: "p",
+        password2: "p",
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        const isl = getIsland(hako, res.id);
+        if (isl) {
+          // 初期地形を固定して turnMain 内の乱数消費回数を完全一致させる
+          for (let x = 0; x < isl.lands.length; x++) {
+            for (let y = 0; y < isl.lands[x].length; y++) {
+              isl.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+            }
+          }
+          isl.lands[0][0] = { kind: Island.lands.Town, value: 10 };
+          isl.pop = 10;
+        }
+      }
+      await turnMain(hako, { random: createSeededRandom(seed) });
+      return hako.community.offers
+        .filter((o) => o.sellerId === 0)
+        .map(({ npc, sellResource, sellAmount, wantResource, wantAmount }) => ({
+          npc,
+          sellResource,
+          sellAmount,
+          wantResource,
+          wantAmount,
+        }));
+    };
+
+    const offers1 = await runWithSeed(42);
+    const offers2 = await runWithSeed(42);
+    expect(offers1.length).toBeGreaterThan(0);
+    expect(offers1).toEqual(offers2);
+  });
+});

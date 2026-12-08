@@ -574,7 +574,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
       syncOceanMap(hako);
       processPetMonsterBattles(ctx, hako, randomFn);
-      processExchangeTurn(hako);
+      processExchangeTurn(hako, randomFn);
 
       const spacePopMap = computeSpacePopByIsland(hako);
       for (const island of hako.islands) {
