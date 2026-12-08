@@ -375,5 +375,38 @@ describe("qhako parity i18n fixes (agent-07)", () => {
         expect(textEn).not.toContain(eventKey);
       }
     });
+
+    it("translates monsterHeal and formats disaster.earthquakeStart with and without epicenter point", () => {
+      const healRaw = encodeLogEvent({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "monsterHeal",
+        island: "Alpha",
+        point: [3, 4],
+      });
+      expect(formatLogText(healRaw, ja)).toContain("怪獣の傷回復");
+      expect(formatLogText(healRaw, ja)).not.toContain("monsterHeal");
+      expect(formatLogText(healRaw, en)).toContain("Monster Full Recovery");
+      expect(formatLogText(healRaw, en)).not.toContain("monsterHeal");
+
+      const eqWithPt = encodeLogEvent({
+        v: 1,
+        kind: "disaster.earthquakeStart",
+        island: "Alpha",
+        point: [5, 6],
+      });
+      expect(formatLogText(eqWithPt, ja)).toContain("震源は(5, 6)付近の模様。");
+      expect(formatLogText(eqWithPt, en)).toContain(
+        "The epicenter appears to be near (5, 6).",
+      );
+
+      const eqNoPt = encodeLogEvent({
+        v: 1,
+        kind: "disaster.earthquakeStart",
+        island: "Alpha",
+      });
+      expect(formatLogText(eqNoPt, ja)).not.toContain("震源は");
+      expect(formatLogText(eqNoPt, en)).not.toContain("epicenter");
+    });
   });
 });

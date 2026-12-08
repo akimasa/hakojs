@@ -1003,6 +1003,9 @@ export const en = {
       " struck ",
       pName(fmtIsland(e.island)),
       "!!",
+      ...(e.point
+        ? [" The epicenter appears to be near ", pName(fmtPoint(e.point)), "."]
+        : []),
     ],
     "disaster.earthquakeHit": (e) => [
       "The ",
@@ -1253,6 +1256,7 @@ export const en = {
         spyAgent: "Spy Operation",
         deathtrapKill: "Deathtrap Monster Kill",
         unMonsterKill: "UN Monster Extermination",
+        monsterHeal: "Monster Full Recovery",
         warpMonster: "Monster Warped",
         warpMonsterMiss: "Monster Warp Failed",
         warpMeteor: "Meteor Warped",

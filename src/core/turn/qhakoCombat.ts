@@ -140,6 +140,7 @@ function applySpyEarthquake(
       v: 1,
       kind: "disaster.earthquakeStart",
       island: tIsland.name,
+      point: [x, y],
     },
     tIsland.id,
   );

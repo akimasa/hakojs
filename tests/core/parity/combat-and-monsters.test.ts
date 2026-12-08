@@ -14,6 +14,7 @@ import settings, {
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import { executeSingleCommand } from "../../../src/core/turn/commands";
+import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
 import {
@@ -820,8 +821,19 @@ function makeTestCtx(
   hako: Hakojima,
   turn: number,
   random: (n: number) => number,
-): { ctx: TurnContext; events: Array<{ kind: string; eventKey?: string }> } {
-  const events: Array<{ kind: string; eventKey?: string }> = [];
+): {
+  ctx: TurnContext;
+  events: Array<{
+    kind: string;
+    eventKey?: string;
+    point?: [number, number] | "hidden";
+  }>;
+} {
+  const events: Array<{
+    kind: string;
+    eventKey?: string;
+    point?: [number, number] | "hidden";
+  }> = [];
   const islandMemo: Record<number, ReturnType<typeof createIslandMemo>> = {};
   for (const isl of hako.islands) {
     islandMemo[isl.id] = createIslandMemo();
@@ -837,6 +849,7 @@ function makeTestCtx(
       events.push({
         kind: event.kind,
         eventKey: "eventKey" in event ? event.eventKey : undefined,
+        point: "point" in event ? event.point : undefined,
       });
     },
     pushHistoryEvent: () => {},
@@ -1903,6 +1916,90 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     expect(monsterSpec(isl.lands[settings.islandSize - 1][6].value).kind).toBe(
       15,
     );
+  });
+
+  it("emits every-turn monsterHeal log for special==9, unMonsterKill log for UN-cleared KInora, and epicenter point on earthquakeStart (Perl hako-turn.cgi:5408-5412, 5429-5433, 5835)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "LogParityIsl", "pw");
+    const isl = getIsland(hako, id);
+    isl.turnsu = 100;
+    isl.evil = 100;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+
+    // 1) 回復いのら (kind=30, special=9, BHP=5): HP減少時も満タン時も毎ターン monsterHeal ログを出力
+    isl.lands[3][3] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(30, 2),
+    };
+    const { rpx, rpy } = makePoints();
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2;
+    const { ctx: ctxHeal1, events: evHeal1 } = makeTestCtx(hako, 30, () => 0);
+    processQhakoMonsters(ctxHeal1, hako, isl, rpx, rpy);
+    expect(
+      evHeal1.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterHeal" &&
+          Array.isArray(e.point) &&
+          e.point[0] === 3 &&
+          e.point[1] === 3,
+      ),
+    ).toBe(true);
+    const movedPt = stepHex(3, 3, 2);
+    expect(monsterSpec(isl.lands[movedPt.sx][movedPt.sy].value).hp).toBe(5);
+
+    // 満タン (HP=5) の次ターンでも毎ターン回復ログを出力する (Perl L5408-5412)
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2;
+    const { ctx: ctxHeal2, events: evHeal2 } = makeTestCtx(hako, 31, () => 0);
+    processQhakoMonsters(ctxHeal2, hako, isl, rpx, rpy);
+    expect(
+      evHeal2.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "monsterHeal" &&
+          Array.isArray(e.point) &&
+          e.point[0] === movedPt.sx &&
+          e.point[1] === movedPt.sy,
+      ),
+    ).toBe(true);
+
+    // 2) 究想いのらが国連保護 (evil == 0) で成敗された際に unMonsterKill ログを出力 (Perl L5429-5433)
+    isl.evil = 0;
+    spawnKInoraMultiHex(isl, 9, 9, 5, 30);
+    const { ctx: ctxUn, events: evUn } = makeTestCtx(hako, 32, () => 0);
+    processQhakoMonsters(ctxUn, hako, isl, rpx, rpy);
+    expect(isl.lands[9][9].kind).not.toBe(LandKind.KInora);
+    expect(
+      evUn.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "unMonsterKill" &&
+          Array.isArray(e.point) &&
+          e.point[0] === 9 &&
+          e.point[1] === 9,
+      ),
+    ).toBe(true);
+
+    // 3) 地震発生時に disaster.earthquakeStart へ震源座標 point が付与される (Perl L5835)
+    isl.evil = 100;
+    const { ctx: ctxEq, events: evEq } = makeTestCtx(hako, 33, () => 0);
+    processIslandDisastersAndPrizes(
+      ctxEq,
+      isl,
+      rpx,
+      rpy,
+      { kind: 1, x: 5, y: 6 },
+      true,
+    );
+    const eqStart = evEq.find((e) => e.kind === "disaster.earthquakeStart");
+    expect(eqStart).toBeDefined();
+    expect(eqStart?.point).toEqual([5, 6]);
   });
 
   it("runs auto monster missile (order & 16) inside doCommand loop: fires after SpecialSPP(200), allows post-missile domestic builds, and defers blocked commands", async () => {

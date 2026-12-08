@@ -990,6 +990,7 @@ export const ja = {
       "で大規模な",
       pDis("地震"),
       "が発生！！",
+      ...(e.point ? ["震源は", pName(fmtPoint(e.point)), "付近の模様。"] : []),
     ],
     "disaster.earthquakeHit": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
@@ -1232,6 +1233,7 @@ export const ja = {
         spyAgent: "工作員活動",
         deathtrapKill: "デストラップ怪獣撃破",
         unMonsterKill: "国連軍による怪獣成敗",
+        monsterHeal: "怪獣の傷回復",
         warpMonster: "転移装置による怪獣転送",
         warpMonsterMiss: "転移装置転送失敗",
         warpMeteor: "転移装置による隕石転送",

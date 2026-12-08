@@ -337,7 +337,12 @@ export function processIslandDisastersAndPrizes(
         // Perl hako-turn.cgi:5832: 震源周囲の遊園地で不発
         if (!chkAround(lands, ex, ey, Island.lands.Amusement, HEX_RANGE_2)) {
           ctx.logEvent(
-            { v: 1, kind: "disaster.earthquakeStart", island: name },
+            {
+              v: 1,
+              kind: "disaster.earthquakeStart",
+              island: name,
+              point: [ex, ey],
+            },
             id,
           );
           island.disasterCount++;

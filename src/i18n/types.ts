@@ -416,6 +416,7 @@ export type LogEvent =
       v: 1;
       kind: "disaster.earthquakeStart";
       island: string;
+      point?: Point;
     }
   | {
       v: 1;

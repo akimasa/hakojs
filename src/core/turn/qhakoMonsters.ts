@@ -1078,13 +1078,21 @@ export function processQhakoMonsters(
       }
     }
 
-    // 特殊能力 9: 回復いのら（Perl hako-turn.cgi:5408-5412: BHP まで全回復）
+    // 特殊能力 9: 回復いのら（Perl hako-turn.cgi:5408-5412: 毎ターン BHP まで全回復＋回復ログ）
     if (special === 9) {
       const fullHp = settings.monsterBHP[curKind] ?? 5;
-      if (curHp < fullHp) {
-        curHp = fullHp;
-        lands[curX][curY].value = encodeMonsterValue(curKind, curHp);
-      }
+      curHp = fullHp;
+      lands[curX][curY].value = encodeMonsterValue(curKind, curHp);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "monsterHeal",
+          island: island.name,
+          point: [curX, curY],
+        },
+        island.id,
+      );
     }
 
     if (alreadyManipulatedThisTurn) {
@@ -1133,6 +1141,16 @@ export function processQhakoMonsters(
       if (underUnProtection) {
         const bSpecUn = bigMonsterSpec(cell.value);
         if (bSpecUn.pos === 0) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "unMonsterKill",
+              island: island.name,
+              point: [x, y],
+            },
+            island.id,
+          );
           clearKInoraMultiHex(island, x, y);
         } else {
           lands[x][y] = restoreKInoraCell(bSpecUn.landKind);
