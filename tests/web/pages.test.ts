@@ -822,6 +822,10 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       );
       expect(formatDisasterRate("fallBorder", 6, true)).toBe("6 マス");
       expect(formatDisasterRate("hangen", 2, true)).toContain("有効");
+      expect(formatDisasterRate("hangen", 1, true)).toContain("有効");
+      expect(formatDisasterRate("hangen", 1, true)).toContain("TOP非表示");
+      expect(formatDisasterRate("hangen", 1, false)).toContain("Enabled");
+      expect(formatDisasterRate("hangen", 0, true)).toContain("無効");
     });
 
     it("renders AdminSettingsSection and 5-tier MonsterCatalogSection from /api/rules payload", () => {
@@ -950,6 +954,42 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(html).toContain("1月 2日 4時 0分");
       expect(html).not.toContain("undefined");
 
+      const alistHtml = renderToStaticMarkup(
+        createElement(TournamentScheduleTable, {
+          isJa: true,
+          schedule: [
+            {
+              turn: 55,
+              islandCount: 10,
+              phase: "開発",
+              time: "1月 1日 0時 0分",
+            },
+          ],
+          alistText:
+            "ターン\t島数\t進行状態\t更新時間\n55\t10\t開発\t1月 1日 0時 0分",
+        }),
+      );
+      expect(alistHtml).toContain('name="ALIST"');
+      expect(alistHtml).toContain("クリップボードにコピー");
+      expect(alistHtml).toContain("55	10	開発	1月 1日 0時 0分");
+
+      const alistEnHtml = renderToStaticMarkup(
+        createElement(TournamentScheduleTable, {
+          isJa: false,
+          schedule: [
+            {
+              turn: 55,
+              islandCount: 10,
+              phase: "開発",
+              time: "1月 1日 0時 0分",
+            },
+          ],
+          alistText:
+            "ターン\t島数\t進行状態\t更新時間\n55\t10\t開発\t1月 1日 0時 0分",
+        }),
+      );
+      expect(alistEnHtml).toContain("Copy to Clipboard");
+
       const fallbackHtml = renderToStaticMarkup(
         createElement(TournamentScheduleTable, {
           isJa: true,
@@ -957,6 +997,7 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         }),
       );
       expect(fallbackHtml).toContain("予選期間");
+      expect(fallbackHtml).not.toContain('name="ALIST"');
       expect(fallbackHtml).not.toContain("undefined");
     });
   });

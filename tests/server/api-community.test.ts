@@ -1279,6 +1279,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     await mustCreateIsland(hako, "T1", "pw");
     await mustCreateIsland(hako, "T2", "pw");
     settings.gameMode = "tournament";
+    settings.disHangen = 1;
 
     const res = await app.request("/api/rules");
     expect(res.status).toBe(200);
@@ -1356,6 +1357,8 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(body.monsterCatalog).toHaveLength(36);
     expect(body.monsterCatalog[0]?.name).toBe("メカいのら");
     expect(body.monsterCatalog[35]?.name).toBe("宇宙怪獣(青)");
+    expect((body as { disHangen?: number }).disHangen).toBe(1);
+    expect(body.disasters.hangen).toBe(1);
     expect(body.tournamentSchedule.length).toBeGreaterThan(0);
     expect(body.tournamentAlist).toContain("ターン\t島数\t進行状態\t更新時間");
   });

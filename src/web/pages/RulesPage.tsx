@@ -163,13 +163,17 @@ export function formatDisasterRate(
     return isJa ? `${value} マス` : `${value} hexes`;
   }
   if (key === "hangen") {
-    return value === 2
-      ? isJa
-        ? "有効 (100T周期半減)"
-        : "Enabled (100T half-rate)"
-      : isJa
-        ? `無効 (${value})`
-        : `Disabled (${value})`;
+    if (value === 2) {
+      return isJa
+        ? "有効 (100T周期半減・TOP表示)"
+        : "Enabled (100T half-rate, shown on Top)";
+    }
+    if (value === 1) {
+      return isJa
+        ? "有効 (100T周期半減・TOP非表示)"
+        : "Enabled (100T half-rate, hidden on Top)";
+    }
+    return isJa ? `無効 (${value})` : `Disabled (${value})`;
   }
   if (PER_TEN_THOUSAND_KEYS.has(key)) {
     const pct = (value * 0.01).toFixed(2);
@@ -229,34 +233,82 @@ const DEFAULT_TOURNAMENT_SCHEDULE = [
 
 export function TournamentScheduleTable({
   schedule,
+  alistText,
   isJa,
 }: {
   schedule?: TournamentScheduleRow[];
+  alistText?: string;
   isJa: boolean;
 }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopyAlist() {
+    if (!alistText) return;
+    try {
+      await navigator.clipboard?.writeText(alistText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors in non-browser/restricted environments
+    }
+  }
+
   if (schedule && schedule.length > 0) {
     return (
-      <div className="overflow-x-auto max-h-96 overflow-y-auto">
-        <table className="text-xs">
-          <thead>
-            <tr>
-              <th>{isJa ? "ターン" : "Turn"}</th>
-              <th>{isJa ? "島数" : "Islands"}</th>
-              <th>{isJa ? "進行状態" : "Phase"}</th>
-              <th>{isJa ? "更新時間" : "Update Time"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {schedule.map((item) => (
-              <tr key={`ts-${item.turn}-${item.phase}`}>
-                <td className="font-mono">{item.turn}</td>
-                <td className="font-mono">{item.islandCount}</td>
-                <td>{item.phase}</td>
-                <td className="font-mono">{item.time}</td>
+      <div className="space-y-3">
+        <div className="overflow-x-auto max-h-96 overflow-y-auto">
+          <table className="text-xs">
+            <thead>
+              <tr>
+                <th>{isJa ? "ターン" : "Turn"}</th>
+                <th>{isJa ? "島数" : "Islands"}</th>
+                <th>{isJa ? "進行状態" : "Phase"}</th>
+                <th>{isJa ? "更新時間" : "Update Time"}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {schedule.map((item) => (
+                <tr key={`ts-${item.turn}-${item.phase}`}>
+                  <td className="font-mono">{item.turn}</td>
+                  <td className="font-mono">{item.islandCount}</td>
+                  <td>{item.phase}</td>
+                  <td className="font-mono">{item.time}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {alistText && alistText.trim().length > 0 && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="classic-btn text-xs"
+                onClick={handleCopyAlist}
+              >
+                {copied
+                  ? isJa
+                    ? "コピーしました"
+                    : "Copied"
+                  : isJa
+                    ? "クリップボードにコピー"
+                    : "Copy to Clipboard"}
+              </button>
+            </div>
+            <textarea
+              name="ALIST"
+              readOnly
+              rows={5}
+              value={alistText}
+              aria-label={
+                isJa
+                  ? "トーナメント更新時間早見表 (ALIST)"
+                  : "Tournament Schedule ALIST"
+              }
+              className="w-full font-mono text-xs p-1 border border-[var(--border-color)] bg-[var(--panel-bg)]"
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -691,6 +743,7 @@ export function RulesPage() {
         <h2>{isJa ? "トーナメント予定表" : "Tournament Schedule"}</h2>
         <TournamentScheduleTable
           schedule={rules.tournamentSchedule}
+          alistText={rules.tournamentAlist}
           isJa={isJa}
         />
       </section>
