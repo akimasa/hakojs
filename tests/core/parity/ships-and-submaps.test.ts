@@ -1300,6 +1300,42 @@ describe("Agent-05: Group 2 - Ocean & Underground/Dokan Perl parity (submaps.ts 
     expect(isl.underground[2].x).toBe(2);
     expect(isl.underground[2].y).toBe(2);
   });
+
+  it("emits both secret landSuccess log and public plantPublic log on Dokan build (Perl logPBSuc, w2_04)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DokanLog");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 10000;
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    const ctx = makeSubmapCtx(hako, () => 0);
+
+    expect(
+      executeUndergroundCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.dokan.id, target: id, x: 3, y: 3, arg: 0 },
+        500,
+      ),
+    ).toBe(1);
+
+    const allLogs = hako.logData.getLog();
+    const secretSuc = allLogs.find(
+      (e) =>
+        e.secret &&
+        e.id === id &&
+        e.log.includes('"kind":"command.landSuccess"') &&
+        e.log.includes(`"comId":${coms.coms.dokan.id}`),
+    );
+    const publicPlant = allLogs.find(
+      (e) =>
+        !e.secret &&
+        e.id === id &&
+        e.log.includes('"kind":"command.plantPublic"'),
+    );
+    expect(secretSuc).toBeDefined();
+    expect(publicPlant).toBeDefined();
+  });
 });
 
 describe("OceanMente & Space missile monster kill displus parity", () => {

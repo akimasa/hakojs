@@ -163,6 +163,11 @@ export function executeUndergroundCommand(
       turn: ctx.turn,
       secret: true,
     });
+    ctx.logData.logPlantPublic({
+      id: island.id,
+      name: island.name,
+      turn: ctx.turn,
+    });
     return 1;
   }
 
