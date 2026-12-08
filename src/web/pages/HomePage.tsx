@@ -304,6 +304,194 @@ export function buildNewIslandPayload(params: {
   };
 }
 
+const DEFAULT_TOURNAMENT_QUALIFYING_MAX = 16;
+const DEFAULT_TOURNAMENT_QUALIFYING_TURN = 48;
+const DEFAULT_TOURNAMENT_DEVELOP_TURNS = 8;
+const DEFAULT_TOURNAMENT_FIGHT_TURNS = 6;
+const DEFAULT_TOURNAMENT_FINAL_TURNS = 12;
+
+export interface TournamentBannerInput {
+  phase?: string;
+  round?: number;
+  switchTurn?: number;
+  islandTurn: number;
+  normalIslandCount: number;
+  qualifyingMax?: number;
+  isJa: boolean;
+}
+
+export interface TournamentBannerInfo {
+  phase: string;
+  phaseLabel: string;
+  phaseColorClass: string;
+  detailText: string;
+  fullText: string;
+  fightLogLabel: string;
+  fightLogPath: string;
+  switchTurn?: number;
+  sinkCount: number;
+  attackStartTurn?: number;
+}
+
+/**
+ * Perl hako-top.cgi:40-47 準拠:
+ * トーナメント中は予選 (qualifying) 以外の本戦・終了フェーズで新規島作成をブロックする。
+ */
+export function isTournamentCreateBlocked(
+  isTournament: boolean,
+  phase: string | undefined,
+): boolean {
+  if (!isTournament || !phase || phase === "idle") {
+    return false;
+  }
+  return phase !== "qualifying";
+}
+
+function resolveTournamentSwitchTurn(
+  phase: string,
+  round: number,
+  explicitSwitchTurn?: number,
+): number | undefined {
+  if (
+    typeof explicitSwitchTurn === "number" &&
+    Number.isFinite(explicitSwitchTurn) &&
+    explicitSwitchTurn > 0
+  ) {
+    return explicitSwitchTurn;
+  }
+  const safeRound = Math.max(1, round);
+  if (phase === "qualifying") {
+    return DEFAULT_TOURNAMENT_QUALIFYING_TURN;
+  }
+  const developEnd =
+    DEFAULT_TOURNAMENT_QUALIFYING_TURN +
+    safeRound * DEFAULT_TOURNAMENT_DEVELOP_TURNS +
+    Math.max(0, safeRound - 1) * DEFAULT_TOURNAMENT_FIGHT_TURNS;
+  if (phase === "develop") {
+    return developEnd;
+  }
+  if (phase === "final") {
+    return developEnd + DEFAULT_TOURNAMENT_FINAL_TURNS;
+  }
+  if (phase === "battle" || phase === "repechage") {
+    return developEnd + DEFAULT_TOURNAMENT_FIGHT_TURNS;
+  }
+  return undefined;
+}
+
+/**
+ * Perl hako-top.cgi:154-179 準拠のトーナメントバナー情報を生成する。
+ */
+export function buildTournamentBanner(
+  input: TournamentBannerInput,
+): TournamentBannerInfo | null {
+  const { phase, islandTurn, normalIslandCount, isJa } = input;
+  if (!phase || phase === "idle") {
+    return null;
+  }
+  const round = input.round ?? 0;
+  const fightLogLabel = isJa ? "対戦の記録" : "Fight Log";
+  const fightLogPath = "/ranking";
+
+  if (phase === "qualifying") {
+    const switchTurn =
+      resolveTournamentSwitchTurn(phase, round, input.switchTurn) ??
+      DEFAULT_TOURNAMENT_QUALIFYING_TURN;
+    const qualifyingMax =
+      input.qualifyingMax ?? DEFAULT_TOURNAMENT_QUALIFYING_MAX;
+    const sinkCount = Math.max(0, normalIslandCount - qualifyingMax);
+    const phaseLabel = isJa ? "予選期間中" : "Qualifying Phase";
+    const detailText = isJa
+      ? `[${islandTurn}／${switchTurn}ターン] (${normalIslandCount}島／${qualifyingMax}島) 予選終了後、${sinkCount > 0 ? `${sinkCount}島沈没し` : ""}開発期間に移行します。`
+      : `[T${islandTurn}/${switchTurn}] (${normalIslandCount}/${qualifyingMax}) After qualifying, ${sinkCount > 0 ? `${sinkCount} island(s) will sink and ` : ""}moving to Develop Phase.`;
+    return {
+      phase,
+      phaseLabel,
+      phaseColorClass: "text-blue-700",
+      detailText,
+      fullText: `${phaseLabel} ${detailText}`,
+      fightLogLabel,
+      fightLogPath,
+      switchTurn,
+      sinkCount,
+    };
+  }
+
+  if (phase === "develop") {
+    const switchTurn =
+      resolveTournamentSwitchTurn(phase, round, input.switchTurn) ??
+      DEFAULT_TOURNAMENT_QUALIFYING_TURN + DEFAULT_TOURNAMENT_DEVELOP_TURNS;
+    const attackStartTurn = switchTurn + 1;
+    const phaseLabel = isJa ? "開発期間中" : "Develop Phase";
+    const detailText = isJa
+      ? `[${islandTurn}／${switchTurn}ターン] (${attackStartTurn}ターンから攻撃開始)`
+      : `[T${islandTurn}/${switchTurn}] (Attacks begin at T${attackStartTurn})`;
+    return {
+      phase,
+      phaseLabel,
+      phaseColorClass: "text-blue-700",
+      detailText,
+      fullText: `${phaseLabel} ${detailText}`,
+      fightLogLabel,
+      fightLogPath,
+      switchTurn,
+      sinkCount: 0,
+      attackStartTurn,
+    };
+  }
+
+  if (phase === "battle" || phase === "final" || phase === "repechage") {
+    const switchTurn =
+      resolveTournamentSwitchTurn(phase, round, input.switchTurn) ??
+      DEFAULT_TOURNAMENT_QUALIFYING_TURN +
+        DEFAULT_TOURNAMENT_DEVELOP_TURNS +
+        DEFAULT_TOURNAMENT_FIGHT_TURNS;
+    const phaseLabel = isJa
+      ? phase === "final"
+        ? "戦闘期間中（決勝）"
+        : phase === "repechage"
+          ? "戦闘期間中（敗者復活）"
+          : "戦闘期間中"
+      : phase === "final"
+        ? "Battle Phase (Final)"
+        : phase === "repechage"
+          ? "Battle Phase (Repechage)"
+          : "Battle Phase";
+    const detailText = isJa
+      ? `[${islandTurn}／${switchTurn}ターン]`
+      : `[T${islandTurn}/${switchTurn}]`;
+    return {
+      phase,
+      phaseLabel,
+      phaseColorClass: "text-red-700",
+      detailText,
+      fullText: `${phaseLabel} ${detailText}`,
+      fightLogLabel,
+      fightLogPath,
+      switchTurn,
+      sinkCount: 0,
+    };
+  }
+
+  if (phase === "finished") {
+    const phaseLabel = isJa
+      ? "トーナメントは終了しました。"
+      : "The tournament has ended.";
+    return {
+      phase,
+      phaseLabel,
+      phaseColorClass: "",
+      detailText: "",
+      fullText: phaseLabel,
+      fightLogLabel,
+      fightLogPath,
+      sinkCount: 0,
+    };
+  }
+
+  return null;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
@@ -704,10 +892,18 @@ export function HomePage() {
       settingsExt.adminOnlyCreate ||
       (settingsExt.adminMode ?? 0) > 0,
   );
-  const tournamentCreateBlocked =
-    isTournament &&
-    (summary.tournament?.phase === "develop" ||
-      summary.tournament?.phase === "battle");
+  const tournamentCreateBlocked = isTournamentCreateBlocked(
+    isTournament,
+    summary.tournament?.phase,
+  );
+  const tournamentBanner = buildTournamentBanner({
+    phase: summary.tournament?.phase,
+    round: summary.tournament?.round,
+    switchTurn: summary.tournament?.switchTurn,
+    islandTurn: summary.islandTurn,
+    normalIslandCount: normalIslands.length,
+    isJa,
+  });
 
   // Recompute/filter camp summary excluding Battle Field islands
   const filteredCampSummary = allyEnabled
@@ -1061,16 +1257,24 @@ export function HomePage() {
         </div>
       )}
 
-      {summary.tournament &&
-        summary.tournament.phase !== "idle" &&
-        summary.tournament.phase !== "finished" && (
-          <div className="p-2 mb-2 border border-[var(--border-color)] text-sm">
-            {locale.ui.home.tournamentBanner(
-              summary.tournament.phase,
-              summary.tournament.round,
-            )}
-          </div>
-        )}
+      {tournamentBanner && (
+        <div
+          id="fightmode"
+          className="p-2 mb-2 border border-[var(--border-color)] text-sm font-bold"
+        >
+          <span className={tournamentBanner.phaseColorClass}>
+            {tournamentBanner.phaseLabel}
+          </span>
+          {tournamentBanner.detailText && (
+            <span> {tournamentBanner.detailText}</span>
+          )}{" "}
+          [
+          <Link to={tournamentBanner.fightLogPath}>
+            {tournamentBanner.fightLogLabel}
+          </Link>
+          ]
+        </div>
+      )}
 
       <div className="flex gap-2 mb-2">
         {(["simple", "detail", "settings"] as const).map((m) => (
@@ -1535,9 +1739,13 @@ export function HomePage() {
         </p>
       ) : tournamentCreateBlocked ? (
         <p>
-          {isJa
-            ? "トーナメント開発・戦闘期間中のため、新規参入は停止中です。"
-            : "New island registration is closed during tournament develop/battle phases."}
+          {summary.tournament?.phase === "finished"
+            ? isJa
+              ? "トーナメント終了のため、新規参入は停止中です。"
+              : "New island registration is closed because the tournament has ended."
+            : isJa
+              ? "トーナメント本戦期間中のため、新規参入は停止中です。"
+              : "New island registration is closed during tournament main phases."}
         </p>
       ) : normalIslands.length < summary.settings.maxIsland ? (
         <form onSubmit={handleNewIslandSubmit}>

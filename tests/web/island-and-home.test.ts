@@ -24,6 +24,7 @@ import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
 import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
   buildNewIslandPayload,
+  buildTournamentBanner,
   buildUpdateScheduleTimes,
   formatCampAlistTsv,
   formatHomeMonthName,
@@ -31,6 +32,7 @@ import {
   getHomeTableColumns,
   getTournamentMonsterSelectOptions,
   isMonsterTournamentGameMode,
+  isTournamentCreateBlocked,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
@@ -1085,5 +1087,140 @@ describe("qhako parity: tempMapTotal debug-gated terrain summary (hako-map.cgi)"
     for (const row of terrains) {
       expect(html).toContain(row.label);
     }
+  });
+});
+
+describe("HomePage tournament banner & create block (hako-top.cgi / w6_01)", () => {
+  it("builds tournament banner across all phases per Perl hako-top.cgi:154-179", () => {
+    expect(
+      buildTournamentBanner({
+        phase: "idle",
+        islandTurn: 1,
+        normalIslandCount: 5,
+        isJa: true,
+      }),
+    ).toBeNull();
+
+    // qualifying: 現在島数 > 通過枠 -> 沈没予定数あり
+    const qualOver = buildTournamentBanner({
+      phase: "qualifying",
+      round: 0,
+      switchTurn: 48,
+      islandTurn: 12,
+      normalIslandCount: 20,
+      isJa: true,
+    });
+    expect(qualOver).not.toBeNull();
+    expect(qualOver?.fullText).toBe(
+      "予選期間中 [12／48ターン] (20島／16島) 予選終了後、4島沈没し開発期間に移行します。",
+    );
+    expect(qualOver?.sinkCount).toBe(4);
+    expect(qualOver?.fightLogLabel).toBe("対戦の記録");
+    expect(qualOver?.fightLogPath).toBe("/ranking");
+
+    // qualifying: 現在島数 <= 通過枠 -> 沈没文言省略
+    const qualUnder = buildTournamentBanner({
+      phase: "qualifying",
+      round: 0,
+      switchTurn: 48,
+      islandTurn: 12,
+      normalIslandCount: 12,
+      isJa: true,
+    });
+    expect(qualUnder?.fullText).toBe(
+      "予選期間中 [12／48ターン] (12島／16島) 予選終了後、開発期間に移行します。",
+    );
+    expect(qualUnder?.sinkCount).toBe(0);
+
+    // develop: 切替ターン+1から攻撃開始
+    const devBanner = buildTournamentBanner({
+      phase: "develop",
+      round: 1,
+      islandTurn: 50,
+      normalIslandCount: 16,
+      isJa: true,
+    });
+    expect(devBanner?.switchTurn).toBe(56);
+    expect(devBanner?.attackStartTurn).toBe(57);
+    expect(devBanner?.fullText).toBe(
+      "開発期間中 [50／56ターン] (57ターンから攻撃開始)",
+    );
+    expect(devBanner?.fightLogLabel).toBe("対戦の記録");
+
+    // battle / final / repechage
+    const battleBanner = buildTournamentBanner({
+      phase: "battle",
+      round: 1,
+      islandTurn: 58,
+      normalIslandCount: 16,
+      isJa: true,
+    });
+    expect(battleBanner?.switchTurn).toBe(62);
+    expect(battleBanner?.fullText).toBe("戦闘期間中 [58／62ターン]");
+    expect(battleBanner?.fightLogLabel).toBe("対戦の記録");
+
+    const finalBanner = buildTournamentBanner({
+      phase: "final",
+      round: 4,
+      switchTurn: 110,
+      islandTurn: 100,
+      normalIslandCount: 2,
+      isJa: true,
+    });
+    expect(finalBanner?.fullText).toBe("戦闘期間中（決勝） [100／110ターン]");
+    expect(finalBanner?.fightLogLabel).toBe("対戦の記録");
+
+    const repechageBanner = buildTournamentBanner({
+      phase: "repechage",
+      round: 2,
+      switchTurn: 80,
+      islandTurn: 75,
+      normalIslandCount: 4,
+      isJa: true,
+    });
+    expect(repechageBanner?.fullText).toBe(
+      "戦闘期間中（敗者復活） [75／80ターン]",
+    );
+    expect(repechageBanner?.fightLogLabel).toBe("対戦の記録");
+
+    // finished
+    const finishedBanner = buildTournamentBanner({
+      phase: "finished",
+      round: 4,
+      islandTurn: 110,
+      normalIslandCount: 1,
+      isJa: true,
+    });
+    expect(finishedBanner?.fullText).toBe("トーナメントは終了しました。");
+    expect(finishedBanner?.fightLogLabel).toBe("対戦の記録");
+    expect(finishedBanner?.fightLogPath).toBe("/ranking");
+
+    // English locale check
+    const finishedEn = buildTournamentBanner({
+      phase: "finished",
+      islandTurn: 110,
+      normalIslandCount: 1,
+      isJa: false,
+    });
+    expect(finishedEn?.fullText).toBe("The tournament has ended.");
+    expect(finishedEn?.fightLogLabel).toBe("Fight Log");
+  });
+
+  it("blocks new island creation in develop/battle/final/repechage/finished phases only during tournament", () => {
+    const blockedPhases = [
+      "develop",
+      "battle",
+      "final",
+      "repechage",
+      "finished",
+    ];
+    for (const phase of blockedPhases) {
+      expect(isTournamentCreateBlocked(true, phase)).toBe(true);
+      expect(isTournamentCreateBlocked(false, phase)).toBe(false);
+    }
+
+    expect(isTournamentCreateBlocked(true, "qualifying")).toBe(false);
+    expect(isTournamentCreateBlocked(true, "idle")).toBe(false);
+    expect(isTournamentCreateBlocked(true, undefined)).toBe(false);
   });
 });
