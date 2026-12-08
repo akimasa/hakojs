@@ -91,6 +91,41 @@ function toModifyTimestamp(val?: number | string): number {
   return 0;
 }
 
+export interface ProfileMediaDisplay {
+  myhomeImageUrl: string | null;
+  customBgUrl: string | null;
+  useBgImage: boolean;
+  useBgImageLabel: string;
+}
+
+export function buildProfileMediaDisplay(
+  profile: Pick<ProfileDto, "myhomeImage" | "customBg" | "useBgImage">,
+  isJa = true,
+): ProfileMediaDisplay {
+  const myhomeTrimmed = profile.myhomeImage?.trim() ?? "";
+  const customBgTrimmed = profile.customBg?.trim() ?? "";
+  const myhomeImageUrl = /^https?:\/\/.+/i.test(myhomeTrimmed)
+    ? myhomeTrimmed
+    : null;
+  const customBgUrl = /^https?:\/\/.+/i.test(customBgTrimmed)
+    ? customBgTrimmed
+    : null;
+  const useBgImage = profile.useBgImage ?? DEFAULT_USE_BG_IMAGE;
+  const useBgImageLabel = useBgImage
+    ? isJa
+      ? "表示する"
+      : "Show"
+    : isJa
+      ? "表示しない"
+      : "Hide";
+  return {
+    myhomeImageUrl,
+    customBgUrl,
+    useBgImage,
+    useBgImageLabel,
+  };
+}
+
 export function isExternalCssUrl(val: string): boolean {
   const trimmed = val.trim();
   return /^https?:\/\/.+\.css(\?.*)?$/i.test(trimmed);
@@ -689,6 +724,7 @@ export function ProfilesPage() {
         {sortedProfiles.map((p) => {
           const modTs = toModifyTimestamp(p.lastModify);
           const isHighlighted = targetIslandId === p.islandId;
+          const media = buildProfileMediaDisplay(p, isJa);
           return (
             <div
               key={p.islandId}
@@ -815,6 +851,40 @@ export function ProfilesPage() {
                     </a>
                   </div>
                 )}
+                <div className="col-span-2">
+                  {isJa ? "マイホーム画像 URL" : "Myhome Image URL"}:{" "}
+                  {media.myhomeImageUrl ? (
+                    <a
+                      href={media.myhomeImageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline break-all"
+                    >
+                      {media.myhomeImageUrl}
+                    </a>
+                  ) : (
+                    <span>{isJa ? "未設定" : "Not set"}</span>
+                  )}
+                </div>
+                <div className="col-span-2">
+                  {isJa ? "背景画像 URL" : "Custom BG URL"}:{" "}
+                  {media.customBgUrl ? (
+                    <a
+                      href={media.customBgUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline break-all"
+                    >
+                      {media.customBgUrl}
+                    </a>
+                  ) : (
+                    <span>{isJa ? "未設定" : "Not set"}</span>
+                  )}
+                </div>
+                <div className="col-span-2">
+                  {isJa ? "背景画像表示" : "Background Display"}:{" "}
+                  {media.useBgImageLabel}
+                </div>
               </div>
               {p.bestWebsites && p.bestWebsites.length > 0 && (
                 <div>

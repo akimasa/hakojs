@@ -67,6 +67,7 @@ import {
   resolvePetSpecialName,
 } from "../../src/web/pages/MonstersPage";
 import {
+  buildProfileMediaDisplay,
   DEFAULT_USE_BG_IMAGE,
   isExternalCssUrl,
 } from "../../src/web/pages/ProfilesPage";
@@ -536,6 +537,52 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(isExternalCssUrl("http://example.com/a.css?v=2")).toBe(true);
       expect(isExternalCssUrl("javascript:alert(1).css")).toBe(false);
       expect(isExternalCssUrl("https://example.com/page.html")).toBe(false);
+    });
+
+    it("builds myhomeImage, customBg URL links and useBgImage display labels (Perl profile.cgi:620-631)", () => {
+      const shown = buildProfileMediaDisplay(
+        {
+          myhomeImage: "https://example.com/home.gif",
+          customBg: "https://example.com/bg.png",
+          useBgImage: true,
+        },
+        true,
+      );
+      expect(shown).toEqual({
+        myhomeImageUrl: "https://example.com/home.gif",
+        customBgUrl: "https://example.com/bg.png",
+        useBgImage: true,
+        useBgImageLabel: "表示する",
+      });
+
+      const hidden = buildProfileMediaDisplay(
+        {
+          myhomeImage: "javascript:alert(1)",
+          customBg: "",
+          useBgImage: false,
+        },
+        true,
+      );
+      expect(hidden).toEqual({
+        myhomeImageUrl: null,
+        customBgUrl: null,
+        useBgImage: false,
+        useBgImageLabel: "表示しない",
+      });
+
+      const enDefault = buildProfileMediaDisplay(
+        {
+          myhomeImage: "",
+          customBg: "http://example.com/bg.jpg",
+        },
+        false,
+      );
+      expect(enDefault).toEqual({
+        myhomeImageUrl: null,
+        customBgUrl: "http://example.com/bg.jpg",
+        useBgImage: true,
+        useBgImageLabel: "Show",
+      });
     });
   });
 
