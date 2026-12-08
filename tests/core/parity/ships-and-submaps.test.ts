@@ -4299,3 +4299,158 @@ describe("qhako 5.54 parity (shipBuild silent return 0 on missing port or unsuit
     expect(isl.money).toBe(10000);
   });
 });
+
+describe("qhako parity w2_09: space missile inner loop resource check uses strict > (Perl hako-turn.cgi:3620)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("stops firing when money equals unitCost (exact boundary) and fires when money > unitCost", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SpaceMsBoundaryA");
+    const idB = await mustCreateIsland(hako, "SpaceMsBoundaryB");
+    const islA = mustGetIsland(hako, idA);
+    grantSpacePrize(islA);
+
+    // Lv3 相当の宇宙基地を配置 (exp=100 -> Lv3)
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceBase,
+      value: 100,
+      value2: 0,
+      nation: idA,
+    };
+
+    const unitCost = 500;
+    const hitRand = (n: number) => (n === 2 ? 1 : 0);
+
+    // 1) money === unitCost: 内部ループ条件 (money > cost) が偽のため 0 発
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 0,
+      value2: 0,
+      nation: idB,
+    };
+    islA.money = unitCost;
+    const resExact = executeSpaceCommand(
+      makeSubmapCtx(hako, hitRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 3,
+      },
+      unitCost,
+    );
+    expect(resExact).toBe(0);
+    expect(islA.money).toBe(unitCost);
+    expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.SpaceUnit);
+
+    // 2) money === unitCost * 2: 1発目後に money === unitCost となるため 1 発で打ち切り
+    islA.money = unitCost * 2;
+    const resTwoUnits = executeSpaceCommand(
+      makeSubmapCtx(hako, hitRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 3,
+      },
+      unitCost,
+    );
+    expect(resTwoUnits).toBe(1);
+    expect(islA.money).toBe(unitCost);
+    expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.Sea);
+
+    // 3) money === unitCost * 2 + 1: 2発発射でき、残高 1 となる
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      value2: 0,
+      nation: idB,
+    };
+    islA.money = unitCost * 2 + 1;
+    const resTwoPlusOne = executeSpaceCommand(
+      makeSubmapCtx(hako, hitRand),
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 3,
+      },
+      unitCost,
+    );
+    expect(resTwoPlusOne).toBe(1);
+    expect(islA.money).toBe(1);
+  });
+
+  it("applies the same strict > boundary to weapon consumption in war mode", async () => {
+    applyRuleset("qhako", { gameMode: "war" });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SpaceMsWarA");
+    const idB = await mustCreateIsland(hako, "SpaceMsWarB");
+    const islA = mustGetIsland(hako, idA);
+    grantSpacePrize(islA);
+
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceBase,
+      value: 100,
+      value2: 0,
+      nation: idA,
+    };
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceUnit,
+      value: 0,
+      value2: 0,
+      nation: idB,
+    };
+
+    const rawCost = 200; // < 500 -> warMode では weapon を unitCost = 20 消費
+    const unitCost = Math.trunc(rawCost / 10);
+    const hitRand = (n: number) => (n === 2 ? 1 : 0);
+
+    // weapon === unitCost: 発射されない
+    islA.weapon = unitCost;
+    const ctxExact = { ...makeSubmapCtx(hako, hitRand), warMode: true };
+    const resExact = executeSpaceCommand(
+      ctxExact,
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 2,
+      },
+      rawCost,
+    );
+    expect(resExact).toBe(0);
+    expect(islA.weapon).toBe(unitCost);
+    expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.SpaceUnit);
+
+    // weapon === unitCost + 1: 1発発射されて残高 1
+    islA.weapon = unitCost + 1;
+    const ctxPlusOne = { ...makeSubmapCtx(hako, hitRand), warMode: true };
+    const resPlusOne = executeSpaceCommand(
+      ctxPlusOne,
+      islA,
+      {
+        kind: coms.coms.spaceMissilePP.id,
+        target: idA,
+        x: 4,
+        y: 4,
+        arg: 2,
+      },
+      rawCost,
+    );
+    expect(resPlusOne).toBe(1);
+    expect(islA.weapon).toBe(1);
+    expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.Sea);
+  });
+});

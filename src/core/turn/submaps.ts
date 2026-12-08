@@ -1016,10 +1016,11 @@ export function executeSpaceCommand(
     let fired = 0;
     for (const base of bases) {
       let shots = base.level;
+      // Perl hako-turn.cgi:3620: 基地内ループの残高判定は >= ではなく > ($island->{$mcost} > $cost)
       while (
         shots > 0 &&
         remaining > 0 &&
-        (useWeapon ? island.weapon >= unitCost : island.money >= unitCost)
+        (useWeapon ? island.weapon > unitCost : island.money > unitCost)
       ) {
         shots--;
         remaining--;
