@@ -713,7 +713,7 @@ function _buildTournamentSchedule(hako: Hakojima): {
   }>;
   alistText: string;
 } {
-  const yosenTurn = TOURNAMENT_QUALIFYING_TURN;
+  const yosenTurn = settings.yosenTurn ?? TOURNAMENT_QUALIFYING_TURN;
   const developeTurn = TOURNAMENT_DEVELOP_TURNS;
   let fightTurn = TOURNAMENT_FIGHT_TURNS;
   const finalTurn = TOURNAMENT_FINAL_TURNS;

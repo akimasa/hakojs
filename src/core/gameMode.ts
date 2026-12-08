@@ -470,8 +470,9 @@ function clearIslandFromOcean(hako: Hakojima, islandId: number): void {
 }
 
 function getDevelopEndTurn(round: number): number {
+  const yosenTurn = settings.yosenTurn ?? TOURNAMENT_QUALIFYING_TURN;
   return (
-    TOURNAMENT_QUALIFYING_TURN +
+    yosenTurn +
     round * TOURNAMENT_DEVELOP_TURNS +
     Math.max(0, round - 1) * TOURNAMENT_FIGHT_TURNS
   );
@@ -514,7 +515,8 @@ function processTournamentTurn(
       .sort((a, b) => b.pop - a.pop);
 
   if (tournament.phase === "qualifying") {
-    if (hako.islandTurn < TOURNAMENT_QUALIFYING_TURN) {
+    const yosenTurn = settings.yosenTurn ?? TOURNAMENT_QUALIFYING_TURN;
+    if (hako.islandTurn < yosenTurn) {
       return;
     }
     const ranked = getActiveSurvivors();

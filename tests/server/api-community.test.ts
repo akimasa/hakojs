@@ -2033,4 +2033,27 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
     expect(badRes.status).toBe(400);
     repo.close();
   });
+
+  it("uses settings.yosenTurn when building tournament schedule in /api/rules", async () => {
+    applyRuleset("qhako", { gameMode: "tournament", yosenTurn: 12 });
+    const hako = new Hakojima();
+    hako.islandTurn = 1;
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+
+    const res = await app.request("/api/rules?includeTournamentSchedule=1");
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      tournamentSchedule?: Array<{ turn: number; phase: string }>;
+    };
+    const rows = json.tournamentSchedule ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    // yosenTurn=12 の場合、turn=11 は予選、turn=12 から開発期間に切り替わる
+    const row11 = rows.find((r) => r.turn === 11);
+    const row12 = rows.find((r) => r.turn === 12);
+    expect(row11?.phase).toContain("予選");
+    expect(row12?.phase).toContain("開発");
+    repo.close();
+  });
 });

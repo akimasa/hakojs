@@ -340,4 +340,35 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     expect(tHako.community.tournament.phase).toBe("final");
     expect(tHako.community.tournament.pairs).toHaveLength(1);
   });
+
+  it("uses custom settings.yosenTurn for tournament qualifying end and develop/battle schedule (Perl hako-init.cgi:133)", async () => {
+    resetSettingsToDefaults();
+    applyRuleset("qhako", { gameMode: "tournament", yosenTurn: 10 });
+    const tHako = new Hakojima();
+    await mustCreateIsland(tHako, "CustomTourA");
+    await mustCreateIsland(tHako, "CustomTourB");
+    for (const isl of tHako.islands) {
+      isl.absent = 0;
+    }
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // T9 (islandTurn=8 -> turnMain で T9): まだ qualifying のまま
+    tHako.islandTurn = 8;
+    turnMain(tHako, { random: safeRand });
+    expect(tHako.community.tournament.phase).toBe("qualifying");
+
+    // T10 (islandTurn=9 -> turnMain で T10): yosenTurn=10 に達し qualifying -> develop へ切替
+    turnMain(tHako, { random: safeRand });
+    expect(tHako.community.tournament.phase).toBe("develop");
+
+    // T17 (10 + 8 - 1): まだ develop のまま
+    tHako.islandTurn = 16;
+    turnMain(tHako, { random: safeRand });
+    expect(tHako.community.tournament.phase).toBe("develop");
+
+    // T18 (10 + 8): develop -> final & pairs 生成
+    turnMain(tHako, { random: safeRand });
+    expect(tHako.community.tournament.phase).toBe("final");
+    expect(tHako.community.tournament.pairs).toHaveLength(1);
+  });
 });
