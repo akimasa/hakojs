@@ -1,4 +1,5 @@
 import { type ErrorCode, formatError } from "../i18n";
+import { cleanupExchangeForRemovedIslands } from "./community";
 import coms from "./coms";
 import {
   applyWarModeToNewIsland,
@@ -657,6 +658,7 @@ export async function changeIslandInfo(
     const targetName = island.name;
     hako.islands = hako.islands.filter((item) => item.id !== arg.id);
     delete hako.community.profiles[arg.id];
+    cleanupExchangeForRemovedIslands(hako, [arg.id]);
     syncOceanMap(hako);
     pushHistoryEvent(hako, {
       v: 1,

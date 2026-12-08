@@ -7,6 +7,7 @@ import {
   applyPersistedGameSettings,
   bidExchangeOffer,
   buildMaxPopRanking,
+  cleanupExchangeForRemovedIslands,
   computeWorldStatsSnapshot,
   createExchangeOffer,
   deleteExchangeOffer,
@@ -3531,6 +3532,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           hako.islands = hako.islands.filter((i) => i.id !== body.islandId);
           delete hako.community.profiles[body.islandId];
+          cleanupExchangeForRemovedIslands(hako, [body.islandId]);
           syncOceanMap(hako);
           pushHistory(
             hako,

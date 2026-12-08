@@ -2318,6 +2318,75 @@ describe("qhako 5.54 parity (Wave 6: BF specialPassword-only auth, required hash
     expect(bf?.oceanY).toBeTypeOf("number");
     repo.close();
   });
+
+  it("immediately cleans up exchange offers and bids on /api/maintenance/force-delete", async () => {
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+
+    const b1 = await mustCreateIsland(hako, "ForceDelSeller", "pw");
+    const b2 = await mustCreateIsland(hako, "RemainingSeller", "pw");
+    repo.saveAll(hako);
+
+    await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: b1,
+        password: "pw",
+        sellResource: "food",
+        sellAmount: 100,
+        wantResource: "money",
+        wantAmount: 200,
+      }),
+    });
+    const offer2Res = await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: b2,
+        password: "pw",
+        sellResource: "ore",
+        sellAmount: 100,
+        wantResource: "money",
+        wantAmount: 300,
+      }),
+    });
+    const offer2Body = (await offer2Res.json()) as { offer: { id: number } };
+
+    await app.request("/api/exchange/bid", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: b1,
+        password: "pw",
+        offerId: offer2Body.offer.id,
+        bidAmount: 350,
+      }),
+    });
+
+    const delRes = await app.request("/api/maintenance/force-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: b1,
+        password: settings.masterPassword,
+      }),
+    });
+    expect(delRes.status).toBe(200);
+
+    const exRes = await app.request("/api/exchange");
+    const exBody = (await exRes.json()) as {
+      offers: Array<{ id: number; sellerId: number; bidderId: number }>;
+    };
+    expect(exBody.offers.some((o) => o.sellerId === b1)).toBe(false);
+    const livingOffer = exBody.offers.find((o) => o.id === offer2Body.offer.id);
+    expect(livingOffer).toBeDefined();
+    expect(livingOffer?.bidderId).toBe(0);
+
+    repo.close();
+  });
 });
 
 describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & resource-only gifts)", () => {

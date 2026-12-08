@@ -1,5 +1,6 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
+  cleanupExchangeForRemovedIslands,
   computeWorldStatsSnapshot,
   type PunishQueueEntry,
   processExchangePenalties,
@@ -579,6 +580,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       syncOceanMap(hako);
       processPetMonsterBattles(ctx, hako, randomFn);
       processExchangeTurn(hako, randomFn);
+      cleanupExchangeForRemovedIslands(hako, deadIslandIds);
 
       const spacePopMap = computeSpacePopByIsland(hako);
       for (const island of hako.islands) {

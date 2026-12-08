@@ -1174,6 +1174,55 @@ export function deleteExchangeOffer(
 }
 
 /**
+ * 島消滅・強制削除・敗退沈没時に、該当島が関与する取引所レコードを即時クリーンアップする。
+ * - 出品者または制裁対象が消滅島であるレコードは即時削除
+ * - 入札者が消滅島であるレコードは、NPC出品なら削除、プレイヤー出品なら入札状態をリセットして募集継続
+ */
+export function cleanupExchangeForRemovedIslands(
+  hako: Hakojima,
+  removedIslandIds: Iterable<number>,
+): number {
+  const removedSet =
+    removedIslandIds instanceof Set
+      ? removedIslandIds
+      : new Set(removedIslandIds);
+  if (removedSet.size === 0 || hako.community.offers.length === 0) {
+    return 0;
+  }
+  let changed = 0;
+  const nextOffers: ExchangeOffer[] = [];
+  for (const offer of hako.community.offers) {
+    if (offer.sellerId === EXCHANGE_PENALTY_SELLER_ID) {
+      if (removedSet.has(offer.bidderId)) {
+        changed++;
+        continue;
+      }
+      nextOffers.push(offer);
+      continue;
+    }
+    if (offer.sellerId > 0 && removedSet.has(offer.sellerId)) {
+      changed++;
+      continue;
+    }
+    if (offer.bidderId > 0 && removedSet.has(offer.bidderId)) {
+      if (offer.sellerId <= 0) {
+        changed++;
+        continue;
+      }
+      offer.bidderId = 0;
+      offer.bidStage = 0;
+      offer.bidAmount = offer.wantAmount;
+      changed++;
+    }
+    nextOffers.push(offer);
+  }
+  if (changed > 0) {
+    hako.community.offers = nextOffers;
+  }
+  return changed;
+}
+
+/**
  * Perl exchange.cgi:388-436 準拠: 遅延予約 (-99999) による箱庭資源取引委員会制裁を実行する。
  * $HexchangePenaltyAttack: 0=通常ミサイル(最大16×5発), 1=人造怪獣(最大16匹), 2=記念碑(最大8個), 3=ランダム
  */
@@ -1197,6 +1246,10 @@ export function processExchangePenalties(
   const size = settings.islandSize;
   const randInt = (n: number): number =>
     n > 0 ? Math.abs(Math.trunc(random(n))) % n : 0;
+  // Perl exchange.cgi:408: $HexchangePenaltyAttack = random(3) if ($HexchangePenaltyAttack == 3);
+  // 1ターンに1回だけランダム判定し、同一ターン内の全ペナルティで同じ制裁手段を使う
+  let resolvedPenaltyAttack: 0 | 1 | 2 | undefined =
+    penaltyAttack === 3 ? undefined : penaltyAttack;
 
   for (const record of penalties) {
     const targetIsland = hako.islands.find((i) => i.id === record.bidderId);
@@ -1204,7 +1257,10 @@ export function processExchangePenalties(
       continue;
     }
     const rawPenalty = Math.max(1, Math.trunc(record.bidAmount));
-    const mode = penaltyAttack === 3 ? randInt(3) : penaltyAttack;
+    if (resolvedPenaltyAttack === undefined) {
+      resolvedPenaltyAttack = randInt(3) as 0 | 1 | 2;
+    }
+    const mode = resolvedPenaltyAttack;
 
     const innerSpan = Math.max(1, size - 2);
     const pickInnerCoord = () => (size > 2 ? randInt(innerSpan) + 1 : 0);

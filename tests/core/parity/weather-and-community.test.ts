@@ -67,6 +67,7 @@ import {
 import * as Island from "../../../src/core/Island";
 import {
   canViewBbsEntry,
+  changeIslandInfo,
   createBattleField,
   createNewIsland,
   maskBbsForViewer,
@@ -242,7 +243,7 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         password: "pass",
         password2: "pass",
       });
-      expect(res.ok).toBe(true);
+      expect("ok" in res && res.ok).toBe(true);
       if (!res.ok) return;
       const isl = getIsland(hako, res.id);
       expect(isl).toBeDefined();
@@ -301,7 +302,7 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         password: "pass",
         password2: "pass",
       });
-      expect(res.ok).toBe(true);
+      expect("ok" in res && res.ok).toBe(true);
       if (!res.ok) return;
       const isl = getIsland(hako, res.id);
       expect(isl).toBeDefined();
@@ -2716,7 +2717,7 @@ describe("qhako 5.54 parity (gameModeFlags override in createNewIsland/BF, war c
       password: "pw",
       password2: "pw",
     });
-    expect(res.ok).toBe(true);
+    expect("ok" in res && res.ok).toBe(true);
     if (!res.ok) return;
     const isl = hako.islands.find((i) => i.id === res.id);
     expect(isl).toBeDefined();
@@ -2939,7 +2940,7 @@ describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalY
       password: "pw",
       password2: "pw",
     });
-    expect(res.ok).toBe(true);
+    expect("ok" in res && res.ok).toBe(true);
     if (!res.ok) return;
     const isl = getIsland(hako, res.id);
     if (!isl) return;
@@ -3084,7 +3085,7 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
       password: "pw",
       password2: "pw",
     });
-    expect(res.ok).toBe(true);
+    expect("ok" in res && res.ok).toBe(true);
     if (!res.ok) return;
     const isl = getIsland(hako, res.id);
     if (!isl) return;
@@ -3174,7 +3175,7 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
       password: "p",
       password2: "p",
     });
-    expect(res.ok).toBe(true);
+    expect("ok" in res && res.ok).toBe(true);
     if (!res.ok) return;
     const isl = getIsland(hako, res.id);
     if (!isl) return;
@@ -3902,7 +3903,7 @@ describe("qhako Wave 4 parity: independent gameModeFlags across snapshot/missile
       password: "pw",
       password2: "pw",
     });
-    expect(res.ok).toBe(true);
+    expect("ok" in res && res.ok).toBe(true);
     if (!res.ok) return;
     const island = getIsland(hako, res.id);
     expect(island?.weather).toBe(14);
@@ -4122,7 +4123,7 @@ describe("qhako world statistics public log and department-prize turn history (w
       password: "pw",
       password2: "pw",
     });
-    expect(res.ok).toBe(true);
+    expect("ok" in res && res.ok).toBe(true);
     if (!res.ok) return;
     const isl = getIsland(hako, res.id);
     expect(isl).toBeDefined();
@@ -4544,7 +4545,7 @@ describe("processExchangeTurn deterministic randomFn propagation (exchange.cgi /
         password: "p",
         password2: "p",
       });
-      expect(res.ok).toBe(true);
+      expect("ok" in res && res.ok).toBe(true);
       if (res.ok) {
         const isl = getIsland(hako, res.id);
         if (isl) {
@@ -4574,5 +4575,145 @@ describe("processExchangeTurn deterministic randomFn propagation (exchange.cgi /
     const offers2 = await runWithSeed(42);
     expect(offers1.length).toBeGreaterThan(0);
     expect(offers1).toEqual(offers2);
+  });
+
+  it("rolls exchangePenaltyAttack=3 at most once per turn across multiple penalties (Perl exchange.cgi:408)", async () => {
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "PenaltyA",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "PenaltyB",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+
+    hako.community.settingsOverrides = {
+      exchangePenaltySwitch: true,
+      exchangePenaltyAttack: 3,
+    };
+    hako.community.offers.push(
+      {
+        id: 9001,
+        sellerId: EXCHANGE_PENALTY_SELLER_ID,
+        sellResource: "money",
+        sellAmount: 0,
+        wantResource: "money",
+        wantAmount: 0,
+        bidderId: rA.id,
+        bidAmount: 2,
+        bidStage: 0,
+        expireTurn: hako.islandTurn,
+      },
+      {
+        id: 9002,
+        sellerId: EXCHANGE_PENALTY_SELLER_ID,
+        sellResource: "money",
+        sellAmount: 0,
+        wantResource: "money",
+        wantAmount: 0,
+        bidderId: rB.id,
+        bidAmount: 2,
+        bidStage: 0,
+        expireTurn: hako.islandTurn,
+      },
+    );
+
+    // random(3) の初回結果(1=人造怪獣)が同一ターン内の2件目にも使われることを検証
+    // もし2件目でも再抽選されるなら2(記念碑)になり exchangePenaltyMonument が出る
+    const seq = [1, 2, 2, 2, 2, 2];
+    let seqIdx = 0;
+    const executed = processExchangePenalties(hako, (n) => {
+      if (n === 3) {
+        return seq[seqIdx++] ?? 2;
+      }
+      return 0;
+    });
+
+    expect(executed).toBe(2);
+    expect(hako.community.settingsOverrides.exchangePenaltyAttack).toBe(3);
+
+    const logs = hako.logData.getLog();
+    expect(
+      logs.filter((l) => l.log.includes("exchangePenaltyMonster")).length,
+    ).toBe(2);
+    expect(logs.some((l) => l.log.includes("exchangePenaltyMonument"))).toBe(
+      false,
+    );
+  });
+
+  it("cleans up exchange offers, bids, and penalties immediately when an island is removed", async () => {
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "SellerDead",
+      password: "p",
+      password2: "p",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "LivingSeller",
+      password: "p",
+      password2: "p",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+
+    const sellerOffer = createExchangeOffer(
+      hako,
+      rA.id,
+      "food",
+      100,
+      "money",
+      200,
+    );
+    const livingOffer = createExchangeOffer(
+      hako,
+      rB.id,
+      "ore",
+      100,
+      "money",
+      300,
+    );
+    bidExchangeOffer(hako, livingOffer.id, rA.id, 350);
+    const npcOffer = createExchangeOffer(hako, 0, "oil", 100, "money", 200);
+    bidExchangeOffer(hako, npcOffer.id, rA.id, 250);
+    hako.community.offers.push({
+      id: 9999,
+      sellerId: EXCHANGE_PENALTY_SELLER_ID,
+      sellResource: "money",
+      sellAmount: 0,
+      wantResource: "money",
+      wantAmount: 0,
+      bidderId: rA.id,
+      bidAmount: 1,
+      bidStage: 0,
+      expireTurn: hako.islandTurn,
+    });
+
+    const res = await changeIslandInfo(hako, {
+      id: rA.id,
+      name: "無人",
+      oldPassword: settings.specialPassword,
+      password: "",
+      password2: "",
+    });
+    expect("ok" in res && res.ok).toBe(true);
+
+    // 削除島の出品・NPC入札・制裁レコードは即座に削除される
+    expect(hako.community.offers.some((o) => o.id === sellerOffer.id)).toBe(
+      false,
+    );
+    expect(hako.community.offers.some((o) => o.id === npcOffer.id)).toBe(false);
+    expect(hako.community.offers.some((o) => o.id === 9999)).toBe(false);
+    // 生存島の出品に対する削除島の入札はリセットされて募集継続
+    const remainingLiving = hako.community.offers.find(
+      (o) => o.id === livingOffer.id,
+    );
+    expect(remainingLiving).toBeDefined();
+    expect(remainingLiving?.bidderId).toBe(0);
+    expect(remainingLiving?.bidAmount).toBe(300);
   });
 });

@@ -3,6 +3,7 @@ import type {
   TournamentMatchRecord,
   TournamentPhase,
 } from "./community";
+import { cleanupExchangeForRemovedIslands } from "./community";
 import coms from "./coms";
 import type Hakojima from "./Hakojima";
 import * as Island from "./Island";
@@ -757,6 +758,7 @@ export function processGameModePreSort(
     }
     if (removedLoserIds.size > 0) {
       hako.islands = hako.islands.filter((isl) => !removedLoserIds.has(isl.id));
+      cleanupExchangeForRemovedIslands(hako, removedLoserIds);
     }
 
     const remaining = getActiveSurvivors();
@@ -857,6 +859,7 @@ function processTournamentPostSort(
     }
     if (removedIds.size > 0) {
       hako.islands = hako.islands.filter((isl) => !removedIds.has(isl.id));
+      cleanupExchangeForRemovedIslands(hako, removedIds);
     }
     tournament.phase = "develop";
     tournament.round = 1;
@@ -958,6 +961,7 @@ export function processGameModePostSort(
     if (candidates.length >= 2 && shouldEliminate) {
       const lowest = candidates[candidates.length - 1];
       hako.islands = hako.islands.filter((isl) => isl.id !== lowest.id);
+      cleanupExchangeForRemovedIslands(hako, [lowest.id]);
       clearIslandFromOcean(hako, lowest.id);
       hako.logData.pushEvent(
         {
