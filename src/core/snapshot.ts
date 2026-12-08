@@ -12,6 +12,7 @@ import Hakojima, {
 import Log from "./Log";
 import { lands } from "./lands";
 import settings, { isQhakoRuleset } from "./settings";
+import { ORDER_FLAGS_PERSIST_MASK } from "./turn/economy";
 
 const OCEAN_AX = [0, 1, 1, 1, 0, -1, 0];
 const OCEAN_AY = [0, -1, 0, 1, 1, 0, -1];
@@ -122,7 +123,10 @@ export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {
     nextId: hako.nextId,
     islandLastTime: hako.islandLastTime,
     islandTurn: hako.islandTurn,
-    islands: hako.islands,
+    islands: hako.islands.map((island) => ({
+      ...island,
+      orderFlags: island.orderFlags & ORDER_FLAGS_PERSIST_MASK,
+    })),
     logData: hako.logData.getLog(),
     history: hako.history,
     delayedCommands: hako.delayedCommands,
@@ -167,7 +171,7 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
       commands: Array.isArray(raw.commands) ? raw.commands : [],
       ownerName: raw.ownerName ?? "",
       ally: raw.ally ?? 0,
-      orderFlags: raw.orderFlags ?? 0,
+      orderFlags: (raw.orderFlags ?? 0) & ORDER_FLAGS_PERSIST_MASK,
       turnsu: raw.turnsu ?? 0,
       zyuni: raw.zyuni ?? 0,
       evil: raw.evil ?? 0,

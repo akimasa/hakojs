@@ -21,6 +21,7 @@ import {
 import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
 import { loadSnapshot, serializeSnapshot } from "../../core/snapshot";
+import { ORDER_FLAGS_PERSIST_MASK } from "../../core/turn/economy";
 import type { SyncSqlDriver } from "./driver";
 import { SCHEMA_STATEMENTS, SCHEMA_VERSION_TABLE_SQL } from "./schema";
 
@@ -405,7 +406,8 @@ function serializeIslandMeta(island: Island): string {
   const meta: IslandMetaJson = {};
   if (island.ownerName) meta.ownerName = island.ownerName;
   if (island.ally) meta.ally = island.ally;
-  if (island.orderFlags) meta.orderFlags = island.orderFlags;
+  const persistedOrderFlags = island.orderFlags & ORDER_FLAGS_PERSIST_MASK;
+  if (persistedOrderFlags) meta.orderFlags = persistedOrderFlags;
   if (island.turnsu) meta.turnsu = island.turnsu;
   if (island.zyuni) meta.zyuni = island.zyuni;
   if (island.evil) meta.evil = island.evil;
@@ -470,7 +472,7 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (meta.ownerName) island.ownerName = meta.ownerName;
     if (typeof meta.ally === "number") island.ally = meta.ally;
     if (typeof meta.orderFlags === "number")
-      island.orderFlags = meta.orderFlags;
+      island.orderFlags = meta.orderFlags & ORDER_FLAGS_PERSIST_MASK;
     if (typeof meta.turnsu === "number") island.turnsu = meta.turnsu;
     if (typeof meta.zyuni === "number") island.zyuni = meta.zyuni;
     if (typeof meta.evil === "number") island.evil = meta.evil;

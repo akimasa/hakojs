@@ -7,6 +7,7 @@ import type { IslandMemo, TurnContext } from "./context";
 export const ORDER_FLAG_STOP_ORE = 1;
 export const ORDER_FLAG_STOP_OIL = 2;
 export const ORDER_FLAG_STOP_WEAPON = 4;
+export const ORDER_FLAGS_PERSIST_MASK = 0xff8; // 下位3ビット(一時フラグ)を除き bit 3..11 のみ永続化
 // Perl qhako 5.54 (hako-map.cgi customMain / hako-turn.cgi) 準拠ビット定義
 export const ORDER_FLAG_HIDE_EXCHANGE = 8; // bit 3: 更新された取引情報を表示しない
 export const ORDER_FLAG_AUTO_MONSTER_MISSILE = 16; // bit 4: 自動怪獣誘導弾発射

@@ -840,4 +840,95 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(snapIslC?.oceanX).toBeUndefined();
     expect(snapIslC?.oceanY).toBeUndefined();
   });
+
+  it("masks lower 3 temporary bits of orderFlags with & 0xff8 on DB and snapshot persistence (w1_08)", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const resA = await createNewIsland(hako, {
+      name: "OrderMaskAll",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "OrderMaskTempOnly",
+      password: "pw",
+      password2: "pw",
+    });
+    const resC = await createNewIsland(hako, {
+      name: "OrderMaskMixed",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resA.ok && resB.ok && resC.ok).toBe(true);
+    if (!resA.ok || !resB.ok || !resC.ok) return;
+
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    const islC = getIsland(hako, resC.id);
+    if (!islA || !islB || !islC) throw new Error("missing islands");
+
+    islA.orderFlags = 0xfff; // 全12ビット ON
+    islB.orderFlags = 1 | 2 | 4; // 下位3ビット（一時フラグ）のみ ON
+    islC.orderFlags = 1 | 2 | 4 | 32 | 128 | 2048; // 一時フラグ + 上位永続ビット
+
+    repo.saveAll(hako);
+
+    const rowA = repo.driver.get<{ meta_json: string }>(
+      "SELECT meta_json FROM islands WHERE id = ?",
+      resA.id,
+    );
+    const metaA = JSON.parse(rowA?.meta_json ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(metaA.orderFlags).toBe(0xff8);
+
+    const rowB = repo.driver.get<{ meta_json: string }>(
+      "SELECT meta_json FROM islands WHERE id = ?",
+      resB.id,
+    );
+    const metaB = JSON.parse(rowB?.meta_json ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(metaB.orderFlags).toBeUndefined();
+
+    const dbRestored = new Hakojima();
+    expect(repo.loadInto(dbRestored)).toBe(true);
+    expect(getIsland(dbRestored, resA.id)?.orderFlags).toBe(0xff8);
+    expect(getIsland(dbRestored, resB.id)?.orderFlags).toBe(0);
+    expect(getIsland(dbRestored, resC.id)?.orderFlags).toBe(32 | 128 | 2048);
+
+    // Snapshot シリアライズ・復元でも & 0xff8 が適用されること
+    const snapJson = serializeSnapshot(hako);
+    const parsedSnap = JSON.parse(snapJson) as {
+      islands: Array<{ id: number; orderFlags: number }>;
+    };
+    expect(parsedSnap.islands.find((i) => i.id === resA.id)?.orderFlags).toBe(
+      0xff8,
+    );
+    expect(parsedSnap.islands.find((i) => i.id === resB.id)?.orderFlags).toBe(
+      0,
+    );
+    expect(parsedSnap.islands.find((i) => i.id === resC.id)?.orderFlags).toBe(
+      32 | 128 | 2048,
+    );
+
+    const snapRestored = new Hakojima();
+    loadSnapshot(snapRestored, snapJson);
+    expect(getIsland(snapRestored, resA.id)?.orderFlags).toBe(0xff8);
+    expect(getIsland(snapRestored, resB.id)?.orderFlags).toBe(0);
+    expect(getIsland(snapRestored, resC.id)?.orderFlags).toBe(32 | 128 | 2048);
+
+    // 下位3ビットが残存する旧DBデータ読込時にも & 0xff8 でマスクされること
+    repo.driver.run(
+      "UPDATE islands SET meta_json = ? WHERE id = ?",
+      JSON.stringify({ orderFlags: 128 | 7 }),
+      resC.id,
+    );
+    const legacyRestored = new Hakojima();
+    expect(repo.loadInto(legacyRestored)).toBe(true);
+    expect(getIsland(legacyRestored, resC.id)?.orderFlags).toBe(128);
+  });
 });
