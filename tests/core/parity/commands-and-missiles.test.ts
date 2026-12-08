@@ -8,7 +8,10 @@ import {
   monsterSpec,
   stepHex,
 } from "../../../src/core/hex";
-import { createNewIsland } from "../../../src/core/islandActions";
+import {
+  createBattleField,
+  createNewIsland,
+} from "../../../src/core/islandActions";
 import { lands as LandKind } from "../../../src/core/lands";
 import { formatPrize, parsePrize } from "../../../src/core/prize";
 import { getCamouflagedIsland, getIsland } from "../../../src/core/queries";
@@ -133,8 +136,49 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
       arg: 0,
     };
     turnMain(hako, { random: safeRandom });
-    // donothing で -1、ターン終了で +1 -> 実質変化なし (10)
+    // 収入フェイズで +1、donothing で -1 -> 実質変化なし (10)
     expect(isl.turnsu).toBe(10);
+  });
+
+  it("increments turnsu in income phase before commands (new island donothing stays 0) and skips Battle Field (Perl hako-turn.cgi:612-639, 921-925)", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const newId = await mustCreateIsland(hako, "FreshIsl");
+    const freshIsl = mustGetIsland(hako, newId);
+    const bfRes = createBattleField(hako, "BF_Turnsu", { random: safeRandom });
+    expect(bfRes.ok).toBe(true);
+    if (!bfRes.ok) return;
+    const bfIsl = mustGetIsland(hako, bfRes.id);
+
+    expect(freshIsl.turnsu).toBe(0);
+    expect(bfIsl.turnsu).toBe(0);
+
+    // 1ターン目: 新規島が資金繰り (donothing) -> 収入(+1)後にコマンド(-1)で 0 のまま
+    freshIsl.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(freshIsl.turnsu).toBe(0);
+    // Battle Field は income 分岐対象外のため turnsu 加算されない
+    expect(bfIsl.turnsu).toBe(0);
+
+    // 2ターン目: 通常コマンド（整地）を実行すると turnsu が 1 に進む
+    freshIsl.money = 1000;
+    freshIsl.lands[2][2] = { kind: LandKind.Waste, value: 0 };
+    freshIsl.commands[0] = {
+      kind: coms.coms.prepare.id,
+      target: freshIsl.id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(freshIsl.turnsu).toBe(1);
+    expect(bfIsl.turnsu).toBe(0);
   });
 
   it("validates prepare/prepare2 forbidden terrains and clears undersea facilities to Sea", async () => {

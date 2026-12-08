@@ -337,8 +337,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         continue;
       }
       if (qhakoMode && isBattleFieldIsland(island)) {
-        // Battle Field (ID 91..99) は収入処理をスキップ（Perl L612 準拠）
+        // Battle Field (ID 91..99) は収入処理および turnsu 加算をスキップ（Perl hako-turn.cgi:612-639 準拠）
       } else if (qhakoMode) {
+        // 島固有のターン数 (Perl hako-turn.cgi:639: income 通常島分岐・コマンドフェイズ前)
+        island.turnsu++;
         // 海獣掃討艇の発射プール集計と他島海賊船・海獣への自動迎撃 ($HcomSpecialSPP) キュー先頭挿入
         // (Perl hako-turn.cgi:9410-9422, 9483-9486 estimateS 準拠)
         enqueueSpecialSppCommands(island);
@@ -350,6 +352,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         });
         processUndergroundEconomy(ctx, island);
       } else {
+        if (!isBattleFieldIsland(island)) {
+          island.turnsu++;
+        }
         applyIncome(island);
       }
       if (qhakoMode) {
@@ -441,7 +446,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && island.predelete) {
         continue;
       }
-      island.turnsu++;
       if (qhakoMode && island.foilTurns > 0) {
         island.foilTurns--;
       }
