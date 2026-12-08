@@ -685,6 +685,14 @@ export const ja = {
       pBold(`${fmtMoney(e.amount)}もの埋蔵金`),
       "が発見されました。",
     ],
+    "command.gold": (e) => [
+      pName(fmtIsland(e.island)),
+      "での",
+      pCmd(getCmdName(e.comId)),
+      "中に金鉱脈発見、",
+      pBold(`${fmtMoney(e.amount)}相当の金`),
+      "が採掘されました。",
+    ],
     "command.oilFound": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "で",

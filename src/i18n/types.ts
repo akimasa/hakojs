@@ -125,6 +125,13 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "command.gold";
+      island: string;
+      comId: number;
+      amount: number;
+    }
+  | {
+      v: 1;
       kind: "command.oilFound";
       island: string;
       comId: number;

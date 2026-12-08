@@ -1321,14 +1321,14 @@ export function executeSingleCommand(
       }
     }
     if (isQhakoRuleset() && ctx.random(250) < settings.disMaizo) {
-      // Perl hako-turn.cgi:1601-1605: 金鉱脈発見 (200 + random(1001))
+      // Perl hako-turn.cgi:1601-1605, 8401-8408 (logGold): 金鉱脈発見 (200 + random(1001))
       const v = 200 + ctx.random(1001);
       island.money += v;
       ctx.addPrizeMoney?.(id, v, "treasure");
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.maizo",
+          kind: "command.gold",
           island: name,
           comId: kind,
           amount: v,

@@ -683,6 +683,15 @@ export const en = {
       pBold(`${fmtMoney(e.amount)} of buried treasure`),
       " was discovered!",
     ],
+    "command.gold": (e) => [
+      "A gold vein was discovered during ",
+      pCmd(getCmdName(e.comId)),
+      " on ",
+      pName(fmtIsland(e.island)),
+      ", yielding ",
+      pBold(`${fmtMoney(e.amount)} worth of gold`),
+      "!",
+    ],
     "command.oilFound": (e) => [
       pCmd(getCmdName(e.comId)),
       " with a budget of ",

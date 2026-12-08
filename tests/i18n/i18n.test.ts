@@ -62,6 +62,7 @@ const ALL_LOG_EVENTS: LogEvent[] = [
   { v: 1, kind: "command.landSuccess", island: "Alpha", comId: 45 },
   { v: 1, kind: "command.plantPublic", island: "Alpha" },
   { v: 1, kind: "command.maizo", island: "Alpha", comId: 1, amount: 500 },
+  { v: 1, kind: "command.gold", island: "Alpha", comId: 12, amount: 500 },
   {
     v: 1,
     kind: "command.oilFound",

@@ -871,6 +871,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
         false,
       );
 
+      hako.logData.beginTurn();
       const resGold = executeSingleCommand(
         ctx,
         isl,
@@ -878,10 +879,38 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
         rpx,
         rpy,
       );
+      hako.logData.flushTurn();
       expect(resGold).toBe(1);
       expect(isl.lands[2][3].value).toBe(110);
       // 5000 + 200 (gold) - 300 (cost) = 4900
       expect(isl.money).toBe(4900);
+
+      const goldEntry = hako.logData
+        .getLog()
+        .find((l) => parseLogEvent(l.log)?.kind === "command.gold");
+      expect(goldEntry).toBeDefined();
+      expect(
+        hako.logData
+          .getLog()
+          .some((l) => parseLogEvent(l.log)?.kind === "command.maizo"),
+      ).toBe(false);
+      if (!goldEntry) throw new Error("goldEntry missing");
+      expect(parseLogEvent(goldEntry.log)).toEqual({
+        v: 1,
+        kind: "command.gold",
+        island: "MtnIsl",
+        comId: coms.coms.mountain.id,
+        amount: 200,
+      });
+      const jaGold = formatLogText(goldEntry.log, getLocale("ja"));
+      const enGold = formatLogText(goldEntry.log, getLocale("en"));
+      expect(jaGold).toContain(
+        "MtnIsl島での採掘場整備中に金鉱脈発見、200億円相当の金が採掘されました。",
+      );
+      expect(enGold).toContain(
+        "A gold vein was discovered during Build Mine on MtnIsl Island, yielding $200M worth of gold!",
+      );
+      expect(enGold).toContain("worth of gold!");
     });
 
     it("records treasure prizeMoney on prepare maizo and mountain gold vein discovery via turnMain", async () => {
