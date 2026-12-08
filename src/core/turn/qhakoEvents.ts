@@ -24,6 +24,7 @@ import {
 } from "../weather";
 import type { TurnContext } from "./context";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
+import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
 import { isSolarWindActive } from "./submaps";
 
 const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
@@ -571,7 +572,10 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 8. 赤潮（Perl hako-turn.cgi:5813, 6235-6256: 冬季停止・衛星半減・複数マス判定）
+  // 8. 赤潮（Perl hako-turn.cgi:5760-5813, 6235-6256: SSS発動中・Battle Field・冬季停止・衛星半減・複数マス判定）
+  const isBfIsland = Boolean(island.isBattleField) || island.id > 90;
+  const sssActive =
+    isSss1ActiveTurn(island, ctx.turn) || isSss2ActiveTurn(island, ctx.turn);
   let yousyoku = 0;
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
@@ -588,6 +592,8 @@ export function processQhakoDisastersAndEvents(
       ? Math.trunc(baseAkasio / 2)
       : baseAkasio;
   if (
+    !sssActive &&
+    !isBfIsland &&
     disAkasio > 0 &&
     yousyoku > 0 &&
     ctx.random(1000) < disAkasio + Math.trunc(yousyoku / 200)

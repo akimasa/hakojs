@@ -52,12 +52,19 @@ import {
   mergeGiantFacilities,
 } from "../../../src/core/turn/merge";
 import {
+  setSss1Active,
+  setSss2ActiveTurn,
+} from "../../../src/core/turn/missile";
+import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
   setIslandRefugeeAchive,
 } from "../../../src/core/turn/qhakoEvents";
-import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
+import {
+  processQhakoShips,
+  type QhakoShipIslandExt,
+} from "../../../src/core/turn/qhakoShips";
 import {
   advanceWeather,
   evaluateIslandOpinions,
@@ -2923,5 +2930,112 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     (isl as ExtIsland).Pollution = 1;
     turnMain(hako, { random: (n) => n - 1 });
     expect((isl as ExtIsland).Pollution).toBe(0);
+  });
+});
+describe("qhako 5.54 parity (SSS active & Battle Field skip red tide and ship/event spawns)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("skips red tide and TreasureS/Pirate/GhostShip/WingDragon/IceFloe/CoupleRock spawns during SSS1, SSS2, and on Battle Field (Perl hako-turn.cgi:5760-6489)", async () => {
+    applyRuleset("qhako");
+    const size = settings.islandSize;
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const setupScenario = async (mode: "sss1" | "sss2" | "bf" | "normal") => {
+      const hako = new Hakojima();
+      const res = await createNewIsland(hako, {
+        name: `Guard_${mode}`,
+        password: "pw",
+        password2: "pw",
+      });
+      if (!res.ok) throw new Error("create island failed");
+      const isl = getIsland(hako, res.id);
+      if (!isl) throw new Error("missing island");
+
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+      // 養殖場＋隣接工場（赤潮条件）
+      isl.lands[5][5] = { kind: lands.Sea, value: 50 };
+      isl.lands[5][6] = { kind: lands.Factory, value: 50 };
+      isl.weather = 101; // 非冬季
+
+      const ext = isl as QhakoShipIslandExt;
+      ext.wingdragon = 1;
+      ext.icefloe = 1;
+      ext.couplerock = 1;
+      ext.ghost = 1;
+      ext.piratesend = 1;
+
+      const turn = 20;
+      if (mode === "sss1") {
+        setSss1Active(isl, true, turn);
+      } else if (mode === "sss2") {
+        setSss2ActiveTurn(isl, turn);
+      } else if (mode === "bf") {
+        isl.isBattleField = true;
+      }
+
+      const events: Array<{ kind: string; eventKey?: string }> = [];
+      const ctx: TurnContext = {
+        turn,
+        logData: hako.logData,
+        islandMemo: { [isl.id]: createIslandMemo() },
+        getIsland: (id) => getIsland(hako, id),
+        random: () => 0,
+        logEvent: (ev) => {
+          events.push({
+            kind: ev.kind,
+            eventKey: "eventKey" in ev ? ev.eventKey : undefined,
+          });
+        },
+        pushHistoryEvent: () => {},
+        logPrize: () => {},
+        enqueueDelayedCommand: () => {},
+      };
+
+      processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+      processQhakoShips(ctx, isl, rpx, rpy);
+      return { isl, ext, events };
+    };
+
+    for (const mode of ["sss1", "sss2", "bf"] as const) {
+      const { isl, ext, events } = await setupScenario(mode);
+      // 赤潮が発生していないこと（養殖場 value=50 が残存）
+      expect(isl.lands[5][5]).toEqual({ kind: lands.Sea, value: 50 });
+      expect(events.some((e) => e.eventKey === "redTide")).toBe(false);
+      // 宝船・海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定がスキップされ、キューも消費されないこと
+      expect(events.some((e) => e.kind === "qhako.shipEvent")).toBe(false);
+      expect(ext.wingdragon).toBe(1);
+      expect(ext.icefloe).toBe(1);
+      expect(ext.couplerock).toBe(1);
+      expect(ext.ghost).toBe(1);
+      expect(ext.piratesend).toBe(1);
+    }
+
+    // 通常島では赤潮・宝船・キュー内出現が正常に実行されること
+    const normal = await setupScenario("normal");
+    expect(normal.isl.lands[5][5]).toEqual({ kind: lands.Sea, value: 1 });
+    expect(normal.events.some((e) => e.eventKey === "redTide")).toBe(true);
+    expect(
+      normal.events.filter(
+        (e) => e.kind === "qhako.shipEvent" && e.eventKey === "appeared",
+      ).length,
+    ).toBeGreaterThanOrEqual(6);
+    expect(normal.ext.wingdragon).toBe(0);
+    expect(normal.ext.icefloe).toBe(0);
+    expect(normal.ext.couplerock).toBe(0);
+    expect(normal.ext.ghost).toBe(0);
+    expect(normal.ext.piratesend).toBe(0);
   });
 });

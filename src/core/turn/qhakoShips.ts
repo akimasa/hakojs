@@ -13,6 +13,7 @@ import * as Island from "../Island";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings, { isDisasterHalvingTurn } from "../settings";
 import type { TurnContext } from "./context";
+import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
 
 // Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
 export const COM_SPECIAL_SPP = 200;
@@ -1674,103 +1675,110 @@ export function processQhakoShips(
     }
   }
 
-  // ターン開始時に宝船が既に存在していた場合のみ海賊船出現確率2倍 (Perl hako-turn.cgi:6259-6276)
-  const hadTreasureAtStart = treasureCount > 0;
+  // Perl hako-turn.cgi:5760-6489, 5777-5810: SSS 発動中および Battle Field (id > 90) では
+  // 宝船・海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定を一切実行しない
+  const isBfIsland = Boolean(island.isBattleField) || island.id > 90;
+  const sssActive =
+    isSss1ActiveTurn(island, ctx.turn) || isSss2ActiveTurn(island, ctx.turn);
+  if (!sssActive && !isBfIsland) {
+    // ターン開始時に宝船が既に存在していた場合のみ海賊船出現確率2倍 (Perl hako-turn.cgi:6259-6276)
+    const hadTreasureAtStart = treasureCount > 0;
 
-  // 2. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
-  if (treasureCount === 0) {
-    if (ctx.random(1000) < 1 + titanicCount * 0.4) {
-      const { sx, sy } = shipAppear(lands, ctx.random(4));
-      const dst = lands[sx][sy];
-      const tHp = getShipMeta(Island.lands.TreasureS)?.hp ?? 1;
-      lands[sx][sy] = {
-        kind: Island.lands.TreasureS,
-        value: encodeShipValue(1, tHp, 0),
-        kind2: dst.kind,
-        value2: dst.value,
-      };
-      treasureCount++;
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.shipEvent",
-          island: island.name,
-          eventKey: "appeared",
-          shipKind: Island.lands.TreasureS,
-          point: [sx, sy],
-        },
-        island.id,
-      );
-    }
-  }
-
-  // 3. 海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定＆派遣キュー処理
-  // Perl hako-turn.cgi:58, 6278-6326 準拠: disPirate=20 (災害半減期は /2), (< disPirate + fish*0.1), 冬季流氷差し替え廃止
-  const effectiveDisPirate =
-    DIS_PIRATE * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
-  const pirateRange = hadTreasureAtStart ? 500 : 1000;
-  const fishship = fishShipCount < 10 ? 0 : fishShipCount;
-  let shipRoll = ctx.random(pirateRange);
-  const queueTotal = (): number =>
-    (ext.piratesend ?? 0) +
-    (ext.ghost ?? 0) +
-    (ext.wingdragon ?? 0) +
-    (ext.icefloe ?? 0) +
-    (ext.couplerock ?? 0);
-
-  do {
-    const naturalTrigger = shipRoll < effectiveDisPirate + fishship * 0.1;
-    shipRoll = pirateRange; // 自然出現判定は1回のみ
-    if (naturalTrigger || queueTotal() > 0) {
-      const { sx, sy } = shipAppear(lands, ctx.random(4));
-      const dst = lands[sx][sy];
-      let spawnKind: Island.lands;
-      let initOrder = 0;
-      let spawnOwner = 0;
-
-      if ((ext.wingdragon ?? 0) > 0) {
-        spawnKind = Island.lands.WingDragon;
-        initOrder = 1;
-        ext.wingdragon = 0;
-      } else if ((ext.icefloe ?? 0) > 0) {
-        spawnKind = Island.lands.IceFloe;
-        initOrder = 1;
-        ext.icefloe = 0;
-      } else if ((ext.couplerock ?? 0) > 0) {
-        spawnKind = Island.lands.CoupleRock;
-        initOrder = 1;
-        ext.couplerock = 0;
-      } else if ((ext.ghost ?? 0) > 0) {
-        spawnKind = Island.lands.GhostShip;
-        initOrder = 0;
-        ext.ghost = 0;
-      } else {
-        spawnKind = Island.lands.Pirate;
-        initOrder = 0;
-        spawnOwner = ext.piratesend ?? 0;
-        ext.piratesend = 0;
+    // 2. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
+    if (treasureCount === 0) {
+      if (ctx.random(1000) < 1 + titanicCount * 0.4) {
+        const { sx, sy } = shipAppear(lands, ctx.random(4));
+        const dst = lands[sx][sy];
+        const tHp = getShipMeta(Island.lands.TreasureS)?.hp ?? 1;
+        lands[sx][sy] = {
+          kind: Island.lands.TreasureS,
+          value: encodeShipValue(1, tHp, 0),
+          kind2: dst.kind,
+          value2: dst.value,
+        };
+        treasureCount++;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "appeared",
+            shipKind: Island.lands.TreasureS,
+            point: [sx, sy],
+          },
+          island.id,
+        );
       }
-
-      const hp = getShipMeta(spawnKind)?.hp ?? 1;
-      lands[sx][sy] = {
-        kind: spawnKind,
-        value: encodeShipValue(initOrder, hp, spawnOwner),
-        kind2: dst.kind,
-        value2: dst.value,
-      };
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.shipEvent",
-          island: island.name,
-          eventKey: "appeared",
-          shipKind: spawnKind,
-          point: spawnKind === Island.lands.GhostShip ? "hidden" : [sx, sy],
-        },
-        island.id,
-      );
     }
-  } while (queueTotal() > 0);
+
+    // 3. 海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定＆派遣キュー処理
+    // Perl hako-turn.cgi:58, 6278-6326 準拠: disPirate=20 (災害半減期は /2), (< disPirate + fish*0.1), 冬季流氷差し替え廃止
+    const effectiveDisPirate =
+      DIS_PIRATE * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
+    const pirateRange = hadTreasureAtStart ? 500 : 1000;
+    const fishship = fishShipCount < 10 ? 0 : fishShipCount;
+    let shipRoll = ctx.random(pirateRange);
+    const queueTotal = (): number =>
+      (ext.piratesend ?? 0) +
+      (ext.ghost ?? 0) +
+      (ext.wingdragon ?? 0) +
+      (ext.icefloe ?? 0) +
+      (ext.couplerock ?? 0);
+
+    do {
+      const naturalTrigger = shipRoll < effectiveDisPirate + fishship * 0.1;
+      shipRoll = pirateRange; // 自然出現判定は1回のみ
+      if (naturalTrigger || queueTotal() > 0) {
+        const { sx, sy } = shipAppear(lands, ctx.random(4));
+        const dst = lands[sx][sy];
+        let spawnKind: Island.lands;
+        let initOrder = 0;
+        let spawnOwner = 0;
+
+        if ((ext.wingdragon ?? 0) > 0) {
+          spawnKind = Island.lands.WingDragon;
+          initOrder = 1;
+          ext.wingdragon = 0;
+        } else if ((ext.icefloe ?? 0) > 0) {
+          spawnKind = Island.lands.IceFloe;
+          initOrder = 1;
+          ext.icefloe = 0;
+        } else if ((ext.couplerock ?? 0) > 0) {
+          spawnKind = Island.lands.CoupleRock;
+          initOrder = 1;
+          ext.couplerock = 0;
+        } else if ((ext.ghost ?? 0) > 0) {
+          spawnKind = Island.lands.GhostShip;
+          initOrder = 0;
+          ext.ghost = 0;
+        } else {
+          spawnKind = Island.lands.Pirate;
+          initOrder = 0;
+          spawnOwner = ext.piratesend ?? 0;
+          ext.piratesend = 0;
+        }
+
+        const hp = getShipMeta(spawnKind)?.hp ?? 1;
+        lands[sx][sy] = {
+          kind: spawnKind,
+          value: encodeShipValue(initOrder, hp, spawnOwner),
+          kind2: dst.kind,
+          value2: dst.value,
+        };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "appeared",
+            shipKind: spawnKind,
+            point: spawnKind === Island.lands.GhostShip ? "hidden" : [sx, sy],
+          },
+          island.id,
+        );
+      }
+    } while (queueTotal() > 0);
+  }
 
   // ターン終了時に船操作の一時指令をリセット
   ext.shipMoveM = undefined;
