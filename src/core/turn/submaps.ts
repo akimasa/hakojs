@@ -1236,9 +1236,9 @@ export function executeSpaceCommand(
           incrementSatelliteOwner(island, dest);
         }
         dest.nation = island.id;
-        dest.value2 = Math.max(0, (dest.value2 ?? 0) - 20);
+        setSpaceDis(dest, getSpaceDis(dest) - 20);
       } else {
-        dest.value2 = (dest.value2 ?? 0) + 20;
+        setSpaceDis(dest, getSpaceDis(dest) + 20);
       }
       ctx.logEvent(
         {

@@ -2813,3 +2813,89 @@ describe("qhako parity w4_01: auto-enqueue SpecialSPP in turnMain", () => {
     expect(nonStandbyHp).toBe(2);
   });
 });
+
+describe("qhako 5.54 parity (spaceOccupy SpaceSatellite dissatisfaction vs fuel)", () => {
+  it("updates SpaceSatellite dis (not fuel value2) on spaceOccupy success and failure (Perl hako-turn.cgi:3856-3863)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "OccA");
+    const idB = await mustCreateIsland(hako, "OccB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    grantSpacePrize(islA);
+    islA.money = 10000;
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 100;
+
+    // 衛星 (5,5) に隣接する同国施設 (SpaceBase) を置いて count = 2 にする
+    const adj = stepHex(5, 5, 1);
+    hako.spaceMap.grid[5][5] = {
+      kind: LandKind.SpaceSatellite,
+      value: 2,
+      value2: 85,
+      dis: 35,
+      nation: idB,
+    };
+    hako.spaceMap.grid[adj.sx][adj.sy] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      value2: 10,
+      nation: idB,
+    };
+    islB.satellites[2] = 1;
+    islA.satellites[2] = 0;
+
+    // 占領失敗 (random(2) -> 1): dis が +20 され、燃料 value2 は不変
+    const failRes = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 1),
+      islA,
+      { kind: coms.coms.spaceOccupy.id, target: idA, x: 5, y: 5, arg: 0 },
+      coms.coms.spaceOccupy.cost,
+    );
+    expect(failRes).toBe(1);
+    expect(hako.spaceMap.grid[5][5].nation).toBe(idB);
+    expect(hako.spaceMap.grid[5][5].value2).toBe(85);
+    expect(getSpaceDis(hako.spaceMap.grid[5][5])).toBe(55);
+    expect(hako.spaceMap.grid[5][5].dis).toBe(55);
+
+    // 占領成功 (random(2) -> 0): dis が -20 され、所有移転、燃料 value2 は不変
+    const sucRes = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      { kind: coms.coms.spaceOccupy.id, target: idA, x: 5, y: 5, arg: 0 },
+      coms.coms.spaceOccupy.cost,
+    );
+    expect(sucRes).toBe(1);
+    expect(hako.spaceMap.grid[5][5].nation).toBe(idA);
+    expect(islB.satellites[2]).toBe(0);
+    expect(islA.satellites[2]).toBe(1);
+    expect(hako.spaceMap.grid[5][5].value2).toBe(85);
+    expect(getSpaceDis(hako.spaceMap.grid[5][5])).toBe(35);
+    expect(hako.spaceMap.grid[5][5].dis).toBe(35);
+
+    // 非衛星施設 (SpaceBase) は従来通り value2 が不満度として増減する
+    hako.spaceMap.grid[adj.sx][adj.sy] = {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      value2: 30,
+      nation: idB,
+    };
+    const baseSuc = executeSpaceCommand(
+      makeSubmapCtx(hako, () => 0),
+      islA,
+      {
+        kind: coms.coms.spaceOccupy.id,
+        target: idA,
+        x: adj.sx,
+        y: adj.sy,
+        arg: 0,
+      },
+      coms.coms.spaceOccupy.cost,
+    );
+    expect(baseSuc).toBe(1);
+    expect(hako.spaceMap.grid[adj.sx][adj.sy].nation).toBe(idA);
+    expect(hako.spaceMap.grid[adj.sx][adj.sy].value2).toBe(10);
+    expect(getSpaceDis(hako.spaceMap.grid[adj.sx][adj.sy])).toBe(10);
+  });
+});
