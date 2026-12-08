@@ -700,9 +700,34 @@ export function processOceanTurn(
       ? Math.max(1, cell.value % 100)
       : Math.max(1, cell.value);
 
-    const pt = stepHex(x, y, safeRand(random, 6) + 1);
-    if (!inSubmapBounds(size, pt.sx, pt.sy)) continue;
-    const dest = ocean.grid[pt.sx][pt.sy];
+    // Perl hako-turn.cgi:10211-10241 (monmove mode=4): 最大3回方向抽選し範囲外・障害物を避ける
+    let destX = -1;
+    let destY = -1;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const pt = stepHex(x, y, safeRand(random, 6) + 1);
+      if (!inSubmapBounds(size, pt.sx, pt.sy)) continue;
+      const cand = ocean.grid[pt.sx][pt.sy];
+      if (
+        (cand.kind === Island.lands.Defence && cand.value === 3) ||
+        cand.kind === Island.lands.Mountain ||
+        cand.kind === Island.lands.KInora ||
+        cand.kind === Island.lands.Myhome ||
+        cand.kind === Island.lands.OceanIsland ||
+        cand.kind === Island.lands.Fuji ||
+        cand.kind === Island.lands.Monument ||
+        cand.kind === Island.lands.SMonument ||
+        cand.kind === Island.lands.Monster ||
+        cand.kind === Island.lands.OceanMonster
+      ) {
+        continue;
+      }
+      destX = pt.sx;
+      destY = pt.sy;
+      break;
+    }
+    if (destX < 0 || destY < 0) continue;
+
+    const dest = ocean.grid[destX][destY];
 
     if (dest.kind === Island.lands.OceanPlayer) {
       const targetIsl = hako.islands.find((i) => i.id === dest.value);
@@ -737,29 +762,60 @@ export function processOceanTurn(
             kind: Island.lands.Monster,
             value: encodeMonsterValue(mKind, mHp),
           };
-          ocean.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+          ocean.grid[x][y] = {
+            kind: Island.lands.Sea,
+            value: 0,
+            kind2: Island.lands.Sea,
+            value2: 0,
+            nation: 0,
+          };
           ctx.logEvent(
             {
               v: 1,
               kind: "qhako.oceanEvent",
               island: targetIsl.name,
               eventKey: "monsterAttack",
-              point: [pt.sx, pt.sy],
+              point: [destX, destY],
             },
             targetIsl.id,
             OCEAN_LOG_ID,
           );
         }
       }
-    } else if (dest.kind === Island.lands.Sea) {
-      ocean.grid[pt.sx][pt.sy] = cell;
-      ocean.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
+    } else {
+      // Perl hako-turn.cgi:10261-10265, 10324-10334: 海だけでなく海域上の艦船等も踏み潰して移動
+      const prevKind = dest.kind;
+      ocean.grid[destX][destY] = {
+        kind: Island.lands.OceanMonster,
+        value: cell.value,
+        kind2: Island.lands.Sea,
+        value2: 0,
+        nation: 0,
+      };
+      ocean.grid[x][y] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Sea,
+        value2: 0,
+        nation: 0,
+      };
       const special = settings.monsterSpecial[mKind] ?? 0;
       if (special === 1) {
-        moved[pt.sx][pt.sy] = moved[x][y] + 1;
+        moved[destX][destY] = moved[x][y] + 1;
       } else if (special !== 2) {
-        moved[pt.sx][pt.sy] = 2;
+        moved[destX][destY] = 2;
       }
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.oceanEvent",
+          island: "海域",
+          eventKey:
+            prevKind === Island.lands.Sea ? "monsterMove" : "monsterTrample",
+          point: [destX, destY],
+        },
+        OCEAN_LOG_ID,
+      );
     }
   }
 }

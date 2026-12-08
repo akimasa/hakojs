@@ -69,6 +69,7 @@ import {
   getSpaceDis,
   isOceanSeaAround7,
   isSolarWindActive,
+  OCEAN_LOG_ID,
   oceanMente,
   placeIslandOnOceanMap,
   processOceanTurn,
@@ -3522,5 +3523,168 @@ describe("qhako parity w3_04: MissileK>=30 overload monster UN protection remova
       expect(spawnMissileOverloadMonster(ctx, isl, 9969, rpx, rpy)).toBe(false);
       expect(isl.lands[4][4].kind).toBe(LandKind.Town);
     }
+  });
+});
+
+describe("w2_09 Task 1: oceanHex monster movement retry, ship trampling, and movement logs", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("retries up to 3 times to avoid obstacles, tramples ocean ships, and emits localized movement/trample logs", async () => {
+    applyRuleset("qhako", { disMonster: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "OceanMonTest");
+    const size = hako.oceanMap.size;
+
+    const clearOcean = () => {
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          hako.oceanMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    };
+
+    // 1. 障害物隣接時の最大3回リトライ移動 & 通常移動ログ (monsterMove)
+    clearOcean();
+    const mx = 5;
+    const my = 5;
+    const monVal = encodeMonsterValue(9, 18); // シーいのら
+    hako.oceanMap.grid[mx][my] = {
+      kind: LandKind.OceanMonster,
+      value: monVal,
+    };
+    const p1 = stepHex(mx, my, 1);
+    const p2 = stepHex(mx, my, 2);
+    const p3 = stepHex(mx, my, 3);
+    hako.oceanMap.grid[p1.sx][p1.sy] = {
+      kind: LandKind.OceanIsland,
+      value: 0,
+    };
+    hako.oceanMap.grid[p2.sx][p2.sy] = {
+      kind: LandKind.Fuji,
+      value: 0,
+    };
+
+    const shuffleCalls = size * size - 1;
+    let callCount = 0;
+    const dirs1 = [0, 1, 2]; // d=1(OceanIsland), d=2(Fuji), d=3(Sea)
+    let dirIdx1 = 0;
+    const rng1 = (n: number) => {
+      callCount++;
+      if (callCount <= shuffleCalls) return 0;
+      if (n === 6) {
+        return dirs1[dirIdx1++] ?? 2;
+      }
+      return 0;
+    };
+
+    const logs1: Array<{ event: unknown; id?: number; tId?: number }> = [];
+    const ctx1: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: rng1,
+      logEvent: (event, logId, tId) => {
+        logs1.push({ event, id: logId, tId });
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+      oceanMap: hako.oceanMap,
+    };
+
+    processOceanTurn(ctx1, hako, rng1);
+
+    // 1回目(OceanIsland)・2回目(Fuji)を回避し、3回目(d=3, Sea)へ移動
+    expect(hako.oceanMap.grid[mx][my].kind).toBe(LandKind.Sea);
+    expect(hako.oceanMap.grid[p3.sx][p3.sy].kind).toBe(LandKind.OceanMonster);
+    expect(hako.oceanMap.grid[p3.sx][p3.sy].value).toBe(monVal);
+    expect(dirIdx1).toBe(3);
+
+    const moveLog = logs1.find(
+      (l) =>
+        (l.event as { kind?: string; eventKey?: string }).kind ===
+          "qhako.oceanEvent" &&
+        (l.event as { eventKey?: string }).eventKey === "monsterMove",
+    );
+    expect(moveLog).toBeDefined();
+    expect(moveLog?.id).toBe(OCEAN_LOG_ID);
+    expect(
+      (moveLog?.event as { point?: [number, number] } | undefined)?.point,
+    ).toEqual([p3.sx, p3.sy]);
+
+    // 2. 海域艦船の踏破 & 踏破ログ (monsterTrample)
+    clearOcean();
+    hako.oceanMap.grid[mx][my] = {
+      kind: LandKind.OceanMonster,
+      value: monVal,
+    };
+    hako.oceanMap.grid[p1.sx][p1.sy] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(0, 5, id),
+      kind2: LandKind.Sea,
+      value2: 3,
+      nation: id,
+    };
+
+    let callCount2 = 0;
+    const rng2 = (n: number) => {
+      callCount2++;
+      if (callCount2 <= shuffleCalls) return 0;
+      if (n === 6) return 0; // d=1 -> p1 (FishSShip)
+      return 0;
+    };
+    const logs2: Array<{ event: unknown; id?: number; tId?: number }> = [];
+    const ctx2: TurnContext = {
+      ...ctx1,
+      random: rng2,
+      logEvent: (event, logId, tId) => {
+        logs2.push({ event, id: logId, tId });
+      },
+    };
+
+    processOceanTurn(ctx2, hako, rng2);
+
+    expect(hako.oceanMap.grid[mx][my].kind).toBe(LandKind.Sea);
+    expect(hako.oceanMap.grid[p1.sx][p1.sy].kind).toBe(LandKind.OceanMonster);
+    expect(hako.oceanMap.grid[p1.sx][p1.sy].value).toBe(monVal);
+    expect(hako.oceanMap.grid[p1.sx][p1.sy].value2).toBe(0);
+    expect(hako.oceanMap.grid[p1.sx][p1.sy].nation).toBe(0);
+
+    const trampleLog = logs2.find(
+      (l) =>
+        (l.event as { kind?: string; eventKey?: string }).kind ===
+          "qhako.oceanEvent" &&
+        (l.event as { eventKey?: string }).eventKey === "monsterTrample",
+    );
+    expect(trampleLog).toBeDefined();
+    expect(trampleLog?.id).toBe(OCEAN_LOG_ID);
+    expect(
+      (trampleLog?.event as { point?: [number, number] } | undefined)?.point,
+    ).toEqual([p1.sx, p1.sy]);
+
+    // 3. 日英ロケールでフォールバック文字列にならないこと
+    const jaMove = formatLogText(
+      JSON.stringify(moveLog?.event),
+      getLocale("ja"),
+    );
+    const enMove = formatLogText(
+      JSON.stringify(moveLog?.event),
+      getLocale("en"),
+    );
+    const jaTrample = formatLogText(
+      JSON.stringify(trampleLog?.event),
+      getLocale("ja"),
+    );
+    const enTrample = formatLogText(
+      JSON.stringify(trampleLog?.event),
+      getLocale("en"),
+    );
+    expect(jaMove).not.toContain("monsterMove");
+    expect(enMove).not.toContain("monsterMove");
+    expect(jaTrample).not.toContain("monsterTrample");
+    expect(enTrample).not.toContain("monsterTrample");
   });
 });

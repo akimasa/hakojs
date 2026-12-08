@@ -1532,6 +1532,8 @@ export const ja = {
         monsterAttack: "海域怪獣が襲来・上陸",
         shieldHit: "海域シールドに命中",
         playerHit: "プレイヤー島に命中",
+        monsterMove: "海域怪獣が移動",
+        monsterTrample: "海域怪獣が艦船・施設を破壊",
       };
       return [
         pName(fmtIsland(e.island)),

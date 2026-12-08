@@ -1559,6 +1559,8 @@ export const en = {
         monsterAttack: "was raided by an ocean monster",
         shieldHit: "hit an ocean shield",
         playerHit: "hit a player island",
+        monsterMove: "ocean monster moved",
+        monsterTrample: "ocean monster trampled a vessel/facility",
       };
       return [
         pName(fmtIsland(e.island)),
