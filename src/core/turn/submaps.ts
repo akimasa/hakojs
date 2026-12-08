@@ -2262,6 +2262,20 @@ export function spaceHex(
           } else {
             spaceMove[destX][destY] = 2;
           }
+          // Perl hako-turn.cgi:8277-8283, 10318-10322: 通常移動(Sea) / 施設踏み潰しログ
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.spaceEvent",
+              island: "宇宙",
+              eventKey:
+                destKind === Island.lands.Sea
+                  ? "spaceMonsterMove"
+                  : "spaceMonsterTrample",
+              point: [destX, destY],
+            },
+            SPACE_LOG_ID,
+          );
         }
       }
       continue;

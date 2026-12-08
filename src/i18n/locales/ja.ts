@@ -1714,6 +1714,8 @@ export const ja = {
         solarWindAbort: "太陽風のため宇宙コマンド中止",
         rebellion: "宇宙施設が独立蜂起",
         spaceMonsterAttack: "宇宙怪獣が地球へ特攻",
+        spaceMonsterMove: "宇宙怪獣が移動",
+        spaceMonsterTrample: "宇宙怪獣が施設を破壊",
         wideDamageSpace: "宇宙広域攻撃が着弾",
         wideDamageSpaceVoid: "宇宙広域被害により虚無に帰しました",
         wideDamageSpaceShatter: "宇宙広域被害により粉々に破壊されました",

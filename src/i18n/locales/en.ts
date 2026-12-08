@@ -1754,6 +1754,8 @@ export const en = {
         solarWindAbort: "Space command aborted by solar wind",
         rebellion: "Space colony rebelled",
         spaceMonsterAttack: "Space monster raided Earth",
+        spaceMonsterMove: "Space monster moved",
+        spaceMonsterTrample: "Space monster destroyed a facility",
         wideDamageSpace: "Space wide-area strike landed",
         wideDamageSpaceVoid: "Annihilated into void by wide-area space strike",
         wideDamageSpaceShatter:

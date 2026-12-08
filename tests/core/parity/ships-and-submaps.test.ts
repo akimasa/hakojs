@@ -87,7 +87,13 @@ import {
   processUndergroundEconomy,
   restoreSeaBackingTerrain,
 } from "../../../src/core/turn/underground";
-import { formatLogText, getLocale } from "../../../src/i18n";
+import {
+  en,
+  formatLogText,
+  getLocale,
+  ja,
+  type LogEvent,
+} from "../../../src/i18n";
 
 async function mustCreateIsland(hako: Hakojima, name: string): Promise<number> {
   const res = await createNewIsland(hako, {
@@ -5136,5 +5142,115 @@ describe("qhako parity: space & ocean missile monster hit/kill logs and bounty (
           e.id2 === undefined,
       ),
     ).toBe(true);
+  });
+});
+
+describe("w7_03 Task 1: space monster move and trample logs (hako-turn.cgi L42)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs spaceMonsterMove when moving to Sea and spaceMonsterTrample when destroying a facility", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceMonsLog");
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    hako.spaceMap.solarWindTurn = 100;
+
+    const resetSpace = () => {
+      if (!hako.spaceMap) return;
+      for (let x = 0; x < hako.spaceMap.size; x++) {
+        for (let y = 0; y < hako.spaceMap.size; y++) {
+          if (x === 7 && y === 7) continue;
+          hako.spaceMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+    };
+
+    const dest = stepHex(2, 2, 1);
+
+    // 1) 通常移動 (移動先が Sea)
+    resetSpace();
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(32, 5),
+    };
+    const moveEvents: Array<{ event: LogEvent; id: number }> = [];
+    const baseCtx1 = makeSubmapCtx(hako, () => 0);
+    spaceHex(
+      {
+        ...baseCtx1,
+        logEvent: (event, id) => {
+          moveEvents.push({ event, id });
+        },
+      },
+      hako,
+      () => 0,
+    );
+
+    expect(hako.spaceMap.grid[2][2].kind).toBe(LandKind.Sea);
+    expect(hako.spaceMap.grid[dest.sx][dest.sy].kind).toBe(LandKind.Monster);
+    const moveLog = moveEvents.find(
+      (e) =>
+        e.event.kind === "qhako.spaceEvent" &&
+        e.event.eventKey === "spaceMonsterMove",
+    );
+    expect(moveLog).toBeDefined();
+    if (!moveLog) return;
+    expect(moveLog.id).toBe(999);
+    if (moveLog.event.kind === "qhako.spaceEvent") {
+      expect(moveLog.event.point).toEqual([dest.sx, dest.sy]);
+    }
+    expect(formatLogText(JSON.stringify(moveLog.event), ja)).toContain(
+      "宇宙怪獣が移動",
+    );
+    expect(formatLogText(JSON.stringify(moveLog.event), en)).toContain(
+      "Space monster moved",
+    );
+
+    // 2) 施設踏み潰し (移動先が SpaceFactory)
+    resetSpace();
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(32, 5),
+    };
+    hako.spaceMap.grid[dest.sx][dest.sy] = {
+      kind: LandKind.SpaceFactory,
+      value: 30,
+      value2: 0,
+      nation: id,
+    };
+    const trampleEvents: Array<{ event: LogEvent; id: number }> = [];
+    const baseCtx2 = makeSubmapCtx(hako, () => 0);
+    spaceHex(
+      {
+        ...baseCtx2,
+        logEvent: (event, id) => {
+          trampleEvents.push({ event, id });
+        },
+      },
+      hako,
+      () => 0,
+    );
+
+    expect(hako.spaceMap.grid[2][2].kind).toBe(LandKind.Sea);
+    expect(hako.spaceMap.grid[dest.sx][dest.sy].kind).toBe(LandKind.Monster);
+    const trampleLog = trampleEvents.find(
+      (e) =>
+        e.event.kind === "qhako.spaceEvent" &&
+        e.event.eventKey === "spaceMonsterTrample",
+    );
+    expect(trampleLog).toBeDefined();
+    if (!trampleLog) return;
+    expect(trampleLog.id).toBe(999);
+    if (trampleLog.event.kind === "qhako.spaceEvent") {
+      expect(trampleLog.event.point).toEqual([dest.sx, dest.sy]);
+    }
+    expect(formatLogText(JSON.stringify(trampleLog.event), ja)).toContain(
+      "宇宙怪獣が施設を破壊",
+    );
+    expect(formatLogText(JSON.stringify(trampleLog.event), en)).toContain(
+      "Space monster destroyed a facility",
+    );
   });
 });
