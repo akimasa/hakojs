@@ -597,6 +597,8 @@ export function estimateIsland(island: Island.Island): void {
             farm += 10; // 地下農場(1万固定)
           } else if (ugCell.kind === 6) {
             factory += ugCell.value; // 地下工場: value加算
+          } else if (ugCell.kind === 8) {
+            factory += ugCell.value; // 地下合成石油工場 (Perl hako-turn.cgi:9860-9862: $HugOil -> $factory += $ugV)
           }
         }
       }

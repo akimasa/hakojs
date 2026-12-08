@@ -1645,4 +1645,39 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     capAndConvertResources(islCasino);
     expect(islCasino.money).toBe(0);
   });
+
+  it("includes underground synthetic oil factory (ugCell.kind === 8) in estimateIsland factory without double-counting in towerD (hako-turn.cgi:9860-9871)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "UgOilFactoryIsl");
+    isl.lands[0][0] = { kind: LandKind.Town, value: 200 };
+    isl.lands[0][1] = { kind: LandKind.Bigcity, value: 0 }; // pop +1000
+    isl.lands[0][2] = { kind: LandKind.Bigcity, value: 0 }; // pop +1000 -> pop = 2200 >= 2000
+    isl.lands[1][0] = { kind: LandKind.Tower, value: 70 };
+    isl.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
+    isl.underground.push({
+      x: 2,
+      y: 2,
+      grid: [
+        [
+          { kind: 8, value: 30 }, // 地下合成石油工場 (+30)
+          { kind: 6, value: 0 },
+        ],
+      ],
+    });
+    // Non-Dokan underground slot must be ignored
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    isl.underground.push({
+      x: 3,
+      y: 3,
+      grid: [[{ kind: 8, value: 50 }]],
+    });
+
+    estimateIsland(isl);
+    expect(isl.factory).toBe(30);
+
+    // towerD check: (factory + port) * 2 = 30 * 2 = 60 < tower(70) -> towerD = 1001 + 70 - 30 = 1041
+    // (if ugOilFactory were double-counted, (30+30)*2 = 120 >= 70 would wrongly yield 0)
+    const meta = applyQhakoIncome(isl, () => 999);
+    expect(meta.towerD).toBe(1041);
+  });
 });

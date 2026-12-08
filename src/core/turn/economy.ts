@@ -217,12 +217,9 @@ export function applyQhakoIncome(
   // スラム人口を労働力から除外 (Perl L625)
   let remainingPop = Math.max(0, island.pop - slumPop);
 
-  // 商業過剰フラグ towerD (Perl L9564-9567)
+  // 商業過剰フラグ towerD (Perl hako-turn.cgi:9867-9871; island.factory に地下合成石油工場を含むため二重計上しない)
   let towerD = 0;
-  if (
-    (island.factory + island.port + ugOilFactory) * 2 < island.tower &&
-    island.pop >= 2000
-  ) {
+  if ((island.factory + island.port) * 2 < island.tower && island.pop >= 2000) {
     towerD = 1001 + island.tower - island.factory - island.port;
   } else if (island.tower === 0 && island.pop >= 2000) {
     towerD = 1000;
