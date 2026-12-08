@@ -1254,6 +1254,16 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       isl.lands[2][0] = { kind: Island.lands.Oil, value: 0 };
       estimateIsland(isl);
       expect(isl.port).toBe(70);
+
+      // Port value === 0 の場合は +1 フォールバックせず 0 を加算 (Perl hako-turn.cgi:9445-9447, 9703-9705)
+      const zeroPortIsl = new Island.Island();
+      zeroPortIsl.lands = makeEmptyGrid();
+      zeroPortIsl.lands[0][0] = { kind: Island.lands.Port, value: 0 };
+      estimateIsland(zeroPortIsl);
+      expect(zeroPortIsl.port).toBe(0);
+      zeroPortIsl.lands[0][1] = { kind: Island.lands.Port, value: 40 };
+      estimateIsland(zeroPortIsl);
+      expect(zeroPortIsl.port).toBe(40);
       const metrics = computeIslandMetrics(isl);
       expect(metrics.forestRate).toBe(50); // (Flower+Park=2) / (area=4) = 50%
       expect(metrics.seaRate).toBeGreaterThanOrEqual(0);

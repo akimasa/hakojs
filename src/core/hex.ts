@@ -604,8 +604,8 @@ export function estimateIsland(island: Island.Island): void {
         } else if (kind === Island.lands.Bank) {
           bank++;
         } else if (kind === Island.lands.Port) {
-          // Perl estimateS/E: 港は規模(value)合計を集計
-          port += value > 0 ? value : 1;
+          // Perl estimateS/E (hako-turn.cgi:9445-9447, 9703-9705): 港は規模(value)合計をそのまま集計
+          port += value;
         } else if (
           kind === Island.lands.Forest ||
           (qhakoMode &&
