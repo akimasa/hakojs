@@ -1018,7 +1018,6 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
   const totalPoints = settings.islandSize * settings.islandSize;
 
   for (const defender of hako.islands) {
-    let totalLand = 0;
     let unoccupied = 0;
     const ownerCounts = new Map<number, number>();
 
@@ -1031,85 +1030,93 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
         } else {
           unoccupied++;
         }
-        if (!isSeaKind(cell.kind, true)) {
-          totalLand++;
-        }
       }
     }
-    if (ownerCounts.size === 0) continue;
+    // Perl hako-turn.cgi:9875: 自島未占有マス数 ($LandCount{0}) < $Hpossess のみで発動
+    if (ownerCounts.size === 0 || unoccupied >= possessThreshold) continue;
 
     const sortedOwners = [...ownerCounts.entries()].sort((a, b) => b[1] - a[1]);
-    const [topAttackerId, topCount] = sortedOwners[0];
-    const landRatio = totalLand > 0 ? (topCount * 100) / totalLand : 0;
-    const boardRatio = Math.floor((topCount * 10000) / totalPoints + 0.5) / 100;
+    let rankIdx = 0;
 
-    // Perl 基準: 自島未占有マス数 < possessThreshold (互換: 陸地占有率 >= possessThreshold も許容)
-    const triggered =
-      unoccupied < possessThreshold ||
-      (totalLand > 0 && landRatio >= possessThreshold);
-    if (!triggered) continue;
+    for (const [attackerId, count] of sortedOwners) {
+      const w = Math.floor((count * 10000) / totalPoints + 0.5) / 100;
+      if (w <= 1) continue;
 
-    const winner = hako.islands.find((i) => i.id === topAttackerId);
-    if (!winner) continue;
+      const attacker = hako.islands.find((i) => i.id === attackerId);
+      if (!attacker) continue;
 
-    // 勝利報酬: 資金99999 / 食料99999 / 兵器9999 / evil=20000(保護国外) / 順位点+50
-    const rewardMoney = 99999;
-    winner.money = Math.min(settings.maxMoney, winner.money + rewardMoney);
-    winner.food = Math.min(settings.maxFood, winner.food + 99999);
-    winner.weapon = Math.min(settings.maxWeapon, winner.weapon + 9999);
-    if (winner.evil > 0) {
-      winner.evil = 20000;
-    }
-    winner.rankPoint += 50;
+      // Perl hako-turn.cgi:9888-9889: 占有率 w > 1 の全攻撃島へ基本点 int(w) を配分
+      const basePoints = Math.trunc(w);
+      attacker.winP += basePoints;
+      defender.loseP += basePoints;
 
-    // 敗北島の武装放棄 (防衛施設・ミサイル基地・土管→花、海底基地→海) + 全マス nation=0 + 国連保護化 (evil=0)
-    for (let x = 0; x < settings.islandSize; x++) {
-      for (let y = 0; y < settings.islandSize; y++) {
-        const cell = defender.lands[x][y];
-        cell.nation = 0;
-        if (
-          cell.kind === Island.lands.Defence ||
-          cell.kind === Island.lands.Base ||
-          cell.kind === Island.lands.Dokan
-        ) {
-          defender.lands[x][y] = {
-            kind: Island.lands.Flower,
-            value: ctx.random(13) + 1,
-            nation: 0,
-          };
-        } else if (cell.kind === Island.lands.Sbase) {
-          defender.lands[x][y] = {
-            kind: Island.lands.Sea,
-            value: 0,
-            kind2: Island.lands.Sea,
-            value2: 0,
-            nation: 0,
-          };
+      if (rankIdx === 0) {
+        // Perl hako-turn.cgi:9890-9921: 1位ボーナス int(w * 2) + 報酬 + evil=20000 + 防御島武装放棄
+        const bonusPoints = Math.trunc(w * 2);
+        attacker.winP += bonusPoints;
+        defender.loseP += bonusPoints;
+        if (attacker.evil > 0) {
+          attacker.evil = 20000;
         }
-      }
-    }
-    defender.evil = 0;
+        const rewardMoney = 99999;
+        attacker.money = Math.min(
+          settings.maxMoney,
+          attacker.money + rewardMoney,
+        );
+        attacker.food = Math.min(settings.maxFood, attacker.food + 99999);
+        attacker.weapon = Math.min(settings.maxWeapon, attacker.weapon + 9999);
 
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.possessVictory",
-        island: winner.name,
-        target: defender.name,
-        ratio: Math.floor(Math.max(landRatio, boardRatio)),
-        reward: rewardMoney,
-      },
-      winner.id,
-      defender.id,
-    );
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.event",
-        eventKey: "possessDisarm",
-        island: defender.name,
-      },
-      defender.id,
-    );
+        // 敗北島の武装放棄 (防衛施設・ミサイル基地・土管→花、海底基地→海) + 全マス nation=0 + 国連保護化 (evil=0)
+        for (let x = 0; x < settings.islandSize; x++) {
+          for (let y = 0; y < settings.islandSize; y++) {
+            const cell = defender.lands[x][y];
+            cell.nation = 0;
+            if (
+              cell.kind === Island.lands.Defence ||
+              cell.kind === Island.lands.Base ||
+              cell.kind === Island.lands.Dokan
+            ) {
+              defender.lands[x][y] = {
+                kind: Island.lands.Flower,
+                value: ctx.random(13) + 1,
+                nation: 0,
+              };
+            } else if (cell.kind === Island.lands.Sbase) {
+              defender.lands[x][y] = {
+                kind: Island.lands.Sea,
+                value: 0,
+                kind2: Island.lands.Sea,
+                value2: 0,
+                nation: 0,
+              };
+            }
+          }
+        }
+        defender.evil = 0;
+
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.possessVictory",
+            island: attacker.name,
+            target: defender.name,
+            ratio: w,
+            reward: rewardMoney,
+          },
+          attacker.id,
+          defender.id,
+        );
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "possessDisarm",
+            island: defender.name,
+          },
+          defender.id,
+        );
+      }
+      rankIdx++;
+    }
   }
 }

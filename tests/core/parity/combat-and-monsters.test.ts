@@ -2965,7 +2965,6 @@ describe("checkPossessVictory tournament mode override (Perl hako-init.cgi:124,1
     def.lands[1][1] = { kind: LandKind.Defence, value: 0, nation: idAtk };
     def.lands[0][0] = { kind: LandKind.Town, value: 50, nation: idAtk };
 
-    const rankBefore = atk.rankPoint;
     const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
 
     // トーナメントモード有効時は possessThreshold=70 でも占有勝敗が発動しない
@@ -2973,7 +2972,8 @@ describe("checkPossessVictory tournament mode override (Perl hako-init.cgi:124,1
     expect(def.lands[1][1].kind).toBe(LandKind.Defence);
     expect(def.lands[1][1].nation).toBe(idAtk);
     expect(def.evil).toBeGreaterThan(0);
-    expect(atk.rankPoint).toBeLessThan(rankBefore + 50);
+    expect(atk.winP).toBe(0);
+    expect(def.loseP).toBe(0);
     const tourneyLogs = hako.logData
       .getLog()
       .filter((e) => e.turn === hako.islandTurn)
@@ -2982,14 +2982,16 @@ describe("checkPossessVictory tournament mode override (Perl hako-init.cgi:124,1
       false,
     );
 
-    // トーナメントモード無効化後は同一条件で占有勝敗が発動し武装放棄・報酬付与される
+    // トーナメントモード無効化後は同一条件で占有勝敗が発動し武装放棄・報酬・winP/loseP付与される
     const rankBeforeNormal = atk.rankPoint;
     settings.gameMode = "normal";
     turnMain(hako, { random: safeRand });
     expect(def.lands[1][1].kind).toBe(LandKind.Flower);
     expect(def.lands[1][1].nation).toBe(0);
     expect(def.evil).toBe(0);
-    expect(atk.rankPoint).toBeGreaterThanOrEqual(rankBeforeNormal + 50);
+    expect(atk.winP).toBe(300);
+    expect(def.loseP).toBe(300);
+    expect(atk.rankPoint).toBeLessThan(rankBeforeNormal + 50);
     const normalLogs = hako.logData
       .getLog()
       .filter((e) => e.turn === hako.islandTurn)
@@ -2997,6 +2999,87 @@ describe("checkPossessVictory tournament mode override (Perl hako-init.cgi:124,1
     expect(normalLogs.some((ev) => ev?.kind === "qhako.possessVictory")).toBe(
       true,
     );
+  });
+
+  it("triggers possess victory strictly on unoccupied < possessThreshold, distributes winP/loseP to top and runner-up attackers (w > 1), and does not add rankPoint (Perl hako-turn.cgi:9875-9925)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      possessThreshold: 50,
+      gameMode: "normal",
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "PosAtk1");
+    const idB = await mustCreateIsland(hako, "PosAtk2");
+    const idC = await mustCreateIsland(hako, "PosAtk3");
+    const idDef = await mustCreateIsland(hako, "PosDef");
+    const atk1 = getIsland(hako, idA);
+    const atk2 = getIsland(hako, idB);
+    const atk3 = getIsland(hako, idC);
+    const def = getIsland(hako, idDef);
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    for (const isl of [atk1, atk2, atk3, def]) {
+      isl.money = 1000;
+      isl.food = 1000;
+      isl.weapon = 100;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1111;
+    }
+
+    // 1) 陸地100%占有でも未占有マス数 >= possessThreshold (50) なら発動しない（旧 OR 条件の削除確認）
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        def.lands[x][y] = { kind: LandKind.Sea, value: 0, nation: 0 };
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      def.lands[0][i] = { kind: LandKind.Plains, value: 0, nation: idA };
+    }
+    def.lands[0][0] = { kind: LandKind.Town, value: 50, nation: idA };
+    turnMain(hako, { random: safeRand });
+    expect(atk1.winP).toBe(0);
+    expect(def.loseP).toBe(0);
+    expect(def.evil).toBeGreaterThan(0);
+
+    // 2) 未占有マス数 40 (< 50): 1位 atk1=160マス, 2位 atk2=54マス, 3位 atk3=2マス (w <= 1 対象外)
+    // totalPoints = 16 * 16 = 256
+    // atk1: w = Math.floor(160 * 10000 / 256 + 0.5) / 100 = 62.5 -> int(62.5) + int(125) = 62 + 125 = 187
+    // atk2: w = Math.floor(54 * 10000 / 256 + 0.5) / 100 = 21.09 -> int(21.09) = 21
+    // atk3: w = Math.floor(2 * 10000 / 256 + 0.5) / 100 = 0.78 (<= 1 -> 対象外)
+    let idx = 0;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        let nation = 0;
+        if (idx < 160) nation = idA;
+        else if (idx < 214) nation = idB;
+        else if (idx < 216) nation = idC;
+        def.lands[x][y] = { kind: LandKind.Plains, value: 0, nation };
+        idx++;
+      }
+    }
+    def.lands[0][0] = { kind: LandKind.Town, value: 50, nation: idA };
+    def.lands[1][1] = { kind: LandKind.Base, value: 10, nation: idA };
+
+    const rank1Before = atk1.rankPoint;
+    const money2Before = atk2.money;
+    turnMain(hako, { random: safeRand });
+
+    expect(atk1.winP).toBe(187);
+    expect(atk2.winP).toBe(21);
+    expect(atk3.winP).toBe(0);
+    expect(def.loseP).toBe(187 + 21);
+    expect(atk1.rankPoint).toBeLessThan(rank1Before + 50);
+    expect(atk1.evil).toBe(20000);
+    expect(atk1.money).toBeGreaterThanOrEqual(99999);
+    // 2位には報酬・evil=20000は付与されない
+    expect(atk2.evil).toBeLessThan(20000);
+    expect(atk2.money).toBeLessThan(money2Before + 99999);
+    // 防御側は武装放棄・国連保護化
+    expect(def.evil).toBe(0);
+    expect(def.lands[1][1].kind).toBe(LandKind.Flower);
+    expect(def.lands[1][1].nation).toBe(0);
   });
 });
 

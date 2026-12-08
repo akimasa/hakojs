@@ -415,18 +415,19 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     expect(hako.delayedCommands.length).toBe(0);
     expect(islB.lands[5][6].kind).toBe(LandKind.Waste);
 
-    // 占有率 70% 以上で制圧勝敗
+    // 未占有マス数 < possessThreshold で制圧勝敗 (Perl hako-turn.cgi:9875-9925)
     settings.possessThreshold = 70;
     for (let x = 0; x < 16; x++) {
       for (let y = 0; y < 16; y++) {
-        if (islB.lands[x][y].kind !== LandKind.Sea) {
-          islB.lands[x][y].nation = idA;
-        }
+        islB.lands[x][y].nation = idA;
       }
     }
-    const atkPointsBefore = islA.rankPoint;
+    const winPBefore = islA.winP;
+    const losePBefore = islB.loseP;
     turnMain(hako, { random: safeRandom });
-    expect(islA.rankPoint).toBeGreaterThanOrEqual(atkPointsBefore + 50);
+    expect(islA.winP).toBe(winPBefore + 300);
+    expect(islB.loseP).toBe(losePBefore + 300);
+    expect(islB.evil).toBe(0);
   });
 
   it("handles 36 monsters, deathtrap kill, and KInora defeat with bit11 prize", async () => {
