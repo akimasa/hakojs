@@ -1,4 +1,9 @@
-import { encodeLogEvent, type LogEvent, type Point } from "../i18n";
+import {
+  encodeLogEvent,
+  type LogEvent,
+  type Point,
+  type SeichiLogPoint,
+} from "../i18n";
 import { lands } from "./lands";
 import { isQhakoRuleset } from "./settings";
 
@@ -240,6 +245,28 @@ export default class Log {
       obj.id,
       0,
       obj.secret ? "secret" : "public",
+    );
+  }
+
+  // 整地系ログまとめ (Perl hako-turn.cgi:7552-7591, 7728-7731)
+  public logPrepareSummary(obj: {
+    id: number;
+    name: string;
+    count: number;
+    points?: SeichiLogPoint[];
+    turn: number;
+  }): void {
+    this.pushEvent(
+      {
+        v: 1,
+        kind: "qhako.prepareSummary",
+        island: obj.name,
+        count: obj.count,
+        ...(obj.points && obj.points.length > 0 ? { points: obj.points } : {}),
+      },
+      obj.turn,
+      obj.id,
+      0,
     );
   }
 

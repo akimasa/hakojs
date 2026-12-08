@@ -1361,10 +1361,52 @@ export const ja = {
         ? pBold(`ロケット打ち上げ成功！（賞金${fmtMoney(e.reward)}）`)
         : `がロケット台 LV${e.level} を建設しました。`,
     ],
-    "qhako.prepareSummary": (e) => [
-      pName(fmtIsland(e.island)),
-      `で整地系コマンドを ${e.count} 回実行しました。`,
-    ],
+    "qhako.prepareSummary": (e) => {
+      if (e.points && e.points.length > 0) {
+        let mask = 0;
+        const coordTokens: string[] = [];
+        for (const pt of e.points) {
+          if (pt.kind === "prepare") {
+            mask |= 1;
+            coordTokens.push(`整(${pt.x}, ${pt.y})`);
+          } else if (pt.kind === "reclaim") {
+            mask |= 2;
+            coordTokens.push(`埋(${pt.x}, ${pt.y})`);
+          } else if (pt.kind === "destroy") {
+            mask |= 4;
+            coordTokens.push(`掘(${pt.x}, ${pt.y})`);
+          } else {
+            coordTokens.push(`(${pt.x}, ${pt.y})`);
+          }
+        }
+        const patterns = [
+          "整地",
+          "埋め立て",
+          "整地、埋め立て",
+          "掘削",
+          "整地、掘削",
+          "埋め立て、掘削",
+          "整地、埋め立て、掘削",
+        ];
+        const cmdLabel = patterns[mask - 1] ?? "整地";
+        const parts: LogPart[] = [
+          pName(fmtIsland(e.island)),
+          "で",
+          pCmd(cmdLabel),
+          "が行われました。 ",
+          pBold("⇒"),
+          ` ${coordTokens.join(" ")}`,
+        ];
+        if (e.count > 1) {
+          parts.push("の", pBold(`${e.count}ケ所`));
+        }
+        return parts;
+      }
+      return [
+        pName(fmtIsland(e.island)),
+        `で整地系コマンドを ${e.count} 回実行しました。`,
+      ];
+    },
     "qhako.resourceTrade": (e) => {
       const resLabel =
         e.resource === "ore" ? "鉱石" : e.resource === "oil" ? "原油" : "兵器";

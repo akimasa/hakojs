@@ -1,10 +1,15 @@
-import type { HistoryEvent, LogEvent } from "../../i18n";
+import type {
+  HistoryEvent,
+  LogEvent,
+  SeichiLogPoint,
+  SeichiPointKind,
+} from "../../i18n";
 import type { PrizeMoneyCategory } from "../community";
 import type Hakojima from "../Hakojima";
 import type * as Island from "../Island";
 import type Log from "../Log";
 import type { LogMode } from "../Log";
-import settings from "../settings";
+import settings, { isQhakoRuleset } from "../settings";
 
 export interface IslandMemo {
   bigmissile: number;
@@ -21,6 +26,7 @@ export interface IslandMemo {
   afMissile: number;
   autoMgmChecked?: boolean;
   prepareCount: number;
+  seichiPoints?: SeichiLogPoint[];
   weatherAbortRemaining: number;
   afEmigra: number;
   foilHexes: Set<string>;
@@ -84,10 +90,43 @@ export function createIslandMemo(): IslandMemo {
     esaAcquired: 0,
     afMissile: 0,
     prepareCount: 0,
+    seichiPoints: [],
     weatherAbortRemaining: 10,
     afEmigra: 0,
     foilHexes: new Set<string>(),
   };
+}
+
+/**
+ * 整地系コマンド成功ログの記録 (Perl hako-turn.cgi:981-991, 1066-1076, 1152-1162, 2010-2020)
+ * - qhako かつ logOmit2 === 1: 座標と種別を収集してターン末尾に1本化
+ * - qhako かつ logOmit2 === 2: 回数のみ収集してターン末尾に座標なしで1本化
+ * - classic または logOmit2 === 0: 個別に logLandSuc を出力
+ */
+export function recordSeichiLog(
+  ctx: TurnContext,
+  island: Island.Island,
+  seichiKind: SeichiPointKind,
+  comId: number,
+  point: [number, number],
+): void {
+  const omitMode = isQhakoRuleset() ? (settings.logOmit2 ?? 1) : 0;
+  if (omitMode > 0) {
+    const memo = ctx.islandMemo[island.id];
+    memo.prepareCount++;
+    if (omitMode === 1) {
+      if (!memo.seichiPoints) memo.seichiPoints = [];
+      memo.seichiPoints.push({ x: point[0], y: point[1], kind: seichiKind });
+    }
+  } else {
+    ctx.logData.logLandSuc({
+      id: island.id,
+      name: island.name,
+      comId,
+      point,
+      turn: ctx.turn,
+    });
+  }
 }
 
 // 0から(n - 1)までの数字が一回づつ出てくる数列を作る

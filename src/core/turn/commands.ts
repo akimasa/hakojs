@@ -18,7 +18,7 @@ import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
-import type { TurnContext } from "./context";
+import { recordSeichiLog, type TurnContext } from "./context";
 import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "./economy";
 import { executeMissileCommand, isSss2ActiveTurn } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
@@ -584,17 +584,7 @@ export function executeSingleCommand(
     } else {
       island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
     }
-    if (isQhakoRuleset()) {
-      memo.prepareCount++;
-    } else {
-      ctx.logData.logLandSuc({
-        id,
-        name,
-        comId: Commands.prepare.id,
-        point,
-        turn,
-      });
-    }
+    recordSeichiLog(ctx, island, "prepare", Commands.prepare.id, point);
     // 金を差し引く
     island.money -= cost;
 
@@ -694,7 +684,7 @@ export function executeSingleCommand(
       // 浅瀬または防波堤の場合
       // 目的の場所を荒地にする
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      recordSeichiLog(ctx, island, "reclaim", kind, point);
       island.area++;
 
       if (seaCount <= 4) {
@@ -714,7 +704,7 @@ export function executeSingleCommand(
     } else {
       // 深海・油田・海底基地・海底記念碑なら、目的の場所を浅瀬にする
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      recordSeichiLog(ctx, island, "reclaim", kind, point);
     }
 
     // 金を差し引く
@@ -841,7 +831,7 @@ export function executeSingleCommand(
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       island.area--;
     }
-    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    recordSeichiLog(ctx, island, "destroy", kind, point);
     // 金を差し引く
     island.money -= cost;
     return 1;

@@ -431,16 +431,16 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       while (executeCommand(ctx, island, rpx, rpy) === 0) {
         // コマンドがターンを消費しない間は続けて実行する（強制怪獣誘導弾も doCommand 内で判定）
       }
-      if (qhakoMode && islandMemo[island.id].prepareCount > 0) {
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.prepareSummary",
-            island: island.name,
-            count: islandMemo[island.id].prepareCount,
-          },
-          island.id,
-        );
+      const logOmit2 = settings.logOmit2 ?? 1;
+      if (qhakoMode && logOmit2 > 0 && islandMemo[island.id].prepareCount > 0) {
+        ctx.logData.logPrepareSummary({
+          id: island.id,
+          name: island.name,
+          count: islandMemo[island.id].prepareCount,
+          points:
+            logOmit2 === 1 ? islandMemo[island.id].seichiPoints : undefined,
+          turn: hako.islandTurn,
+        });
       }
     }
 

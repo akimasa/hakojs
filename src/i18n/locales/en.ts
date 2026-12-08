@@ -1383,10 +1383,47 @@ export const en = {
         ? pBold(` launched a rocket! (Reward ${fmtMoney(e.reward)})`)
         : ` built Rocket Pad LV${e.level}.`,
     ],
-    "qhako.prepareSummary": (e) => [
-      pName(fmtIsland(e.island)),
-      ` executed ${e.count} land-clearing commands.`,
-    ],
+    "qhako.prepareSummary": (e) => {
+      if (e.points && e.points.length > 0) {
+        let mask = 0;
+        const coordTokens: string[] = [];
+        for (const pt of e.points) {
+          if (pt.kind === "prepare") {
+            mask |= 1;
+            coordTokens.push(`P(${pt.x}, ${pt.y})`);
+          } else if (pt.kind === "reclaim") {
+            mask |= 2;
+            coordTokens.push(`R(${pt.x}, ${pt.y})`);
+          } else if (pt.kind === "destroy") {
+            mask |= 4;
+            coordTokens.push(`D(${pt.x}, ${pt.y})`);
+          } else {
+            coordTokens.push(`(${pt.x}, ${pt.y})`);
+          }
+        }
+        const labels: string[] = [];
+        if (mask & 1) labels.push("Land Clearing");
+        if (mask & 2) labels.push("Reclamation");
+        if (mask & 4) labels.push("Excavation");
+        const cmdLabel = labels.join(", ") || "Land Clearing";
+        const parts: LogPart[] = [
+          pCmd(cmdLabel),
+          " carried out on ",
+          pName(fmtIsland(e.island)),
+          ": ",
+          coordTokens.join(" "),
+        ];
+        if (e.count > 1) {
+          parts.push(" (", pBold(`${e.count} hexes`), ")");
+        }
+        parts.push(".");
+        return parts;
+      }
+      return [
+        pName(fmtIsland(e.island)),
+        ` executed ${e.count} land-clearing commands.`,
+      ];
+    },
     "qhako.resourceTrade": (e) => {
       const resLabel =
         e.resource === "ore" ? "ore" : e.resource === "oil" ? "oil" : "weapons";

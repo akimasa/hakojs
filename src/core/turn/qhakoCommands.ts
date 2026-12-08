@@ -12,7 +12,7 @@ import * as Island from "../Island";
 import { formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import { parseWeather } from "../weather";
-import type { TurnContext } from "./context";
+import { recordSeichiLog, type TurnContext } from "./context";
 import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "./economy";
 
 // Perl hako-turn.cgi:771-777, 1464-1467, 1657-1660 準拠:
@@ -282,7 +282,7 @@ export function executeQhakoCommand(
     }
     deductCommandCost(island, cost);
     ctx.islandMemo[id].prepare2 += 4;
-    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    recordSeichiLog(ctx, island, "reclaim", kind, point);
     return 0;
   }
 
@@ -321,7 +321,7 @@ export function executeQhakoCommand(
     }
     deductCommandCost(island, cost);
     ctx.islandMemo[id].prepare2 += 4;
-    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    recordSeichiLog(ctx, island, "destroy", kind, point);
     return 0;
   }
 

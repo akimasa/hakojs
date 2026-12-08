@@ -4,6 +4,14 @@ export type LogPart = string | { style: LogStyle; text: string };
 
 export type Point = [number, number];
 
+export type SeichiPointKind = "prepare" | "reclaim" | "destroy";
+
+export interface SeichiLogPoint {
+  x: number;
+  y: number;
+  kind: SeichiPointKind;
+}
+
 export type PublicMoney =
   | { kind: "exact"; value: number }
   | { kind: "below"; value: number }
@@ -597,6 +605,7 @@ export type LogEvent =
       kind: "qhako.prepareSummary";
       island: string;
       count: number;
+      points?: SeichiLogPoint[];
     }
   | {
       v: 1;

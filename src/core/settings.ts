@@ -38,6 +38,7 @@ export interface Settings {
   maxIsland: number; // 島の最大数
   topLogTurn: number; // トップページに表示するログのターン数
   logMax: number; // ログ保持ターン数
+  logOmit2: 0 | 1 | 2; // 整地ログを1本化するか (0:しない, 1:座標あり, 2:座標なし) ($HlogOmit2)
   historyMax: number; // 発見ログ保持行数
   useLbbs: number; // ローカル掲示板を使用するかどうか（0:使用しない、1:使用する）
   lbbsMax: number; // ローカル掲示板行数
@@ -215,6 +216,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     colonyDelayTurns: 2,
     sSendMonsterDelayTurns: 2,
     sendMonsterDelayTurns: 1,
+    logOmit2: 0,
     lbbsAuth: 0,
     lbbsAnon: 1,
     lipdisp: 0,
@@ -306,6 +308,7 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     colonyDelayTurns: 2,
     sSendMonsterDelayTurns: 2,
     sendMonsterDelayTurns: 1,
+    logOmit2: 1,
     lbbsAuth: 1,
     lbbsAnon: 0,
     lipdisp: 0,
@@ -532,6 +535,7 @@ const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
   ? rawPartial.ruleset
   : "classic";
 const defaultSettings: Settings = {
+  logOmit2: 1,
   topAxes: 1,
   bigCityMFlg: 1,
   axesMax: 500,

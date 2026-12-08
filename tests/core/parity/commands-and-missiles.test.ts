@@ -4185,3 +4185,224 @@ describe("qhako 5.54 parity (TreasureS sink prizeMoney category treasureShip)", 
     expect(hako.community.rankings.prizeMoney[idB]).toBe(5000);
   });
 });
+
+describe("qhako parity: logOmit2 (0/1/2) seichi log consolidation", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  async function setupSeichiIsland(
+    logOmit2?: 0 | 1 | 2,
+  ): Promise<{ hako: Hakojima; id: number }> {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disMaizo: 0,
+      ...(logOmit2 !== undefined ? { logOmit2 } : {}),
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SeichiTest");
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+    isl.money = 50000;
+    isl.food = 50000;
+    isl.weather = 1114;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[2][2] = { kind: LandKind.Waste, value: 0 }; // prepare2
+    isl.lands[3][3] = { kind: LandKind.Sea, value: 0 }; // reclaim2 (surrounded by plains)
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 }; // destroy2
+    isl.lands[5][5] = { kind: LandKind.Waste, value: 0 }; // prepare
+    isl.lands[6][6] = { kind: LandKind.Town, value: 50 }; // keep pop alive
+    return { hako, id };
+  }
+
+  it("consolidates seichi-family commands with coordinates by default (logOmit2 = 1)", async () => {
+    const { hako, id } = await setupSeichiIsland();
+    expect(settings.logOmit2).toBe(1);
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    isl.commands[0] = {
+      kind: coms.coms.prepare2.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.reclaim2.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.destroy2.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    isl.commands[3] = {
+      kind: coms.coms.dummyOrder.id,
+      target: id,
+      x: 7,
+      y: 7,
+      arg: 2,
+    };
+    isl.commands[4] = {
+      kind: coms.coms.prepare.id,
+      target: id,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRandom });
+
+    const turnLogs = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn);
+    const events = turnLogs
+      .map((l) => parseLogEvent(l.log))
+      .filter((e) => e !== null);
+
+    // 個別 command.landSuccess は出ず、1本の qhako.prepareSummary に集約される
+    expect(events.filter((e) => e.kind === "command.landSuccess")).toHaveLength(
+      0,
+    );
+    const summaries = events.filter((e) => e.kind === "qhako.prepareSummary");
+    expect(summaries).toHaveLength(1);
+    const summary = summaries[0];
+    if (summary.kind !== "qhako.prepareSummary") throw new Error("unexpected");
+    expect(summary.count).toBe(5);
+    expect(summary.points).toEqual([
+      { x: 2, y: 2, kind: "prepare" },
+      { x: 3, y: 3, kind: "reclaim" },
+      { x: 4, y: 4, kind: "destroy" },
+      { x: 7, y: 7, kind: "reclaim" },
+      { x: 5, y: 5, kind: "prepare" },
+    ]);
+
+    const summaryRaw = turnLogs.find(
+      (l) => parseLogEvent(l.log)?.kind === "qhako.prepareSummary",
+    );
+    expect(summaryRaw).toBeDefined();
+    if (!summaryRaw) return;
+    const jaText = formatLogText(summaryRaw.log, getLocale("ja"));
+    expect(jaText).toContain("整地、埋め立て、掘削");
+    expect(jaText).toContain(
+      "整(2, 2) 埋(3, 3) 掘(4, 4) 埋(7, 7) 整(5, 5)の5ケ所",
+    );
+
+    const enText = formatLogText(summaryRaw.log, getLocale("en"));
+    expect(enText).toContain("Land Clearing, Reclamation, Excavation");
+    expect(enText).toContain(
+      "P(2, 2) R(3, 3) D(4, 4) R(7, 7) P(5, 5) (5 hexes)",
+    );
+  });
+
+  it("outputs count-only summary without coordinates when logOmit2 = 2", async () => {
+    const { hako, id } = await setupSeichiIsland(2);
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    isl.commands[0] = {
+      kind: coms.coms.prepare2.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.reclaim.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRandom });
+
+    const turnLogs = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn);
+    const events = turnLogs
+      .map((l) => parseLogEvent(l.log))
+      .filter((e) => e !== null);
+
+    expect(events.filter((e) => e.kind === "command.landSuccess")).toHaveLength(
+      0,
+    );
+    const summaries = events.filter((e) => e.kind === "qhako.prepareSummary");
+    expect(summaries).toHaveLength(1);
+    const summary = summaries[0];
+    if (summary.kind !== "qhako.prepareSummary") throw new Error("unexpected");
+    expect(summary.count).toBe(2);
+    expect(summary.points).toBeUndefined();
+
+    const summaryRaw = turnLogs.find(
+      (l) => parseLogEvent(l.log)?.kind === "qhako.prepareSummary",
+    );
+    expect(summaryRaw).toBeDefined();
+    if (!summaryRaw) return;
+    expect(formatLogText(summaryRaw.log, getLocale("ja"))).toContain(
+      "2 回実行",
+    );
+    expect(formatLogText(summaryRaw.log, getLocale("ja"))).not.toContain(
+      "(2, 2)",
+    );
+    expect(formatLogText(summaryRaw.log, getLocale("en"))).toContain(
+      "2 land-clearing commands",
+    );
+  });
+
+  it("outputs individual logLandSuc entries without summary when logOmit2 = 0", async () => {
+    const { hako, id } = await setupSeichiIsland(0);
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    isl.commands[0] = {
+      kind: coms.coms.prepare2.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.reclaim2.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    isl.commands[2] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRandom });
+
+    const turnLogs = hako.logData
+      .getLog()
+      .filter((l) => l.turn === hako.islandTurn);
+    const events = turnLogs
+      .map((l) => parseLogEvent(l.log))
+      .filter((e) => e !== null);
+
+    expect(
+      events.filter((e) => e.kind === "qhako.prepareSummary"),
+    ).toHaveLength(0);
+    const landSuc = events.filter((e) => e.kind === "command.landSuccess");
+    expect(landSuc).toHaveLength(3);
+  });
+});

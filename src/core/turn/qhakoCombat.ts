@@ -17,7 +17,7 @@ import * as Island from "../Island";
 import { parsePrize } from "../prize";
 import settings from "../settings";
 import { parseWeather } from "../weather";
-import type { TurnContext } from "./context";
+import { recordSeichiLog, type TurnContext } from "./context";
 import { ORDER_FLAG_AUTO_MONSTER_MISSILE } from "./economy";
 import {
   executeQhakoMissileUnified,
@@ -283,13 +283,17 @@ export function executeQhakoCombatCommand(
           ? Commands.reclaim.id
           : Commands.farm.id;
     island.money = Math.max(0, island.money - cost);
-    ctx.logData.logLandSuc({
-      id,
-      name,
-      comId: fakeComId,
-      point: [x, y],
-      turn,
-    });
+    if (arg === 2) {
+      recordSeichiLog(ctx, island, "reclaim", fakeComId, [x, y]);
+    } else {
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: fakeComId,
+        point: [x, y],
+        turn,
+      });
+    }
     ctx.logEvent(
       {
         v: 1,
