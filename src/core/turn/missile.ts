@@ -1939,11 +1939,11 @@ export function executeQhakoMissileUnified(
               continue;
             }
           } else if (tL === Island.lands.TreasureS) {
-            // 宝船: 攻撃側・防御側双方に +5000
+            // 宝船: 攻撃側・防御側双方に +5000 (Perl hako-turn.cgi:2903-2911: カテゴリ "宝船")
             island.money = Math.min(settings.maxMoney, island.money + 5000);
             tIsland.money = Math.min(settings.maxMoney, tIsland.money + 5000);
-            ctx.addPrizeMoney?.(id, 5000);
-            ctx.addPrizeMoney?.(target, 5000);
+            ctx.addPrizeMoney?.(id, 5000, "treasureShip");
+            ctx.addPrizeMoney?.(target, 5000, "treasureShip");
           } else if (tL === Island.lands.BalloonS && !isStealth) {
             // 海風船8種効果
             const p = ctx.random(100);

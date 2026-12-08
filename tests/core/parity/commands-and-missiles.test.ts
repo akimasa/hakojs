@@ -4128,3 +4128,60 @@ describe("qhako 5.54 parity (disguised Defence lv=10/11 hides real coords in dow
     );
   });
 });
+describe("qhako 5.54 parity (TreasureS sink prizeMoney category treasureShip)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("records TreasureS missile sink reward under treasureShip category (not monster) for both attacker and defender (Perl hako-turn.cgi:2903-2911)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "TreasAtk");
+    const idB = await mustCreateIsland(hako, "TreasDef");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    for (const isl of [islA, islB]) {
+      isl.money = 10000;
+      isl.food = 50000;
+      isl.weapon = 500;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    islB.lands[5][5] = {
+      kind: LandKind.TreasureS,
+      value: encodeShipValue(1, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islA.commands[0] = {
+      kind: coms.coms.missilePP.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, {
+      random: (n) => (n === 7 ? 0 : safeRandom(n)),
+    });
+
+    const detailsA = hako.community.rankings.prizeMoneyDetails?.[idA];
+    const detailsB = hako.community.rankings.prizeMoneyDetails?.[idB];
+    expect(detailsA?.treasureShip).toBe(5000);
+    expect(detailsB?.treasureShip).toBe(5000);
+    expect(detailsA?.monster ?? 0).toBe(0);
+    expect(detailsB?.monster ?? 0).toBe(0);
+    expect(hako.community.rankings.prizeMoney[idA]).toBe(5000);
+    expect(hako.community.rankings.prizeMoney[idB]).toBe(5000);
+  });
+});
