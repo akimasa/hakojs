@@ -315,8 +315,9 @@ export function applyQhakoIncome(
 
   let ugOilProcessedInEconomy = false;
 
-  // 1. 食料生産（農場 + 海底農場 + 風車周囲2hex農場2倍ボーナス）
-  const farmCap = (island.farm + island.sfarm + windmillFarmBonus) * 10;
+  // 1. 食料生産（農場 + 海底農場; 風車周囲2hexの2倍ボーナスは estimateIsland 側で island.farm に反映済み）
+  void windmillFarmBonus;
+  const farmCap = (island.farm + island.sfarm) * 10;
   if (remainingPop > farmCap) {
     island.food += Math.trunc(farmCap * weatherFactor * harvestMult);
     remainingPop -= farmCap;

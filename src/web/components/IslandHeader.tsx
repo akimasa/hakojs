@@ -183,6 +183,10 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
     const showExactMilitary = isOwner || hideMode === 1;
     const missileKText = showExactMilitary ? String(missileK) : secretText;
     const missileAText = showExactMilitary ? String(missileA) : secretText;
+    const militaryPowerText =
+      showExactMilitary && (isOwner || island.militaryPower !== undefined)
+        ? `${island.militaryPower ?? 0}P`
+        : secretText;
 
     const sfarmVal = island.sfarm ?? 0;
     const towerVal = island.tower ?? 0;
@@ -342,7 +346,7 @@ export function IslandHeader({ island, settings }: IslandHeaderProps) {
           </thead>
           <tbody>
             <tr>
-              <td>{island.militaryPower ?? 0}P</td>
+              <td>{militaryPowerText}</td>
               <td>{`${island.forestRate ?? 0}%`}</td>
               <td>{`${island.seaRate ?? 0}%`}</td>
               <td colSpan={3}>

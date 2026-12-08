@@ -187,6 +187,7 @@ const monsters: Record<number, string> = {
   33: "宇宙怪獣(黄)",
   34: "宇宙怪獣(赤)",
   35: "宇宙怪獣(青)",
+  36: "究想いのら",
 };
 
 const monuments: Record<number, string> = {
@@ -1356,6 +1357,7 @@ export const ja = {
         warped: "転移装置で転送",
         orderChanged: "指令変更",
         deathtrapSunk: "デストラップにより撃沈",
+        plundered: "略奪",
       };
       return [
         pName(fmtIsland(e.island)),

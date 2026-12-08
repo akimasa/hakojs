@@ -836,7 +836,7 @@ describe("Hono API routes", () => {
       island: { bbs: string[]; fogActive?: boolean; militaryPower?: number };
     };
     expect(typeof publicJson.island.fogActive).toBe("boolean");
-    expect(typeof publicJson.island.militaryPower).toBe("number");
+    expect(publicJson.island.militaryPower).toBeUndefined();
     expect(publicJson.island.bbs.join("\n")).not.toContain("Top Secret Plan");
     expect(publicJson.island.bbs.join("\n")).not.toContain("Camp Only Msg");
     expect(publicJson.island.bbs.join("\n")).toContain("Hello Guest");

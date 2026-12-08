@@ -17,6 +17,7 @@ import {
 import {
   getPetGrowthLabel,
   resolveViewerCustomBg,
+  sanitizePetImageUrl,
 } from "../../src/web/pages/IslandPage";
 import {
   filterUpdatedExchangeOffers,
@@ -63,6 +64,15 @@ const baseSettings: SummarySettings = {
   hideMoneyMode: 1,
   useLbbs: 1,
   lbbsMax: 10,
+  allyFlg: 0,
+  allyDisp: 0,
+  disHangen: 0,
+  flexTimeSet: 0,
+  flexTime: [],
+  turnPrizeUnit: 100,
+  turnPrizeInterval: 100,
+  adminOnlyCreate: false,
+  adminMode: 0,
   monsterImage: Array.from({ length: 36 }, (_, i) => `monster${i}.gif`),
   monsterImage2: Array.from({ length: 36 }, (_, i) => `monster${i}b.gif`),
   monsterName: Array.from({ length: 36 }, (_, i) => `怪獣${i}`),
@@ -101,6 +111,47 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     );
     expect(html).toContain("テスト島");
     expect(html).toContain("(右下)");
+  });
+
+  it("renders satControl (ID 134) without bogus satellite launch names and shows numeric arg when > 0", () => {
+    const htmlArg0 = renderWithProviders(
+      createElement(CommandListPanel, {
+        commands: [
+          { kind: 134, x: 4, y: 5, arg: 0, target: 0 },
+          { kind: 128, x: 2, y: 3, arg: 0, target: 0 },
+        ],
+        commandsMap: coms.coms as unknown as CommandDefMap,
+        slotNumber: 1,
+        commandsDirty: false,
+        getIslandDisplayName: () => "無人島",
+        onSelectSlot: () => {},
+        onOpenQuantityPopup: () => {},
+        onMoveCommand: () => {},
+        onDeleteCommandAt: () => {},
+        onExecuteAutoCommand: () => {},
+      }),
+    );
+    expect(htmlArg0).toContain("衛星操作");
+    expect(htmlArg0).not.toContain("(気象衛星)");
+    expect(htmlArg0).toContain("気象衛星打上");
+
+    const htmlArg3 = renderWithProviders(
+      createElement(CommandListPanel, {
+        commands: [{ kind: 134, x: 4, y: 5, arg: 3, target: 0 }],
+        commandsMap: coms.coms as unknown as CommandDefMap,
+        slotNumber: 1,
+        commandsDirty: false,
+        getIslandDisplayName: () => "無人島",
+        onSelectSlot: () => {},
+        onOpenQuantityPopup: () => {},
+        onMoveCommand: () => {},
+        onDeleteCommandAt: () => {},
+        onExecuteAutoCommand: () => {},
+      }),
+    );
+    expect(htmlArg3).toContain("衛星操作");
+    expect(htmlArg3).toContain("(3)");
+    expect(htmlArg3).not.toContain("(軍事衛星)");
   });
 
   it("renders Battle Field simplified header and notice in IslandHeader", () => {
@@ -324,5 +375,116 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
     const schedule = buildUpdateScheduleTimes(baseMs, [6, 6, 6, 6], 1);
     expect(schedule).toHaveLength(4);
     expect(schedule.filter((s) => s.isNext)).toHaveLength(1);
+  });
+
+  it("renders militaryPower as classified in IslandHeader for tourist when hideMoneyMode !== 1, and exact value for owner or hideMoneyMode === 1", () => {
+    const touristHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 1,
+          name: "SecretIsl",
+          pop: 100,
+          money: { kind: "approx", value: 1000 },
+          food: 500,
+          area: 20,
+          farm: 10,
+          factory: 5,
+          mountain: 3,
+          weather: 1114,
+          militaryPower: undefined,
+        },
+        settings: { ...baseSettings, hideMoneyMode: 2 },
+      }),
+    );
+    expect(touristHtml).toContain("機密");
+    expect(touristHtml).not.toContain("0P");
+
+    const ownerHtml = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 1,
+          name: "SecretIsl",
+          pop: 100,
+          money: 5000,
+          food: 500,
+          area: 20,
+          farm: 10,
+          factory: 5,
+          mountain: 3,
+          weather: 1114,
+          militaryPower: 145,
+        },
+        settings: { ...baseSettings, hideMoneyMode: 2 },
+      }),
+    );
+    expect(ownerHtml).toContain("145P");
+
+    const publicMode1Html = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 1,
+          name: "SecretIsl",
+          pop: 100,
+          money: { kind: "exact", value: 5000 },
+          food: 500,
+          area: 20,
+          farm: 10,
+          factory: 5,
+          mountain: 3,
+          weather: 1114,
+          militaryPower: 145,
+        },
+        settings: { ...baseSettings, hideMoneyMode: 1 },
+      }),
+    );
+    expect(publicMode1Html).toContain("145P");
+  });
+});
+
+describe("qhako parity: pet monster growth stage (skl) and imageUrl sanitization", () => {
+  it("computes pet growth stage strictly from atk + def + spd + skl (< 12 / < 25 / >= 25) even when stage is 0", () => {
+    expect(
+      getPetGrowthLabel({ atk: 2, def: 3, spd: 3, skl: 3, stage: 0 }, true),
+    ).toBe("幼年");
+    expect(
+      getPetGrowthLabel({ atk: 2, def: 3, spd: 3, skl: 3, stage: 0 }, false),
+    ).toBe("Young");
+    // 合計 12 (stage=0 のままでも壮年)
+    expect(
+      getPetGrowthLabel({ atk: 3, def: 3, spd: 3, skl: 3, stage: 0 }, true),
+    ).toBe("壮年");
+    expect(
+      getPetGrowthLabel({ atk: 6, def: 6, spd: 6, skl: 6, stage: 0 }, false),
+    ).toBe("Adult");
+    // 合計 25 (stage=0 のままでも老年)
+    expect(
+      getPetGrowthLabel({ atk: 6, def: 6, spd: 6, skl: 7, stage: 0 }, true),
+    ).toBe("老年");
+    expect(
+      getPetGrowthLabel({ atk: 6, def: 6, spd: 6, skl: 7, stage: 0 }, false),
+    ).toBe("Elder");
+  });
+
+  it("sanitizes pet imageUrl by enforcing http(s) scheme, stripping control chars, and capping length", () => {
+    expect(sanitizePetImageUrl("https://example.com/monster.png")).toBe(
+      "https://example.com/monster.png",
+    );
+    expect(sanitizePetImageUrl("HTTP://example.com/m.gif?v=1")).toBe(
+      "HTTP://example.com/m.gif?v=1",
+    );
+    expect(sanitizePetImageUrl("  https://example.com/m.png\r\n\u0000  ")).toBe(
+      "https://example.com/m.png",
+    );
+    // 危険なスキームや相対パスは空文字にサニタイズ
+    expect(sanitizePetImageUrl("javascript:alert(1)")).toBe("");
+    expect(sanitizePetImageUrl("java\u0000script:alert(1)")).toBe("");
+    expect(
+      sanitizePetImageUrl("data:image/svg+xml,<svg onload=alert(1)>"),
+    ).toBe("");
+    expect(sanitizePetImageUrl("/img/monster0.gif")).toBe("");
+    expect(sanitizePetImageUrl("https://")).toBe("");
+    // 長さ制限 (200文字)
+    const longUrl = `https://example.com/${"a".repeat(250)}`;
+    expect(sanitizePetImageUrl(longUrl)).toHaveLength(200);
   });
 });

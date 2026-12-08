@@ -55,6 +55,7 @@ import {
   type ExtendedPetMonster,
   getPetGrowthLabel,
   resolveViewerCustomBg,
+  sanitizePetImageUrl,
 } from "./IslandPage";
 
 const MONTH_NAMES_JA = [
@@ -1832,9 +1833,9 @@ export function LoginPage() {
                         <td>{formattedIslandName}</td>
                         <td>{extPet.name}</td>
                         <td>
-                          {extPet.imageUrl ? (
+                          {sanitizePetImageUrl(extPet.imageUrl) ? (
                             <img
-                              src={extPet.imageUrl}
+                              src={sanitizePetImageUrl(extPet.imageUrl)}
                               alt={extPet.name}
                               width={32}
                               height={32}
@@ -1854,7 +1855,7 @@ export function LoginPage() {
                         <td>{extPet.atk}</td>
                         <td>{extPet.def}</td>
                         <td>{extPet.spd}</td>
-                        <td>{extPet.hit ?? 0}</td>
+                        <td>{extPet.skl ?? extPet.hit ?? 0}</td>
                         <td>{stayIslandName}</td>
                         <td>{feedLabel}</td>
                       </tr>
@@ -1876,9 +1877,9 @@ export function LoginPage() {
                             </td>
                             <td>{opp.name}</td>
                             <td>
-                              {opp.imageUrl ? (
+                              {sanitizePetImageUrl(opp.imageUrl) ? (
                                 <img
-                                  src={opp.imageUrl}
+                                  src={sanitizePetImageUrl(opp.imageUrl)}
                                   alt={opp.name}
                                   width={32}
                                   height={32}
@@ -1898,7 +1899,7 @@ export function LoginPage() {
                             <td>{opp.atk}</td>
                             <td>{opp.def}</td>
                             <td>{opp.spd}</td>
-                            <td>{opp.hit ?? 0}</td>
+                            <td>{opp.skl ?? opp.hit ?? 0}</td>
                             <td>{stayIslandName}</td>
                             <td>{oppFeedLabel}</td>
                           </tr>

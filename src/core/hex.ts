@@ -440,6 +440,16 @@ export function estimateIsland(island: Island.Island): void {
         continue;
       }
 
+      if (qhakoMode && kind === Island.lands.Oil) {
+        // Perl estimateS/E: Oil lv>=35 は海底都市、lv>=10 は海底農場
+        if (value >= 35) {
+          pop += value;
+        } else if (value >= 10) {
+          sfarm += value;
+        }
+        continue;
+      }
+
       const isLandTile = qhakoMode
         ? !isSeaKind(kind, true)
         : kind !== Island.lands.Sea &&
@@ -448,32 +458,70 @@ export function estimateIsland(island: Island.Island): void {
 
       if (isLandTile) {
         area++;
-        if (
-          kind === Island.lands.Town ||
-          kind === Island.lands.Bigcity ||
-          kind === Island.lands.Megacity ||
-          kind === Island.lands.Hugecity ||
-          kind === Island.lands.Tcity ||
-          kind === Island.lands.Slum
-        ) {
+        if (kind === Island.lands.Town) {
+          // Perl estimateS/E: Town は 200 上限
+          pop += qhakoMode ? Math.min(200, value) : value;
+        } else if (kind === Island.lands.Bigcity) {
+          // Perl estimateS/E: 大都市は固定 1000 (10万人)
+          pop += 1000;
+        } else if (kind === Island.lands.Megacity) {
+          // Perl estimateS/E: 巨大都市(2マス構造・valueは方向1..6)は 300/マス
+          pop += 300;
+        } else if (kind === Island.lands.Hugecity) {
+          // Perl estimateS/E: 超巨大都市は区画(value)別集計
+          if (value < 60) {
+            pop += 400;
+          } else if (value < 70) {
+            factory += 200;
+          } else if (value < 80) {
+            tower += 300;
+          } else {
+            farm += chkAround(
+              island.lands,
+              x,
+              y,
+              Island.lands.Windmill,
+              HEX_RANGE_2,
+            )
+              ? 120
+              : 60;
+          }
+        } else if (kind === Island.lands.Tcity) {
+          // Perl estimateS/E: 商業都市は人口300・商業200固定
+          pop += 300;
+          tower += 200;
+        } else if (kind === Island.lands.Slum) {
           pop += value;
-        } else if (
-          kind === Island.lands.Farm ||
-          kind === Island.lands.MegaFarm
-        ) {
-          farm += value;
-        } else if (
-          kind === Island.lands.Factory ||
-          kind === Island.lands.MegaFact
-        ) {
+        } else if (kind === Island.lands.Farm) {
+          const hasWindmill =
+            qhakoMode &&
+            chkAround(island.lands, x, y, Island.lands.Windmill, HEX_RANGE_2);
+          farm += hasWindmill ? value * 2 : value;
+        } else if (kind === Island.lands.MegaFarm) {
+          // Perl estimateE: 巨大農場は 60/マス（周囲2hexに風車で2倍）
+          const baseFarm = qhakoMode ? 60 : value;
+          const hasWindmill =
+            qhakoMode &&
+            chkAround(island.lands, x, y, Island.lands.Windmill, HEX_RANGE_2);
+          farm += hasWindmill ? baseFarm * 2 : baseFarm;
+        } else if (kind === Island.lands.Factory) {
           factory += value;
+        } else if (kind === Island.lands.MegaFact) {
+          // Perl estimateS/E: 巨大工場(2マス構造・valueは方向1..6)は 200/マス
+          factory += qhakoMode ? 200 : value;
         } else if (kind === Island.lands.Mountain) {
           mountain += value;
-        } else if (
-          kind === Island.lands.Tower ||
-          kind === Island.lands.Megatower
-        ) {
+        } else if (kind === Island.lands.Tower) {
           tower += value;
+        } else if (kind === Island.lands.Megatower) {
+          // Perl estimateS/E: 巨大ビル(2マス構造・valueは方向1..6)は 300/マス
+          tower += qhakoMode ? 300 : value;
+        } else if (
+          kind === Island.lands.Airport ||
+          kind === Island.lands.Expo
+        ) {
+          // Perl estimateS/E: 空港・博覧会は商業 50
+          tower += 50;
         } else if (kind === Island.lands.Seisei) {
           seisei += value;
         } else if (kind === Island.lands.Bank) {
@@ -481,7 +529,15 @@ export function estimateIsland(island: Island.Island): void {
         } else if (kind === Island.lands.Port) {
           // Perl estimateS/E: 港は規模(value)合計を集計
           port += value > 0 ? value : 1;
-        } else if (kind === Island.lands.Forest) {
+        } else if (
+          kind === Island.lands.Forest ||
+          (qhakoMode &&
+            (kind === Island.lands.Monument ||
+              kind === Island.lands.SMonument ||
+              kind === Island.lands.Flower ||
+              kind === Island.lands.Park))
+        ) {
+          // Perl estimateS: 森・記念碑系・お花・公園を緑地カウント
           forest++;
         } else if (kind === Island.lands.Fire) {
           fireStation++;
@@ -493,9 +549,6 @@ export function estimateIsland(island: Island.Island): void {
           windmill++;
         } else if (kind === Island.lands.School) {
           school++;
-        }
-        if (kind === Island.lands.Tcity) {
-          tower += Math.max(10, Math.floor(value / 2));
         }
       }
     }
@@ -820,6 +873,9 @@ export function camouflageLands(
           } else if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
             cell.kind2 = raw.kind2;
             cell.value2 = raw.value2;
+          } else {
+            // Perl hako-map.cgi:1609-1614: 他島艦船の所属ID (下3桁 ownerId) をマスクし order/hp のみ保持
+            cell.value = encodeShipValue(spec.order, spec.hp, 0);
           }
         }
       }

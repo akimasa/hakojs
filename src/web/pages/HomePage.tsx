@@ -504,18 +504,7 @@ export function HomePage() {
   const isDetail = homeMode === "detail";
   const detailColCount = (showMoneyCol ? 7 : 6) + (isDetail ? 10 : 0);
 
-  const settingsExt = summary.settings as typeof summary.settings & {
-    allyFlg?: number;
-    allyDisp?: number;
-    disHangen?: number;
-    flexTimeSet?: number;
-    flexTime?: number[];
-    turnPrizeInterval?: number;
-    adminOnlyCreate?: boolean;
-  };
-  const summaryExt = summary as typeof summary & {
-    adminOnlyCreate?: boolean;
-  };
+  const settingsExt = summary.settings;
   const isTournament =
     summary.settings.gameMode === "tournament" ||
     summary.settings.gameMode === "tournament_monster";
@@ -526,7 +515,9 @@ export function HomePage() {
     settingsExt.disHangen,
   );
   const adminOnlyCreate = Boolean(
-    summaryExt.adminOnlyCreate ?? settingsExt.adminOnlyCreate,
+    summary.adminOnlyCreate ||
+      settingsExt.adminOnlyCreate ||
+      (settingsExt.adminMode ?? 0) > 0,
   );
   const tournamentCreateBlocked =
     isTournament &&

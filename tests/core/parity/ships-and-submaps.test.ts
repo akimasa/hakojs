@@ -49,6 +49,7 @@ import {
 } from "../../../src/core/turn/qhakoMonsters";
 import {
   getShipMeta,
+  processQhakoShips,
   SHIP_SPECS,
   shipAppear,
   shipEvacuation,
@@ -1554,5 +1555,152 @@ describe("OceanMente & Space missile monster kill displus parity", () => {
     spaceEstimate(ctx, hako, 1, () => 0);
     expect(hako.spaceMap.grid[2][3].value2).toBe(35); // 50 - 15
     expect(isl.displus).toBe(0);
+  });
+});
+
+describe("qhako 5.54 parity (Pirate/GhostShip plunder on Sea+kind2 undersea city/farm & Oil/aquaculture)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("plunders hakojs Sea+kind2 undersea farm (lv*80) and undersea city (lv*20), Perl Oil undersea, and aquaculture (shallow=1)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const ownerId = await mustCreateIsland(hako, "PirateOwner");
+    const victimId = await mustCreateIsland(hako, "UnderseaVictim");
+    const ownerIsl = mustGetIsland(hako, ownerId);
+    const victimIsl = mustGetIsland(hako, victimId);
+    victimIsl.turnsu = 100;
+    victimIsl.evil = 100;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+    const setupWaterBoard = () => {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          victimIsl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+        }
+      }
+      // (5,5) に船を置き、方向1の隣接マス (sx,sy) のみを海系にすることで確実にそこへ移動させる
+      const dst = stepHex(5, 5, 1);
+      return dst;
+    };
+
+    // 1. hakojs 海底農場 (Sea + kind2=Farm, value2=20) を海賊船(order=0)で略奪 -> lv * 80 = +1600
+    let dst = setupWaterBoard();
+    victimIsl.lands[5][5] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, ownerId),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    victimIsl.lands[dst.sx][dst.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 20,
+    };
+    ownerIsl.money = 1000;
+    ownerIsl.food = 1000;
+    const events1: Array<{ kind: string; eventKey?: string }> = [];
+    const ctx1 = makeSubmapCtx(hako, () => 0);
+    ctx1.logEvent = (ev) => {
+      events1.push(ev as { kind: string; eventKey?: string });
+    };
+    processQhakoShips(ctx1, victimIsl, rpx, rpy);
+    expect(ownerIsl.money).toBe(1000 + 20 * 80);
+    expect(ownerIsl.food).toBe(1000 + 20 * 80);
+    expect(victimIsl.lands[dst.sx][dst.sy].kind).toBe(LandKind.Pirate);
+    expect(victimIsl.lands[dst.sx][dst.sy].kind2).toBe(LandKind.Sea);
+    expect(victimIsl.lands[dst.sx][dst.sy].value2).toBe(0);
+    expect(
+      events1.some(
+        (e) => e.kind === "qhako.shipEvent" && e.eventKey === "plundered",
+      ),
+    ).toBe(true);
+
+    // 2. hakojs 海底都市 (Sea + kind2=Town, value2=50) を幽霊船(order=0)で略奪 -> lv * 20 = +1000
+    dst = setupWaterBoard();
+    victimIsl.lands[5][5] = {
+      kind: LandKind.GhostShip,
+      value: encodeShipValue(0, 3, ownerId),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    victimIsl.lands[dst.sx][dst.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 50,
+    };
+    ownerIsl.money = 1000;
+    ownerIsl.food = 1000;
+    processQhakoShips(
+      makeSubmapCtx(hako, () => 0),
+      victimIsl,
+      rpx,
+      rpy,
+    );
+    expect(ownerIsl.money).toBe(1000 + 50 * 20);
+    expect(ownerIsl.food).toBe(1000 + 50 * 20);
+    expect(victimIsl.lands[dst.sx][dst.sy].kind).toBe(LandKind.GhostShip);
+    expect(victimIsl.lands[dst.sx][dst.sy].kind2).toBe(LandKind.Sea);
+    expect(victimIsl.lands[dst.sx][dst.sy].value2).toBe(0);
+
+    // 3. Perl表現 海底農場 (Oil, value=15) を海賊船で略奪 -> 15 * 80 = +1200、海(0)に戻る
+    dst = setupWaterBoard();
+    victimIsl.lands[5][5] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, ownerId),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    victimIsl.lands[dst.sx][dst.sy] = {
+      kind: LandKind.Oil,
+      value: 15,
+    };
+    ownerIsl.money = 1000;
+    ownerIsl.food = 1000;
+    processQhakoShips(
+      makeSubmapCtx(hako, () => 0),
+      victimIsl,
+      rpx,
+      rpy,
+    );
+    expect(ownerIsl.money).toBe(1000 + 15 * 80);
+    expect(ownerIsl.food).toBe(1000 + 15 * 80);
+    expect(victimIsl.lands[dst.sx][dst.sy].kind2).toBe(LandKind.Sea);
+    expect(victimIsl.lands[dst.sx][dst.sy].value2).toBe(0);
+
+    // 4. 養殖場 (Sea, value=30) を海賊船で略奪 -> 30 * 20 = +600、浅瀬(1)に戻る
+    dst = setupWaterBoard();
+    victimIsl.lands[5][5] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, ownerId),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    victimIsl.lands[dst.sx][dst.sy] = {
+      kind: LandKind.Sea,
+      value: 30,
+    };
+    ownerIsl.money = 1000;
+    ownerIsl.food = 1000;
+    processQhakoShips(
+      makeSubmapCtx(hako, () => 0),
+      victimIsl,
+      rpx,
+      rpy,
+    );
+    expect(ownerIsl.money).toBe(1000 + 30 * 20);
+    expect(ownerIsl.food).toBe(1000 + 30 * 20);
+    expect(victimIsl.lands[dst.sx][dst.sy].kind2).toBe(LandKind.Sea);
+    expect(victimIsl.lands[dst.sx][dst.sy].value2).toBe(1);
   });
 });

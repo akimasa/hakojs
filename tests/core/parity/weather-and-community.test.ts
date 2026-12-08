@@ -44,6 +44,7 @@ import {
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
 import {
+  bigMonsterSpec,
   camouflageLands,
   chkAroundEX,
   computeIslandMetrics,
@@ -56,6 +57,8 @@ import {
   HEX_RANGE_2,
   makeNewLand,
   SuperDamage,
+  shipSpec,
+  stepHex,
   wideDamage,
 } from "../../../src/core/hex";
 import * as Island from "../../../src/core/Island";
@@ -238,7 +241,10 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       }
       isl.lands[5][5] = { kind: Island.lands.Farm, value: 30 };
       isl.lands[6][6] = { kind: Island.lands.Defence, value: 2 }; // S防衛
-      isl.lands[4][4] = { kind: Island.lands.Hugecity, value: 3500 }; // 35万人
+      // 40万人 (Bigcity=1000 x 4)
+      for (let i = 0; i < 4; i++) {
+        isl.lands[4][4 + i] = { kind: Island.lands.Bigcity, value: 0 };
+      }
       isl.lands[0][1] = { kind: Island.lands.Amusement, value: 0 };
       isl.food = 5000;
       isl.money = 5000;
@@ -255,8 +261,14 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       expect(isl.presents[9]).toBeGreaterThanOrEqual(1);
       expect((parsePrize(isl.prize).flags & 1) !== 0).toBe(true);
 
-      // 50万人・100万人・150万人でもそれぞれ博覧会プレゼント増加
-      isl.lands[4][4] = { kind: Island.lands.Hugecity, value: 16000 };
+      // 50万人・100万人・150万人でもそれぞれ博覧会プレゼント増加 (Bigcity=1000 x 16 = 160万人)
+      for (let i = 0; i < 16; i++) {
+        isl.lands[7 + (i % 4)][4 + Math.floor(i / 4)] = {
+          kind: Island.lands.Bigcity,
+          value: 0,
+        };
+      }
+      estimateIsland(isl);
       const prevExpo = isl.presents[9];
       processIslandDisastersAndPrizes(ctx, isl, rpx, rpy); // 50万
       processIslandDisastersAndPrizes(ctx, isl, rpx, rpy); // 100万
@@ -1078,6 +1090,40 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     settings.disHangen = 2;
     expect(getSummary(hako).disasterHalfLife).toBe(true);
 
+    // getSummary().settings に HomePage 等が参照する全フィールドが返却されること (Perl hako-top.cgi:95-122, 281-287, 299, 384-390)
+    settings.allyFlg = 1;
+    settings.allyDisp = 1;
+    settings.flexTime = [6, 6, 6, 6] as unknown as typeof settings.flexTime;
+    settings.turnPrizeUnit = 100;
+    hako.community.adminOnlyCreate = true;
+    const summaryWithFlags = getSummary(hako);
+    expect(summaryWithFlags.adminOnlyCreate).toBe(true);
+    expect(summaryWithFlags.settings.allyFlg).toBe(1);
+    expect(summaryWithFlags.settings.allyDisp).toBe(1);
+    expect(summaryWithFlags.settings.disHangen).toBe(2);
+    expect(summaryWithFlags.settings.flexTimeSet).toBe(1);
+    expect(summaryWithFlags.settings.flexTime).toEqual([6, 6, 6, 6]);
+    expect(summaryWithFlags.settings.turnPrizeUnit).toBe(100);
+    expect(summaryWithFlags.settings.turnPrizeInterval).toBe(100);
+    expect(summaryWithFlags.settings.adminOnlyCreate).toBe(true);
+    expect(summaryWithFlags.settings.adminMode).toBe(1);
+
+    // FlexTimeSlot[] 形式も時間配列へ正規化され、空配列なら flexTimeSet=0
+    settings.flexTime = [
+      { startHour: 0, endHour: 12, unitTime: 7200 },
+      { startHour: 12, endHour: 24, unitTime: 14400 },
+    ];
+    hako.community.adminOnlyCreate = false;
+    const summarySlots = getSummary(hako);
+    expect(summarySlots.settings.flexTimeSet).toBe(1);
+    expect(summarySlots.settings.flexTime).toEqual([2, 4]);
+    expect(summarySlots.settings.adminOnlyCreate).toBe(false);
+    expect(summarySlots.settings.adminMode).toBe(0);
+
+    settings.flexTime = [];
+    expect(getSummary(hako).settings.flexTimeSet).toBe(0);
+    expect(getSummary(hako).settings.flexTime).toEqual([]);
+
     // allex は基地 value 合計ではなく累積値 island.allex を参照
     islA.lands[1][1] = { kind: Island.lands.Base, value: 99 };
     islA.allex = 420;
@@ -1125,6 +1171,164 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     });
     expect(ownerView.missileK).toBeGreaterThan(0);
     expect(ownerView.missileA).toBe(17);
+  });
+
+  it("hides militaryPower for non-privileged tourists when hideMoneyMode !== 1 and passes isOwner to camouflageLands for privileged viewers", async () => {
+    applyRuleset("qhako", { hideMoneyMode: 2 });
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "CamoOwner",
+      password: "pw",
+      password2: "pw",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "CamoVisitor",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(rA.ok && rB.ok).toBe(true);
+    if (!rA.ok || !rB.ok) return;
+    const islA = getIsland(hako, rA.id);
+    const islB = getIsland(hako, rB.id);
+    if (!islA || !islB) return;
+
+    // マップを初期化し、擬態・霧対象地形を配置
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+    }
+    islA.lands[1][1] = { kind: Island.lands.Forest, value: 15 };
+    islA.lands[1][2] = { kind: Island.lands.Base, value: 50 };
+    islA.lands[1][3] = { kind: Island.lands.Sbase, value: 30 };
+    islA.lands[1][4] = { kind: Island.lands.Defence, value: 10 }; // ST防衛
+    islA.lands[1][5] = { kind: Island.lands.Defence, value: 11 }; // SST防衛
+    islA.lands[1][6] = { kind: Island.lands.Haribote, value: 0 };
+    islA.lands[1][7] = { kind: Island.lands.Warp, value: islB.id };
+    islA.lands[1][8] = { kind: Island.lands.WarpR, value: 3 };
+    islA.lands[6][6] = { kind: Island.lands.Defence, value: 20 }; // 霧防衛 (localFog=2)
+    islA.lands[6][7] = { kind: Island.lands.Town, value: 50 };
+
+    // 1. 非特権観光者 (hideMoneyMode=2): militaryPower 秘匿・全擬態/霧防衛が有効
+    const tourist = getCamouflagedIsland(hako, islA.id, {
+      viewerIslandId: islB.id,
+    });
+    expect(tourist).toBeDefined();
+    if (!tourist) return;
+    expect(tourist.militaryPower).toBeUndefined();
+    expect(tourist.missileK).toBeUndefined();
+    expect(tourist.missileA).toBeUndefined();
+    expect(tourist.lands[1][1]).toEqual({
+      kind: Island.lands.Forest,
+      value: 0,
+    });
+    expect(tourist.lands[1][2]).toEqual({
+      kind: Island.lands.Forest,
+      value: 0,
+    });
+    expect(tourist.lands[1][3]).toEqual({ kind: Island.lands.Sea, value: 0 });
+    expect(tourist.lands[1][4]).toEqual({
+      kind: Island.lands.Forest,
+      value: 0,
+    });
+    expect(tourist.lands[1][5]).toEqual({
+      kind: Island.lands.Forest,
+      value: 0,
+    });
+    expect(tourist.lands[1][6]).toEqual({
+      kind: Island.lands.Defence,
+      value: 0,
+    });
+    expect(tourist.lands[1][7]).toEqual({ kind: Island.lands.Warp, value: 0 });
+    expect(tourist.lands[1][8]).toEqual({ kind: Island.lands.Warp, value: 0 });
+    expect(tourist.lands[6][6].fog).toBe(true);
+    expect(tourist.lands[6][7].fog).toBe(true);
+
+    // 公開サマリーでも hideMoneyMode !== 1 では militaryPower が秘匿される
+    const sumHidden = getIslandsCamouflagedSummary(hako).find(
+      (s) => s.id === islA.id,
+    );
+    expect(sumHidden?.militaryPower).toBeUndefined();
+
+    // 2. オーナー視点: militaryPower・全擬態・霧防衛が解除される
+    const ownerView = getCamouflagedIsland(hako, islA.id, {
+      viewerIslandId: islA.id,
+    });
+    expect(ownerView).toBeDefined();
+    if (!ownerView) return;
+    expect(ownerView.militaryPower).toBeGreaterThan(0);
+    expect(ownerView.lands[1][1]).toEqual({
+      kind: Island.lands.Forest,
+      value: 15,
+    });
+    expect(ownerView.lands[1][2]).toEqual({
+      kind: Island.lands.Base,
+      value: 50,
+    });
+    expect(ownerView.lands[1][3]).toEqual({
+      kind: Island.lands.Sbase,
+      value: 30,
+    });
+    expect(ownerView.lands[1][4]).toEqual({
+      kind: Island.lands.Defence,
+      value: 10,
+    });
+    expect(ownerView.lands[1][5]).toEqual({
+      kind: Island.lands.Defence,
+      value: 11,
+    });
+    expect(ownerView.lands[1][6]).toEqual({
+      kind: Island.lands.Haribote,
+      value: 0,
+    });
+    expect(ownerView.lands[1][7]).toEqual({
+      kind: Island.lands.Warp,
+      value: islB.id,
+    });
+    expect(ownerView.lands[1][8]).toEqual({
+      kind: Island.lands.WarpR,
+      value: 3,
+    });
+    expect(ownerView.lands[6][6].fog).toBeUndefined();
+    expect(ownerView.lands[6][6]).toEqual({
+      kind: Island.lands.Defence,
+      value: 20,
+    });
+    expect(ownerView.lands[6][7].fog).toBeUndefined();
+    expect(ownerView.lands[6][7]).toEqual({
+      kind: Island.lands.Town,
+      value: 50,
+    });
+
+    // 3. 管理者視点 (isAdmin: true): オーナー同様に擬態・霧防衛が解除され militaryPower も開示
+    const adminView = getCamouflagedIsland(hako, islA.id, { isAdmin: true });
+    expect(adminView).toBeDefined();
+    if (!adminView) return;
+    expect(adminView.militaryPower).toBe(ownerView.militaryPower);
+    expect(adminView.lands[1][2]).toEqual({
+      kind: Island.lands.Base,
+      value: 50,
+    });
+    expect(adminView.lands[1][3]).toEqual({
+      kind: Island.lands.Sbase,
+      value: 30,
+    });
+    expect(adminView.lands[6][6].fog).toBeUndefined();
+
+    // 4. hideMoneyMode = 1 の観光モードでは militaryPower が公開される（擬態は維持）
+    settings.hideMoneyMode = 1;
+    const publicMode1 = getCamouflagedIsland(hako, islA.id, {
+      viewerIslandId: islB.id,
+    });
+    expect(publicMode1?.militaryPower).toBe(ownerView.militaryPower);
+    expect(publicMode1?.lands[1][2]).toEqual({
+      kind: Island.lands.Forest,
+      value: 0,
+    });
+    const sumShown = getIslandsCamouflagedSummary(hako).find(
+      (s) => s.id === islA.id,
+    );
+    expect(sumShown?.militaryPower).toBe(ownerView.militaryPower);
   });
 });
 
@@ -1308,65 +1512,6 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     processExchangeTurn(hako, () => 99);
   });
 
-  it("supports Perl admin present (money/food + custom history) and queued admin punish (coords/landfall/ship-evac/KInora)", async () => {
-    applyRuleset("qhako");
-    const hako = new Hakojima();
-    const r = await createNewIsland(hako, {
-      name: "AdmIsl",
-      password: "p",
-      password2: "p",
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    const isl = getIsland(hako, r.id);
-    if (!isl) return;
-
-    // 空プレゼントは拒否
-    expect(applyAdminPresent(hako, isl, { money: 0, food: 0 })).toEqual({
-      ok: false,
-      reason: "EMPTY_PRESENT",
-    });
-
-    // 資金・食料加算＋任意ログを history へ記録（上限クランプあり）
-    const prevMoney = isl.money;
-    const pRes = applyAdminPresent(hako, isl, {
-      money: 500,
-      food: -999999,
-      logMessage: "に特別援助が届きました。",
-    });
-    expect(pRes).toEqual({
-      ok: true,
-      money: Math.min(settings.maxMoney, prevMoney + 500),
-      food: 0,
-    });
-    expect(
-      hako.history.some((h) => h.log === "AdmIslに特別援助が届きました。"),
-    ).toBe(true);
-
-    // 管理人制裁予約キュー: 座標指定の究想いのら降臨(kind=10)
-    enqueueAdminPunish(hako, isl.id, 10, 4, 5);
-    expect(hako.community.punishQueue).toHaveLength(1);
-    expect(processAdminPunishQueue(hako)).toBe(1);
-    expect(isl.lands[4][5].kind).toBe(Island.lands.KInora);
-    expect(hako.community.punishQueue).toHaveLength(0);
-
-    // 船の強制退避 (kind=9)
-    isl.lands[0][0] = {
-      kind: Island.lands.AegisShip,
-      value: encodeShipValue(2, 0, isl.id),
-      kind2: Island.lands.Sea,
-      value2: 0,
-    };
-    enqueueAdminPunish(hako, isl.id, 9, 0, 0);
-    expect(processAdminPunishQueue(hako)).toBe(1);
-    expect(isl.lands[0][0].kind).toBe(Island.lands.Sea);
-
-    // kind=0 で予約キャンセル
-    enqueueAdminPunish(hako, isl.id, 6, 2, 2);
-    enqueueAdminPunish(hako, isl.id, 0, 0, 0);
-    expect(hako.community.punishQueue).toHaveLength(0);
-  });
-
   it("records access stats in JST-9 with byDate/byHour/byHost/userAgent and enforces key caps", () => {
     const hako = new Hakojima();
     // 2026-12-07T16:30:00Z == 2026-12-08 01:30 JST (日付跨ぎ検証)
@@ -1402,6 +1547,196 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     ).toBeLessThanOrEqual(90);
   });
 
+  it("masks other-island ship ownerId in camouflageLands and getCamouflagedIsland while keeping order/hp and own-ship details", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const rA = await createNewIsland(hako, {
+      name: "ShipHost",
+      password: "pw",
+      password2: "pw",
+    });
+    const rB = await createNewIsland(hako, {
+      name: "ShipOwnerB",
+      password: "pw",
+      password2: "pw",
+    });
+    const rC = await createNewIsland(hako, {
+      name: "ShipViewerC",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(rA.ok && rB.ok && rC.ok).toBe(true);
+    if (!rA.ok || !rB.ok || !rC.ok) return;
+
+    const host = getIsland(hako, rA.id);
+    expect(host).toBeDefined();
+    if (!host) return;
+
+    // B島のイージス艦 (order=2, hp=4, ownerId=rB.id) と C島の探査船 (order=1, hp=3, ownerId=rC.id) を配置
+    host.lands[1][1] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(2, 4, rB.id),
+      kind2: Island.lands.Oil,
+      value2: 0,
+    };
+    host.lands[1][2] = {
+      kind: Island.lands.ProbeShip,
+      value: encodeShipValue(1, 3, rC.id),
+      kind2: Island.lands.Sea,
+      value2: 1,
+    };
+
+    // 非特権・匿名閲覧者 (viewerIslandId=0): 双方の ownerId が 0 にマスクされ order/hp のみ保持
+    const anonCamo = camouflageLands(host.lands, { viewerIslandId: 0 });
+    expect(shipSpec(anonCamo[1][1].value)).toEqual({
+      order: 2,
+      hp: 4,
+      ownerId: 0,
+    });
+    expect(anonCamo[1][1].kind2).toBeUndefined();
+    expect(shipSpec(anonCamo[1][2].value)).toEqual({
+      order: 1,
+      hp: 3,
+      ownerId: 0,
+    });
+
+    // C島からの観光 API (getCamouflagedIsland): B島船は ownerId=0 にマスク、C島自身の船は ownerId と kind2 を保持
+    const viewForC = getCamouflagedIsland(hako, rA.id, {
+      viewerIslandId: rC.id,
+    });
+    expect(viewForC).toBeDefined();
+    if (!viewForC) return;
+    expect(shipSpec(viewForC.lands[1][1].value)).toEqual({
+      order: 2,
+      hp: 4,
+      ownerId: 0,
+    });
+    expect(viewForC.lands[1][1].kind2).toBeUndefined();
+    expect(shipSpec(viewForC.lands[1][2].value)).toEqual({
+      order: 1,
+      hp: 3,
+      ownerId: rC.id,
+    });
+    expect(viewForC.lands[1][2].kind2).toBe(Island.lands.Sea);
+    expect(viewForC.lands[1][2].value2).toBe(1);
+  });
+
+  it("supports Perl admin present (money/food + custom history) and queued admin punish (coords/landfall/ship-evac/KInora)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const r = await createNewIsland(hako, {
+      name: "AdmIsl",
+      password: "p",
+      password2: "p",
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const isl = getIsland(hako, r.id);
+    if (!isl) return;
+
+    // 空プレゼントは拒否
+    expect(applyAdminPresent(hako, isl, { money: 0, food: 0 })).toEqual({
+      ok: false,
+      reason: "EMPTY_PRESENT",
+    });
+
+    // 資金・食料加算＋任意ログを history へ記録（上限クランプあり）
+    const prevMoney = isl.money;
+    const pRes = applyAdminPresent(hako, isl, {
+      money: 500,
+      food: -999999,
+      logMessage: "に特別援助が届きました。",
+    });
+    expect(pRes).toEqual({
+      ok: true,
+      money: Math.min(settings.maxMoney, prevMoney + 500),
+      food: 0,
+    });
+    expect(
+      hako.history.some((h) => h.log === "AdmIslに特別援助が届きました。"),
+    ).toBe(true);
+
+    // 管理人制裁予約キュー: 座標指定の究想いのら降臨(kind=10) -> マルチヘクス・通常HP(40..99)・limit=5、極秘原則でpunish_10ログなし
+    hako.logData.beginTurn();
+    enqueueAdminPunish(hako, isl.id, 10, 4, 5);
+    expect(hako.community.punishQueue).toHaveLength(1);
+    expect(processAdminPunishQueue(hako, { random: () => 0 })).toBe(1);
+    expect(isl.lands[4][5].kind).toBe(Island.lands.KInora);
+    const centerSpec = bigMonsterSpec(isl.lands[4][5].value);
+    expect(centerSpec.pos).toBe(0);
+    expect(centerSpec.limit).toBe(5);
+    expect(centerSpec.hp).toBeGreaterThanOrEqual(40);
+    for (let d = 1; d <= 6; d++) {
+      const pt = stepHex(4, 5, d);
+      expect(isl.lands[pt.sx][pt.sy].kind).toBe(Island.lands.KInora);
+      expect(bigMonsterSpec(isl.lands[pt.sx][pt.sy].value).pos).toBe(d);
+    }
+    expect(hako.community.punishQueue).toHaveLength(0);
+
+    // 船の強制退避 (kind=9): 他島所属船は母島へ帰還(shipComeBack)し裏地形を復帰、無所属船(ownerId=0)は残置
+    const rHome = await createNewIsland(hako, {
+      name: "ShipHome",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(rHome.ok).toBe(true);
+    if (!rHome.ok) return;
+    const homeIsl = getIsland(hako, rHome.id);
+    if (!homeIsl) return;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        homeIsl.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+    }
+    isl.lands[2][2] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(1, 3, homeIsl.id),
+      kind2: Island.lands.Sea,
+      value2: 1,
+    };
+    isl.lands[2][3] = {
+      kind: Island.lands.GhostShip,
+      value: encodeShipValue(0, 5, 0),
+      kind2: Island.lands.Sea,
+      value2: 0,
+    };
+    enqueueAdminPunish(hako, isl.id, 9, 0, 0);
+    expect(processAdminPunishQueue(hako, { random: () => 0 })).toBe(1);
+    // 元のマスは裏地形(浅瀬 Sea(1))へ復帰
+    expect(isl.lands[2][2]).toEqual({ kind: Island.lands.Sea, value: 1 });
+    // 無所属船は残置
+    expect(isl.lands[2][3].kind).toBe(Island.lands.GhostShip);
+    // 母島の外周へ防御指令(order=2)で生還
+    const returnedCell = homeIsl.lands
+      .flat()
+      .find((c) => c.kind === Island.lands.AegisShip);
+    expect(returnedCell).toBeDefined();
+    if (returnedCell) {
+      const rSpec = shipSpec(returnedCell.value);
+      expect(rSpec.ownerId).toBe(homeIsl.id);
+      expect(rSpec.order).toBe(2);
+      expect(rSpec.hp).toBe(3);
+    }
+    hako.logData.flushTurn();
+    const punishLogs = hako.logData.getLog();
+    expect(punishLogs.some((l) => l.log.includes('"punish_'))).toBe(false);
+    expect(
+      punishLogs.some(
+        (l) => l.id === isl.id && l.log.includes('"disaster.monsterAppear"'),
+      ),
+    ).toBe(true);
+    expect(
+      punishLogs.some(
+        (l) => l.id === homeIsl.id && l.log.includes('"returned"'),
+      ),
+    ).toBe(true);
+
+    // kind=0 で予約キャンセル
+    enqueueAdminPunish(hako, isl.id, 6, 2, 2);
+    enqueueAdminPunish(hako, isl.id, 0, 0, 0);
+    expect(hako.community.punishQueue).toHaveLength(0);
+  });
+
   it("executes and drains queued admin punishments during turnMain (Perl readPunishData parity)", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
@@ -1422,9 +1757,17 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     const islB = getIsland(hako, res2.id);
     expect(islA && islB).toBeTruthy();
     if (!islA || !islB) return;
-    // ターゲット座標を陸地にしておく
-    islA.lands[4][4] = { kind: Island.lands.Plains, value: 0 };
-    islB.lands[5][5] = { kind: Island.lands.Plains, value: 0 };
+    // 防衛迎撃を避けるため初期化し、ターゲット座標を準備
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+        islB.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      }
+    }
+    islA.lands[0][0] = { kind: Island.lands.Town, value: 50 };
+    islB.lands[0][0] = { kind: Island.lands.Town, value: 50 };
+    islA.weather = 1114;
+    islB.weather = 1114;
     // ランダム災害を抑制するためランダム値を大きく返す
     const noDisasterRand = (n: number) => (n > 0 ? n - 1 : 0);
 
@@ -1437,27 +1780,45 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
 
     // キューがターン内で消化・空化される
     expect(hako.community.punishQueue).toHaveLength(0);
-    // islA: (4,4) が浅瀬化され、災害カウント・ログが記録される
-    expect(islA.lands[4][4]).toEqual({ kind: Island.lands.Sea, value: 1 });
+    // islA: 通常隕石ロジックが発動し災害カウント増加、通常ログのみ出力（極秘原則で punish_7 なし）
     expect(islA.disasterCount).toBeGreaterThanOrEqual(1);
+    const logsAfterTurn1 = hako.logData.getLog();
+    expect(logsAfterTurn1.some((l) => l.log.includes('"punish_'))).toBe(false);
     expect(
-      hako.logData
-        .getLog()
-        .some((l) => l.id === islA.id && l.log.includes('"punish_7"')),
+      logsAfterTurn1.some(
+        (l) => l.id === islA.id && l.log.includes('"disaster.meteo'),
+      ),
     ).toBe(true);
-    // islB: 究想いのら降臨が国連保護で同ターン即消去されずマップに残る
+    // islB: 究想いのらが7マス(中心+周囲6hex)で出現し、通常の disaster.monsterAppear ログが出力される
     expect(islB.lands[5][5].kind).toBe(Island.lands.KInora);
+    expect(bigMonsterSpec(islB.lands[5][5].value).limit).toBe(5);
+    expect(bigMonsterSpec(islB.lands[5][5].value).hp).toBeGreaterThanOrEqual(
+      40,
+    );
     expect(
-      hako.logData
-        .getLog()
-        .some((l) => l.id === islB.id && l.log.includes('"punish_10"')),
+      logsAfterTurn1.some(
+        (l) => l.id === islB.id && l.log.includes('"disaster.monsterAppear"'),
+      ),
     ).toBe(true);
 
-    // 2) 次ターンでは再実行されないこと
-    const prevDisasterA = islA.disasterCount;
-    islA.lands[4][4] = { kind: Island.lands.Plains, value: 0 };
+    // 2) 制裁11(火災・座標指定)は燃える地形で通常火災ログを出し、次ターンでは再実行されない
+    islA.lands[6][6] = { kind: Island.lands.Town, value: 60 };
+    enqueueAdminPunish(hako, islA.id, 11, 6, 6);
     turnMain(hako, { random: noDisasterRand });
-    expect(islA.lands[4][4].kind).toBe(Island.lands.Plains);
+    expect(islA.lands[6][6].kind).toBe(Island.lands.Waste);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.id === islA.id && l.log.includes('"disaster.fire"')),
+    ).toBe(true);
+    expect(hako.logData.getLog().some((l) => l.log.includes('"punish_'))).toBe(
+      false,
+    );
+
+    const prevDisasterA = islA.disasterCount;
+    islA.lands[6][6] = { kind: Island.lands.Town, value: 60 };
+    turnMain(hako, { random: noDisasterRand });
+    expect(islA.lands[6][6].kind).toBe(Island.lands.Town);
     expect(islA.disasterCount).toBe(prevDisasterA);
   });
 });

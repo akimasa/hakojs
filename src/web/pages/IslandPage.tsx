@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { sanitizePetImageUrl } from "../../core/community";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
@@ -14,6 +15,8 @@ import {
 } from "../lib/api";
 import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
 
+export { sanitizePetImageUrl };
+
 export interface ExtendedPetMonster {
   name: string;
   imageUrl?: string;
@@ -23,6 +26,7 @@ export interface ExtendedPetMonster {
   atk: number;
   def: number;
   spd: number;
+  skl?: number;
   hit?: number;
   exp: number;
   stage: number;
@@ -50,14 +54,16 @@ export function resolveViewerCustomBg(
 }
 
 export function getPetGrowthLabel(
-  pet: Pick<ExtendedPetMonster, "atk" | "def" | "spd" | "hit" | "stage">,
+  pet: Pick<ExtendedPetMonster, "atk" | "def" | "spd" | "skl" | "hit"> & {
+    stage?: number;
+  },
   isJa: boolean,
 ): string {
-  const total = pet.atk + pet.def + pet.spd + (pet.hit ?? 0);
-  if (pet.stage === 0 || (pet.stage === undefined && total < 12)) {
+  const total = pet.atk + pet.def + pet.spd + (pet.skl ?? pet.hit ?? 0);
+  if (total < 12) {
     return isJa ? "幼年" : "Young";
   }
-  if (pet.stage === 1 || (pet.stage === undefined && total < 25)) {
+  if (total < 25) {
     return isJa ? "壮年" : "Adult";
   }
   return isJa ? "老年" : "Elder";
@@ -500,9 +506,9 @@ export function IslandPage() {
                     <td>{formattedIslandName}</td>
                     <td>{extPet.name}</td>
                     <td>
-                      {extPet.imageUrl ? (
+                      {sanitizePetImageUrl(extPet.imageUrl) ? (
                         <img
-                          src={extPet.imageUrl}
+                          src={sanitizePetImageUrl(extPet.imageUrl)}
                           alt={extPet.name}
                           width={32}
                           height={32}
@@ -522,7 +528,7 @@ export function IslandPage() {
                     <td>{extPet.atk}</td>
                     <td>{extPet.def}</td>
                     <td>{extPet.spd}</td>
-                    <td>{extPet.hit ?? 0}</td>
+                    <td>{extPet.skl ?? extPet.hit ?? 0}</td>
                     <td>{stayIslandName}</td>
                     <td>{feedLabel}</td>
                   </tr>
@@ -544,9 +550,9 @@ export function IslandPage() {
                         </td>
                         <td>{opp.name}</td>
                         <td>
-                          {opp.imageUrl ? (
+                          {sanitizePetImageUrl(opp.imageUrl) ? (
                             <img
-                              src={opp.imageUrl}
+                              src={sanitizePetImageUrl(opp.imageUrl)}
                               alt={opp.name}
                               width={32}
                               height={32}
@@ -566,7 +572,7 @@ export function IslandPage() {
                         <td>{opp.atk}</td>
                         <td>{opp.def}</td>
                         <td>{opp.spd}</td>
-                        <td>{opp.hit ?? 0}</td>
+                        <td>{opp.skl ?? opp.hit ?? 0}</td>
                         <td>{stayIslandName}</td>
                         <td>{oppFeedLabel}</td>
                       </tr>

@@ -35,8 +35,9 @@ describe("Phase 2: 5-resource economy, weather/season, giant merge, commands, de
     expect(islA && islB).toBeTruthy();
     if (!islA || !islB) return;
 
-    // 人口 1200 (Megacity は growth で 200 にクランプされない)、農場 10、採掘場 50、精製場 50、工場 100
-    islA.lands[2][2] = { kind: LandKind.Megacity, value: 1200 };
+    // 人口 1200 (大都市 1000 + 町 200)、農場 10、採掘場 50、精製場 50、工場 100
+    islA.lands[2][2] = { kind: LandKind.Bigcity, value: 0 };
+    islA.lands[3][2] = { kind: LandKind.Town, value: 200 };
     islA.lands[2][3] = { kind: LandKind.Farm, value: 10 };
     islA.lands[2][4] = { kind: LandKind.Mountain, value: 50 };
     islA.lands[2][5] = { kind: LandKind.Seisei, value: 50 };

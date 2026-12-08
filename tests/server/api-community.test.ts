@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   bidExchangeOffer,
   createExchangeOffer,
+  EXCHANGE_PENALTY_SELLER_ID,
   recordMonsterKill,
   recordPrizeMoney,
   recordShipSink,
@@ -145,21 +146,89 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(body.maxPop.some((m) => m.id === idB)).toBe(true);
   });
 
-  it("2. /api/stats returns both worldStatsHistory and HistoryPage-compatible worldHistory", async () => {
+  it("2. /api/stats returns worldStatsHistory/worldHistory and hides private resources (ore/oil/weapon/exact money)", async () => {
     const { app, hako } = setupServer();
     const idA = await mustCreateIsland(hako, "StatIsl", "pw");
     const islA = getIsland(hako, idA);
-    if (islA) islA.pop = 1234;
+    if (islA) {
+      islA.pop = 1234;
+      islA.money = 12345;
+      islA.ore = 777;
+      islA.oil = 888;
+      islA.weapon = 999;
+    }
 
+    settings.hideMoneyMode = 2;
     const res = await app.request("/api/stats");
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
+      islands: Array<Record<string, unknown>>;
       worldStatsHistory: Array<{ turn: number; totalPop: number }>;
       worldHistory: Array<{ turn: number; pop: number; totalPop: number }>;
     };
     expect(body.worldStatsHistory.length).toBeGreaterThanOrEqual(1);
     expect(body.worldHistory.length).toBe(body.worldStatsHistory.length);
     expect(body.worldHistory[0]?.pop).toBe(body.worldStatsHistory[0]?.totalPop);
+
+    const row = body.islands.find((i) => i.id === idA);
+    expect(row).toBeDefined();
+    expect(row?.ore).toBeUndefined();
+    expect(row?.oil).toBeUndefined();
+    expect(row?.weapon).toBeUndefined();
+    expect(row?.money).toEqual({ kind: "approx", value: 12000 });
+
+    settings.hideMoneyMode = 0;
+    const hiddenRes = await app.request("/api/stats");
+    const hiddenBody = (await hiddenRes.json()) as {
+      islands: Array<Record<string, unknown>>;
+    };
+    expect(hiddenBody.islands.find((i) => i.id === idA)?.money).toBeNull();
+  });
+
+  it("2b. GET /api/exchange excludes -99999 penalty records and reflects exchangeAutoMode override", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "ExIsl", "pw");
+    const islA = getIsland(hako, idA);
+    if (islA) {
+      islA.ore = 500;
+    }
+    const normalOffer = createExchangeOffer(hako, idA, "ore", 50, "money", 100);
+    hako.community.offers.push({
+      id: 999999,
+      sellerId: EXCHANGE_PENALTY_SELLER_ID,
+      sellResource: "money",
+      sellAmount: 100,
+      wantResource: "food",
+      wantAmount: 100,
+      bidderId: idA,
+      bidAmount: 1,
+      bidStage: 0,
+      expireTurn: hako.islandTurn + 1,
+    });
+
+    hako.community.settingsOverrides = {
+      ...hako.community.settingsOverrides,
+      exchangeAutoMode: false,
+    };
+    const resOff = await app.request("/api/exchange");
+    expect(resOff.status).toBe(200);
+    const bodyOff = (await resOff.json()) as {
+      offers: Array<{ id: number; sellerId: number }>;
+      autoMode: boolean;
+    };
+    expect(bodyOff.autoMode).toBe(false);
+    expect(bodyOff.offers.map((o) => o.id)).toEqual([normalOffer.id]);
+    expect(
+      bodyOff.offers.some((o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID),
+    ).toBe(false);
+
+    hako.community.settingsOverrides = {
+      ...hako.community.settingsOverrides,
+      exchangeAutoMode: true,
+    };
+    const resOn = await app.request("/api/exchange");
+    const bodyOn = (await resOn.json()) as { autoMode: boolean };
+    expect(bodyOn.autoMode).toBe(true);
   });
 
   it("3. camp API enforces allyFlg/allyDisp/tournament, excludes BF islands, unifies computeMissileK with underground bases, and allows possessThreshold > 100", async () => {
@@ -314,6 +383,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const offer2 = createExchangeOffer(hako, idA, "ore", 20, "money", 100);
     bidExchangeOffer(hako, offer2.id, idB, 100);
     settings.gameMode = "tournament";
+    hako.islandLastTime = Date.now();
     const tournSettle = await app.request("/api/exchange/settle", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1044,5 +1114,248 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       body: JSON.stringify({ password: "pwA" }),
     });
     expect(validLogin.status).toBe(200);
+  });
+
+  it("7. /api/lbbs/post for ocean/space enforces auth, lbbsAuth/lbbsAnon, sanitization, and masks secret posts; submap delete supports foreignerId and legacy islandId", async () => {
+    const { app, hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "SpaceA", "pwA");
+    const idB = await mustCreateIsland(hako, "SpaceB", "pwB");
+
+    // 1) With lbbsAuth=1, unauthenticated public post to /api/lbbs/post (ocean/space) is rejected
+    settings.lbbsAuth = 1;
+    const unauthOcean = await app.request("/api/lbbs/post", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetType: "ocean",
+        name: "Guest",
+        message: "Should fail",
+      }),
+    });
+    expect(unauthOcean.status).toBe(403);
+
+    // 2) Unauthenticated secret post to space via targetIslandId=999 is rejected
+    const unauthSecretSpace = await app.request("/api/lbbs/post", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetIslandId: 999,
+        name: "Spy",
+        message: "Secret attempt",
+        postType: "secret",
+      }),
+    });
+    expect(unauthSecretSpace.status).toBe(403);
+
+    // 3) Anon post respects lbbsAnon setting
+    settings.lbbsAnon = 0;
+    const blockedAnon = await app.request("/api/lbbs/post", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetType: "space",
+        name: "Anon",
+        message: "Blocked anon",
+        postType: "anon",
+      }),
+    });
+    expect(blockedAnon.status).toBe(400);
+
+    // 4) Authenticated foreigner secret post via /api/lbbs/post succeeds with sanitization
+    const secretPost = await app.request("/api/lbbs/post", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetType: "space",
+        mode: "foreigner",
+        postType: "secret",
+        foreignerId: idA,
+        password: "pwA",
+        name: "CapA\u0000\n",
+        message: "TopSecret>Payload\r\n",
+      }),
+    });
+    expect(secretPost.status).toBe(200);
+    const secretJson = (await secretPost.json()) as { bbs: string[] };
+    expect(secretJson.bbs[0]).toContain("SpaceA,");
+    expect(secretJson.bbs[0]).toContain("TopSecret＞Payload");
+    expect(secretJson.bbs[0]).not.toContain("\u0000");
+
+    // 5) With lbbsAuth=0, unauthenticated public post via /api/lbbs/post masks existing secret posts (no leak!)
+    settings.lbbsAuth = 0;
+    const touristPost = await app.request("/api/lbbs/post", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetIslandId: 999,
+        name: "Visitor",
+        message: "Hello space",
+      }),
+    });
+    expect(touristPost.status).toBe(200);
+    const touristJson = (await touristPost.json()) as { bbs: string[] };
+    expect(touristJson.bbs[0]).toContain("Hello space");
+    expect(touristJson.bbs[1]).toContain("- 極秘 -");
+    expect(touristJson.bbs[1]).not.toContain("TopSecret");
+
+    // 6) Other foreigner cannot delete SpaceA's post, while SpaceA can delete via foreignerId (and legacy islandId)
+    const badSpaceDel = await app.request("/api/space/bbs/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 1, foreignerId: idB, password: "pwB" }),
+    });
+    expect(badSpaceDel.status).toBe(403);
+
+    const okSpaceDel = await app.request("/api/space/bbs/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 1, foreignerId: idA, password: "pwA" }),
+    });
+    expect(okSpaceDel.status).toBe(200);
+    expect(hako.spaceMap.bbs.some((l) => l.includes("TopSecret"))).toBe(false);
+
+    // Legacy islandId field on /api/ocean/bbs/delete also works for backward compatibility
+    const oceanPost = await app.request("/api/ocean/bbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "CapA",
+        message: "Ocean legacy del test",
+        mode: "foreigner",
+        foreignerId: idA,
+        password: "pwA",
+      }),
+    });
+    expect(oceanPost.status).toBe(200);
+    const legacyOceanDel = await app.request("/api/ocean/bbs/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: 0, islandId: idA, password: "pwA" }),
+    });
+    expect(legacyOceanDel.status).toBe(200);
+    expect(
+      hako.oceanMap.bbs.some((l) => l.includes("Ocean legacy del test")),
+    ).toBe(false);
+  });
+
+  it("6. builds tournament schedule with current phase/turnCount, interTime/interTime2, consolationMatch, and hako-scoped isTournamentMode", async () => {
+    const { app, hako } = setupServer();
+    const baseMs = Date.parse("2030-01-01T00:00:00+09:00");
+    hako.islandLastTime = baseMs;
+    hako.islandTurn = 55; // 開発最終ターン (48 + 8 = 56 の直前)
+    hako.community.settingsOverrides = {
+      ...(hako.community.settingsOverrides ?? {}),
+      gameModeFlags: { tournament: 1 },
+    };
+    hako.community.tournament.phase = "develop";
+    hako.community.tournament.turnCount = 1; // tmTime2[1] = 0h
+    for (let i = 1; i <= 10; i++) {
+      await mustCreateIsland(hako, `TournIsl${i}`, `pw${i}`);
+    }
+
+    // settings.gameMode が normal のままでも hako.community.settingsOverrides.gameModeFlags.tournament で判定されること
+    const res = await app.request("/api/rules");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      allyFlg: number;
+      allyDisp: number;
+      tournamentSchedule: Array<{
+        turn: number;
+        islandCount: number;
+        phase: string;
+        time: string;
+      }>;
+    };
+    expect(body.allyFlg).toBe(0);
+    expect(body.allyDisp).toBe(0);
+    expect(body.tournamentSchedule.length).toBeGreaterThan(0);
+
+    // Turn 55 (開発, turnCount=1 -> +0h): 1月 1日 0時 0分
+    expect(body.tournamentSchedule[0]).toEqual({
+      turn: 55,
+      islandCount: 10,
+      phase: "開発",
+      time: "1月 1日 0時 0分",
+    });
+    // Turn 56 (開発→戦闘, 決勝以外 -> +interTime(20h) + tmTime3[0](8h) = +28h): 1月 2日 4時 0分
+    expect(body.tournamentSchedule[1]).toEqual({
+      turn: 56,
+      islandCount: 10,
+      phase: "戦闘♪",
+      time: "1月 2日 4時 0分",
+    });
+    // Turn 62 (戦闘→開発 -> +interTime2(2h) + tmTime2[0](4h) = +6h, 10->5->敗者復活で6島): 1月 3日 2時 0分
+    const round2Start = body.tournamentSchedule.find((r) => r.turn === 62);
+    expect(round2Start).toEqual({
+      turn: 62,
+      islandCount: 6,
+      phase: "開発",
+      time: "1月 3日 2時 0分",
+    });
+
+    // 敗者復活無効時は 10 -> 5 島のまま
+    const extSettings = settings as unknown as { consolationMatch?: boolean };
+    const prevConsolation = extSettings.consolationMatch;
+    try {
+      extSettings.consolationMatch = false;
+      const resNoConsolation = await app.request("/api/rules");
+      const bodyNoConsolation = (await resNoConsolation.json()) as {
+        tournamentSchedule: Array<{
+          turn: number;
+          islandCount: number;
+          phase: string;
+          time: string;
+        }>;
+      };
+      expect(
+        bodyNoConsolation.tournamentSchedule.find((r) => r.turn === 62)
+          ?.islandCount,
+      ).toBe(5);
+    } finally {
+      extSettings.consolationMatch = prevConsolation;
+    }
+
+    // 既に戦闘中 (phase="battle", turnCount=1) から開始時は interTime を重複加算せず tmTime3[1]=0h で開始
+    hako.islandTurn = 57;
+    hako.islandLastTime = baseMs;
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.turnCount = 1;
+    const resInBattle = await app.request("/api/rules");
+    const bodyInBattle = (await resInBattle.json()) as {
+      tournamentSchedule: Array<{
+        turn: number;
+        islandCount: number;
+        phase: string;
+        time: string;
+      }>;
+    };
+    expect(bodyInBattle.tournamentSchedule[0]).toEqual({
+      turn: 57,
+      islandCount: 10,
+      phase: "戦闘♪",
+      time: "1月 1日 0時 0分",
+    });
+
+    // 決勝 (2島) では開発→戦闘切替時に interTime(20h) を加算せず tmTime3[0](8h) のみ
+    hako.islands = hako.islands.slice(0, 2);
+    hako.islandTurn = 55;
+    hako.islandLastTime = baseMs;
+    hako.community.tournament.phase = "develop";
+    hako.community.tournament.turnCount = 1;
+    const resFinal = await app.request("/api/rules");
+    const bodyFinal = (await resFinal.json()) as {
+      tournamentSchedule: Array<{
+        turn: number;
+        islandCount: number;
+        phase: string;
+        time: string;
+      }>;
+    };
+    expect(bodyFinal.tournamentSchedule[1]).toEqual({
+      turn: 56,
+      islandCount: 2,
+      phase: "戦闘♪",
+      time: "1月 1日 8時 0分",
+    });
   });
 });

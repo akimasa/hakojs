@@ -33,7 +33,11 @@ import {
   applyQhakoIncome,
   getQhakoEconomyMeta,
 } from "../../../src/core/turn/economy";
-import { checkAndAdvanceTurn, turnMain } from "../../../src/core/turn/engine";
+import {
+  checkAndAdvanceTurn,
+  debugAdvanceTurn,
+  turnMain,
+} from "../../../src/core/turn/engine";
 import { processEachHex } from "../../../src/core/turn/growth";
 import {
   calcMegaMergeDenom,
@@ -60,6 +64,9 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
 
   it("sets qhako preset constants, 12 prizes, 5 monster borders/whitelists, war level helpers, and admin flags without breaking classic", () => {
     applyRuleset("qhako");
+    expect(settings.maxIsland).toBe(20);
+    expect(settings.backupTurn).toBe(1);
+    expect(settings.backupTimes).toBe(4);
     expect(settings.maxOre).toBe(9999);
     expect(settings.maxOil).toBe(9999);
     expect(settings.maxWeapon).toBe(9999);
@@ -111,6 +118,8 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
 
     // classic プリセットは既存仕様を維持
     applyRuleset("classic");
+    expect(settings.maxIsland).toBe(30);
+    expect(settings.backupTurn).toBe(12);
     expect(settings.initialBase).toBe(1);
     expect(settings.costChangeName).toBe(500);
     expect(settings.oilMoney).toBe(1000);
@@ -1550,6 +1559,12 @@ describe("qhako 5.54 parity (flexTime/tournament unitTime args & disHangen singl
     expect(hako.islandTurn).toBe(12);
     expect(hako.islandLastTime).toBe(afterBattle0);
     expect(hako.community.tournament.turnCount).toBe(2);
+
+    // debugAdvanceTurn でも repeatTurn=3 は無視され1ターンのみ進む
+    settings.debug = 1;
+    expect(debugAdvanceTurn(hako, { random: () => 999 })).toBe(true);
+    expect(hako.islandTurn).toBe(13);
+    expect(hako.community.tournament.turnCount).toBe(3);
   });
 
   it("halves disaster rates exactly once (not 1/4) during disHangen even 100-turn periods", async () => {

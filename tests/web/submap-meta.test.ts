@@ -31,6 +31,18 @@ describe("submapMeta", () => {
       },
       {
         cell: { kind: Lands.OceanMonster, value: 15 },
+        expectedImage: "/img/monster10.gif",
+      },
+      {
+        cell: { kind: Lands.OceanMonster, value: 915 },
+        expectedImage: "/img/monster10.gif",
+      },
+      {
+        cell: { kind: Lands.OceanMonster, value: 2112 },
+        expectedImage: "/img/monster22.gif",
+      },
+      {
+        cell: { kind: Lands.OceanMonster, value: 605 },
         expectedImage: "/img/monster6.gif",
       },
       {
@@ -165,5 +177,77 @@ describe("submapMeta", () => {
     );
     expect(cityMeta.alt).toContain("(50)");
     expect(cityMeta.alt).toContain("(テスト島)");
+  });
+
+  it("decodes OceanMonster kind, HP, species image, and hardened image by turn", () => {
+    // シーいのら (kind=9, HP=15)
+    const seaInora = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 915 },
+      islandNames,
+      ja,
+      1,
+    );
+    expect(seaInora.image).toBe("/img/monster10.gif");
+    expect(seaInora.alt).toBe("怪獣シーいのら(体力15)");
+    expect(seaInora.symbol).toBe("K(15)");
+
+    // シーゴースト (kind=21, HP=12)
+    const seaGhost = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 2112 },
+      islandNames,
+      ja,
+      1,
+    );
+    expect(seaGhost.image).toBe("/img/monster22.gif");
+    expect(seaGhost.alt).toBe("怪獣シーゴースト(体力12)");
+    expect(seaGhost.symbol).toBe("K(12)");
+
+    // クジラ (kind=6, special=4: 偶数ターン硬化 -> monster4.gif)
+    const whaleNormal = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 605 },
+      islandNames,
+      ja,
+      1,
+    );
+    expect(whaleNormal.image).toBe("/img/monster6.gif");
+    expect(whaleNormal.alt).toBe("怪獣クジラ(体力5)");
+    expect(whaleNormal.symbol).toBe("K(5)");
+
+    const whaleHardened = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 605 },
+      islandNames,
+      ja,
+      2,
+    );
+    expect(whaleHardened.image).toBe("/img/monster4.gif");
+    expect(whaleHardened.alt).toBe("怪獣クジラ(体力5)");
+
+    // サンジラ (kind=2, special=3: 奇数ターン硬化 -> monster4.gif)
+    const sanjiraHardened = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 207 },
+      islandNames,
+      ja,
+      1,
+    );
+    expect(sanjiraHardened.image).toBe("/img/monster4.gif");
+    expect(sanjiraHardened.alt).toBe("怪獣サンジラ(体力7)");
+
+    const sanjiraNormal = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 207 },
+      islandNames,
+      ja,
+      2,
+    );
+    expect(sanjiraNormal.image).toBe("/img/monster5.gif");
+
+    // レガシー未エンコード値 (< 100) はシーいのら (kind=9) としてデコード
+    const legacy = getOceanCellMeta(
+      { kind: Lands.OceanMonster, value: 15 },
+      islandNames,
+      en,
+    );
+    expect(legacy.image).toBe("/img/monster10.gif");
+    expect(legacy.symbol).toBe("K(15)");
+    expect(legacy.alt).toContain("15");
   });
 });

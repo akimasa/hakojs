@@ -1735,7 +1735,7 @@ describe("qhako parity: undersea city/farm protection (destroy, destroy2, dbase,
         arg: 0,
       };
 
-      turnMain(hako, { random: () => 0 });
+      turnMain(hako, { random: (n) => Math.max(0, n - 1) });
 
       // 中心は荒地に変化
       expect(isl.lands[cx][cy].kind).toBe(LandKind.Waste);

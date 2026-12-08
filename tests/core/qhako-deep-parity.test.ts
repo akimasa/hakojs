@@ -28,12 +28,17 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     if (!isl) return;
 
     isl.money = 80000;
-    isl.food = 10000;
+    isl.food = 100000;
     isl.lands[2][2] = { kind: LandKind.Defence, value: 0 };
     isl.lands[2][3] = { kind: LandKind.Fire, value: 5 };
     isl.lands[2][4] = { kind: LandKind.Monument, value: 18 }; // Rocket Lv7
-    // 150万人 (pop >= 15000) を満たす超巨大都市を配置
-    isl.lands[4][4] = { kind: LandKind.Hugecity, value: 15000 };
+    // 150万人 (pop >= 15000) を満たす大都市15マスを配置 (Perl仕様: Bigcity=1000/マス)
+    for (let i = 0; i < 15; i++) {
+      isl.lands[4 + (i % 5)][4 + Math.floor(i / 5)] = {
+        kind: LandKind.Bigcity,
+        value: 0,
+      };
+    }
 
     isl.commands[0] = {
       kind: coms.coms.dbase.id,

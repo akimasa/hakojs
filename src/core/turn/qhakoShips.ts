@@ -644,6 +644,49 @@ function restoreUnderTerrain(
   };
 }
 
+/**
+ * Perl hako-turn.cgi:9387-9396 (制裁9: 船を強制退避)
+ * 選択した島にいる無所属以外の船 (ownerId > 0) を全て母島へ帰還させ、裏地形を復帰する。
+ */
+export function evacuateIslandShips(
+  ctx: TurnContext,
+  island: Island.Island,
+): number {
+  const size = settings.islandSize;
+  const toEvacuate: Array<{
+    x: number;
+    y: number;
+    kind: Island.lands;
+    value: number;
+    ownerId: number;
+  }> = [];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell || !isShipKind(cell.kind)) continue;
+      const spec = shipSpec(cell.value);
+      if (spec.ownerId > 0) {
+        toEvacuate.push({
+          x,
+          y,
+          kind: cell.kind,
+          value: cell.value,
+          ownerId: spec.ownerId,
+        });
+      }
+    }
+  }
+
+  for (const ship of toEvacuate) {
+    restoreUnderTerrain(island.lands, ship.x, ship.y);
+  }
+  for (const ship of toEvacuate) {
+    shipComeBack(ctx, ship.ownerId, ship.kind, ship.value);
+  }
+  return toEvacuate.length;
+}
+
 function warpShipToTarget(
   ctx: TurnContext,
   island: Island.Island,
@@ -1191,27 +1234,60 @@ function runShipActionStep(
         shipKind === Island.lands.GhostShip) &&
       ownerId !== island.id
     ) {
-      // 海賊船・幽霊船による海底都市・海底農場・養殖場の略奪
+      // 海賊船・幽霊船による海底都市・海底農場・養殖場の略奪 (Perl hako-turn.cgi:10721-10745)
+      // hakojs表現 (Sea + kind2=Town/Farm) と Perl表現 (Oil && lv>=10) および養殖場 (Sea && lv>=10) の全てに対応
+      const isHakoUnderseaFarm =
+        destKind === Island.lands.Sea &&
+        dest.kind2 === Island.lands.Farm &&
+        (dest.value2 ?? 0) > 0;
+      const isHakoUnderseaCity =
+        destKind === Island.lands.Sea &&
+        dest.kind2 === Island.lands.Town &&
+        (dest.value2 ?? 0) > 0;
+      const isPerlUndersea = destKind === Island.lands.Oil && destVal >= 10;
+      const isAquaculture = destKind === Island.lands.Sea && destVal >= 10;
+
       if (
-        (destKind === Island.lands.Oil && destVal >= 10) ||
-        (destKind === Island.lands.Sea && destVal >= 10)
+        isHakoUnderseaFarm ||
+        isHakoUnderseaCity ||
+        isPerlUndersea ||
+        isAquaculture
       ) {
+        const plunderLv =
+          isHakoUnderseaFarm || isHakoUnderseaCity
+            ? (dest.value2 ?? 0)
+            : destVal;
+        const isUnderseaFarm =
+          isHakoUnderseaFarm || (isPerlUndersea && destVal < 35);
         if (ownerId > 0) {
           const ownerIsl = ctx.getIsland(ownerId);
           if (ownerIsl) {
-            const mult =
-              destKind === Island.lands.Oil && destVal < 35 ? 80 : 20;
+            const mult = isUnderseaFarm ? 80 : 20;
             ownerIsl.money = Math.min(
               settings.maxMoney,
-              ownerIsl.money + destVal * mult,
+              ownerIsl.money + plunderLv * mult,
             );
             ownerIsl.food = Math.min(
               settings.maxFood,
-              ownerIsl.food + destVal * mult,
+              ownerIsl.food + plunderLv * mult,
             );
           }
         }
-        destVal = destKind === Island.lands.Sea ? 1 : 0;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "plundered",
+            shipKind,
+            point: [sx, sy],
+          },
+          island.id,
+          ownerId > 0 ? ownerId : undefined,
+        );
+        // 養殖場は浅瀬(1)、海底都市・海底農場は海(0)に戻す
+        destVal =
+          isAquaculture && !isHakoUnderseaFarm && !isHakoUnderseaCity ? 1 : 0;
         destKind = Island.lands.Sea;
       }
     } else if (shipKind === Island.lands.ProbeShip) {

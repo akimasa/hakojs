@@ -178,6 +178,8 @@ export const WAR_SBASE_LEVEL_UP: readonly number[] = [20, 60, 120, 200, 250];
 
 export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
   classic: {
+    maxIsland: 30,
+    backupTurn: 12,
     commandMax: 20,
     islandSize: 12,
     maxExpPoint: 200,
@@ -265,6 +267,8 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     ],
   },
   qhako: {
+    maxIsland: 20,
+    backupTurn: 1,
     commandMax: 30,
     islandSize: 16,
     maxExpPoint: 250,

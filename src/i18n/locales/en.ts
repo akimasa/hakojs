@@ -183,6 +183,7 @@ const monsters: Record<number, string> = {
   33: "Space Monster (Yellow)",
   34: "Space Monster (Red)",
   35: "Space Monster (Blue)",
+  36: "Ultimate Inora",
 };
 
 const monuments: Record<number, string> = {
@@ -1376,6 +1377,7 @@ export const en = {
         warped: "warped",
         orderChanged: "updated orders for",
         deathtrapSunk: "lost to a deathtrap",
+        plundered: "plundered by",
       };
       return [
         pName(fmtIsland(e.island)),

@@ -33,12 +33,15 @@ export interface RulesPayload {
   disasters: Record<string, number>;
   monsterName?: string[];
   monumentName?: string[];
-  tournamentSchedule?: Array<{
-    phase: string;
-    startTurn: number;
-    endTurn: number;
-    unitTime?: number;
-  }>;
+  tournamentSchedule?: TournamentScheduleRow[];
+  tournamentAlist?: string;
+}
+
+export interface TournamentScheduleRow {
+  turn: number;
+  islandCount: number;
+  phase: string;
+  time: string;
 }
 
 const DISASTER_LABELS_JA: Record<string, string> = {
@@ -136,6 +139,61 @@ const DEFAULT_TOURNAMENT_SCHEDULE = [
     intervalEn: "Final",
   },
 ];
+
+export function TournamentScheduleTable({
+  schedule,
+  isJa,
+}: {
+  schedule?: TournamentScheduleRow[];
+  isJa: boolean;
+}) {
+  if (schedule && schedule.length > 0) {
+    return (
+      <div className="overflow-x-auto max-h-96 overflow-y-auto">
+        <table className="text-xs">
+          <thead>
+            <tr>
+              <th>{isJa ? "ターン" : "Turn"}</th>
+              <th>{isJa ? "島数" : "Islands"}</th>
+              <th>{isJa ? "進行状態" : "Phase"}</th>
+              <th>{isJa ? "更新時間" : "Update Time"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {schedule.map((item) => (
+              <tr key={`ts-${item.turn}-${item.phase}`}>
+                <td className="font-mono">{item.turn}</td>
+                <td className="font-mono">{item.islandCount}</td>
+                <td>{item.phase}</td>
+                <td className="font-mono">{item.time}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return (
+    <table className="text-xs">
+      <thead>
+        <tr>
+          <th>{isJa ? "フェーズ" : "Phase"}</th>
+          <th>{isJa ? "対象ターン" : "Turns"}</th>
+          <th>{isJa ? "更新間隔" : "Update Interval"}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {DEFAULT_TOURNAMENT_SCHEDULE.map((item, idx) => (
+          <tr key={`dts-${idx}`}>
+            <td>{isJa ? item.phaseJa : item.phaseEn}</td>
+            <td className="font-mono">{item.turns}</td>
+            <td>{isJa ? item.intervalJa : item.intervalEn}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 export function RulesPage() {
   const { locale, localeCode } = useI18n();
@@ -284,36 +342,10 @@ export function RulesPage() {
 
       <section>
         <h2>{isJa ? "トーナメント予定表" : "Tournament Schedule"}</h2>
-        <table className="text-xs">
-          <thead>
-            <tr>
-              <th>{isJa ? "フェーズ" : "Phase"}</th>
-              <th>{isJa ? "対象ターン" : "Turns"}</th>
-              <th>{isJa ? "更新間隔" : "Update Interval"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rules.tournamentSchedule && rules.tournamentSchedule.length > 0
-              ? rules.tournamentSchedule.map((item, idx) => (
-                  <tr key={`ts-${idx}`}>
-                    <td>{item.phase}</td>
-                    <td className="font-mono">
-                      {item.startTurn} 〜 {item.endTurn}
-                    </td>
-                    <td className="font-mono">
-                      {item.unitTime !== undefined ? `${item.unitTime}s` : "-"}
-                    </td>
-                  </tr>
-                ))
-              : DEFAULT_TOURNAMENT_SCHEDULE.map((item, idx) => (
-                  <tr key={`dts-${idx}`}>
-                    <td>{isJa ? item.phaseJa : item.phaseEn}</td>
-                    <td className="font-mono">{item.turns}</td>
-                    <td>{isJa ? item.intervalJa : item.intervalEn}</td>
-                  </tr>
-                ))}
-          </tbody>
-        </table>
+        <TournamentScheduleTable
+          schedule={rules.tournamentSchedule}
+          isJa={isJa}
+        />
       </section>
 
       <section>

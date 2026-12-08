@@ -1,6 +1,6 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
-  processAdminPunishQueue,
+  type PunishQueueEntry,
   processExchangeTurn,
   recordCampShareHistory,
   recordPrizeMoney,
@@ -43,7 +43,7 @@ import {
   recordTurnStartBalance,
 } from "./qhakoEvents";
 import { processPriorityMonsters, processQhakoMonsters } from "./qhakoMonsters";
-import { processQhakoShips } from "./qhakoShips";
+import { evacuateIslandShips, processQhakoShips } from "./qhakoShips";
 import {
   oceanMente,
   processOceanTurn,
@@ -231,7 +231,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   // Perl hako-turn.cgi:19-25: repeatTurn > 1 のときは最終バッチターンでのみ加算
   const effectiveUnitSec = getEffectiveUnitTime(hako.islandTurn, hako);
   const repeatTurn = isTournamentMode(hako)
-    ? 0
+    ? 1
     : Math.trunc(settings.repeatTurn || 0);
   if (repeatTurn > 1) {
     if (hako.islandTurn % repeatTurn === repeatTurn - 1) {
@@ -271,10 +271,25 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     const qhakoMode = isQhakoRuleset();
     const randomFn = options?.random ?? defaultRandom;
 
+    // 予約された管理人制裁を読み込んでクリア (Perl hako-turn.cgi:584-603 readPunishData + unlink)
+    const punishByIsland = new Map<number, PunishQueueEntry>();
+    if (hako.community.punishQueue && hako.community.punishQueue.length > 0) {
+      for (const entry of hako.community.punishQueue) {
+        if (entry.kind > 0) {
+          punishByIsland.set(entry.islandId, entry);
+        }
+      }
+      hako.community.punishQueue = [];
+    }
+
     // 1. 収入、消費フェイズ (Perl hako-turn.cgi:73-82)
     // 天候遷移は各島成長フェイズ (doEachHex) へ移動し1ターンずれを解消
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
+      // 制裁9: 船強制退避 (Perl hako-turn.cgi:9387-9396 estimateS 内)
+      if (punishByIsland.get(island.id)?.kind === 9) {
+        evacuateIslandShips(ctx, island);
+      }
       estimateIsland(island);
       // ターン開始前の人口・資金・食料・宇宙賞保有状態をメモる (収入処理前: Perl L76-79)
       islandMemo[island.id].oldPop = island.pop;
@@ -352,7 +367,16 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && !isBattleFieldIsland(island)) {
         advanceWeather(island, randomFn);
       }
-      processEachHex(ctx, island, rpx, rpy);
+      const punishEntry = punishByIsland.get(island.id);
+      processEachHex(
+        ctx,
+        island,
+        rpx,
+        rpy,
+        punishEntry?.kind === 11
+          ? { x: punishEntry.x, y: punishEntry.y }
+          : undefined,
+      );
       if (qhakoMode) {
         processQhakoShips(ctx, island, rpx, rpy);
         processQhakoMonsters(ctx, hako, island, rpx, rpy);
@@ -372,9 +396,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     }
 
     // 6. 島全体処理および死滅判定 (Perl hako-turn.cgi:122-140)
-    // 管理人制裁予約キューの消化 (Perl hako-turn.cgi:71 readPunishData → doIslandProcess)
-    processAdminPunishQueue(hako);
-
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && island.predelete) {
@@ -385,11 +406,22 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         island.foilTurns--;
       }
       const isBf = qhakoMode && isBattleFieldIsland(island);
+      const islandPunish = punishByIsland.get(island.id);
       if (!isBf) {
-        processIslandDisastersAndPrizes(ctx, island, rpx, rpy);
+        processIslandDisastersAndPrizes(ctx, island, rpx, rpy, islandPunish);
         if (qhakoMode) {
           processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
         }
+      } else if (islandPunish?.kind === 10) {
+        // Perl hako-turn.cgi:5765-5777: BF でも制裁10(究想いのら降臨)は実行される
+        processIslandDisastersAndPrizes(
+          ctx,
+          island,
+          rpx,
+          rpy,
+          islandPunish,
+          true,
+        );
       }
 
       // 死滅判定（Battle Field は人口0でも消滅しない）

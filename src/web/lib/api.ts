@@ -1,6 +1,6 @@
 import { hc, type InferResponseType } from "hono/client";
 import type { PetMonster } from "../../core/Island";
-import type { LocaleBundle } from "../../i18n";
+import type { LocaleBundle, PublicMoney } from "../../i18n";
 import type { AppType } from "../../server/api";
 
 export const apiClient = hc<AppType>("/");
@@ -117,11 +117,8 @@ export interface HistoryStatsResponseDto {
     weatherHistory?: number[];
     pop: number;
     area: number;
-    money: number;
+    money: PublicMoney | null;
     food: number;
-    ore: number;
-    oil: number;
-    weapon: number;
     farm?: number;
     factory?: number;
     port?: number;

@@ -187,6 +187,7 @@ export function getCamouflagedIsland(
   const camouflagedLands = camouflageLands(island.lands, {
     viewerIslandId: options?.viewerIslandId,
     fog: false,
+    isOwner: isPrivilegedViewer,
   });
 
   // Perl hako-map.cgi:1225-1258: 観光者には Warp/WarpR の移動先ID・方向をマスク
@@ -239,7 +240,7 @@ export function getCamouflagedIsland(
     ally: island.ally,
     evil: island.evil,
     fogActive: weatherFog || hasFogTile,
-    militaryPower: metrics.militaryPower,
+    militaryPower: canSeeSecretMilitary ? metrics.militaryPower : undefined,
     shipCount: metrics.shipCount,
     spacePop: metrics.spacePop,
     forestRate: metrics.forestRate,
@@ -412,7 +413,8 @@ export function getIslandsCamouflagedSummary(
       warExp,
       allex: island.allex,
       tournamentOpponentName: opponent?.name ?? "",
-      militaryPower: metrics.militaryPower,
+      militaryPower:
+        settings.hideMoneyMode === 1 ? metrics.militaryPower : undefined,
       shipCount: metrics.shipCount,
       spacePop: metrics.spacePop,
       forestRate: metrics.forestRate,
@@ -424,6 +426,34 @@ export function getIslandsCamouflagedSummary(
 export function getSummary(hako: Hakojima) {
   const islands = getIslandsCamouflagedSummary(hako);
   const campSummary = computeCampInfoList(hako);
+
+  // Perl hako-top.cgi:95-122: @HflexTime（時間単位配列）または FlexTimeSlot[] を時間配列へ正規化
+  const rawFlex = settings.flexTime as unknown;
+  const flexTime: number[] = Array.isArray(rawFlex)
+    ? rawFlex
+        .map((entry) => {
+          if (
+            typeof entry === "number" &&
+            Number.isFinite(entry) &&
+            entry > 0
+          ) {
+            return entry;
+          }
+          if (
+            entry &&
+            typeof entry === "object" &&
+            "unitTime" in entry &&
+            typeof (entry as { unitTime: unknown }).unitTime === "number" &&
+            (entry as { unitTime: number }).unitTime > 0
+          ) {
+            return (entry as { unitTime: number }).unitTime / 3600;
+          }
+          return 0;
+        })
+        .filter((h) => h > 0)
+    : [];
+  const flexTimeSet = flexTime.length > 0 ? 1 : 0;
+  const adminOnlyCreate = Boolean(hako.community.adminOnlyCreate);
 
   return {
     nextId: hako.nextId,
@@ -437,6 +467,7 @@ export function getSummary(hako: Hakojima) {
     // Perl hako-top.cgi:281-287: $Hdishangen == 2 のときのみ 100T 周期で半減中表示
     disasterHalfLife:
       settings.disHangen === 2 && Math.floor(hako.islandTurn / 100) % 2 === 0,
+    adminOnlyCreate,
     campSummary,
     effectiveUnitTime: getEffectiveUnitTime(hako.islandTurn, hako),
     gameEnded: isGameEnded(hako),
@@ -464,6 +495,15 @@ export function getSummary(hako: Hakojima) {
       hideMoneyMode: settings.hideMoneyMode,
       useLbbs: settings.useLbbs,
       lbbsMax: settings.lbbsMax,
+      allyFlg: settings.allyFlg,
+      allyDisp: settings.allyDisp,
+      disHangen: settings.disHangen,
+      flexTimeSet,
+      flexTime,
+      turnPrizeUnit: settings.turnPrizeUnit,
+      turnPrizeInterval: settings.turnPrizeUnit,
+      adminOnlyCreate,
+      adminMode: adminOnlyCreate ? 1 : 0,
       monsterImage: settings.monsterImage,
       monsterImage2: settings.monsterImage2,
       monsterName: settings.monsterName,

@@ -48,21 +48,6 @@ const MONUMENT_EN = [
 const SMONUMENT_JA = ["海底記念碑", "海底記念碑(青)"] as const;
 const SMONUMENT_EN = ["Undersea Monument", "Undersea Monument (Blue)"] as const;
 
-const SAT_NAMES_JA = [
-  "気象衛星",
-  "観測衛星",
-  "迎撃衛星",
-  "軍事衛星",
-  "防衛衛星",
-] as const;
-const SAT_NAMES_EN = [
-  "Weather Sat",
-  "Recon Sat",
-  "Intercept Sat",
-  "Military Sat",
-  "Defence Sat",
-] as const;
-
 const SEND_MONSTER_JA = [
   "メカいのら派遣",
   "メカジラ派遣",
@@ -373,9 +358,8 @@ export function CommandListPanel({
       let extra = "";
       if (isSpaceMissile) {
         extra = ` (${locale.format.missileArg(c.arg)})`;
-      } else if (c.kind === 134) {
-        const satIdx = Math.max(0, Math.min(4, c.arg));
-        extra = ` (${(isJa ? SAT_NAMES_JA : SAT_NAMES_EN)[satIdx]})`;
+      } else if (c.kind === 134 && c.arg > 0) {
+        extra = ` (${c.arg})`;
       } else if (REPEATABLE_BUILD_IDS.has(c.kind) && c.arg > 0) {
         extra = ` (${locale.format.repeatCount(c.arg)})`;
       }

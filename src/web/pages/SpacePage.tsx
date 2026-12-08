@@ -254,7 +254,7 @@ export function SpacePage() {
         name: effectiveName,
         message: bbsMessage,
         postType: bbsPostType,
-        islandId:
+        foreignerId:
           !Number.isNaN(parsedIslandId) && parsedIslandId > 0
             ? parsedIslandId
             : undefined,
@@ -290,7 +290,7 @@ export function SpacePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         index: deleteIdx,
-        islandId:
+        foreignerId:
           !Number.isNaN(parsedIslandId) && parsedIslandId > 0
             ? parsedIslandId
             : undefined,

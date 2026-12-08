@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { parseWeather } from "../../core/weather";
+import type { PublicMoney } from "../../i18n";
 import { LogList } from "../components/LogList";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -80,11 +81,8 @@ export interface StatsResponse {
     weatherHistory?: number[];
     pop: number;
     area: number;
-    money: number;
+    money: PublicMoney | null;
     food: number;
-    ore: number;
-    oil: number;
-    weapon: number;
     farm?: number;
     factory?: number;
     mountain?: number;
@@ -138,7 +136,7 @@ export function normalizeWorldStatsHistory(
       turn: stats.turn,
       islandCount: stats.islands.length,
       totalPop: sum((i) => i.pop),
-      totalMoney: sum((i) => i.money),
+      totalMoney: sum((i) => i.money?.value ?? 0),
       totalArea: sum((i) => i.area),
       totalBank: 0,
       totalMissileA: 0,
@@ -399,9 +397,10 @@ export function HistoryPage() {
                   <th>{locale.ui.home.colArea}</th>
                   <th>{locale.ui.header.money}</th>
                   <th>{locale.ui.header.food}</th>
-                  <th>{locale.ui.header.ore}</th>
-                  <th>{locale.ui.header.oil}</th>
-                  <th>{locale.ui.header.weapon}</th>
+                  <th>{locale.ui.header.farm}</th>
+                  <th>{locale.ui.header.factory}</th>
+                  <th>{locale.ui.header.mountain}</th>
+                  <th>{locale.ui.header.tower}</th>
                 </tr>
               </thead>
               <tbody>
@@ -420,11 +419,12 @@ export function HistoryPage() {
                       </div>
                     </td>
                     <td>{locale.format.area(i.area)}</td>
-                    <td>{i.money}</td>
-                    <td>{i.food}</td>
-                    <td>{i.ore}</td>
-                    <td>{i.oil}</td>
-                    <td>{i.weapon}</td>
+                    <td>{locale.format.publicMoney(i.money) ?? "-"}</td>
+                    <td>{locale.format.food(i.food)}</td>
+                    <td>{i.farm ?? 0}</td>
+                    <td>{i.factory ?? 0}</td>
+                    <td>{i.mountain ?? 0}</td>
+                    <td>{i.tower ?? 0}</td>
                   </tr>
                 ))}
               </tbody>

@@ -136,7 +136,7 @@ export function OceanPage() {
         name: effectiveName,
         message: bbsMessage,
         postType: bbsPostType,
-        islandId:
+        foreignerId:
           !Number.isNaN(parsedIslandId) && parsedIslandId > 0
             ? parsedIslandId
             : undefined,
@@ -172,7 +172,7 @@ export function OceanPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         index: deleteIdx,
-        islandId:
+        foreignerId:
           !Number.isNaN(parsedIslandId) && parsedIslandId > 0
             ? parsedIslandId
             : undefined,
@@ -237,6 +237,7 @@ export function OceanPage() {
       <SubmapGrid
         variant="ocean"
         size={size}
+        turn={data.turn}
         grid={data.oceanMap.grid}
         islandNameMap={nameMap}
         isCellClickable={(cell) => cell.kind === Lands.OceanPlayer}

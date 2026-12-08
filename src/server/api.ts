@@ -9,6 +9,7 @@ import {
   computeWorldStatsSnapshot,
   createExchangeOffer,
   deleteExchangeOffer,
+  EXCHANGE_PENALTY_SELLER_ID,
   enqueueAdminPunish,
   MONSTER_RANKING_POINTS,
   type OwnerProfile,
@@ -18,11 +19,25 @@ import {
   recordAccessStat,
   SHIP_RANKING_POINTS,
   sanitizeCustomCss,
+  sanitizePetImageUrl,
   sanitizeSafeUrl,
   settleExchangeOffer,
 } from "../core/community";
 import coms, { type CommandDef } from "../core/coms";
-import { getEffectiveUnitTime } from "../core/gameMode";
+import {
+  getEffectiveUnitTime,
+  isTournamentMode,
+  TOURNAMENT_DEVELOP_TURNS,
+  TOURNAMENT_FIGHT_TURNS,
+  TOURNAMENT_FINAL_TURNS,
+  TOURNAMENT_INTER_TIME,
+  TOURNAMENT_INTER_TIME_2,
+  TOURNAMENT_QUALIFYING_MAX,
+  TOURNAMENT_QUALIFYING_TURN,
+  TOURNAMENT_TIME_DEVELOP,
+  TOURNAMENT_TIME_FIGHT,
+  TOURNAMENT_TIME_QUALIFYING,
+} from "../core/gameMode";
 import type Hakojima from "../core/Hakojima";
 import {
   camouflageLands,
@@ -56,6 +71,7 @@ import {
   getPublicProfile,
   getSummary,
   pushHistory,
+  toPublicMoney,
 } from "../core/queries";
 import settings from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
@@ -162,12 +178,14 @@ const submapBbsSchema = z.object({
   postType: z.enum(["public", "secret", "ally_secret", "anon"]).optional(),
   password: z.string().optional(),
   foreignerId: z.number().int().min(1).optional(),
+  islandId: z.number().int().min(1).optional(),
 });
 
 const submapDeleteBbsSchema = z.object({
   index: z.number().int().min(0),
   password: z.string(),
   foreignerId: z.number().int().min(1).optional(),
+  islandId: z.number().int().min(1).optional(),
 });
 
 const monsterProfileSchema = z.object({
@@ -398,13 +416,6 @@ const SHIP_RANKING_NAMES: readonly string[] = [
 ];
 const LBBS_ORDER_BITS: readonly number[] = [4, 5, 7, 11, 3, 8, 6, 9, 10];
 const EXTERNAL_CSS_URL_REGEX = /^https?:\/\/[^\s<>"']+\.css(?:\?[^\s<>"']*)?$/i;
-
-function isTournamentMode(): boolean {
-  return (
-    settings.gameMode === "tournament" ||
-    settings.gameMode === "tournament_monster"
-  );
-}
 
 function formatOrderMarks(orderFlags: number): string {
   return LBBS_ORDER_BITS.map((bit) =>
@@ -655,16 +666,23 @@ function _buildTournamentSchedule(hako: Hakojima): {
   }>;
   alistText: string;
 } {
-  const yosenTurn = 48;
-  const developeTurn = 8;
-  let fightTurn = 6;
-  const finalTurn = 12;
-  const fightMem = 16;
-  const tmTime1 = [4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0];
-  const tmTime2 = [4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0];
-  const tmTime3 = [8, 0, 8, 0, 8, 0];
-  const interTime = 0;
-  const interTime2 = 0;
+  const yosenTurn = TOURNAMENT_QUALIFYING_TURN;
+  const developeTurn = TOURNAMENT_DEVELOP_TURNS;
+  let fightTurn = TOURNAMENT_FIGHT_TURNS;
+  const finalTurn = TOURNAMENT_FINAL_TURNS;
+  const fightMem = TOURNAMENT_QUALIFYING_MAX;
+  const tmTime1 = TOURNAMENT_TIME_QUALIFYING;
+  const tmTime2 = TOURNAMENT_TIME_DEVELOP;
+  const tmTime3 = TOURNAMENT_TIME_FIGHT;
+  const interTime = TOURNAMENT_INTER_TIME;
+  const interTime2 = TOURNAMENT_INTER_TIME_2;
+  const extSettings = settings as unknown as {
+    consolationMatch?: number | boolean;
+  };
+  const consolationMatch =
+    extSettings.consolationMatch === undefined
+      ? true
+      : Boolean(extSettings.consolationMatch);
 
   let turn = Math.max(1, hako.islandTurn);
   let lastTimeSec = Math.floor((hako.islandLastTime || Date.now()) / 1000);
@@ -677,8 +695,18 @@ function _buildTournamentSchedule(hako: Hakojima): {
   while (turn >= yosenTurn + developeTurn + fightTurn + fturn) {
     fturn += developeTurn + fightTurn;
   }
-  let fightMode = 1;
-  let turnCount = 0;
+  const tournamentState = hako.community?.tournament;
+  const currentPhase = tournamentState?.phase ?? "idle";
+  let fightMode =
+    currentPhase === "develop"
+      ? 2
+      : currentPhase === "battle" ||
+          currentPhase === "final" ||
+          currentPhase === "repechage" ||
+          currentPhase === "finished"
+        ? 3
+        : 1;
+  let turnCount = Math.max(0, Math.trunc(tournamentState?.turnCount ?? 0));
   const rows: Array<{
     turn: number;
     islandCount: number;
@@ -723,6 +751,9 @@ function _buildTournamentSchedule(hako: Hakojima): {
       lastTimeSec += 3600 * tmTime2[turnCount % tmTime2.length];
       fturn += developeTurn + fightTurn;
       islandNumber = Math.floor(islandNumber / 2 + 0.5);
+      if (islandNumber > 2 && islandNumber % 2 !== 0 && consolationMatch) {
+        islandNumber++;
+      }
       if (islandNumber <= 2) fightTurn = finalTurn;
       if (islandNumber > 1) {
         const time = formatJstScheduleTime(lastTimeSec);
@@ -787,43 +818,53 @@ async function handleSubmapBbsPost(
   if (settings.useLbbs === 0) {
     return { ok: false, status: 403, errCode: "BBS_DISABLED" };
   }
-  const cleanName = sanitizeControlText(body.name).trim();
+  const postType = body.postType ?? "public";
+  const rawName = postType === "anon" && !body.name.trim() ? "匿名" : body.name;
+  const cleanName = sanitizeControlText(rawName).trim();
   const cleanMsg = sanitizeControlText(body.message).trim();
   if (!cleanName || !cleanMsg) {
     return { ok: false, status: 400, errCode: "BBS_EMPTY" };
   }
-  const postType = body.postType ?? "public";
   if (postType === "anon" && settings.lbbsAnon === 0) {
     return { ok: false, status: 400, errCode: "BBS_DISABLED" };
   }
-  const isMaster = body.password
-    ? await verifyMasterPassword(body.password)
-    : false;
+  const inputPass = body.password ?? "";
+  const isMaster = inputPass !== "" && (await verifyMasterPassword(inputPass));
+  const isGuest =
+    inputPass !== "" &&
+    Boolean(settings.guestPassword) &&
+    inputPass === settings.guestPassword;
+  const foreignerId = body.foreignerId ?? body.islandId;
   let verifiedForeignerId: number | undefined;
   let speaker = "";
-  if (body.foreignerId !== undefined) {
-    if (!body.password) {
+  if (postType === "anon") {
+    speaker = "匿名";
+  } else if (isMaster) {
+    speaker = "管理人";
+  } else if (isGuest) {
+    speaker = "GUEST";
+  } else if (foreignerId !== undefined) {
+    if (!inputPass) {
       return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
     }
     try {
-      await authIsland(hako, body.foreignerId, body.password);
-      verifiedForeignerId = body.foreignerId;
-      const fIsl = getIsland(hako, body.foreignerId);
-      if (fIsl && postType !== "anon") {
-        speaker = `${fIsl.name},${fIsl.id}`;
+      await authIsland(hako, foreignerId, inputPass);
+      verifiedForeignerId = foreignerId;
+      const fIsl = getIsland(hako, foreignerId);
+      if (fIsl) {
+        speaker = `${fIsl.name.replace(/[<>]/g, "")},${fIsl.id}`;
       }
     } catch {
       return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
     }
   } else if (
     body.mode === "foreigner" ||
+    body.mode === "owner" ||
     postType === "secret" ||
-    postType === "ally_secret"
+    postType === "ally_secret" ||
+    settings.lbbsAuth !== 0 ||
+    inputPass !== ""
   ) {
-    if (!isMaster) {
-      return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
-    }
-  } else if (body.password && !isMaster) {
     return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
   }
   const secretCode =
@@ -871,14 +912,15 @@ async function handleSubmapBbsDelete(
     return { ok: false, status: 400, errCode: "INVALID_COMMAND" };
   }
   const isMaster = await verifyMasterPassword(body.password);
+  const foreignerId = body.foreignerId ?? body.islandId;
   let verifiedForeignerId: number | undefined;
   if (!isMaster) {
-    if (body.foreignerId === undefined) {
+    if (foreignerId === undefined) {
       return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
     }
     try {
-      await authIsland(hako, body.foreignerId, body.password);
-      verifiedForeignerId = body.foreignerId;
+      await authIsland(hako, foreignerId, body.password);
+      verifiedForeignerId = foreignerId;
     } catch {
       return { ok: false, status: 403, errCode: "PASSWORD_INVALID" };
     }
@@ -1261,7 +1303,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if (name.trim()) {
             island.petMonster.name = name.trim().slice(0, 32);
           }
-          island.petMonster.imageUrl = imageUrl.trim().slice(0, 200);
+          island.petMonster.imageUrl = sanitizePetImageUrl(imageUrl);
           repo.saveIslandAndHistory(hako, island);
           return c.json({ ok: true, monster: island.petMonster }, 200);
         },
@@ -1744,12 +1786,16 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       )
       // 資源取引所 (/exchange)
       .get("/exchange", (c) => {
+        const offers = hako.community.offers.filter(
+          (o) => o.sellerId !== EXCHANGE_PENALTY_SELLER_ID,
+        );
         return c.json(
           {
-            offers: hako.community.offers,
+            offers,
             turn: hako.islandTurn,
             rate: EXCHANGE_RATE,
-            autoMode: true,
+            autoMode:
+              hako.community.settingsOverrides?.exchangeAutoMode ?? true,
           },
           200,
         );
@@ -1834,7 +1880,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           }
           const isMaster = await verifyMasterPassword(body.password);
           if (!isMaster) {
-            if (isTournamentMode()) {
+            if (isTournamentMode(hako)) {
               return c.json(apiErr("FORBIDDEN"), 403);
             }
             try {
@@ -1878,8 +1924,10 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       )
       // 陣営・同盟 (/camp)
       .get("/camp", (c) => {
-        const effectiveAllyFlg = isTournamentMode() ? 0 : settings.allyFlg;
-        const effectiveAllyDisp = isTournamentMode() ? 0 : settings.allyDisp;
+        const effectiveAllyFlg = isTournamentMode(hako) ? 0 : settings.allyFlg;
+        const effectiveAllyDisp = isTournamentMode(hako)
+          ? 0
+          : settings.allyDisp;
         const enabled = effectiveAllyFlg !== 0;
         if (!enabled) {
           return c.json(
@@ -1940,7 +1988,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         );
       })
       .post("/camp/hq", zValidator("json", campAuthSchema), async (c) => {
-        if (isTournamentMode() || settings.allyDisp === 0) {
+        if (isTournamentMode(hako) || settings.allyDisp === 0) {
           return c.json(apiErr("FORBIDDEN"), 403);
         }
         const { islandId, password } = c.req.valid("json");
@@ -2009,7 +2057,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         );
       })
       .post("/camp/join", zValidator("json", campJoinSchema), async (c) => {
-        if (isTournamentMode()) {
+        if (isTournamentMode(hako)) {
           return c.json(apiErr("FORBIDDEN"), 403);
         }
         const { islandId, password, ally, masterPassword } =
@@ -2044,7 +2092,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
         return c.json({ ok: true, ally: island.ally }, 200);
       })
       .post("/camp/bbs", zValidator("json", campBbsPostSchema), async (c) => {
-        if (isTournamentMode() || settings.allyFlg === 0) {
+        if (isTournamentMode(hako) || settings.allyFlg === 0) {
           return c.json(apiErr("FORBIDDEN"), 403);
         }
         const { islandId, password, author, message } = c.req.valid("json");
@@ -2319,11 +2367,8 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           weatherHistory: i.weatherHistory,
           pop: i.pop,
           area: i.area,
-          money: i.money,
+          money: toPublicMoney(i.money),
           food: i.food,
-          ore: i.ore,
-          oil: i.oil,
-          weapon: i.weapon,
           farm: i.farm,
           factory: i.factory,
           mountain: i.mountain,
@@ -2767,16 +2812,18 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
                 ? "space"
                 : "island");
           if (targetType === "ocean" || targetType === "space") {
-            if (!body.name.trim() || !body.message.trim()) {
-              return c.json(apiErr("BBS_EMPTY"), 400);
+            const res = await handleSubmapBbsPost(hako, repo, targetType, {
+              name: body.name,
+              message: body.message,
+              mode: body.mode ?? (body.foreignerId ? "foreigner" : "tourist"),
+              postType: body.postType,
+              password: body.password,
+              foreignerId: body.foreignerId,
+            });
+            if (!res.ok) {
+              return c.json(apiErr(res.errCode), res.status);
             }
-            const safeName = body.name.trim().replace(/[<>]/g, "＞");
-            const safeMsg = body.message.trim();
-            const map = targetType === "ocean" ? hako.oceanMap : hako.spaceMap;
-            map.bbs.unshift(`0<<0>${hako.islandTurn}：${safeName}>${safeMsg}`);
-            map.bbs = map.bbs.slice(0, settings.lbbsMax);
-            repo.saveSubmaps(hako);
-            return c.json({ ok: true, bbs: map.bbs }, 200);
+            return c.json({ ok: true, bbs: res.bbs }, 200);
           }
           const targetId = body.targetIslandId;
           if (!targetId) {
@@ -3182,7 +3229,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       )
       .get("/rules", (c) => {
         const includeSchedule =
-          isTournamentMode() ||
+          isTournamentMode(hako) ||
           c.req.query("includeTournamentSchedule") === "1";
         const tournamentSchedule = includeSchedule
           ? _buildTournamentSchedule(hako)
@@ -3251,9 +3298,9 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             treeValue: settings.treeValue,
             oilMoney: settings.oilMoney,
             oilRatio: settings.oilRatio,
-            allyFlg: isTournamentMode() ? 0 : settings.allyFlg,
+            allyFlg: isTournamentMode(hako) ? 0 : settings.allyFlg,
             allyBbs: settings.allyBbs,
-            allyDisp: isTournamentMode() ? 0 : settings.allyDisp,
+            allyDisp: isTournamentMode(hako) ? 0 : settings.allyDisp,
             disHangen: settings.disHangen,
             dBaseAuto: settings.dBaseAuto,
             maxExpPoint: settings.maxExpPoint,

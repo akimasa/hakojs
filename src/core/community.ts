@@ -5,12 +5,20 @@ import {
   HEX_RANGE_2,
   inBounds,
   isSeaKind,
-  shipSpec,
   stepHex,
 } from "./hex";
 import * as Island from "./Island";
 import { parsePrize } from "./prize";
 import settings from "./settings";
+import {
+  createIslandMemo,
+  type IslandMemo,
+  randomPointArray,
+  type TurnContext,
+} from "./turn/context";
+import { processIslandDisastersAndPrizes } from "./turn/disasters";
+import { triggerHexFire } from "./turn/growth";
+import { evacuateIslandShips } from "./turn/qhakoShips";
 
 export type ResourceKey = "money" | "food" | "ore" | "oil" | "weapon";
 
@@ -128,6 +136,35 @@ export function sanitizeSafeUrl(raw: string): string {
     return trimmed.replace(/[<>"'\s]/g, "").slice(0, 200);
   }
   return "";
+}
+
+const PET_IMAGE_URL_MAX_LENGTH = 200;
+
+function stripControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0x20 && code !== 0x7f) {
+      out += value[i];
+    }
+  }
+  return out;
+}
+
+/**
+ * Perl hako-map.cgi:3213,3222,3371 / hako-main.cgi:1427-1429 準拠:
+ * 怪獣画像 URL の制御文字除去・http(s) スキーム検証・長さ制限を行う。
+ */
+export function sanitizePetImageUrl(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const cleaned = stripControlChars(raw).trim();
+  if (!/^https?:\/\//i.test(cleaned)) {
+    return "";
+  }
+  const sanitized = cleaned
+    .replace(/[<>"'\s]/g, "")
+    .slice(0, PET_IMAGE_URL_MAX_LENGTH);
+  return /^https?:\/\/.+$/i.test(sanitized) ? sanitized : "";
 }
 
 export function sanitizeCustomCss(raw: string): string {
@@ -703,23 +740,66 @@ function findFirstTargetLand(island: Island.Island): { x: number; y: number } {
   return { x: -1, y: -1 };
 }
 
-function isShipLandKind(kind: Island.lands): boolean {
-  return kind >= 101 && kind <= 116;
+function createPunishTurnContext(
+  hako: Hakojima,
+  random: (i: number) => number,
+): TurnContext {
+  const islandMemo: Record<number, IslandMemo> = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+  }
+  return {
+    get turn() {
+      return hako.islandTurn;
+    },
+    get logData() {
+      return hako.logData;
+    },
+    get islandMemo() {
+      return islandMemo;
+    },
+    get oceanMap() {
+      return hako.oceanMap;
+    },
+    get spaceMap() {
+      return hako.spaceMap;
+    },
+    getAllIslands: () => hako.islands,
+    getIsland: (id) => hako.islands.find((isl) => isl.id === id),
+    random,
+    logEvent: (event, id, targetId = 0, mode = "public") => {
+      hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode);
+    },
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: (cmd) => {
+      hako.delayedCommands.push({
+        id:
+          hako.delayedCommands.reduce((m, c) => Math.max(m, c.id ?? 0), 0) + 1,
+        ...cmd,
+      });
+    },
+  };
 }
 
 /**
- * Perl hako-make.cgi:1022-1034 / hako-turn.cgi:584-603 準拠の予約制裁実行。
+ * Perl hako-make.cgi:1022-1054 / hako-turn.cgi:584-603, 5677-6450, 9387-9396 準拠の予約制裁実行。
  * 1:地震(座標), 2:津波, 3:怪獣, 4:地盤沈下, 5:台風, 6:巨大隕石(座標),
  * 7:隕石, 8:噴火(座標), 9:船強制退避, 10:究想いのら降臨(座標), 11:火災(座標)
+ * 極秘原則 (hako-make.cgi:1045) により専用「制裁」ログは一切出さず、通常の自然災害/船帰還ログのみを出力する。
  */
 export function executeQueuedAdminPunish(
   hako: Hakojima,
   island: Island.Island,
   entry: PunishQueueEntry,
+  options?: { random?: (i: number) => number },
 ): void {
   const k = Math.max(0, Math.min(11, Math.trunc(entry.kind)));
   if (k === 0) return;
-  const size = settings.islandSize;
+
+  const randomFn =
+    options?.random ?? ((i: number) => Math.floor(Math.random() * i));
+  const ctx = createPunishTurnContext(hako, randomFn);
   const cx = inBounds(entry.x, entry.y)
     ? entry.x
     : findFirstTargetLand(island).x;
@@ -727,159 +807,45 @@ export function executeQueuedAdminPunish(
     ? entry.y
     : findFirstTargetLand(island).y;
 
-  if (k === 4) {
-    // 地盤沈下（面積条件クリア時のみ: Perl disFallBorder 基準）
-    if (island.area > settings.disFallBorder) {
-      for (let x = 0; x < size; x++) {
-        for (let y = 0; y < size; y++) {
-          const c = island.lands[x]?.[y];
-          if (!c || isSeaKind(c.kind, true)) continue;
-          let touchesSea = false;
-          for (let d = 1; d <= 6; d++) {
-            const pt = stepHex(x, y, d);
-            if (!inBounds(pt.sx, pt.sy)) {
-              touchesSea = true;
-              break;
-            }
-            if (isSeaKind(island.lands[pt.sx][pt.sy].kind, true)) {
-              touchesSea = true;
-              break;
-            }
-          }
-          if (touchesSea && c.kind !== Island.lands.Hugecity) {
-            island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
-          }
-        }
-      }
-    }
-  } else if (k === 9) {
-    // 船を強制退避（無所属以外の船を全て帰還＝海へ戻す）
-    for (let x = 0; x < size; x++) {
-      for (let y = 0; y < size; y++) {
-        const c = island.lands[x]?.[y];
-        if (!c || !isShipLandKind(c.kind)) continue;
-        const spec = shipSpec(c.value);
-        if (spec.ownerId > 0) {
-          island.lands[x][y] =
-            c.kind2 !== undefined
-              ? { kind: c.kind2, value: c.value2 ?? 0 }
-              : { kind: Island.lands.Sea, value: 0 };
-        }
-      }
-    }
-  } else if (k === 10) {
-    // 究想いのら降臨（座標指定）
-    if (cx >= 0 && cy >= 0) {
-      const prev = island.lands[cx][cy];
-      island.lands[cx][cy] = {
-        kind: Island.lands.KInora,
-        value: 30,
-        kind2: prev.kind,
-        value2: prev.value,
-      };
-    }
-  } else if (k === 3) {
-    // 怪獣（人口条件クリア時のみ）
-    if (island.pop >= settings.disMonsBorder1 && cx >= 0 && cy >= 0) {
-      island.lands[cx][cy] = {
-        kind: Island.lands.Monster,
-        value: encodeMonsterValue(1, 5),
-      };
-    }
-  } else if (k === 6) {
-    // 巨大隕石（座標指定）
-    if (cx >= 0 && cy >= 0) {
-      island.lands[cx][cy] = { kind: Island.lands.Sea, value: 0 };
-      for (let d = 1; d <= 6; d++) {
-        const pt = stepHex(cx, cy, d);
-        if (!inBounds(pt.sx, pt.sy)) continue;
-        const c = island.lands[pt.sx][pt.sy];
-        if (c.kind !== Island.lands.Hugecity) {
-          island.lands[pt.sx][pt.sy] = {
-            kind: isSeaKind(c.kind, true)
-              ? Island.lands.Sea
-              : Island.lands.Waste,
-            value: 0,
-          };
-        }
-      }
-    }
-  } else if (k === 7) {
-    // 隕石
-    if (cx >= 0 && cy >= 0) {
-      island.lands[cx][cy] = { kind: Island.lands.Sea, value: 1 };
-    }
-  } else if (k === 8) {
-    // 噴火（座標指定）
-    if (cx >= 0 && cy >= 0) {
-      island.lands[cx][cy] = { kind: Island.lands.Mountain, value: 0 };
-      for (let d = 1; d <= 6; d++) {
-        const pt = stepHex(cx, cy, d);
-        if (!inBounds(pt.sx, pt.sy)) continue;
-        const c = island.lands[pt.sx][pt.sy];
-        if (!isSeaKind(c.kind, true) && c.kind !== Island.lands.Hugecity) {
-          island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
-        }
-      }
-    }
-  } else if (k === 11) {
-    // 火災（座標指定: 燃える地形のみ）
-    if (cx >= 0 && cy >= 0) {
-      const c = island.lands[cx][cy];
-      if (
-        c.kind === Island.lands.Town ||
-        c.kind === Island.lands.Factory ||
-        c.kind === Island.lands.Forest ||
-        c.kind === Island.lands.Farm
-      ) {
-        island.lands[cx][cy] = { kind: Island.lands.Waste, value: 0 };
-      }
-    }
-  } else {
-    // 1:地震(座標), 2:津波, 5:台風
-    if (cx >= 0 && cy >= 0) {
-      let hits = 0;
-      for (let i = 0; i < HEX_RANGE_2 && hits < 4; i++) {
-        const pt = stepHex(cx, cy, i);
-        if (!inBounds(pt.sx, pt.sy)) continue;
-        const c = island.lands[pt.sx][pt.sy];
-        if (
-          !isSeaKind(c.kind, true) &&
-          c.kind !== Island.lands.Waste &&
-          c.kind !== Island.lands.Mountain &&
-          c.kind !== Island.lands.Hugecity
-        ) {
-          island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
-          hits++;
-        }
-      }
-    }
+  if (k === 9) {
+    // Perl hako-turn.cgi:9387-9396: 無所属以外の船を全て母島へ帰還させ裏地形を復帰
+    evacuateIslandShips(ctx, island);
+    return;
   }
 
-  island.disasterCount++;
-  hako.logData.pushEvent(
-    {
-      v: 1,
-      kind: "qhako.event",
-      eventKey: `punish_${k}`,
-      island: island.name,
-    },
-    hako.islandTurn,
-    island.id,
+  if (k === 11) {
+    // Perl hako-turn.cgi:5677-5690: 指定座標の燃える地形で通常火災ロジックを強制実行
+    if (cx >= 0 && cy >= 0) {
+      triggerHexFire(ctx, island, cx, cy, true);
+    }
+    return;
+  }
+
+  const { rpx, rpy } = randomPointArray();
+  processIslandDisastersAndPrizes(
+    ctx,
+    island,
+    rpx,
+    rpy,
+    { kind: k, x: cx, y: cy },
+    true,
   );
 }
 
 /**
  * 予約された管理人制裁キューをすべて実行してクリアする (Perl hako-turn.cgi:584-603)。
  */
-export function processAdminPunishQueue(hako: Hakojima): number {
+export function processAdminPunishQueue(
+  hako: Hakojima,
+  options?: { random?: (i: number) => number },
+): number {
   const queue = hako.community.punishQueue;
   if (!queue || queue.length === 0) return 0;
   let executed = 0;
   for (const entry of queue) {
     const island = hako.islands.find((i) => i.id === entry.islandId);
     if (!island) continue;
-    executeQueuedAdminPunish(hako, island, entry);
+    executeQueuedAdminPunish(hako, island, entry, options);
     executed++;
   }
   hako.community.punishQueue = [];

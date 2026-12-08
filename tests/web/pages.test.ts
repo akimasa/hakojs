@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   buildDerivedAnalyzerStats,
@@ -37,7 +39,10 @@ import {
   normalizeShipSinkRows,
   type RankingData,
 } from "../../src/web/pages/RankingPage";
-import { formatDisasterRate } from "../../src/web/pages/RulesPage";
+import {
+  formatDisasterRate,
+  TournamentScheduleTable,
+} from "../../src/web/pages/RulesPage";
 import { buildSpaceTop5 } from "../../src/web/pages/SpacePage";
 
 describe("Agent 10 qhako 5.54 parity fixes", () => {
@@ -147,6 +152,35 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(normalized[0]?.totalPop).toBe(3000);
       expect(normalized[0]?.totalMissileA).toBe(25);
       expect(normalized[0]?.totalForest).toBe(500);
+    });
+
+    it("handles PublicMoney | null in fallback island aggregation", () => {
+      const normalized = normalizeWorldStatsHistory({
+        turn: 5,
+        islands: [
+          {
+            id: 1,
+            name: "A",
+            weather: 1111,
+            pop: 100,
+            area: 20,
+            money: { kind: "approx", value: 3000 },
+            food: 500,
+          },
+          {
+            id: 2,
+            name: "B",
+            weather: 1111,
+            pop: 200,
+            area: 30,
+            money: null,
+            food: 600,
+          },
+        ],
+      });
+      expect(normalized).toHaveLength(1);
+      expect(normalized[0]?.totalPop).toBe(300);
+      expect(normalized[0]?.totalMoney).toBe(3000);
     });
 
     it("aligns weather history header turns without 1-turn offset and caps at 10", () => {
@@ -327,6 +361,48 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(formatDisasterRate("earthquake", 5, true)).toBe("0.5% (5/1000)");
       expect(formatDisasterRate("fallBorder", 6, true)).toBe("6 マス");
       expect(formatDisasterRate("hangen", 2, true)).toContain("有効");
+    });
+
+    it("renders /api/rules tournamentSchedule rows with turn, islandCount, phase, and time without undefined", () => {
+      const html = renderToStaticMarkup(
+        createElement(TournamentScheduleTable, {
+          isJa: true,
+          schedule: [
+            {
+              turn: 55,
+              islandCount: 10,
+              phase: "開発",
+              time: "1月 1日 0時 0分",
+            },
+            {
+              turn: 56,
+              islandCount: 10,
+              phase: "戦闘♪",
+              time: "1月 2日 4時 0分",
+            },
+          ],
+        }),
+      );
+      expect(html).toContain("ターン");
+      expect(html).toContain("島数");
+      expect(html).toContain("進行状態");
+      expect(html).toContain("更新時間");
+      expect(html).toContain("55");
+      expect(html).toContain("10");
+      expect(html).toContain("開発");
+      expect(html).toContain("1月 1日 0時 0分");
+      expect(html).toContain("戦闘♪");
+      expect(html).toContain("1月 2日 4時 0分");
+      expect(html).not.toContain("undefined");
+
+      const fallbackHtml = renderToStaticMarkup(
+        createElement(TournamentScheduleTable, {
+          isJa: true,
+          schedule: [],
+        }),
+      );
+      expect(fallbackHtml).toContain("予選期間");
+      expect(fallbackHtml).not.toContain("undefined");
     });
   });
 });

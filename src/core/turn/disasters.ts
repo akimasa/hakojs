@@ -28,6 +28,7 @@ import {
   resolveWarpProjectileTarget,
   setAegisPool,
 } from "./missile";
+import { spawnKInoraMultiHex } from "./qhakoMonsters";
 
 // Perl init-game.cgi:305-337: 5段階怪獣出現ホワイトリスト
 const QHAKO_MONSTER_BORDERS = [1000, 2500, 4000, 6000, 8000] as const;
@@ -37,11 +38,19 @@ const QHAKO_MONSTER_L3 = [1, 2, 3, 4, 5, 6, 7] as const;
 const QHAKO_MONSTER_L4 = [1, 3, 4, 5, 6, 7, 8, 9, 10, 24, 26] as const;
 const QHAKO_MONSTER_L5 = [3, 4, 5, 6, 7, 8, 9, 10, 19, 24, 26, 27] as const;
 
+export interface ForcedPunish {
+  kind: number;
+  x: number;
+  y: number;
+}
+
 export function processIslandDisastersAndPrizes(
   ctx: TurnContext,
   island: Island.Island,
   rpx: number[],
   rpy: number[],
+  forcedPunish?: ForcedPunish,
+  suppressNatural = false,
 ): void {
   const id = island.id;
   const name = island.name;
@@ -87,12 +96,46 @@ export function processIslandDisastersAndPrizes(
     (isSss1ActiveTurn(island, ctx.turn) || isSss2ActiveTurn(island, ctx.turn));
 
   if (!sssActive) {
+    // 0. 究想いのら降臨（制裁10: Perl hako-turn.cgi:5765-5775）
+    if (forcedPunish?.kind === 10) {
+      const kx = inBounds(forcedPunish.x, forcedPunish.y)
+        ? forcedPunish.x
+        : ctx.random(settings.islandSize);
+      const ky = inBounds(forcedPunish.x, forcedPunish.y)
+        ? forcedPunish.y
+        : ctx.random(settings.islandSize);
+      const prevCell = lands[kx][ky];
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.monsterAppear",
+          island: name,
+          point: [kx, ky],
+          landKind: prevCell.kind,
+          landValue: prevCell.value,
+          monsterKind: 36,
+        },
+        id,
+      );
+      spawnKInoraMultiHex(island, kx, ky, 5, 40 + ctx.random(60));
+    }
+
     // 1. 地震判定（qhako時は4hex距離減衰・遊園地抑止・海震源大津波連動に統一）
     let quakeTsunami = 0;
-    if (ctx.random(1000) < (memo.prepare2 + 1) * disEarthquake) {
+    if (
+      forcedPunish?.kind === 1 ||
+      (!suppressNatural &&
+        ctx.random(1000) < (memo.prepare2 + 1) * disEarthquake)
+    ) {
       if (qhakoMode) {
-        const ex = ctx.random(settings.islandSize);
-        const ey = ctx.random(settings.islandSize);
+        const ex =
+          forcedPunish?.kind === 1 && inBounds(forcedPunish.x, forcedPunish.y)
+            ? forcedPunish.x
+            : ctx.random(settings.islandSize);
+        const ey =
+          forcedPunish?.kind === 1 && inBounds(forcedPunish.x, forcedPunish.y)
+            ? forcedPunish.y
+            : ctx.random(settings.islandSize);
         // Perl hako-turn.cgi:5832: 震源周囲の遊園地で不発
         if (!chkAround(lands, ex, ey, Island.lands.Amusement, HEX_RANGE_2)) {
           ctx.logEvent(
@@ -219,7 +262,7 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 2. 食料不足（飢餓）
-    if (island.food <= 0) {
+    if (!suppressNatural && island.food <= 0) {
       ctx.logEvent(
         { v: 1, kind: "disaster.starvationStart", island: name },
         id,
@@ -274,7 +317,11 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 3. 津波判定（qhako: 海震源大津波・Slum/Port/養殖場・段階ダメージ軽減）
-    if (ctx.random(1000) < disTsunami || quakeTsunami >= 1) {
+    if (
+      forcedPunish?.kind === 2 ||
+      quakeTsunami >= 1 ||
+      (!suppressNatural && ctx.random(1000) < disTsunami)
+    ) {
       const p = quakeTsunami === 1 ? 10 : 12;
       const q = quakeTsunami === 1 ? 25 : 30;
       if (qhakoMode) {
@@ -384,24 +431,31 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 4. 怪獣出現判定（qhako時は5段階ホワイトリスト @HmonsterL1..L5 + てるてる予約 + 動物園回避）
-    const rMon = ctx.random(10000);
+    const rMon =
+      forcedPunish?.kind === 3
+        ? 0
+        : suppressNatural
+          ? 10000
+          : ctx.random(10000);
     const pop = island.pop;
     const wFlags = qhakoMode ? getWeatherTurnFlags(island) : undefined;
-    let teruteruReserve = wFlags?.teruteruReserve ?? 0;
-    if (wFlags && teruteruReserve > 0) {
+    let teruteruReserve = !suppressNatural ? (wFlags?.teruteruReserve ?? 0) : 0;
+    if (!suppressNatural && wFlags && teruteruReserve > 0) {
       wFlags.teruteruReserve = 0;
     }
 
     const hasPendingMonsterSend = () =>
-      (memo.monsEnsei ?? 0) > 0 ||
-      memo.monstersend > 0 ||
-      (memo.monstersend1 ?? 0) > 0 ||
-      (memo.monstersend2 ?? 0) > 0 ||
-      (memo.monstersend3 ?? 0) > 0;
+      !suppressNatural &&
+      ((memo.monsEnsei ?? 0) > 0 ||
+        memo.monstersend > 0 ||
+        (memo.monstersend1 ?? 0) > 0 ||
+        (memo.monstersend2 ?? 0) > 0 ||
+        (memo.monstersend3 ?? 0) > 0);
 
     do {
       if (
-        (rMon < disMonster * island.area && pop >= settings.disMonsBorder1) ||
+        ((forcedPunish?.kind === 3 || rMon < disMonster * island.area) &&
+          pop >= settings.disMonsBorder1) ||
         hasPendingMonsterSend() ||
         teruteruReserve > 0
       ) {
@@ -539,7 +593,8 @@ export function processIslandDisastersAndPrizes(
     // 5. 地盤沈下判定
     if (
       island.area > settings.disFallBorder &&
-      ctx.random(1000) < settings.disFalldown
+      (forcedPunish?.kind === 4 ||
+        (!suppressNatural && ctx.random(1000) < settings.disFalldown))
     ) {
       if (qhakoMode) {
         island.disasterCount++;
@@ -598,7 +653,10 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 6. 台風判定（qhako: 冬季停止・weather=59・風車/防波堤/漁船難破→幽霊船・S消防署50%軽減・農場段階ダメージ）
-    if (disTyphoon > 0 && ctx.random(1000) < disTyphoon) {
+    if (
+      forcedPunish?.kind === 5 ||
+      (!suppressNatural && disTyphoon > 0 && ctx.random(1000) < disTyphoon)
+    ) {
       if (qhakoMode) {
         island.disasterCount++;
         island.weather = 59;
@@ -727,9 +785,18 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 7. 巨大隕石判定（qhako: 周囲2hex S/SS防衛施設で頭上以外迎撃）
-    if (ctx.random(1000) < disHugeMeteo) {
-      const x = ctx.random(settings.islandSize);
-      const y = ctx.random(settings.islandSize);
+    if (
+      forcedPunish?.kind === 6 ||
+      (!suppressNatural && ctx.random(1000) < disHugeMeteo)
+    ) {
+      const x =
+        forcedPunish?.kind === 6 && inBounds(forcedPunish.x, forcedPunish.y)
+          ? forcedPunish.x
+          : ctx.random(settings.islandSize);
+      const y =
+        forcedPunish?.kind === 6 && inBounds(forcedPunish.x, forcedPunish.y)
+          ? forcedPunish.y
+          : ctx.random(settings.islandSize);
       if (
         qhakoMode &&
         lands[x][y].kind !== Island.lands.Defence &&
@@ -771,7 +838,7 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 8. 巨大ミサイル（記念碑落下）判定
-    while (memo.bigmissile > 0) {
+    while (!suppressNatural && memo.bigmissile > 0) {
       memo.bigmissile--;
       const x = ctx.random(settings.islandSize);
       const y = ctx.random(settings.islandSize);
@@ -799,7 +866,10 @@ export function processIslandDisastersAndPrizes(
       ? ((island as Island.Island & { meteo?: number }).meteo ?? 0)
       : 0;
     const meteoThreshold = qhakoMode ? (meteoBonus + 1) * disMeteo : disMeteo;
-    if (ctx.random(1000) < meteoThreshold) {
+    if (
+      forcedPunish?.kind === 7 ||
+      (!suppressNatural && ctx.random(1000) < meteoThreshold)
+    ) {
       if (qhakoMode) {
         island.disasterCount++;
       }
@@ -953,9 +1023,18 @@ export function processIslandDisastersAndPrizes(
     }
 
     // 10. 噴火判定（qhako: 周囲1hexに学校があれば中心のみ山化し溶岩被害を抑止）
-    if (ctx.random(1000) < disEruption) {
-      const x = ctx.random(settings.islandSize);
-      const y = ctx.random(settings.islandSize);
+    if (
+      forcedPunish?.kind === 8 ||
+      (!suppressNatural && ctx.random(1000) < disEruption)
+    ) {
+      const x =
+        forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
+          ? forcedPunish.x
+          : ctx.random(settings.islandSize);
+      const y =
+        forcedPunish?.kind === 8 && inBounds(forcedPunish.x, forcedPunish.y)
+          ? forcedPunish.y
+          : ctx.random(settings.islandSize);
       const suppressedBySchool =
         qhakoMode && chkAround(lands, x, y, Island.lands.School, 7);
       if (qhakoMode) {
@@ -1041,6 +1120,11 @@ export function processIslandDisastersAndPrizes(
       }
     }
   } // !sssActive
+
+  if (suppressNatural) {
+    estimateIsland(island);
+    return;
+  }
 
   // 11. 食料・資金の上限処理
   if (island.food > settings.maxFood) {

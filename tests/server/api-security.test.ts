@@ -820,4 +820,80 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(typeof sumA?.prevRank).toBe("number");
     expect(typeof sumA?.turnsu).toBe("number");
   });
+
+  it("sanitizes petMonster imageUrl on POST /api/island/:id/monster/profile", async () => {
+    const { app, hako } = setupServer();
+    const id = await mustCreateIsland(hako, "PetSec", "pwPet");
+    const isl = getIsland(hako, id);
+    expect(isl).toBeDefined();
+    if (!isl) return;
+    isl.petMonster = {
+      name: "Pochi",
+      imageUrl: "",
+      kind: 1,
+      hp: 10,
+      maxHp: 10,
+      atk: 3,
+      def: 3,
+      spd: 3,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      targetId: 0,
+      wins: 0,
+    };
+
+    // javascript: スキームは空文字として保存される
+    const badJs = await app.request(`/api/island/${id}/monster/profile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwPet",
+        name: "Pochi",
+        imageUrl: "javascript:alert(1)",
+      }),
+    });
+    expect(badJs.status).toBe(200);
+    expect(isl.petMonster?.imageUrl).toBe("");
+
+    // data: スキームも空文字として保存される
+    const badData = await app.request(`/api/island/${id}/monster/profile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwPet",
+        name: "Pochi",
+        imageUrl: "data:image/svg+xml,<svg onload=alert(1)>",
+      }),
+    });
+    expect(badData.status).toBe(200);
+    expect(isl.petMonster?.imageUrl).toBe("");
+
+    // 有効な https URL は制御文字除去のうえ保存され、200文字上限が適用される
+    const okRes = await app.request(`/api/island/${id}/monster/profile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwPet",
+        name: "Pochi2",
+        imageUrl: "  https://example.com/pet.png\r\n\u0007 ",
+      }),
+    });
+    expect(okRes.status).toBe(200);
+    expect(isl.petMonster?.name).toBe("Pochi2");
+    expect(isl.petMonster?.imageUrl).toBe("https://example.com/pet.png");
+
+    const longRes = await app.request(`/api/island/${id}/monster/profile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwPet",
+        name: "Pochi2",
+        imageUrl: `https://example.com/${"x".repeat(250)}`,
+      }),
+    });
+    expect(longRes.status).toBe(200);
+    expect(isl.petMonster?.imageUrl).toHaveLength(200);
+  });
 });

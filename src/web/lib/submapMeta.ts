@@ -1,4 +1,5 @@
 import { expToLevel, lands as Lands } from "../../core/lands";
+import settings, { RULESET_PRESETS } from "../../core/settings";
 import type { LocaleBundle } from "../../i18n";
 
 export interface SubmapCell {
@@ -46,6 +47,7 @@ export function getOceanCellMeta(
   cell: SubmapCell,
   islandNameMap: ReadonlyMap<number, string>,
   locale: LocaleBundle,
+  turn?: number,
 ): SubmapCellMeta {
   const { kind, value } = cell;
 
@@ -69,10 +71,45 @@ export function getOceanCellMeta(
   }
 
   if (kind === Lands.OceanMonster) {
+    // Perl hako-map.cgi:1616-1638 / submaps.ts:472-474: mKind * 100 + hp をデコード
+    // レガシー未エンコード値 (< 100) はシーいのら (kind=9) として扱う
+    const encoded = value >= 100;
+    const mKind = encoded ? Math.floor(value / 100) : 9;
+    const hp = encoded ? value % 100 : value;
+    const qhakoPreset = RULESET_PRESETS.qhako;
+    const monsterImages =
+      settings.monsterImage.length > mKind
+        ? settings.monsterImage
+        : (qhakoPreset.monsterImage ?? []);
+    const monsterImages2 =
+      settings.monsterImage2.length > mKind
+        ? settings.monsterImage2
+        : (qhakoPreset.monsterImage2 ?? []);
+    const monsterSpecials =
+      settings.monsterSpecial.length > mKind
+        ? settings.monsterSpecial
+        : (qhakoPreset.monsterSpecial ?? []);
+    const monsterNames =
+      settings.monsterName.length > mKind
+        ? settings.monsterName
+        : (qhakoPreset.monsterName ?? []);
+
+    const special = monsterSpecials[mKind] ?? 0;
+    let imgFile = monsterImages[mKind] ?? "monster10.gif";
+    if (
+      turn !== undefined &&
+      ((special === 3 && turn % 2 === 1) || (special === 4 && turn % 2 === 0))
+    ) {
+      imgFile = monsterImages2[mKind] || imgFile;
+    }
+    const name =
+      locale.monsters[mKind] ??
+      monsterNames[mKind] ??
+      locale.lands.name(kind, value);
     return {
-      image: "/img/monster6.gif",
-      alt: `${locale.lands.name(kind, value)} (HP:${value})`,
-      symbol: `K(${value})`,
+      image: `/img/${imgFile}`,
+      alt: locale.format.monsterAlt(name, hp),
+      symbol: `K(${hp})`,
       tileClass: "bg-[#cc3333] text-white font-bold border-[#991111]",
     };
   }

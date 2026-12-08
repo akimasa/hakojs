@@ -67,12 +67,266 @@ function isGiantPairTerrain(kind: Island.lands): boolean {
   );
 }
 
+/**
+ * 単ヘックス火災判定・処理 (Perl hako-turn.cgi:5665-5747)
+ * forced=true (制裁11: 座標指定火災) のときは燃える地形であれば確率を 100% として通常火災ロジックを実行する。
+ */
+export function triggerHexFire(
+  ctx: TurnContext,
+  island: Island.Island,
+  x: number,
+  y: number,
+  forced = false,
+): void {
+  if (!inBounds(x, y)) return;
+  const [name, id] = [island.name, island.id];
+  const qhakoMode = isQhakoRuleset();
+  const parsedWeather = qhakoMode ? parseWeather(island.weather) : null;
+  const wkind = parsedWeather?.today ?? 1;
+  const whp = parsedWeather?.whp ?? 4;
+
+  const landKind = island.lands[x][y].kind;
+  const lv = island.lands[x][y].value;
+
+  const isFireTarget = qhakoMode
+    ? (landKind === Island.lands.Town && lv > 30) ||
+      landKind === Island.lands.Megacity ||
+      (landKind === Island.lands.Slum && lv > 30) ||
+      (landKind === Island.lands.Oil && lv >= 5) ||
+      landKind === Island.lands.Haribote ||
+      landKind === Island.lands.Fire ||
+      landKind === Island.lands.Police ||
+      landKind === Island.lands.Hospital ||
+      landKind === Island.lands.Factory
+    : (landKind === Island.lands.Town && lv > 30) ||
+      landKind === Island.lands.Haribote ||
+      landKind === Island.lands.Factory;
+
+  if (!isFireTarget) return;
+
+  let shouldBurn = forced;
+  if (!shouldBurn) {
+    // 災害半減期 ($Hdishangen) を反映 (Perl hako-turn.cgi:55)
+    let effDisFire =
+      settings.disFire * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
+
+    // 天候倍率 (Perl L5682-5688): 乾燥2倍・雨半減・大雨&高保水1/4
+    if (qhakoMode && landKind !== Island.lands.Oil) {
+      if (whp < 2 && wkind < 3) {
+        effDisFire = effDisFire * 2;
+      } else if (wkind > 3) {
+        effDisFire =
+          whp > 7
+            ? Math.max(1, Math.floor(effDisFire / 4))
+            : Math.max(1, Math.floor(effDisFire / 2));
+      }
+    }
+    shouldBurn = ctx.random(1000) < effDisFire;
+  }
+
+  if (!shouldBurn) return;
+
+  if (qhakoMode) {
+    const sMonAround = countAround(
+      island.lands,
+      x,
+      y,
+      Island.lands.SMonument,
+      7,
+    );
+    const landSafeAround =
+      countAround(island.lands, x, y, Island.lands.Forest, 7) +
+      countAround(island.lands, x, y, Island.lands.Monument, 7) +
+      countAround(island.lands, x, y, Island.lands.Flower, 7) +
+      countAround(island.lands, x, y, Island.lands.Windmill, 7) +
+      countAround(island.lands, x, y, Island.lands.Park, 7) +
+      sMonAround;
+
+    const vulnerable =
+      landSafeAround === 0 ||
+      (landKind === Island.lands.Oil && sMonAround === 0) ||
+      (landKind === Island.lands.Oil && lv === 7) ||
+      landKind === Island.lands.Fire;
+
+    if (vulnerable) {
+      const fire1 = countAround(island.lands, x, y, Island.lands.Fire, 19);
+      const fire2 = countAroundWithMinValue(
+        island.lands,
+        x,
+        y,
+        Island.lands.Fire,
+        10,
+        37,
+      );
+      const fire3 = countAroundWithExactValue(
+        island.lands,
+        x,
+        y,
+        Island.lands.Oil,
+        7,
+        19,
+      );
+
+      if (
+        fire1 + fire2 > 0 &&
+        landKind !== Island.lands.Fire &&
+        landKind !== Island.lands.Oil
+      ) {
+        // 陸の火災を消防署/S消防署で消火 (消火費50億)
+        if (island.money > 50) {
+          island.money -= 50;
+        } else {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.fire",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        }
+      } else if (
+        fire2 + fire3 > 0 &&
+        landKind === Island.lands.Oil &&
+        lv !== 7
+      ) {
+        // 海底火災をS消防署/海底消防署で消火 (消火費100億)
+        if (island.money > 100) {
+          island.money -= 100;
+        } else {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.fire",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+            },
+            id,
+          );
+          island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+        }
+      } else if (landKind === Island.lands.Oil) {
+        if ((island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0) {
+          if (lv === 5) {
+            island.commands.unshift({
+              kind: coms.coms.dbase.id,
+              target: id,
+              x,
+              y,
+              arg: 0,
+            });
+          } else if (lv === 7) {
+            island.commands.unshift({
+              kind: coms.coms.fireStation.id,
+              target: id,
+              x,
+              y,
+              arg: 0,
+            });
+          }
+          if (island.commands.length > settings.commandMax) {
+            island.commands.length = settings.commandMax;
+          }
+        }
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.fire",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+          },
+          id,
+        );
+        island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      } else {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.fire",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+          },
+          id,
+        );
+        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        if (
+          landKind === Island.lands.Fire &&
+          (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
+        ) {
+          // 自動復旧2命令 (fireStation + prepare2)
+          // 既存 core.test.ts:2690 が commands[0] === fireStation を検証するため先頭配置を維持
+          island.commands.unshift(
+            {
+              kind: coms.coms.fireStation.id,
+              target: id,
+              x,
+              y,
+              arg: 0,
+            },
+            {
+              kind: coms.coms.prepare2.id,
+              target: id,
+              x,
+              y,
+              arg: 0,
+            },
+          );
+          if (island.commands.length > settings.commandMax) {
+            island.commands.length = settings.commandMax;
+          }
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "fireAutoRecover",
+              island: name,
+              point: [x, y],
+            },
+            id,
+          );
+        }
+      }
+    }
+  } else {
+    // classic 火災判定
+    if (
+      countAround(island.lands, x, y, Island.lands.Forest, 7) +
+        countAround(island.lands, x, y, Island.lands.Monument, 7) ===
+      0
+    ) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.fire",
+          island: name,
+          point: [x, y],
+          landKind,
+          landValue: lv,
+        },
+        id,
+      );
+      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+    }
+  }
+}
+
 // 成長および単ヘックス災害
 export function processEachHex(
   ctx: TurnContext,
   island: Island.Island,
   rpx: number[],
   rpy: number[],
+  forcedFirePoint?: { x: number; y: number },
 ): void {
   const [name, id] = [island.name, island.id];
   const qhakoMode = isQhakoRuleset();
@@ -86,9 +340,6 @@ export function processEachHex(
   let addpop2 = 0; // 都市
   let pop3 = 0; // 大都市 (qhako 3段階目)
 
-  const parsedWeather = qhakoMode ? parseWeather(island.weather) : null;
-  const wkind = parsedWeather?.today ?? 1;
-  const whp = parsedWeather?.whp ?? 4;
   const wFlags = qhakoMode ? getWeatherTurnFlags(island) : undefined;
 
   if (island.food < 0) {
@@ -706,241 +957,10 @@ export function processEachHex(
     }
 
     // 最新の地形状態を再取得して火災判定 (Perl hako-turn.cgi:5664-5747)
-    landKind = island.lands[x][y].kind;
-    lv = island.lands[x][y].value;
-
-    const isFireTarget = qhakoMode
-      ? (landKind === Island.lands.Town && lv > 30) ||
-        landKind === Island.lands.Megacity ||
-        (landKind === Island.lands.Slum && lv > 30) ||
-        (landKind === Island.lands.Oil && lv >= 5) ||
-        landKind === Island.lands.Haribote ||
-        landKind === Island.lands.Fire ||
-        landKind === Island.lands.Police ||
-        landKind === Island.lands.Hospital ||
-        landKind === Island.lands.Factory
-      : (landKind === Island.lands.Town && lv > 30) ||
-        landKind === Island.lands.Haribote ||
-        landKind === Island.lands.Factory;
-
-    if (isFireTarget) {
-      // 災害半減期 ($Hdishangen) を反映 (Perl hako-turn.cgi:55)
-      let effDisFire =
-        settings.disFire * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
-
-      // 天候倍率 (Perl L5682-5688): 乾燥2倍・雨半減・大雨&高保水1/4
-      // random(1000) のまま閾値をスケーリングすることで均一分布互換と既存テスト互換を両立
-      if (qhakoMode && landKind !== Island.lands.Oil) {
-        if (whp < 2 && wkind < 3) {
-          effDisFire = effDisFire * 2;
-        } else if (wkind > 3) {
-          effDisFire =
-            whp > 7
-              ? Math.max(1, Math.floor(effDisFire / 4))
-              : Math.max(1, Math.floor(effDisFire / 2));
-        }
-      }
-
-      if (ctx.random(1000) < effDisFire) {
-        if (qhakoMode) {
-          const sMonAround = countAround(
-            island.lands,
-            x,
-            y,
-            Island.lands.SMonument,
-            7,
-          );
-          const landSafeAround =
-            countAround(island.lands, x, y, Island.lands.Forest, 7) +
-            countAround(island.lands, x, y, Island.lands.Monument, 7) +
-            countAround(island.lands, x, y, Island.lands.Flower, 7) +
-            countAround(island.lands, x, y, Island.lands.Windmill, 7) +
-            countAround(island.lands, x, y, Island.lands.Park, 7) +
-            sMonAround;
-
-          const vulnerable =
-            landSafeAround === 0 ||
-            (landKind === Island.lands.Oil && sMonAround === 0) ||
-            (landKind === Island.lands.Oil && lv === 7) ||
-            landKind === Island.lands.Fire;
-
-          if (vulnerable) {
-            const fire1 = countAround(
-              island.lands,
-              x,
-              y,
-              Island.lands.Fire,
-              19,
-            );
-            const fire2 = countAroundWithMinValue(
-              island.lands,
-              x,
-              y,
-              Island.lands.Fire,
-              10,
-              37,
-            );
-            const fire3 = countAroundWithExactValue(
-              island.lands,
-              x,
-              y,
-              Island.lands.Oil,
-              7,
-              19,
-            );
-
-            if (
-              fire1 + fire2 > 0 &&
-              landKind !== Island.lands.Fire &&
-              landKind !== Island.lands.Oil
-            ) {
-              // 陸の火災を消防署/S消防署で消火 (消火費50億)
-              if (island.money > 50) {
-                island.money -= 50;
-              } else {
-                ctx.logEvent(
-                  {
-                    v: 1,
-                    kind: "disaster.fire",
-                    island: name,
-                    point: [x, y],
-                    landKind,
-                    landValue: lv,
-                  },
-                  id,
-                );
-                island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-              }
-            } else if (
-              fire2 + fire3 > 0 &&
-              landKind === Island.lands.Oil &&
-              lv !== 7
-            ) {
-              // 海底火災をS消防署/海底消防署で消火 (消火費100億)
-              if (island.money > 100) {
-                island.money -= 100;
-              } else {
-                ctx.logEvent(
-                  {
-                    v: 1,
-                    kind: "disaster.fire",
-                    island: name,
-                    point: [x, y],
-                    landKind,
-                    landValue: lv,
-                  },
-                  id,
-                );
-                island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
-              }
-            } else if (landKind === Island.lands.Oil) {
-              if ((island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0) {
-                if (lv === 5) {
-                  island.commands.unshift({
-                    kind: coms.coms.dbase.id,
-                    target: id,
-                    x,
-                    y,
-                    arg: 0,
-                  });
-                } else if (lv === 7) {
-                  island.commands.unshift({
-                    kind: coms.coms.fireStation.id,
-                    target: id,
-                    x,
-                    y,
-                    arg: 0,
-                  });
-                }
-                if (island.commands.length > settings.commandMax) {
-                  island.commands.length = settings.commandMax;
-                }
-              }
-              ctx.logEvent(
-                {
-                  v: 1,
-                  kind: "disaster.fire",
-                  island: name,
-                  point: [x, y],
-                  landKind,
-                  landValue: lv,
-                },
-                id,
-              );
-              island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
-            } else {
-              ctx.logEvent(
-                {
-                  v: 1,
-                  kind: "disaster.fire",
-                  island: name,
-                  point: [x, y],
-                  landKind,
-                  landValue: lv,
-                },
-                id,
-              );
-              island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-              if (
-                landKind === Island.lands.Fire &&
-                (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
-              ) {
-                // 自動復旧2命令 (fireStation + prepare2)
-                // 既存 core.test.ts:2690 が commands[0] === fireStation を検証するため先頭配置を維持
-                island.commands.unshift(
-                  {
-                    kind: coms.coms.fireStation.id,
-                    target: id,
-                    x,
-                    y,
-                    arg: 0,
-                  },
-                  {
-                    kind: coms.coms.prepare2.id,
-                    target: id,
-                    x,
-                    y,
-                    arg: 0,
-                  },
-                );
-                if (island.commands.length > settings.commandMax) {
-                  island.commands.length = settings.commandMax;
-                }
-                ctx.logEvent(
-                  {
-                    v: 1,
-                    kind: "qhako.event",
-                    eventKey: "fireAutoRecover",
-                    island: name,
-                    point: [x, y],
-                  },
-                  id,
-                );
-              }
-            }
-          }
-        } else {
-          // classic 火災判定
-          if (
-            countAround(island.lands, x, y, Island.lands.Forest, 7) +
-              countAround(island.lands, x, y, Island.lands.Monument, 7) ===
-            0
-          ) {
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "disaster.fire",
-                island: name,
-                point: [x, y],
-                landKind,
-                landValue: lv,
-              },
-              id,
-            );
-            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-          }
-        }
-      }
-    }
+    const isForcedFire =
+      forcedFirePoint !== undefined &&
+      forcedFirePoint.x === x &&
+      forcedFirePoint.y === y;
+    triggerHexFire(ctx, island, x, y, isForcedFire);
   }
 }

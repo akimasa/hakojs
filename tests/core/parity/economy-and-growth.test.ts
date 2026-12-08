@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
-import { makeNewLand, stepHex } from "../../../src/core/hex";
+import { estimateIsland, makeNewLand, stepHex } from "../../../src/core/hex";
 import type * as Island from "../../../src/core/Island";
 import {
   createBattleField,
@@ -1180,5 +1180,60 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
         delete (settings as { spacePrize?: number }).spacePrize;
       }
     });
+  });
+});
+
+describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcity/Mega*/Airport/Expo/Windmill)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("computes Perl estimateS/estimateE formulas for giant facilities, Hugecity districts, Bigcity, Tcity, Airport/Expo, and Windmill", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "EstParity");
+
+    // Town: value > 200 は 200 クランプ
+    isl.lands[0][0] = { kind: LandKind.Town, value: 250 }; // pop +200
+    // Bigcity: 固定 1000 (value=0 でも 1000)
+    isl.lands[0][1] = { kind: LandKind.Bigcity, value: 0 }; // pop +1000
+    // Megacity: 固定 300 (value は方向コード 1..6)
+    isl.lands[0][2] = { kind: LandKind.Megacity, value: 2 }; // pop +300
+    // Tcity: 人口 300 + 商業 200 固定
+    isl.lands[0][3] = { kind: LandKind.Tcity, value: 0 }; // pop +300, tower +200
+    // Hugecity 各区画
+    isl.lands[1][0] = { kind: LandKind.Hugecity, value: 0 }; // 中央 (<60): pop +400
+    isl.lands[1][1] = { kind: LandKind.Hugecity, value: 55 }; // 住宅 (<60): pop +400
+    isl.lands[1][2] = { kind: LandKind.Hugecity, value: 65 }; // 工場 (60..69): factory +200
+    isl.lands[1][3] = { kind: LandKind.Hugecity, value: 75 }; // 商業 (70..79): tower +300
+    isl.lands[1][4] = { kind: LandKind.Hugecity, value: 85 }; // 農場 (80..89, 風車なし): farm +60
+    // 巨大工場・巨大ビル・巨大農場(風車なし)
+    isl.lands[2][0] = { kind: LandKind.MegaFact, value: 1 }; // factory +200
+    isl.lands[2][1] = { kind: LandKind.Megatower, value: 3 }; // tower +300
+    isl.lands[2][2] = { kind: LandKind.MegaFarm, value: 4 }; // farm +60
+    // 空港・博覧会: 各 tower +50
+    isl.lands[2][3] = { kind: LandKind.Airport, value: 0 }; // tower +50
+    isl.lands[2][4] = { kind: LandKind.Expo, value: 0 }; // tower +50
+    // Perl形式 海底都市 (Oil lv>=35) & 海底農場 (Oil lv>=10)
+    isl.lands[3][0] = { kind: LandKind.Oil, value: 45 }; // pop +45
+    isl.lands[3][1] = { kind: LandKind.Oil, value: 20 }; // sfarm +20
+
+    estimateIsland(isl);
+
+    expect(isl.pop).toBe(200 + 1000 + 300 + 300 + 400 + 400 + 45);
+    expect(isl.factory).toBe(200 + 200);
+    expect(isl.tower).toBe(200 + 300 + 300 + 50 + 50);
+    expect(isl.farm).toBe(60 + 60);
+    expect(isl.sfarm).toBe(20);
+
+    // 周囲2hexに風車を配置: Hugecity農場(85) が 60->120、MegaFarm が 60->120、通常Farm(25) が 25->50
+    isl.lands[8][8] = { kind: LandKind.Windmill, value: 0 };
+    isl.lands[8][9] = { kind: LandKind.Hugecity, value: 85 }; // farm +120
+    isl.lands[9][8] = { kind: LandKind.MegaFarm, value: 1 }; // farm +120
+    isl.lands[9][9] = { kind: LandKind.Farm, value: 25 }; // farm +50
+
+    estimateIsland(isl);
+
+    expect(isl.farm).toBe(60 + 60 + 120 + 120 + 50);
   });
 });

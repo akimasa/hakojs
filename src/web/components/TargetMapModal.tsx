@@ -37,6 +37,7 @@ interface SpaceGridResponse {
 }
 
 interface OceanGridResponse {
+  turn?: number;
   oceanMap: {
     size: number;
     grid: Array<Array<{ kind: number; value: number }>>;
@@ -528,6 +529,7 @@ export function TargetMapModal({
             <SubmapGrid
               variant="ocean"
               size={oceanData.oceanMap.size}
+              turn={oceanData.turn ?? ownTurn}
               grid={oceanData.oceanMap.grid}
               islandNameMap={mergedNameMap}
               showBottomNavi={true}

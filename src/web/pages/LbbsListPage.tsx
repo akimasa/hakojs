@@ -229,7 +229,7 @@ export function LbbsListPage() {
           name: author,
           message: msg,
           postType: pType,
-          islandId: hasVid ? vidNum : undefined,
+          foreignerId: hasVid ? vidNum : undefined,
           password: password || undefined,
         }),
       });
@@ -241,7 +241,7 @@ export function LbbsListPage() {
           name: author,
           message: msg,
           postType: pType,
-          islandId: hasVid ? vidNum : undefined,
+          foreignerId: hasVid ? vidNum : undefined,
           password: password || undefined,
         }),
       });
