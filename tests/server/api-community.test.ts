@@ -461,6 +461,85 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       }),
     });
     expect(tournSettle.status).toBe(403);
+
+    // 数量上限 99990 バリデーション (Perl exchange.cgi:284-331 / hako-main.cgi:1659-1675: 0..9999口 × 10)
+    const maxOfferRes = await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: idA,
+        password: "pwA",
+        sellResource: "ore",
+        sellAmount: 99990,
+        wantResource: "money",
+        wantAmount: 99990,
+      }),
+    });
+    expect(maxOfferRes.status).toBe(200);
+    const { offer: maxOffer } = (await maxOfferRes.json()) as {
+      offer: { id: number };
+    };
+
+    const overSellOffer = await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: idA,
+        password: "pwA",
+        sellResource: "ore",
+        sellAmount: 99991,
+        wantResource: "money",
+        wantAmount: 100,
+      }),
+    });
+    expect(overSellOffer.status).toBe(400);
+
+    const overWantOffer = await app.request("/api/exchange/offer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        islandId: idA,
+        password: "pwA",
+        sellResource: "ore",
+        sellAmount: 100,
+        wantResource: "money",
+        wantAmount: 99991,
+      }),
+    });
+    expect(overWantOffer.status).toBe(400);
+
+    const maxBidRes = await app.request("/api/exchange/bid", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offerId: maxOffer.id,
+        islandId: idB,
+        password: "pwB",
+        bidAmount: 99990,
+      }),
+    });
+    expect(maxBidRes.status).toBe(200);
+
+    const overBidRes = await app.request("/api/exchange/bid", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offerId: offer.id,
+        islandId: idB,
+        password: "pwB",
+        bidAmount: 99991,
+      }),
+    });
+    expect(overBidRes.status).toBe(400);
+
+    // core 関数直接呼び出しでも 99990 超を拒否する
+    expect(() =>
+      createExchangeOffer(hako, idA, "ore", 99991, "money", 100),
+    ).toThrow("AMOUNT_EXCEEDS_MAX");
+    expect(bidExchangeOffer(hako, offer.id, idB, 99991)).toEqual({
+      ok: false,
+      reason: "AMOUNT_EXCEEDS_MAX",
+    });
   });
 
   it("5. profiles API excludes unregistered (lastModify=0) and hideProfile islands, validates numeric age, serves GET /api/profiles/:id, supports ICQ & external .css URL, defaults useBgImage to true, and truncates bio to 250 EUC columns", async () => {

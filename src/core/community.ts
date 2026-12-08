@@ -37,6 +37,7 @@ import { evacuateIslandShips } from "./turn/qhakoShips";
 export type ResourceKey = "money" | "food" | "ore" | "oil" | "weapon";
 
 export const EXCHANGE_RATE = 10;
+export const EXCHANGE_MAX_AMOUNT = 99990;
 export const EXCHANGE_PENALTY_SELLER_ID = -99999;
 
 export interface ExchangeOffer {
@@ -1108,6 +1109,9 @@ export function createExchangeOffer(
   if (sellResource === wantResource) {
     throw new Error("SAME_RESOURCE_EXCHANGE");
   }
+  if (sellAmount > EXCHANGE_MAX_AMOUNT || wantAmount > EXCHANGE_MAX_AMOUNT) {
+    throw new Error("AMOUNT_EXCEEDS_MAX");
+  }
   const normalizedSell = quantizeExchangeAmount(sellAmount);
   const normalizedWant = quantizeExchangeAmount(wantAmount);
   const offer: ExchangeOffer = {
@@ -1140,6 +1144,9 @@ export function bidExchangeOffer(
   );
   if (!offer) return { ok: false, reason: "OFFER_NOT_FOUND" };
   if (offer.sellerId === bidderId) return { ok: false, reason: "SELF_BID" };
+  if (bidAmount > EXCHANGE_MAX_AMOUNT) {
+    return { ok: false, reason: "AMOUNT_EXCEEDS_MAX" };
+  }
   const normalizedBid = quantizeExchangeAmount(bidAmount);
   const minNext =
     offer.bidderId <= 0 ? offer.wantAmount : offer.bidAmount + EXCHANGE_RATE;

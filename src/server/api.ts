@@ -10,6 +10,7 @@ import {
   computeWorldStatsSnapshot,
   createExchangeOffer,
   deleteExchangeOffer,
+  EXCHANGE_MAX_AMOUNT,
   EXCHANGE_PENALTY_SELLER_ID,
   enqueueAdminPunish,
   MONSTER_RANKING_POINTS,
@@ -224,16 +225,16 @@ const exchangeOfferSchema = z.object({
   islandId: z.number().int().min(1),
   password: z.string(),
   sellResource: resourceKeySchema,
-  sellAmount: z.number().int().min(1),
+  sellAmount: z.number().int().min(1).max(EXCHANGE_MAX_AMOUNT),
   wantResource: resourceKeySchema,
-  wantAmount: z.number().int().min(1),
+  wantAmount: z.number().int().min(1).max(EXCHANGE_MAX_AMOUNT),
 });
 
 const exchangeBidSchema = z.object({
   offerId: z.number().int().min(1),
   islandId: z.number().int().min(1),
   password: z.string(),
-  bidAmount: z.number().int().min(1),
+  bidAmount: z.number().int().min(1).max(EXCHANGE_MAX_AMOUNT),
 });
 
 const exchangeActionSchema = z.object({
