@@ -53,6 +53,8 @@ const mockSettings: SummarySettings = {
   hideMoneyMode: 1,
   useLbbs: 1,
   lbbsMax: 10,
+  lbbsAuth: 1,
+  lbbsAnon: 0,
   allyFlg: 0,
   allyDisp: 0,
   disHangen: 0,

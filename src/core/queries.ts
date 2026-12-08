@@ -557,6 +557,8 @@ export function getSummary(hako: Hakojima) {
       hideMoneyMode: settings.hideMoneyMode,
       useLbbs: settings.useLbbs,
       lbbsMax: settings.lbbsMax,
+      lbbsAuth: settings.lbbsAuth,
+      lbbsAnon: settings.lbbsAnon,
       allyFlg: isAllyFeatureEnabled(hako) ? 1 : 0,
       allyDisp: isAllyDispEnabled(hako) ? 1 : 0,
       disHangen: settings.disHangen,

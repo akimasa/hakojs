@@ -125,9 +125,9 @@ export function LocalBbs({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const lbbsAuth = (settings as { lbbsAuth?: number }).lbbsAuth ?? 1;
-  const lbbsAnon = (settings as { lbbsAnon?: number }).lbbsAnon ?? 0;
-  const allyFlg = (settings as { allyFlg?: number }).allyFlg ?? 0;
+  const lbbsAuth = settings.lbbsAuth ?? 1;
+  const lbbsAnon = settings.lbbsAnon ?? 0;
+  const allyFlg = settings.allyFlg ?? 0;
   const isTouristAuth = mode === "tourist" && lbbsAuth !== 0;
 
   useEffect(() => {

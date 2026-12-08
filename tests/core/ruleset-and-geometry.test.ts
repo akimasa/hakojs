@@ -22,7 +22,7 @@ import {
   hasMonsterPrize,
   parsePrize,
 } from "../../src/core/prize";
-import { getIsland } from "../../src/core/queries";
+import { getIsland, getSummary } from "../../src/core/queries";
 import settings, {
   applyRuleset,
   applySettingsOverrides,
@@ -121,6 +121,25 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
     expect(changeRes).toEqual({ ok: true });
     expect(isl.money).toBe(settings.maxMoney);
     expect(isl.food).toBe(settings.maxFood);
+  });
+
+  it("includes lbbsAuth and lbbsAnon in getSummary settings for both classic and qhako rulesets", () => {
+    const hako = new Hakojima();
+
+    applyRuleset("qhako");
+    const qhakoSummary = getSummary(hako);
+    expect(qhakoSummary.settings.lbbsAuth).toBe(1);
+    expect(qhakoSummary.settings.lbbsAnon).toBe(0);
+
+    applyRuleset("classic");
+    const classicSummary = getSummary(hako);
+    expect(classicSummary.settings.lbbsAuth).toBe(0);
+    expect(classicSummary.settings.lbbsAnon).toBe(1);
+
+    applySettingsOverrides({ lbbsAuth: 1, lbbsAnon: 1 });
+    const customSummary = getSummary(hako);
+    expect(customSummary.settings.lbbsAuth).toBe(1);
+    expect(customSummary.settings.lbbsAnon).toBe(1);
   });
 });
 
