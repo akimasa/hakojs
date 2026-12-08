@@ -13,6 +13,7 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { executeSingleCommand } from "../../../src/core/turn/commands";
 import { turnMain } from "../../../src/core/turn/engine";
 import {
   isSss1Active,
@@ -1456,6 +1457,8 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
       .reduce((acc, c) => (c.kind === LandKind.Town ? acc + c.value : acc), 0);
     if (islA.petMonster && islB.petMonster) {
       islA.petMonster.atk = 25;
+      islA.petMonster.spd = 10;
+      islB.petMonster.spd = 1;
       islA.petMonster.away = true;
       islA.petMonster.targetId = idB;
       islB.petMonster.hp = 1;
@@ -1845,5 +1848,533 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
     };
     turnMain(hako, { random: safeRand });
     expect(isl.lands[4][4].kind).toBe(LandKind.Farm);
+  });
+
+  it("resets colonyDrop delayed arg=0, uses settings.colonyDelayTurns, sets Crime=1 on SSS2 delayed activation, and fixes recon Deathtrap/Haribote parity", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0, colonyDelayTurns: 3 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ColonyA");
+    const idB = await mustCreateIsland(hako, "ColonyB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 50000;
+    islA.weapon = 500;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islA.prize = formatPrize({ ...parsePrize(islA.prize), flags: 512 }); // 宇宙賞保有
+    islB.money = 50000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    islA.food = 50000;
+    islB.food = 50000;
+    islA.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB.weather = 1111; // 晴れ
+
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1) コロニー落し遅延登録: arg が非0 (例: 2) でも arg=0 にリセットされ、executeTurn = turn + settings.colonyDelayTurns
+    islA.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 2,
+    };
+    // 同時に B島で SSS2 (arg=2, target=idB) を予約
+    islB.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    turnMain(hako, { random: safeRand });
+
+    const colonyDelayed = hako.delayedCommands.find(
+      (d) => d.islandId === idA && d.target === idB,
+    );
+    expect(colonyDelayed).toBeDefined();
+    expect(colonyDelayed?.arg).toBe(0);
+    expect(colonyDelayed?.executeTurn).toBe(hako.islandTurn + 3);
+
+    // 2) 次ターンで SSS2 遅延発動時に Crime = 1 が設定される
+    turnMain(hako, { random: safeRand });
+    expect(isSss2ActiveTurn(islB, hako.islandTurn)).toBe(true);
+    expect((islB as typeof islB & { Crime?: number }).Crime).toBe(1);
+
+    // 3) 偵察 (recon): Deathtrap は看破対象外 (traps===0)、Haribote は value===0 (防衛施設) と value>0 (ハリボテいのら) を区別報告
+    islA.money = 50000;
+    islB.lands[4][4] = { kind: LandKind.Deathtrap, value: 3 };
+    islB.lands[5][5] = { kind: LandKind.Haribote, value: 0 };
+    islB.lands[5][6] = { kind: LandKind.Haribote, value: 1 };
+    islA.commands[0] = {
+      kind: coms.coms.recon.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRand });
+
+    const secretLogs = hako.logData.getIslandLogs(idA, true, hako.islandTurn);
+    const parsedEvents = secretLogs
+      .filter((e) => e.secret)
+      .map((e) => parseLogEvent(e.log));
+
+    const reconSummary = parsedEvents.find((ev) => ev?.kind === "qhako.recon");
+    expect(reconSummary?.kind === "qhako.recon" && reconSummary.traps).toBe(0);
+
+    expect(
+      parsedEvents.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.eventKey === "reconHaribote" &&
+          ev.point?.[0] === 5 &&
+          ev.point?.[1] === 5,
+      ),
+    ).toBe(true);
+    expect(
+      parsedEvents.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.eventKey === "reconHariboteInora" &&
+          ev.point?.[0] === 5 &&
+          ev.point?.[1] === 6 &&
+          ev.amount === 1,
+      ),
+    ).toBe(true);
+    expect(
+      parsedEvents.some(
+        (ev) =>
+          ev?.kind === "qhako.event" &&
+          ev.point?.[0] === 4 &&
+          ev.point?.[1] === 4,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("emits unProtected log and blocks monument, smonument, spyAgent, and recon even when unProtectionTurns === 0 if target evil === 0", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "UnAttacker");
+    const idB = await mustCreateIsland(hako, "UnTarget");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 100000;
+    islA.pop = 500;
+    islA.turnsu = 100;
+    islA.evil = 50;
+    islB.pop = 500;
+    islB.turnsu = 100;
+    islB.evil = 0; // evil === 0 -> unProtectionTurns === 0 でも国連保護中
+
+    islA.lands[2][2] = { kind: LandKind.Monument, value: 0 };
+    islA.lands[2][3] = { kind: LandKind.SMonument, value: 0 };
+
+    const { ctx, events } = makeTestCtx(hako, 10, (n) => Math.min(n - 1, 500));
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const countUnProtectedLogs = () =>
+      events.filter(
+        (ev) => ev.kind === "qhako.event" && ev.eventKey === "unProtected",
+      ).length;
+
+    const evilBefore = islA.evil;
+    // 1. 記念碑発射 (monument)
+    expect(
+      executeSingleCommand(
+        ctx,
+        islA,
+        { kind: coms.coms.monument.id, target: idB, x: 2, y: 2, arg: 0 },
+        rpx,
+        rpy,
+      ),
+    ).toBe(0);
+    // 2. 海底記念碑発射 (smonument)
+    expect(
+      executeSingleCommand(
+        ctx,
+        islA,
+        { kind: coms.coms.smonument.id, target: idB, x: 2, y: 3, arg: 0 },
+        rpx,
+        rpy,
+      ),
+    ).toBe(0);
+    // 3. 工作員派遣 (spyAgent)
+    expect(
+      executeSingleCommand(
+        ctx,
+        islA,
+        { kind: coms.coms.spyAgent.id, target: idB, x: 4, y: 4, arg: 0 },
+        rpx,
+        rpy,
+      ),
+    ).toBe(0);
+    // 4. 偵察 (recon)
+    expect(
+      executeSingleCommand(
+        ctx,
+        islA,
+        { kind: coms.coms.recon.id, target: idB, x: 4, y: 4, arg: 0 },
+        rpx,
+        rpy,
+      ),
+    ).toBe(0);
+
+    // 4 コマンドすべて国連保護で中止 (return 0) され、各々 unProtected ログが出力される
+    expect(countUnProtectedLogs()).toBe(4);
+    expect(islA.lands[2][2].kind).toBe(LandKind.Monument);
+    expect(islA.lands[2][3].kind).toBe(LandKind.SMonument);
+    expect(islA.evil).toBe(evilBefore);
+    expect(hako.delayedCommands).toHaveLength(0);
+  });
+
+  it("allows resource aid (aidOre/aidOil/aidWeapon) to BattleField and logs aid even when stock is 0", async () => {
+    applyRuleset("qhako", { aidMinPop: 10 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "AidSender");
+    const bfRes = createBattleField(hako, "AidBF");
+    expect(bfRes.ok).toBe(true);
+    if (!bfRes.ok) return;
+    const islA = getIsland(hako, idA);
+    const bf = getIsland(hako, bfRes.id);
+
+    islA.pop = 200;
+    islA.ore = 10;
+    islA.oil = 0; // 在庫 0 でも援助ログを出力する
+    islA.weapon = 5;
+    const bfOreBefore = bf.ore;
+    const bfOilBefore = bf.oil;
+    const bfWeaponBefore = bf.weapon;
+
+    islA.commands[0] = {
+      kind: coms.coms.aidOre.id,
+      target: bf.id,
+      x: 0,
+      y: 0,
+      arg: 4,
+    };
+    islA.commands[1] = {
+      kind: coms.coms.aidOil.id,
+      target: bf.id,
+      x: 0,
+      y: 0,
+      arg: 3,
+    };
+    islA.commands[2] = {
+      kind: coms.coms.aidWeapon.id,
+      target: bf.id,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+
+    turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
+
+    expect(bf.ore).toBe(bfOreBefore + 4);
+    expect(bf.oil).toBe(bfOilBefore);
+    expect(bf.weapon).toBe(bfWeaponBefore + 2);
+
+    const aidEvents = hako.logData
+      .getLog()
+      .map((entry) => parseLogEvent(entry.log))
+      .filter(
+        (ev) => ev?.kind === "qhako.resourceTrade" && ev.action === "aid",
+      );
+    expect(aidEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ resource: "ore", amount: 4 }),
+        expect.objectContaining({ resource: "oil", amount: 0 }),
+        expect.objectContaining({ resource: "weapon", amount: 2 }),
+      ]),
+    );
+  });
+
+  it("enforces 1-slot esa transfer on monsEsaAid and removes MONS_BTL_MAX_PA cap and custom exp gain on monsTrain", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "EsaAidA");
+    const idB = await mustCreateIsland(hako, "EsaAidB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    islA.money = 10000;
+
+    const { ctx, events } = makeTestCtx(hako, 30, () => 0);
+
+    // 1) monsEsaAid: esa=0 なら monsterFeed があっても中止・monsterFeed 不変
+    islA.esa = 0;
+    islA.monsterFeed = 20;
+    islB.esa = 0;
+    islB.monsterFeed = 0;
+    expect(
+      executePetMonsterCommand(
+        ctx,
+        islA,
+        { kind: coms.coms.monsEsaAid.id, target: idB, x: 0, y: 0, arg: 1 },
+        0,
+      ),
+    ).toBe(0);
+    expect(islA.monsterFeed).toBe(20);
+    expect(islB.monsterFeed).toBe(0);
+
+    // 2) monsEsaAid: 相手に既に餌がある (tIsland.esa !== 0) なら中止
+    islA.esa = 6;
+    islB.esa = 3;
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEsaAid.id, target: idB, x: 0, y: 0, arg: 1 },
+      0,
+    );
+    expect(islA.esa).toBe(6);
+    expect(islB.esa).toBe(3);
+
+    // 3) monsEsaAid: 相手が空 (tIsland.esa === 0) なら 1 スロットそのまま譲渡しログ出力
+    islB.esa = 0;
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEsaAid.id, target: idB, x: 0, y: 0, arg: 1 },
+      0,
+    );
+    expect(islA.esa).toBe(0);
+    expect(islB.esa).toBe(6);
+    expect(
+      events.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "esaAid",
+      ),
+    ).toBe(true);
+
+    // 4) monsTrain: 能力値和が MONS_BTL_MAX_PA 以上でも必ず +1 し、独自 exp+=10 は行わない
+    executePetMonsterCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.monsEgg.id, target: idA, x: 0, y: 0, arg: 0 },
+      1000,
+    );
+    const pet = islA.petMonster as PetMonsterExt;
+    pet.atk = 15;
+    pet.def = 15;
+    pet.spd = 15;
+    pet.skl = 15; // 合計 60 >= MONS_BTL_MAX_PA(40)
+    pet.exp = 0;
+
+    // random(10) = 0 -> str(atk)++, 3 -> def++, 4 -> agi(spd)++, 7 -> skl++
+    const rolls = [0, 3, 4, 7];
+    let idx = 0;
+    const { ctx: trainCtx } = makeTestCtx(hako, 31, () => rolls[idx++] ?? 0);
+    for (let i = 0; i < 4; i++) {
+      islA.esa = 2;
+      expect(
+        executePetMonsterCommand(
+          trainCtx,
+          islA,
+          { kind: coms.coms.monsTrain.id, target: idA, x: 0, y: 0, arg: 0 },
+          500,
+        ),
+      ).toBe(1);
+    }
+    expect(pet.atk).toBe(16);
+    expect(pet.def).toBe(16);
+    expect(pet.spd).toBe(16);
+    expect(pet.skl).toBe(16);
+    expect(pet.exp).toBe(0);
+  });
+
+  it("halts both monsters on speed tie (no atk tiebreak) and emits detailed Perl battle logs", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "LogBtlA");
+    const idB = await mustCreateIsland(hako, "LogBtlB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    const makePet = (
+      name: string,
+      overrides: Partial<PetMonsterExt>,
+    ): PetMonsterExt => ({
+      name,
+      imageUrl: "",
+      kind: 1,
+      hp: 40,
+      maxHp: 40,
+      atk: 10,
+      def: 2,
+      spd: 5,
+      skl: 20,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      away: false,
+      wins: 0,
+      winh: 0,
+      loses: 0,
+      ...overrides,
+    });
+
+    // 1) 同速 (speedA === speedB) のとき atk に差があっても両者不動 + noAttack ログ + esaGet ログ
+    islA.petMonster = makePet("Alpha", {
+      atk: 30,
+      spd: 5,
+      away: true,
+      targetId: idB,
+    });
+    islB.petMonster = makePet("Beta", {
+      atk: 1,
+      spd: 5,
+      away: false,
+      targetId: idA,
+    });
+    const { ctx: tieCtx, events: tieEvents } = makeTestCtx(hako, 10, () => 0);
+    tieCtx.islandMemo[idA].esaAcquired = 6;
+    processPetMonsterBattles(tieCtx, hako, () => 0);
+    expect(islA.petMonster.hp).toBe(40);
+    expect(islB.petMonster.hp).toBe(40);
+    expect(islA.esa).toBe(6);
+    expect(
+      tieEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "esaGet",
+      ),
+    ).toBe(true);
+    expect(
+      tieEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "noAttack",
+      ),
+    ).toBe(true);
+
+    // 2) 必殺の一撃 (special=7) / 防御側HP回復 (special=11) ログ
+    islA.petMonster = makePet("CritMon", {
+      kind: 7,
+      special: 7,
+      hp: 40,
+      maxHp: 40,
+      atk: 5,
+      spd: 15,
+      skl: 30,
+      away: true,
+      targetId: idB,
+    });
+    islB.petMonster = makePet("HealMon", {
+      kind: 30,
+      special: 11,
+      hp: 40,
+      maxHp: 40,
+      atk: 1,
+      def: 20,
+      spd: 1,
+      skl: 0,
+      away: false,
+      targetId: idA,
+    });
+    const { ctx: critCtx, events: critEvents } = makeTestCtx(hako, 11, () => 0);
+    processPetMonsterBattles(critCtx, hako, () => 0);
+    expect(
+      critEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "critical",
+      ),
+    ).toBe(true);
+    expect(
+      critEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "miss",
+      ),
+    ).toBe(true);
+    expect(
+      critEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "recover",
+      ),
+    ).toBe(true);
+
+    // 3) 自爆失敗 (special=8, hp<=10, random(2)=1) -> selfDestructMiss + selfDestructFail + win
+    islA.petMonster = makePet("BombMon", {
+      kind: 15,
+      special: 8,
+      hp: 5,
+      maxHp: 40,
+      atk: 10,
+      spd: 20,
+      skl: 30,
+      away: true,
+      targetId: idB,
+    });
+    islB.petMonster = makePet("TargetMon", {
+      kind: 1,
+      special: 0,
+      hp: 40,
+      maxHp: 40,
+      atk: 5,
+      spd: 1,
+      skl: 5,
+      away: false,
+      targetId: idA,
+    });
+    const { ctx: bombCtx, events: bombEvents } = makeTestCtx(hako, 12, (n) =>
+      n === 2 ? 1 : 0,
+    );
+    processPetMonsterBattles(bombCtx, hako, (n) => (n === 2 ? 1 : 0));
+    expect(
+      bombEvents.some(
+        (e) =>
+          e.kind === "qhako.monsterBattle" && e.eventKey === "selfDestructMiss",
+      ),
+    ).toBe(true);
+    expect(
+      bombEvents.some(
+        (e) =>
+          e.kind === "qhako.monsterBattle" && e.eventKey === "selfDestructFail",
+      ),
+    ).toBe(true);
+    expect(
+      bombEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "win",
+      ),
+    ).toBe(true);
+
+    // 4) ジバクレイ転生 (special=3 敗北時 1/3) -> reincarnate ログ
+    islA.petMonster = makePet("Slayer", {
+      kind: 1,
+      special: 0,
+      hp: 40,
+      maxHp: 40,
+      atk: 30,
+      spd: 20,
+      skl: 30,
+      away: true,
+      targetId: idB,
+    });
+    islB.petMonster = makePet("Ghost", {
+      kind: 5,
+      special: 3,
+      hp: 1,
+      maxHp: 40,
+      atk: 1,
+      spd: 1,
+      skl: 1,
+      away: false,
+      targetId: idA,
+    });
+    const { ctx: reinCtx, events: reinEvents } = makeTestCtx(hako, 13, () => 0);
+    processPetMonsterBattles(reinCtx, hako, () => 0);
+    expect(islB.petMonster.kind).toBe(15);
+    expect(
+      reinEvents.some(
+        (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "reincarnate",
+      ),
+    ).toBe(true);
   });
 });

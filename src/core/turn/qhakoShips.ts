@@ -774,13 +774,12 @@ export function executeShipCommand(
     let underValue = cell.value;
     let nextValue: number;
 
-    if (
-      (cell.kind === Island.lands.Sea && cell.value > 0) ||
-      cell.kind === Island.lands.Oil
-    ) {
-      // 浅瀬（および既存テスト互換の油田） -> 小型漁船 (初期指令=2:防御, 初期HP=1)
+    if (cell.kind === Island.lands.Sea && cell.value > 0) {
+      // Perl hako-turn.cgi:1731-1737: 浅瀬(Sea lv>0)のみ造船可（油田は禁止）、下地は一律 Sea(1)
       targetKind = Island.lands.FishSShip;
       nextValue = encodeShipValue(2, 1, island.id);
+      underKind = Island.lands.Sea;
+      underValue = 1;
     } else if (
       cell.kind === Island.lands.FishSShip ||
       cell.kind === Island.lands.FishMShip
@@ -880,9 +879,9 @@ export function executeShipCommand(
       }
     }
 
-    // Perl 準拠: command.target の島にある自島所属船の指令を変更
-    const tIsland =
-      command.target > 0 ? (ctx.getIsland(command.target) ?? island) : island;
+    // Perl hako-turn.cgi:3298-3299 準拠: ターゲット島が存在しない場合は自島フォールバックせず中止
+    const tIsland = command.target > 0 ? ctx.getIsland(command.target) : island;
+    if (!tIsland) return 0;
     const tCell = tIsland.lands[x][y];
     if (!isShipKind(tCell.kind)) return 0;
     const spec = shipSpec(tCell.value);
@@ -928,6 +927,7 @@ export function executeShipCommand(
       tExt.shipMoveTid = island.id;
     }
     island.money -= cost;
+    // Perl hako-turn.cgi:3285, 8359-8363 (logManipulateS): 実行側へ secret ログ、対象島へ late ログを出力
     ctx.logEvent(
       {
         v: 1,
@@ -937,8 +937,20 @@ export function executeShipCommand(
         amount: dir,
       },
       island.id,
-      undefined,
+      tIsland.id,
       "secret",
+    );
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "shipMove",
+        island: tIsland.name,
+        amount: dir,
+      },
+      tIsland.id,
+      undefined,
+      "late",
     );
     return 1;
   }
@@ -1015,15 +1027,35 @@ function runShipActionStep(
           const nextHp = mSpec.hp - matk;
           if (nextHp > 0) {
             lands[pt.sx][pt.sy].value = encodeMonsterValue(mSpec.kind, nextHp);
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.shipEvent",
+                island: island.name,
+                eventKey: "monsterHit",
+                shipKind,
+                point: [pt.sx, pt.sy],
+              },
+              island.id,
+            );
           } else {
+            // Perl hako-turn.cgi:10504-10508: 対怪獣攻撃による消滅は討伐賞ビットを付与せずログ出力のみ
             const destroySea = isSeaMonsterKind(mSpec.kind);
             lands[pt.sx][pt.sy] = {
               kind: destroySea ? Island.lands.Sea : Island.lands.Waste,
               value: 0,
             };
-            let parsed = parsePrize(island.prize);
-            parsed = addMonsterPrize(parsed, mSpec.kind);
-            island.prize = formatPrize(parsed);
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.shipEvent",
+                island: island.name,
+                eventKey: "monsterKilled",
+                shipKind,
+                point: [pt.sx, pt.sy],
+              },
+              island.id,
+            );
           }
           break;
         }
@@ -1040,21 +1072,46 @@ function runShipActionStep(
       if (isCivilianShip(adj.kind)) {
         const adjSpec = shipSpec(adj.value);
         if (adjSpec.ownerId === ownerId) continue;
+        const victimKind = adj.kind;
         if (ownerId > 0) {
-          // 擬装海賊船: 乗っ取り (order=2, hp=1, ownerId)
+          // 擬装海賊船: 乗っ取り (order=2, hp=1, ownerId) (Perl hako-turn.cgi:10569-10570)
           adj.value = encodeShipValue(2, 1, ownerId);
-        } else if (ctx.random(20) === 0) {
-          // 無所属海賊船: 1/20 で幽霊船化（初期HP=1）
-          lands[pt.sx][pt.sy] = createGhostShipCell(
-            adj.kind2 ?? Island.lands.Sea,
-            adj.value2 ?? 0,
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.shipEvent",
+              island: island.name,
+              eventKey: "pirateHijack",
+              shipKind: victimKind,
+              point: [pt.sx, pt.sy],
+            },
+            island.id,
+            ownerId,
           );
         } else {
-          // 沈没
-          lands[pt.sx][pt.sy] = {
-            kind: Island.lands.Sea,
-            value: 0,
-          };
+          // 無所属海賊船: 沈没（1/20 で幽霊船化）(Perl hako-turn.cgi:10572-10580)
+          if (ctx.random(20) === 0) {
+            lands[pt.sx][pt.sy] = createGhostShipCell(
+              adj.kind2 ?? Island.lands.Sea,
+              adj.value2 ?? 0,
+            );
+          } else {
+            lands[pt.sx][pt.sy] = {
+              kind: Island.lands.Sea,
+              value: 0,
+            };
+          }
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.shipEvent",
+              island: island.name,
+              eventKey: "pirateSink",
+              shipKind: victimKind,
+              point: [pt.sx, pt.sy],
+            },
+            island.id,
+          );
         }
         break;
       }
@@ -1068,6 +1125,17 @@ function runShipActionStep(
       if (adj.kind === Island.lands.Titanic) {
         if (shipSpec(adj.value).ownerId === ownerId) continue;
         lands[pt.sx][pt.sy] = { kind: Island.lands.Sea, value: 0 };
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "icebergSink",
+            shipKind: Island.lands.Titanic,
+            point: [pt.sx, pt.sy],
+          },
+          island.id,
+        );
         break;
       }
     }
@@ -1085,6 +1153,17 @@ function runShipActionStep(
       ) {
         if (shipSpec(adj.value).ownerId === ownerId) continue;
         adj.value = encodeShipValue(2, 1, island.id);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.shipEvent",
+            island: island.name,
+            eventKey: "captured",
+            shipKind: adj.kind,
+            point: [pt.sx, pt.sy],
+          },
+          island.id,
+        );
         break;
       }
     }
@@ -1108,6 +1187,17 @@ function runShipActionStep(
     if (x === 0 || x === size - 1 || y === 0 || y === size - 1) {
       const savedVal = cell.value;
       restoreUnderTerrain(lands, x, y);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: island.name,
+          eventKey: "evacuated",
+          shipKind,
+          point: [x, y],
+        },
+        island.id,
+      );
       if (ownerId > 0) {
         shipComeBack(ctx, ownerId, shipKind, savedVal);
       }

@@ -662,6 +662,8 @@ export type LogEvent =
       target?: string;
       eventKey: string;
       monsterName: string;
+      targetMonsterName?: string;
+      amount?: number;
     };
 
 export type HistoryEvent =

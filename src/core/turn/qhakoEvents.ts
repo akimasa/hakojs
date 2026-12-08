@@ -166,14 +166,17 @@ export function evaluatePreHexQhakoEvents(
   const crimeDenom = island.food < 0 ? 20000 : 100000;
   const disCrime = settings.disCrime ?? 10;
 
-  // 犯罪多発判定 (Perl hako-turn.cgi:4779-4783)
-  let crime = false;
+  // 犯罪多発判定 (Perl hako-turn.cgi:4602, 4779-4783)
+  const extIsland = island as Island.Island & { Crime?: number };
+  let crime = extIsland.Crime === 1;
   if (
+    !crime &&
     island.police === 0 &&
     ctx.random(crimeDenom) <
       disCrime * (island.pop + slumPop * 4 + unemployment) * 0.1
   ) {
     crime = true;
+    extIsland.Crime = 1;
     island.disasterCount++;
     logQhakoEvent(ctx, island, "crime");
   }

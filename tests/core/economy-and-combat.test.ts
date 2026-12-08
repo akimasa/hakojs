@@ -458,7 +458,7 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     if (!isl) return;
 
     isl.money = 50000;
-    isl.lands[0][0] = { kind: LandKind.Oil, value: 0 };
+    isl.lands[0][0] = { kind: LandKind.Sea, value: 1 }; // Perl L1731: 浅瀬(Sea lv>0)のみ新規造船可
     isl.lands[0][1] = { kind: LandKind.Sea, value: 0 };
     isl.lands[1][0] = { kind: LandKind.Port, value: 40 }; // 港が周囲2hexに必要
     isl.commands[0] = {
@@ -477,10 +477,10 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     };
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
-    // 建造された艦船が裏地形(Oil)を保持または移動後にOilを復元
+    // 建造された艦船が裏地形 Sea(1) を保持または移動後に Sea(1) を復元
     const builtOrMoved =
       isl.lands[0][0].kind === LandKind.ProbeShip ||
-      isl.lands[0][0].kind === LandKind.Oil;
+      (isl.lands[0][0].kind === LandKind.Sea && isl.lands[0][0].value === 1);
     expect(builtOrMoved).toBe(true);
 
     // 幽霊船は他島観光では海へ隠蔽され、自島認証観光では透過表示される (Perl準拠)

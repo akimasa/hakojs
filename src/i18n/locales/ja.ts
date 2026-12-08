@@ -1187,7 +1187,9 @@ export const ja = {
         portClosed: "港閉鎖",
         onsenEvent: "温泉異変",
         emigration: "移民送り出し",
+        refugeesRejected: "難民の受け入れを拒絶",
         aidPresent: "プレゼント譲渡",
+        noPresent: "該当のプレゼントが無い為、中止",
         colonyDrop: "コロニー落し",
         colonySssDefend: "SSS防衛によるコロニー迎撃",
         spyAgent: "工作員活動",
@@ -1233,6 +1235,8 @@ export const ja = {
         spyFoil: "工作員によるアルミ箔散布",
         reconBase: "偵察隊による基地発見",
         reconSpot: "偵察隊による地形確認",
+        reconHaribote: "偵察隊によるハリボテ防衛施設発見",
+        reconHariboteInora: "偵察隊によるハリボテいのら発見",
         noSpacePrize: "宇宙賞未獲得のため中止",
         invalidSMonster: "不正なS怪獣指定のため中止",
         sendSMonsterArrive: "S怪獣の襲来",
@@ -1241,6 +1245,19 @@ export const ja = {
         possessDisarm: "占有解除・武装解除",
         unShipKill: "国連軍による敵対艦船成敗",
         shipWreck: "嵐による艦船遭難",
+        defenceDowngrade: "防衛施設レベルダウン",
+        defenceUpgrade: "S/SS防衛施設への進化",
+        warpMissile: "転移装置によるミサイル転送",
+        missileReclaim: "埋立弾による埋立",
+        missileNuke: "核ミサイル着弾",
+        bioMissileHit: "バイオミサイルによる土壌汚染",
+        monsterMutateJibakurei: "いのらゴーストのジバクレイ変異",
+        goldMonumentSpawn: "ゴールドゴースト撃破（純金の碑出現）",
+        bioMonsterMutate: "バイオミサイルによる怪獣突然変異",
+        pirateSurrender: "海賊船の帰属",
+        missileShipSink: "ミサイルによる艦船撃沈",
+        missileShipDamage: "ミサイルによる艦船損傷",
+        missileBankReward: "銀行破壊による資金漂着",
       };
       if (e.eventKey === "expoAward" && e.amount !== undefined) {
         const man = e.amount >= 1000 ? Math.floor(e.amount / 100) : e.amount;
@@ -1358,6 +1375,13 @@ export const ja = {
         orderChanged: "指令変更",
         deathtrapSunk: "デストラップにより撃沈",
         plundered: "略奪",
+        monsterHit: "怪獣へダメージ",
+        monsterKilled: "怪獣を消滅",
+        pirateHijack: "海賊襲来により乗っ取られ",
+        pirateSink: "海賊襲来により沈没",
+        icebergSink: "氷山と衝突し沈没",
+        captured: "拿捕",
+        evacuated: "領海から撤退",
       };
       return [
         pName(fmtIsland(e.island)),
@@ -1401,6 +1425,8 @@ export const ja = {
         rebellion: "宇宙施設が独立蜂起",
         spaceMonsterAttack: "宇宙怪獣が地球へ特攻",
         wideDamageSpace: "宇宙広域攻撃が着弾",
+        wideDamageSpaceVoid: "宇宙広域被害により虚無に帰しました",
+        wideDamageSpaceShatter: "宇宙広域被害により粉々に破壊されました",
         noSpacePrize: "宇宙賞未獲得のため中止",
         satelliteFall: "人工衛星が墜落",
       };
@@ -1414,6 +1440,82 @@ export const ja = {
       ];
     },
     "qhako.monsterBattle": (e) => {
+      if (e.eventKey === "esaAid") {
+        return [
+          pName(fmtIsland(e.island)),
+          "が",
+          pName(fmtIsland(e.target ?? "")),
+          "へ怪獣の餌（",
+          pBold(e.monsterName),
+          "）を譲渡しました。",
+        ];
+      }
+      if (e.eventKey === "esaGet") {
+        return [
+          pName(fmtIsland(e.island)),
+          "が怪獣の餌（",
+          pBold(e.monsterName),
+          "）を取得しました。",
+        ];
+      }
+      if (e.eventKey === "noAttack") {
+        return [
+          pName(fmtIsland(e.island)),
+          "の",
+          pBold(e.monsterName),
+          "と",
+          pName(fmtIsland(e.target ?? "")),
+          "の",
+          pBold(e.targetMonsterName ?? ""),
+          "は互いに牽制し合い、動きませんでした。",
+        ];
+      }
+      if (e.eventKey === "recover") {
+        return [
+          pName(fmtIsland(e.island)),
+          "の育成怪獣",
+          pBold(e.monsterName),
+          `はHPを${e.amount ?? 0}回復しました。`,
+        ];
+      }
+      if (e.eventKey === "reincarnate") {
+        return [
+          pName(fmtIsland(e.island)),
+          "の育成怪獣",
+          pBold(e.monsterName),
+          "は死にきれずにジバクレイとなって転生しました。",
+        ];
+      }
+      if (e.eventKey === "selfDestructFail") {
+        return [
+          pName(fmtIsland(e.island)),
+          "の育成怪獣",
+          pBold(e.monsterName),
+          "は自滅しました。",
+        ];
+      }
+      const attackMsgs: Record<string, string> = {
+        attack: `通常攻撃、${e.amount ?? 0}のダメージをあたえた。`,
+        miss: "通常攻撃、しかしよけられてしまった。",
+        evade: "通常攻撃、しかしよけられてしまった。",
+        guard: "通常攻撃、しかしダメージをあたえられない。",
+        hardenBlock: "通常攻撃、しかしダメージをあたえられない。",
+        selfDestructHit: `自爆攻撃、${e.amount ?? 0}のダメージをあたえた。`,
+        selfDestructMiss: "自爆攻撃、しかしよけられてしまった。",
+        critical: `必殺の一撃、${e.amount ?? 0}のダメージをあたえた。`,
+        meteorStrike: `必殺の隕石落し発動、${e.amount ?? 0}のダメージをあたえた。`,
+      };
+      if (attackMsgs[e.eventKey]) {
+        return [
+          pName(fmtIsland(e.island)),
+          "の",
+          pBold(e.monsterName),
+          "から",
+          pName(fmtIsland(e.target ?? "")),
+          ...(e.targetMonsterName ? ["の", pBold(e.targetMonsterName)] : []),
+          `へ${attackMsgs[e.eventKey]}`,
+        ];
+      }
       const battleLabels: Record<string, string> = {
         hatched: "が孵化しました",
         win: "勝利しました",

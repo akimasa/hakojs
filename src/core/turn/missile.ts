@@ -1,6 +1,10 @@
 import type { LogEvent } from "../../i18n";
 import coms from "../coms";
-import { getWeaponCostMultiplier, isAntiNukeDisabled } from "../gameMode";
+import {
+  getWeaponCostMultiplier,
+  isAntiNukeDisabled,
+  isWarMode,
+} from "../gameMode";
 import {
   addBaseExp,
   bigMonsterSpec,
@@ -221,6 +225,18 @@ export function wideDamageQhako(
     }
     lands[sx][sy].kind = isNuke ? Island.lands.Osen : Island.lands.Waste;
     lands[sx][sy].value = isNuke ? 1 : 0;
+    if (isNuke) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "pollution",
+          island: name,
+          point,
+        },
+        id,
+      );
+    }
   }
 }
 
@@ -438,7 +454,7 @@ function countAegisPool(island: Island.Island): number {
 }
 
 // Perl hako-turn.cgi:2443-2449, 9202-9211: 防衛衛星 (eis4) 迎撃時のエネルギー消費反映
-// processSpaceTurn で毎ターン基礎消費 -1 が引かれるため、迎撃1回につき燃料を -1（下限1、次フェイズで0へ到達）
+// 同ターンの processSpaceTurn で基礎消費 -1 と合算され、残燃料 < 消費量なら即座に燃料切れ落下させる
 function consumeDefenseSatelliteFuel(
   ctx: TurnContext,
   targetIsland: Island.Island,
@@ -455,7 +471,7 @@ function consumeDefenseSatelliteFuel(
         cell.nation === targetIsland.id &&
         (cell.value2 ?? 0) > 0
       ) {
-        cell.value2 = Math.max(1, (cell.value2 ?? 0) - 1);
+        cell.value2 = Math.max(0, (cell.value2 ?? 0) - 1);
         return;
       }
     }
@@ -541,11 +557,11 @@ export function resolveWarpProjectileTarget(
   if (warpTargetId <= 0) return null;
   const destIsland = ctx.getIsland(warpTargetId);
   if (!destIsland) return null;
-  // Perl L10819: 相手が途上国・国連保護（evil==0含む）なら中止
+  // Perl L10819: 相手が途上国・国連保護（evil==0 は unProtectionTurns===0 でも独立して有効）なら中止
   if (
-    settings.unProtectionTurns > 0 &&
-    (destIsland.turnsu + destIsland.evil < settings.unProtectionTurns ||
-      destIsland.evil === 0)
+    (settings.unProtectionTurns > 0 &&
+      destIsland.turnsu + destIsland.evil < settings.unProtectionTurns) ||
+    destIsland.evil === 0
   ) {
     return null;
   }
@@ -595,10 +611,8 @@ function distributeRefugees(
   qhakoMode: boolean,
 ): void {
   const totalPoints = settings.islandSize * settings.islandSize;
-  let boat =
-    qhakoMode && settings.gameMode === "war"
-      ? rawBoat
-      : Math.floor(rawBoat / 2);
+  const warMode = Boolean(ctx.warMode) || isWarMode();
+  let boat = qhakoMode && warMode ? rawBoat : Math.floor(rawBoat / 2);
   if (boat <= 0) return;
 
   let achive = 0;
@@ -646,8 +660,9 @@ function distributeRefugees(
 
   if (achive > 0) {
     if (qhakoMode) {
-      setIslandRefugeeAchive(island, achive);
-      (island as Island.Island & { achive?: number }).achive = achive;
+      const recordedAchive = warMode ? 0 : achive;
+      setIslandRefugeeAchive(island, recordedAchive);
+      (island as Island.Island & { achive?: number }).achive = recordedAchive;
     }
     ctx.logEvent(
       {
@@ -673,6 +688,16 @@ function distributeRefugees(
       }
       island.prize = formatPrize(parsed);
     }
+  } else if (qhakoMode) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "refugeesRejected",
+        island: island.name,
+      },
+      island.id,
+    );
   }
 }
 
@@ -767,26 +792,26 @@ export function executeQhakoMissileUnified(
     return 0;
   }
 
-  // 国連保護チェック & evil += 30 (他島攻撃時)
+  // 国連保護チェック & evil += 30 (Perl hako-turn.cgi:2199-2204: evil+=30のみ他島限定、国連保護は自島撃ちも対象)
   if (id !== target) {
     island.evil += 30;
-    if (
-      settings.unProtectionTurns > 0 &&
-      (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-        tIsland.evil === 0)
-    ) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "unProtected",
-          island: name,
-        },
-        id,
-        target,
-      );
-      return 0;
-    }
+  }
+  if (
+    settings.unProtectionTurns > 0 &&
+    (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+      tIsland.evil === 0)
+  ) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "unProtected",
+        island: name,
+      },
+      id,
+      target,
+    );
+    return 0;
   }
 
   // 撃てる数算出（GM / MGM は arg=1 固定）
@@ -1093,23 +1118,23 @@ export function executeQhakoMissileUnified(
 
         if (id !== target) {
           island.evil += 30;
-          if (
-            settings.unProtectionTurns > 0 &&
-            (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-              tIsland.evil === 0)
-          ) {
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "qhako.event",
-                eventKey: "unProtected",
-                island: name,
-              },
-              id,
-              target,
-            );
-            return 1;
-          }
+        }
+        if (
+          settings.unProtectionTurns > 0 &&
+          (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+            tIsland.evil === 0)
+        ) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "unProtected",
+              island: name,
+            },
+            id,
+            target,
+          );
+          return 1;
         }
 
         const peekAfter = island.commands[0];
@@ -1132,7 +1157,7 @@ export function executeQhakoMissileUnified(
         rouryoku = 9;
       }
 
-      // 怪獣誘導弾 (MGM): 硬化していない怪獣を自動捕捉
+      // 怪獣誘導弾 (MGM): 硬化していない通常怪獣 (Monster) のみを自動捕捉 (Perl hako-turn.cgi:2389-2410)
       if (kind === Commands.missileMGM.id) {
         let foundMonster = false;
         for (let mIdx = 0; mIdx < totalPoints; mIdx++) {
@@ -1150,14 +1175,18 @@ export function executeQhakoMissileUnified(
               foundMonster = true;
               break;
             }
-          } else if (mc.kind === Island.lands.KInora) {
-            x = mx;
-            y = my;
-            foundMonster = true;
-            break;
           }
         }
         if (!foundMonster) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.cancel.noTarget",
+              island: name,
+              comId: kind,
+            },
+            id,
+          );
           refundUnitCost();
           msCt--;
           return 0;
@@ -1260,6 +1289,19 @@ export function executeQhakoMissileUnified(
               tLand[tx][ty].value = 20;
               defence = 1;
             }
+            if (defence === 1) {
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.event",
+                  eventKey: "defenceDowngrade",
+                  island: tIsland.name,
+                  point: targetPoint,
+                },
+                isStealth ? target : id,
+                isStealth ? undefined : target,
+              );
+            }
           }
         } else if (
           !foilLocal &&
@@ -1294,20 +1336,32 @@ export function executeQhakoMissileUnified(
             if (!inBounds(pt.sx, pt.sy)) continue;
             const dc = tLand[pt.sx][pt.sy];
             if (dc.kind !== Island.lands.Defence) continue;
+            let upgraded = false;
             if (dc.value === 0) {
               dc.value = 2;
-              break;
-            }
-            if (dc.value === 2) {
+              upgraded = true;
+            } else if (dc.value === 2) {
               dc.value = 3;
-              break;
-            }
-            if (dc.value === 10) {
+              upgraded = true;
+            } else if (dc.value === 10) {
               dc.value = 11;
-              break;
-            }
-            if (dc.value === 20) {
+              upgraded = true;
+            } else if (dc.value === 20) {
               dc.value = 21;
+              upgraded = true;
+            }
+            if (upgraded) {
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.event",
+                  eventKey: "defenceUpgrade",
+                  island: tIsland.name,
+                  point: [pt.sx, pt.sy],
+                },
+                isStealth ? target : id,
+                isStealth ? undefined : target,
+              );
               break;
             }
           }
@@ -1317,6 +1371,17 @@ export function executeQhakoMissileUnified(
 
       // 転移装置 (Warp): Perl L2553-2559, L10812-10891
       if (tL === Island.lands.Warp) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "warpMissile",
+            island: tIsland.name,
+            point: targetPoint,
+          },
+          isStealth ? target : id,
+          isStealth ? undefined : target,
+        );
         const warped = resolveWarpProjectileTarget(ctx, tLv, rpx, rpy);
         if (warped) {
           warped.targetIsland.lands[warped.wx][warped.wy] = {
@@ -1338,6 +1403,17 @@ export function executeQhakoMissileUnified(
             tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
             tIsland.area++;
           }
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "missileReclaim",
+              island: tIsland.name,
+              point: targetPoint,
+            },
+            id,
+            target,
+          );
         } else {
           mslogCtD++;
         }
@@ -1354,11 +1430,33 @@ export function executeQhakoMissileUnified(
         } else {
           tLand[tx][ty] = { kind: Island.lands.Waste, value: 1 };
         }
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "missileReclaim",
+            island: tIsland.name,
+            point: targetPoint,
+          },
+          id,
+          target,
+        );
         continue;
       }
 
       // 核ミサイル (NCM): wideDamage (中心深海・1hex浅瀬・2hex汚染) + trump[15]=1 (Perl hako-turn.cgi:2600-2605)
       if (kind === Commands.missileNCM.id) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "missileNuke",
+            island: tIsland.name,
+            point: targetPoint,
+          },
+          id,
+          target,
+        );
         wideDamageQhako(ctx, tIsland, tx, ty, true);
         trumpCancelledState.set(tIsland, turn);
         continue;
@@ -1382,6 +1480,17 @@ export function executeQhakoMissileUnified(
       // 陸地破壊弾 (LD / PLD)
       if (destMissile) {
         if (tL === Island.lands.Mountain) {
+          emitDetailLog({
+            v: 1,
+            kind: "missile.ldMountain",
+            island: name,
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
           tLand[tx][ty] = { kind: Island.lands.Waste, value: 0 };
           continue;
         }
@@ -1393,6 +1502,54 @@ export function executeQhakoMissileUnified(
           addExp(bx, by, Math.floor(tLv / 20));
         }
         const seaType = isSeaKind(tL);
+        if (tL === Island.lands.Sbase) {
+          emitDetailLog({
+            v: 1,
+            kind: "missile.ldSbase",
+            island: name,
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
+        } else if (tL === Island.lands.Monster) {
+          emitDetailLog({
+            v: 1,
+            kind: "missile.ldMonster",
+            island: name,
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            monsterKind: monsterSpec(tLv).kind,
+          });
+        } else if (seaType) {
+          emitDetailLog({
+            v: 1,
+            kind: "missile.ldSea",
+            island: name,
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
+        } else {
+          emitDetailLog({
+            v: 1,
+            kind: "missile.ldLand",
+            island: name,
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
+        }
         tLand[tx][ty] = {
           kind: Island.lands.Sea,
           value: seaType ? 0 : 1,
@@ -1412,8 +1569,25 @@ export function executeQhakoMissileUnified(
             value: 1,
             nation: id !== target ? id : tLand[tx][ty].nation,
           };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "bioMissileHit",
+              island: tIsland.name,
+              point: targetPoint,
+            },
+            id,
+            target,
+          );
         } else {
           mslogCtM++;
+          // Perl hako-turn.cgi:2670-2677, 3140-3141: 荒地着弾でも着弾跡 (Waste lv=1) に更新
+          tLand[tx][ty] = {
+            kind: Island.lands.Waste,
+            value: 1,
+            nation: id !== target ? id : tLand[tx][ty].nation,
+          };
         }
         continue;
       }
@@ -1487,6 +1661,17 @@ export function executeQhakoMissileUnified(
               (settings.monsterBHP[15] ?? 2) +
               ctx.random((settings.monsterDHP[15] ?? 2) + 1);
             tLand[tx][ty].value = encodeMonsterValue(15, jHp);
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "monsterMutateJibakurei",
+                island: tIsland.name,
+                point: targetPoint,
+              },
+              isStealth ? target : id,
+              isStealth ? undefined : target,
+            );
             continue;
           }
 
@@ -1494,6 +1679,12 @@ export function executeQhakoMissileUnified(
           addExp(bx, by, gainedExp);
           island.esa = mSpec.kind;
           tIsland.esa = mSpec.kind;
+          if (ctx.islandMemo[island.id]) {
+            ctx.islandMemo[island.id].esaAcquired = mSpec.kind;
+          }
+          if (ctx.islandMemo[tIsland.id]) {
+            ctx.islandMemo[tIsland.id].esaAcquired = mSpec.kind;
+          }
           island.monsterFeed += 1;
 
           const parsed = addMonsterPrize(parsePrize(island.prize), mSpec.kind);
@@ -1531,6 +1722,17 @@ export function executeQhakoMissileUnified(
 
           if (mSpec.kind === 31) {
             tLand[tx][ty] = { kind: Island.lands.Monument, value: 9 };
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "goldMonumentSpawn",
+                island: tIsland.name,
+                point: targetPoint,
+              },
+              isStealth ? target : id,
+              isStealth ? undefined : target,
+            );
             continue;
           }
         } else {
@@ -1554,6 +1756,17 @@ export function executeQhakoMissileUnified(
               (settings.monsterBHP[mutKind] ?? 2) +
               ctx.random((settings.monsterDHP[mutKind] ?? 2) + 1);
             tLand[tx][ty].value = encodeMonsterValue(mutKind, mutHp);
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "bioMonsterMutate",
+                island: tIsland.name,
+                point: targetPoint,
+              },
+              id,
+              target,
+            );
           }
           continue;
         }
@@ -1614,6 +1827,16 @@ export function executeQhakoMissileUnified(
         addExp(bx, by, ept);
         if (!broken) {
           tLand[tx][ty].value = nextVal;
+          emitDetailLog({
+            v: 1,
+            kind: "missile.hit",
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
           continue;
         }
       } else if (
@@ -1633,13 +1856,22 @@ export function executeQhakoMissileUnified(
         } else {
           tLand[tx][ty] = { kind: Island.lands.Tower, value: 190 };
         }
+        emitDetailLog({
+          v: 1,
+          kind: "missile.hit",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
         addExp(bx, by, 10);
         continue;
       } else if (tL >= 101 && tL <= 116) {
         // 艦船命中・撃沈特典 (Perl L2888-3000)
         const sSpec = shipSpec(tLv);
         if (sSpec.hp <= 1 || tL === Island.lands.BalloonS) {
-          const cell = tLand[tx][ty];
           let replaced = false;
           if (tL === Island.lands.Pirate) {
             if (ctx.random(5) === 0) {
@@ -1648,6 +1880,17 @@ export function executeQhakoMissileUnified(
             } else if (sSpec.ownerId === 0 && !isStealth) {
               // 無所属海賊船は観念して攻撃側へ帰属
               tLand[tx][ty].value = encodeShipValue(2, 1, id);
+              ctx.logEvent(
+                {
+                  v: 1,
+                  kind: "qhako.event",
+                  eventKey: "pirateSurrender",
+                  island: tIsland.name,
+                  point: targetPoint,
+                },
+                id,
+                target,
+              );
               continue;
             }
           } else if (tL === Island.lands.TreasureS) {
@@ -1703,9 +1946,10 @@ export function executeQhakoMissileUnified(
               };
               replaced = true;
             } else {
+              const gDhp = settings.monsterDHP[31] ?? 2;
               const gHp =
                 (settings.monsterBHP[31] ?? 2) +
-                ctx.random((settings.monsterDHP[31] ?? 2) + 1);
+                (gDhp > 0 ? ctx.random(gDhp) : 0);
               tLand[tx][ty] = {
                 kind: Island.lands.Monster,
                 value: encodeMonsterValue(31, gHp),
@@ -1723,10 +1967,36 @@ export function executeQhakoMissileUnified(
           }
 
           if (!replaced) {
+            const shipNextNation =
+              !isStealth && id !== target ? id : tLand[tx][ty].nation;
             tLand[tx][ty] = {
-              kind: cell.kind2 ?? Island.lands.Sea,
-              value: cell.value2 ?? 0,
+              kind: Island.lands.Sea,
+              value: 0,
+              nation: shipNextNation,
             };
+          }
+          emitDetailLog({
+            v: 1,
+            kind: "missile.hit",
+            target: tIsland.name,
+            point,
+            targetPoint,
+            comId: kind,
+            landKind: tL,
+            landValue: tLv,
+          });
+          if (!isStealth) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "missileShipSink",
+                island: tIsland.name,
+                point: targetPoint,
+              },
+              id,
+              target,
+            );
           }
           continue;
         }
@@ -1735,6 +2005,29 @@ export function executeQhakoMissileUnified(
           sSpec.hp - 1,
           sSpec.ownerId,
         );
+        emitDetailLog({
+          v: 1,
+          kind: "missile.hit",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
+        if (!isStealth) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "missileShipDamage",
+              island: tIsland.name,
+              point: targetPoint,
+            },
+            id,
+            target,
+          );
+        }
         continue;
       } else if (tL === Island.lands.KInora) {
         // 究想いのら (Perl L3001-3023: STは空中爆破、通常弾は中心/外周とも+100蓄積し外周はexp+2 & lastDamage記録してnext)
@@ -1815,6 +2108,18 @@ export function executeQhakoMissileUnified(
         // Perl L3112-3116: 銀行破壊時は攻撃側へ tLv * 500 加算（防御側資金は減らない）
         const bankReward = tLv * 500;
         island.money = Math.min(settings.maxMoney, island.money + bankReward);
+        if (bankReward > 0) {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "missileBankReward",
+              island: name,
+              amount: bankReward,
+            },
+            id,
+          );
+        }
       }
 
       if (tL === Island.lands.Oil || (tL >= 101 && tL <= 116)) {
@@ -1823,6 +2128,16 @@ export function executeQhakoMissileUnified(
           value: 0,
           nation: nextNation,
         };
+        emitDetailLog({
+          v: 1,
+          kind: "missile.hit",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
       } else if (
         (tL === Island.lands.Sea && tLv >= 10) ||
         (tL === Island.lands.Breakwater && tLv >= 1)
@@ -1832,6 +2147,16 @@ export function executeQhakoMissileUnified(
           value: 1,
           nation: nextNation,
         };
+        emitDetailLog({
+          v: 1,
+          kind: "missile.hit",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
       } else if (kind === Commands.bioMissile.id) {
         if (tL === Island.lands.Osen) {
           tLand[tx][ty] = {
@@ -1846,12 +2171,33 @@ export function executeQhakoMissileUnified(
             nation: nextNation,
           };
         }
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "bioMissileHit",
+            island: tIsland.name,
+            point: targetPoint,
+          },
+          id,
+          target,
+        );
       } else {
         tLand[tx][ty] = {
           kind: Island.lands.Waste,
           value: 1,
           nation: nextNation,
         };
+        emitDetailLog({
+          v: 1,
+          kind: "missile.hit",
+          target: tIsland.name,
+          point,
+          targetPoint,
+          comId: kind,
+          landKind: tL,
+          landValue: tLv,
+        });
       }
     }
     count++;

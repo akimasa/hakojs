@@ -203,6 +203,8 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
     // 訓練(111) + 遠征(113) で対戦 + 100T怪獣杯
     if (islA.petMonster && islB.petMonster) {
       islA.petMonster.atk = 25;
+      islA.petMonster.spd = 10;
+      islB.petMonster.spd = 1;
       (islA.petMonster as { winh?: number }).winh = 2;
       islA.petMonster.away = true;
       islB.petMonster.hp = 5;

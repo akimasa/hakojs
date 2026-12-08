@@ -552,10 +552,203 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         value: 80,
         nation: isl.id,
       };
+      // 既にデブリ済みの SpaceUnit(value=20) はログ抑止
+      hako.spaceMap.grid[9][10] = {
+        kind: Island.lands.SpaceUnit,
+        value: 20,
+        nation: 0,
+      };
+      hako.logData.beginTurn();
       wideDamageSpace(ctx, hako.spaceMap, 10, 10, HEX_RANGE_1, 1);
+      hako.logData.flushTurn();
       expect(hako.spaceMap.grid[10][10].kind).toBe(Island.lands.Sea);
       expect(hako.spaceMap.grid[11][10].kind).toBe(Island.lands.SpaceUnit);
       expect(hako.spaceMap.grid[11][10].value).toBe(20);
+      const wdLogs = hako.logData
+        .getLog()
+        .map((l) => l.log)
+        .filter((s) => s.includes("wideDamageSpace"));
+      expect(wdLogs.some((s) => s.includes("wideDamageSpaceVoid"))).toBe(true);
+      expect(wdLogs.some((s) => s.includes("wideDamageSpaceShatter"))).toBe(
+        true,
+      );
+      // (9, 10) は既存デブリのためログ抑止される
+      expect(wdLogs.some((s) => s.includes("[9,10]"))).toBe(false);
+    });
+
+    it("applies -30 dissatisfaction on all 3 SUnit stages, avoids double SFood reduction, shuffles space missile/MGM scan, and fixes ocean Dokan Lv0 & monster kill parity", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const r1 = await createNewIsland(hako, {
+        name: "SpaceOceanFix",
+        password: "p",
+        password2: "p",
+      });
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+      const isl = getIsland(hako, r1.id);
+      if (!isl) return;
+      isl.money = 50000;
+      isl.food = 5000;
+      const p = parsePrize(isl.prize);
+      p.flags |= 512;
+      isl.prize = formatPrize(p);
+
+      // 1. SUnit (spaceLaunch) 1・2・3段階目すべてで value2 -= 30
+      hako.spaceMap.grid[2][2] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        value2: 80,
+        nation: 0,
+      };
+      const ctxDet = makeMockCtx(hako, (n) => (n > 0 ? n - 1 : 0));
+      executeSpaceCommand(
+        ctxDet,
+        isl,
+        { kind: coms.coms.spaceLaunch.id, target: isl.id, x: 2, y: 2, arg: 1 },
+        100,
+      );
+      expect(hako.spaceMap.grid[2][2].value).toBe(0);
+      expect(hako.spaceMap.grid[2][2].value2).toBe(50);
+
+      executeSpaceCommand(
+        ctxDet,
+        isl,
+        { kind: coms.coms.spaceLaunch.id, target: isl.id, x: 2, y: 2, arg: 1 },
+        100,
+      );
+      expect(hako.spaceMap.grid[2][2].value).toBe(1);
+      expect(hako.spaceMap.grid[2][2].value2).toBe(20);
+
+      executeSpaceCommand(
+        ctxDet,
+        isl,
+        { kind: coms.coms.spaceLaunch.id, target: isl.id, x: 2, y: 2, arg: 1 },
+        100,
+      );
+      expect(hako.spaceMap.grid[2][2].value).toBe(10);
+      expect(hako.spaceMap.grid[2][2].value2).toBe(0);
+
+      // 2. SFood (spaceFood): 即時 spaceDissatisfaction -= 6 を行わず comsfood のみ記録
+      isl.spaceDissatisfaction = 50;
+      executeSpaceCommand(
+        ctxDet,
+        isl,
+        { kind: coms.coms.spaceFood.id, target: isl.id, x: 0, y: 0, arg: 2 },
+        100,
+      );
+      expect(isl.spaceDissatisfaction).toBe(50);
+      expect((isl as { comsfood?: number }).comsfood).toBe(200);
+
+      // 3. spaceMissileMGM: ランダム座標走査により異なる random で異なる怪獣を狙う
+      hako.spaceMap.grid[1][1] = {
+        kind: Island.lands.SpaceBase,
+        value: 0,
+        nation: isl.id,
+      };
+      hako.spaceMap.grid[0][0] = {
+        kind: Island.lands.Monster,
+        value: encodeMonsterValue(1, 3),
+        nation: 0,
+      };
+      hako.spaceMap.grid[14][14] = {
+        kind: Island.lands.Monster,
+        value: encodeMonsterValue(1, 3),
+        nation: 0,
+      };
+      // random = () => 0 では Fisher-Yates で (14,14) が先頭付近にシャッフルされるため (0,0) 以外が選ばれる
+      const ctxZero = makeMockCtx(hako, () => 0);
+      executeSpaceCommand(
+        ctxZero,
+        isl,
+        {
+          kind: coms.coms.spaceMissileMGM.id,
+          target: isl.id,
+          x: 0,
+          y: 0,
+          arg: 1,
+        },
+        100,
+      );
+      const hp00 = hako.spaceMap.grid[0][0].value % 100;
+      const hp1414 = hako.spaceMap.grid[14][14].value % 100;
+      expect(hp00 + hp1414).toBe(5);
+      expect(hp1414).toBe(2);
+
+      // 4. 海域ミサイル: 土管 Lv0 (value=0) では発射不可、Lv1 (value=1) なら発射可
+      isl.lands = makeEmptyGrid();
+      isl.lands[2][2] = { kind: Island.lands.Dokan, value: 0 };
+      hako.oceanMap.grid[5][5] = {
+        kind: Island.lands.OceanMonster,
+        value: encodeMonsterValue(1, 1),
+      };
+      const moneyBeforeDokan0 = isl.money;
+      const resDokan0 = executeOceanCommand(
+        ctxZero,
+        isl,
+        {
+          kind: coms.coms.oceanMissilePP.id,
+          target: isl.id,
+          x: 5,
+          y: 5,
+          arg: 1,
+        },
+        100,
+      );
+      expect(resDokan0).toBe(0);
+      expect(isl.money).toBe(moneyBeforeDokan0);
+      expect(hako.oceanMap.grid[5][5].kind).toBe(Island.lands.OceanMonster);
+
+      // 5. 海域怪獣撃破: SS防衛(Defence lv=3)では allex 非加算、displus=200、monsterValue=0 で賞金0
+      isl.lands = makeEmptyGrid();
+      isl.lands[2][2] = { kind: Island.lands.Defence, value: 3 };
+      isl.allex = 0;
+      const prevVal1 = settings.monsterValue[1];
+      settings.monsterValue[1] = 0;
+      const moneyBeforeZero = isl.money;
+      const resKillZero = executeOceanCommand(
+        ctxZero,
+        isl,
+        {
+          kind: coms.coms.oceanMissilePP.id,
+          target: isl.id,
+          x: 5,
+          y: 5,
+          arg: 1,
+        },
+        100,
+      );
+      settings.monsterValue[1] = prevVal1;
+      expect(resKillZero).toBe(1);
+      expect(hako.oceanMap.grid[5][5].kind).toBe(Island.lands.Sea);
+      expect(isl.allex).toBe(0);
+      expect((isl as { displus?: number }).displus).toBe(200);
+      expect(isl.money).toBe(moneyBeforeZero - 100); // 賞金0
+
+      // Base から通常怪獣撃破なら allex 加算 + 賞金 2倍
+      isl.lands = makeEmptyGrid();
+      isl.lands[2][2] = { kind: Island.lands.Base, value: 0 };
+      hako.oceanMap.grid[5][5] = {
+        kind: Island.lands.OceanMonster,
+        value: encodeMonsterValue(1, 1),
+      };
+      const moneyBeforeBase = isl.money;
+      executeOceanCommand(
+        ctxZero,
+        isl,
+        {
+          kind: coms.coms.oceanMissilePP.id,
+          target: isl.id,
+          x: 5,
+          y: 5,
+          arg: 1,
+        },
+        100,
+      );
+      expect(isl.allex).toBe(settings.monsterExp[1] ?? 10);
+      expect(isl.money).toBe(
+        moneyBeforeBase - 100 + (settings.monsterValue[1] ?? 0) * 2,
+      );
     });
 
     it("syncs ocean islands via OceanIsland(71), prevents ocean monster double move, and attacks OceanPlayer with log ID 888", async () => {

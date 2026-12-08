@@ -48,6 +48,7 @@ import {
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
 import {
+  executeShipCommand,
   getShipMeta,
   processQhakoShips,
   SHIP_SPECS,
@@ -1702,5 +1703,264 @@ describe("qhako 5.54 parity (Pirate/GhostShip plunder on Sea+kind2 undersea city
     expect(ownerIsl.food).toBe(1000 + 30 * 20);
     expect(victimIsl.lands[dst.sx][dst.sy].kind2).toBe(LandKind.Sea);
     expect(victimIsl.lands[dst.sx][dst.sy].value2).toBe(1);
+  });
+});
+
+describe("qhako 5.54 parity (shipBuild Oil forbid & Sea(1) under-terrain, shipOrder missing target abort, shipOrderAll late log, shipAction logs & monster attack)", () => {
+  it("forbids shipBuild on Oil, forces Sea(1) under-terrain on Sea(lv>0), aborts shipOrder on missing target, and emits late log on shipOrderAll", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ShipParA");
+    const idB = await mustCreateIsland(hako, "ShipParB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.lands[2][2] = { kind: LandKind.Port, value: 40 };
+    islA.lands[2][3] = { kind: LandKind.Oil, value: 0 };
+    islA.lands[3][2] = { kind: LandKind.Sea, value: 15 }; // 養殖場(lv>0)
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 1,
+    };
+    islA.money = 10000;
+
+    const logged: Array<{
+      event: { kind: string; eventKey?: string };
+      id: number;
+      targetId?: number;
+      mode?: string;
+    }> = [];
+    const ctx = {
+      ...makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0)),
+      logEvent: (
+        event: { kind: string; eventKey?: string },
+        id: number,
+        targetId?: number,
+        mode?: string,
+      ) => {
+        logged.push({ event, id, targetId, mode });
+      },
+    };
+
+    // 1. 油田マスへの新規造船は拒否 (Perl hako-turn.cgi:1731)
+    const oilRes = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipBuild.id, target: idA, x: 2, y: 3, arg: 0 },
+      500,
+    );
+    expect(oilRes).toBe(0);
+    expect(islA.lands[2][3].kind).toBe(LandKind.Oil);
+    expect(islA.money).toBe(10000);
+
+    // 2. Sea(lv>0) への新規造船は成功し、下地は一律 Sea(1) に上書き (Perl L1735-1736)
+    const seaRes = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipBuild.id, target: idA, x: 3, y: 2, arg: 0 },
+      500,
+    );
+    expect(seaRes).toBe(1);
+    expect(islA.lands[3][2]).toEqual({
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 1,
+    });
+
+    // 3. shipOrder で存在しないターゲット島 (id=99) を指定した場合は自島へフォールバックせず中止 (Perl L3298-3299)
+    const moneyBeforeOrder = islA.money;
+    const orderRes = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: 99, x: 4, y: 4, arg: 1 },
+      100,
+    );
+    expect(orderRes).toBe(0);
+    expect(shipSpec(islA.lands[4][4].value).order).toBe(2); // 自島船は変更されない
+    expect(islA.money).toBe(moneyBeforeOrder);
+
+    // 4. shipOrderAll は実行側への secret ログと対象島への late ログの両方を出力 (Perl L3285, 8359-8363)
+    const moveRes = executeShipCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.shipOrderAll.id, target: idB, x: 0, y: 0, arg: 3 },
+      200,
+    );
+    expect(moveRes).toBe(1);
+    expect(
+      logged.some(
+        (l) =>
+          l.event.kind === "qhako.event" &&
+          l.event.eventKey === "shipMove" &&
+          l.id === idA &&
+          l.targetId === idB &&
+          l.mode === "secret",
+      ),
+    ).toBe(true);
+    expect(
+      logged.some(
+        (l) =>
+          l.event.kind === "qhako.event" &&
+          l.event.eventKey === "shipMove" &&
+          l.id === idB &&
+          l.mode === "late",
+      ),
+    ).toBe(true);
+  });
+
+  it("emits shipAction logs for monster hit/kill (without prize bit), pirate hijack/sink, iceberg sink, capture, and evacuation (Perl L10498-10629)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ActShipA");
+    const idB = await mustCreateIsland(hako, "ActShipB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    islA.turnsu = 100;
+    islA.evil = 50;
+    islA.money = 10000;
+    islA.prize = "0,0,";
+    islB.turnsu = 100;
+    islB.evil = 50;
+    islB.money = 10000;
+
+    // 1. AegisShip (order=4, matk=1) が隣接怪獣(HP=2 -> HP=1 で monsterHit)を攻撃
+    islA.lands[2][2] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(4, 3, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const m1 = stepHex(2, 2, 1);
+    islA.lands[m1.sx][m1.sy] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(0, 2),
+    };
+
+    // 2. AegisShip (order=4, matk=1) が隣接怪獣(HP=1 -> 消滅で monsterKilled、討伐賞ビットは付与しない)
+    islA.lands[5][5] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(4, 3, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const m2 = stepHex(5, 5, 1);
+    islA.lands[m2.sx][m2.sy] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(0, 1),
+    };
+
+    // 3. 擬装海賊船(owner=idB)が隣接漁船を乗っ取り -> pirateHijack
+    islA.lands[8][2] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(1, 3, idB),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const pHijack = stepHex(8, 2, 1);
+    islA.lands[pHijack.sx][pHijack.sy] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    // 4. 無所属海賊船(owner=0)が隣接漁船を撃沈 -> pirateSink
+    islA.lands[8][6] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(1, 3, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const pSink = stepHex(8, 6, 1);
+    islA.lands[pSink.sx][pSink.sy] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    // 5. 流氷が隣接豪華客船を撃沈 -> icebergSink
+    islA.lands[11][2] = {
+      kind: LandKind.IceFloe,
+      value: encodeShipValue(1, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const tPos = stepHex(11, 2, 1);
+    islA.lands[tPos.sx][tPos.sy] = {
+      kind: LandKind.Titanic,
+      value: encodeShipValue(2, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    // 6. 漁船(order=0, owner=idA)が隣接夫婦岩を拿捕 -> captured
+    islA.lands[11][6] = {
+      kind: LandKind.FishMShip,
+      value: encodeShipValue(0, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const cPos = stepHex(11, 6, 1);
+    islA.lands[cPos.sx][cPos.sy] = {
+      kind: LandKind.CoupleRock,
+      value: encodeShipValue(2, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    // 7. 外周(0,10)の艦船(order=3: 撤退)が領海離脱 -> evacuated
+    islA.lands[0][10] = {
+      kind: LandKind.FishLShip,
+      value: encodeShipValue(3, 3, idB),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    const shipEvents: string[] = [];
+    const ctx = {
+      ...makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0)),
+      logEvent: (event: { kind: string; eventKey?: string }) => {
+        if (event.kind === "qhako.shipEvent" && event.eventKey) {
+          shipEvents.push(event.eventKey);
+        }
+      },
+    };
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    processQhakoShips(ctx, islA, rpx, rpy);
+
+    expect(shipEvents).toContain("monsterHit");
+    expect(shipEvents).toContain("monsterKilled");
+    expect(shipEvents).toContain("pirateHijack");
+    expect(shipEvents).toContain("pirateSink");
+    expect(shipEvents).toContain("icebergSink");
+    expect(shipEvents).toContain("captured");
+    expect(shipEvents).toContain("evacuated");
+    // 対怪獣攻撃による消滅では討伐賞ビットが付与されない (Perl L10504-10508)
+    expect(islA.prize).toBe("0,0,");
   });
 });

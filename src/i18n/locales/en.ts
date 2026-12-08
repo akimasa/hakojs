@@ -1205,7 +1205,9 @@ export const en = {
         portClosed: "Port Closure",
         onsenEvent: "Hot Spring Shift",
         emigration: "Emigration",
+        refugeesRejected: "Refused Refugees",
         aidPresent: "Present Gifted",
+        noPresent: "Cancelled (Present Not in Inventory)",
         colonyDrop: "Colony Drop",
         colonySssDefend: "SSS Colony Defense",
         spyAgent: "Spy Operation",
@@ -1251,6 +1253,8 @@ export const en = {
         spyFoil: "Spy Aluminum Foil Jamming",
         reconBase: "Recon Discovered Missile Base",
         reconSpot: "Recon Scouted Area",
+        reconHaribote: "Recon Discovered Fake Defence",
+        reconHariboteInora: "Recon Discovered Haribote Inora",
         noSpacePrize: "Aborted (No Space Prize)",
         invalidSMonster: "Aborted (Invalid S-Monster)",
         sendSMonsterArrive: "S-Monster Arrived",
@@ -1259,6 +1263,19 @@ export const en = {
         possessDisarm: "Occupation Disarmed",
         unShipKill: "Hostile Ship Destroyed by UN Forces",
         shipWreck: "Ship Wrecked by Storm",
+        defenceDowngrade: "Defense Facility Downgraded",
+        defenceUpgrade: "Defense Facility Upgraded",
+        warpMissile: "Missile Warped",
+        missileReclaim: "Reclamation Missile Landed",
+        missileNuke: "Nuclear Missile Detonated",
+        bioMissileHit: "Bio Missile Contaminated Soil",
+        monsterMutateJibakurei: "Inora Ghost Mutated into Jibakurei",
+        goldMonumentSpawn: "Gold Ghost Defeated (Pure Gold Monument)",
+        bioMonsterMutate: "Monster Mutated by Bio Missile",
+        pirateSurrender: "Pirate Ship Surrendered",
+        missileShipSink: "Ship Sunk by Missile",
+        missileShipDamage: "Ship Damaged by Missile",
+        missileBankReward: "Drifted Funds from Destroyed Bank",
       };
       if (e.eventKey === "expoAward" && e.amount !== undefined) {
         const man = e.amount >= 1000 ? Math.floor(e.amount / 100) : e.amount;
@@ -1378,6 +1395,13 @@ export const en = {
         orderChanged: "updated orders for",
         deathtrapSunk: "lost to a deathtrap",
         plundered: "plundered by",
+        monsterHit: "damaged a monster with",
+        monsterKilled: "eliminated a monster with",
+        pirateHijack: "hijacked by pirates:",
+        pirateSink: "sunk by pirates:",
+        icebergSink: "sunk by an iceberg:",
+        captured: "captured",
+        evacuated: "evacuated",
       };
       return [
         pName(fmtIsland(e.island)),
@@ -1425,6 +1449,9 @@ export const en = {
         rebellion: "Space colony rebelled",
         spaceMonsterAttack: "Space monster raided Earth",
         wideDamageSpace: "Space wide-area strike landed",
+        wideDamageSpaceVoid: "Annihilated into void by wide-area space strike",
+        wideDamageSpaceShatter:
+          "Shattered into debris by wide-area space strike",
         noSpacePrize: "Aborted (no Space Prize)",
         satelliteFall: "Satellite fell from orbit",
       };
@@ -1438,6 +1465,82 @@ export const en = {
       ];
     },
     "qhako.monsterBattle": (e) => {
+      if (e.eventKey === "esaAid") {
+        return [
+          pName(fmtIsland(e.island)),
+          " gave monster feed (",
+          pBold(e.monsterName),
+          ") to ",
+          pName(fmtIsland(e.target ?? "")),
+          ".",
+        ];
+      }
+      if (e.eventKey === "esaGet") {
+        return [
+          pName(fmtIsland(e.island)),
+          " obtained monster feed (",
+          pBold(e.monsterName),
+          ").",
+        ];
+      }
+      if (e.eventKey === "noAttack") {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s ",
+          pBold(e.monsterName),
+          " and ",
+          pName(fmtIsland(e.target ?? "")),
+          "'s ",
+          pBold(e.targetMonsterName ?? ""),
+          " stood off without attacking.",
+        ];
+      }
+      if (e.eventKey === "recover") {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s pet monster ",
+          pBold(e.monsterName),
+          ` recovered ${e.amount ?? 0} HP.`,
+        ];
+      }
+      if (e.eventKey === "reincarnate") {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s pet monster ",
+          pBold(e.monsterName),
+          " reincarnated as Jibakurei.",
+        ];
+      }
+      if (e.eventKey === "selfDestructFail") {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s pet monster ",
+          pBold(e.monsterName),
+          " self-destructed.",
+        ];
+      }
+      const attackMsgs: Record<string, string> = {
+        attack: `dealt ${e.amount ?? 0} damage.`,
+        miss: "attacked, but missed.",
+        evade: "attacked, but was evaded.",
+        guard: "attacked, but dealt no damage.",
+        hardenBlock: "attacked, but could not pierce hardening.",
+        selfDestructHit: `self-destructed for ${e.amount ?? 0} damage.`,
+        selfDestructMiss: "tried to self-destruct, but missed.",
+        critical: `landed a critical strike for ${e.amount ?? 0} damage.`,
+        meteorStrike: `unleashed Meteor Strike for ${e.amount ?? 0} damage.`,
+      };
+      if (attackMsgs[e.eventKey]) {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s ",
+          pBold(e.monsterName),
+          " vs ",
+          pName(fmtIsland(e.target ?? "")),
+          ...(e.targetMonsterName ? ["'s ", pBold(e.targetMonsterName)] : []),
+          `: ${attackMsgs[e.eventKey]}`,
+        ];
+      }
       const battleLabels: Record<string, string> = {
         hatched: "hatched",
         win: "won",

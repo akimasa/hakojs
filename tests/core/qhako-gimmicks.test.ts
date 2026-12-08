@@ -297,7 +297,8 @@ describe("qhako pet monster battle specials (0..10)", () => {
         wins: 0,
       };
       turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
-      expect(islA.petMonster?.atk).toBe(13);
+      // Perl 仕様では special=7 は必殺の一撃(2倍ダメージ)であり、atk を永続加算する独自 legacyBuff は存在しない
+      expect(islA.petMonster?.atk).toBe(12);
       expect(islB.petMonster?.hp).toBeGreaterThan(0);
     } finally {
       applyRuleset(prevRuleset);
@@ -597,7 +598,8 @@ describe("qhako full Perl parity fixes (monsters, warp, combat, vprizes, growth,
     estimateIsland(islA);
     expect(islA.pop).toBe(basePop + 40);
 
-    // 艦船派遣(指令7) -> 宇宙入植(143)
+    // 攻撃制限ターン経過後に艦船派遣(指令7) -> 宇宙入植(143)
+    hako.islandTurn = 20;
     islA.commands[0] = {
       kind: coms.coms.shipOrder.id,
       target: idB,

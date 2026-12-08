@@ -275,7 +275,7 @@ export function executePetMonsterCommand(
   cost: number,
 ): number | null {
   const Commands = coms.coms;
-  const { kind, target, arg } = command;
+  const { kind, target } = command;
   if (kind < 110 || kind > 117) {
     return null;
   }
@@ -284,17 +284,27 @@ export function executePetMonsterCommand(
   // Perl hako-turn.cgi:4195-4209: 相手消滅時は自動帰還
   returnPetIfOpponentMissing(ctx, pet);
 
-  // 115: 怪獣餌譲渡（非消費: 怪獣の有無・戦闘状態に関係なく実行可能）
+  // 115: 怪獣餌譲渡（Perl hako-turn.cgi:4240-4249: 1スロット esa 譲渡、非消費）
   if (kind === Commands.monsEsaAid.id) {
     const tIsland = ctx.getIsland(target);
-    const send = Math.min(island.monsterFeed, Math.max(1, arg) * 5);
-    if (!tIsland || (send <= 0 && island.esa <= 0)) return 0;
-    island.monsterFeed -= send;
-    tIsland.monsterFeed += send;
-    if (island.esa > 0 && tIsland.esa === 0) {
-      tIsland.esa = island.esa;
-      island.esa = 0;
+    if (!tIsland || island.esa === 0 || tIsland.esa !== 0) {
+      return 0;
     }
+    const esaKind = island.esa;
+    tIsland.esa = esaKind;
+    island.esa = 0;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.monsterBattle",
+        island: island.name,
+        target: tIsland.name,
+        eventKey: "esaAid",
+        monsterName: settings.monsterName[esaKind] ?? `#${esaKind}`,
+      },
+      island.id,
+      tIsland.id,
+    );
     return 0;
   }
 
@@ -362,26 +372,23 @@ export function executePetMonsterCommand(
     return 0;
   }
 
-  // 111: 怪獣模擬訓練（Perl hako-turn.cgi:4453-4473, 4485-4487: 餌必須・ターン消費 return 1）
+  // 111: 怪獣模擬訓練（Perl hako-turn.cgi:4453-4473, 4485-4487: 餌必須・上限チェックなし・ターン消費 return 1）
   if (kind === Commands.monsTrain.id) {
     if (island.esa <= 0) {
       return 0;
     }
     island.money -= cost;
     island.esa = 0;
-    if (getStatSum(pet) < MONS_BTL_MAX_PA) {
-      const er = ctx.random(10);
-      if (er < 3) {
-        pet.atk++;
-      } else if (er < 4) {
-        pet.def++;
-      } else if (er < 7) {
-        pet.spd++;
-      } else {
-        pet.skl = (pet.skl ?? 0) + 1;
-      }
+    const er = ctx.random(10);
+    if (er < 3) {
+      pet.atk++;
+    } else if (er < 4) {
+      pet.def++;
+    } else if (er < 7) {
+      pet.spd++;
+    } else {
+      pet.skl = (pet.skl ?? 0) + 1;
     }
-    pet.exp += 10;
     return 1;
   }
 
@@ -529,6 +536,26 @@ export function processPetMonsterBattles(
   hako: Hakojima,
   random: (n: number) => number,
 ): void {
+  // Perl hako-turn.cgi:6520-6525: 怪獣餌取得フラグが立っている場合は餌スロット更新＋ログ出力 (logMonsESA)
+  for (const isl of hako.islands) {
+    const memo = ctx.islandMemo[isl.id];
+    if (memo?.esaAcquired && memo.esaAcquired > 0) {
+      const esaKind = memo.esaAcquired;
+      isl.esa = esaKind;
+      memo.esaAcquired = 0;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: isl.name,
+          eventKey: "esaGet",
+          monsterName: settings.monsterName[esaKind] ?? `#${esaKind}`,
+        },
+        isl.id,
+      );
+    }
+  }
+
   // Perl hako-turn.cgi:6527-6541: 対戦相手消滅時は戦闘前に自動帰還
   for (const isl of hako.islands) {
     returnPetIfOpponentMissing(ctx, isl.petMonster as PetMonsterExt | null);
@@ -580,18 +607,6 @@ export function processPetMonsterBattles(
     const sklA = mA.skl ?? 0;
     const sklB = mB.skl ?? 0;
 
-    // 既存テスト等で special が種族値と異なる値(7=闘志高揚)へ明示上書きされた場合の互換
-    const legacyBuffA =
-      mA.special === 7 && (MONSTER_BATTLE_SP[mIdA] ?? 0) !== 7;
-    const legacyBuffB =
-      mB.special === 7 && (MONSTER_BATTLE_SP[mIdB] ?? 0) !== 7;
-    if (legacyBuffA) {
-      mA.atk = Math.min(MONS_BTL_MAX_PA, mA.atk + 1);
-    }
-    if (legacyBuffB) {
-      mB.atk = Math.min(MONS_BTL_MAX_PA, mB.atk + 1);
-    }
-
     const speedA = (MONSTER_BATTLE_AGI[mIdA] ?? 5) + mA.spd + random(30);
     const meiA = (MONSTER_BATTLE_SKL[mIdA] ?? 7) + sklA + random(30);
     const kaiA = (MONSTER_BATTLE_AGI[mIdA] ?? 5) + mA.spd + random(15);
@@ -630,21 +645,33 @@ export function processPetMonsterBattles(
       spB = 0;
     }
 
-    // 先制判定 (AGI): speedA === speedB かつ atk 同値なら両者行動なし
+    // 先制判定 (AGI): Perl hako-turn.cgi:6628-6640: 同速なら両者不動 (logMonsNOATTACK)
     const order: Array<"A" | "B"> = [];
-    if (speedA > speedB) {
+    if (speedA === speedB) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: islA.name,
+          target: islB.name,
+          eventKey: "noAttack",
+          monsterName: mA.name,
+          targetMonsterName: mB.name,
+        },
+        islA.id,
+        islB.id,
+      );
+    } else if (speedA > speedB) {
       order.push("A", "B");
-    } else if (speedB > speedA) {
-      order.push("B", "A");
-    } else if (mA.atk > mB.atk) {
-      order.push("A", "B");
-    } else if (mB.atk > mA.atk) {
+    } else {
       order.push("B", "A");
     }
 
     let battleEnd: 0 | 1 | 2 = 0; // 1 = A win, 2 = B win
 
     for (const actor of order) {
+      const atkIsl = actor === "A" ? islA : islB;
+      const defIsl = actor === "A" ? islB : islA;
       const atkMon = actor === "A" ? mA : mB;
       const defMon = actor === "A" ? mB : mA;
       const atkSp = actor === "A" ? spA : spB;
@@ -654,6 +681,23 @@ export function processPetMonsterBattles(
       const mei = actor === "A" ? meiA : meiB;
       const kai = actor === "A" ? kaiB : kaiA;
       let dmg = actor === "A" ? baseDmgA : baseDmgB;
+
+      const logAttackEvent = (eventKey: string, amount?: number) => {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.monsterBattle",
+            island: atkIsl.name,
+            target: defIsl.name,
+            eventKey,
+            monsterName: atkMon.name,
+            targetMonsterName: defMon.name,
+            amount,
+          },
+          atkIsl.id,
+          defIsl.id,
+        );
+      };
 
       // 硬化中は攻撃不可（1: 偶数ターン硬化, 2: 奇数ターン硬化）
       if (
@@ -665,14 +709,17 @@ export function processPetMonsterBattles(
 
       // 命中判定 (SKL vs AGI)
       if (mei <= kai) {
+        logAttackEvent("miss");
         continue;
       }
 
       // 防御側の特殊回避・防御・硬化
       if (defSp === 5 && defSpSkl >= 2) {
+        logAttackEvent("evade");
         continue;
       }
       if (defSp === 6 && defSpSkl >= 1) {
+        logAttackEvent("guard");
         continue;
       }
       if (
@@ -681,6 +728,7 @@ export function processPetMonsterBattles(
         atkSp !== 1 &&
         atkSp !== 2
       ) {
+        logAttackEvent("hardenBlock");
         continue;
       }
 
@@ -690,7 +738,21 @@ export function processPetMonsterBattles(
         if (random(2) === 0) {
           dmg = 100;
           defMon.hp -= dmg;
+          logAttackEvent("selfDestructHit", dmg);
         } else {
+          logAttackEvent("selfDestructMiss");
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.monsterBattle",
+              island: atkIsl.name,
+              target: defIsl.name,
+              eventKey: "selfDestructFail",
+              monsterName: atkMon.name,
+            },
+            atkIsl.id,
+            defIsl.id,
+          );
           atkMon.hp = 0;
           battleEnd = actor === "A" ? 2 : 1;
           break;
@@ -699,12 +761,15 @@ export function processPetMonsterBattles(
         // 必殺の一撃 (2倍)
         dmg *= 2;
         defMon.hp -= dmg;
+        logAttackEvent("critical", dmg);
       } else if (atkSp === 9 && atkSpSkl >= 3) {
         // 必殺の隕石落し (3倍)
         dmg *= 3;
         defMon.hp -= dmg;
+        logAttackEvent("meteorStrike", dmg);
       } else {
         defMon.hp -= dmg;
+        logAttackEvent("attack", dmg);
       }
 
       if (defMon.hp < 1) {
@@ -718,15 +783,6 @@ export function processPetMonsterBattles(
       const aWon = battleEnd === 1;
       const winnerIsl = aWon ? islA : islB;
       if (aWon) {
-        // 敗者のジバクレイ転生 (sp === 3, 1/3)
-        if (spB === 3 && random(3) === 0) {
-          mB.kind = 15;
-          mB.special = MONSTER_BATTLE_SP[15];
-        }
-        mA.wins++;
-        mA.winh = (mA.winh ?? 0) + 1;
-        mA.exp += 20;
-        mB.loses = (mB.loses ?? 0) + 1;
         ctx.logEvent(
           {
             v: 1,
@@ -739,15 +795,28 @@ export function processPetMonsterBattles(
           islA.id,
           islB.id,
         );
-      } else {
-        if (spA === 3 && random(3) === 0) {
-          mA.kind = 15;
-          mA.special = MONSTER_BATTLE_SP[15];
+        // 敗者のジバクレイ転生 (sp === 3, 1/3)
+        if (spB === 3 && random(3) === 0) {
+          mB.kind = 15;
+          mB.special = MONSTER_BATTLE_SP[15];
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.monsterBattle",
+              island: islB.name,
+              target: islA.name,
+              eventKey: "reincarnate",
+              monsterName: mB.name,
+            },
+            islB.id,
+            islA.id,
+          );
         }
-        mB.wins++;
-        mB.winh = (mB.winh ?? 0) + 1;
-        mB.exp += 20;
-        mA.loses = (mA.loses ?? 0) + 1;
+        mA.wins++;
+        mA.winh = (mA.winh ?? 0) + 1;
+        mA.exp += 20;
+        mB.loses = (mB.loses ?? 0) + 1;
+      } else {
         ctx.logEvent(
           {
             v: 1,
@@ -760,6 +829,26 @@ export function processPetMonsterBattles(
           islB.id,
           islA.id,
         );
+        if (spA === 3 && random(3) === 0) {
+          mA.kind = 15;
+          mA.special = MONSTER_BATTLE_SP[15];
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.monsterBattle",
+              island: islA.name,
+              target: islB.name,
+              eventKey: "reincarnate",
+              monsterName: mA.name,
+            },
+            islA.id,
+            islB.id,
+          );
+        }
+        mB.wins++;
+        mB.winh = (mB.winh ?? 0) + 1;
+        mB.exp += 20;
+        mA.loses = (mA.loses ?? 0) + 1;
       }
 
       // Perl hako-turn.cgi:6797-6802, 6814-6819: 怪獣トーナメント勝利時の難民500人ボーナス
@@ -782,11 +871,39 @@ export function processPetMonsterBattles(
       growAfterBattle(mA, mIdA, aWon, random);
       growAfterBattle(mB, mIdB, !aWon, random);
     } else {
-      // 戦闘継続中: 特殊能力 11 (回復 +5)
+      // 戦闘継続中: 特殊能力 11 (回復 +5, Perl hako-turn.cgi:6852-6871)
       if (spA === 11) {
+        const healed = Math.min(5, Math.max(0, mA.maxHp - mA.hp));
         mA.hp = Math.min(mA.maxHp, mA.hp + 5);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.monsterBattle",
+            island: islA.name,
+            target: islB.name,
+            eventKey: "recover",
+            monsterName: mA.name,
+            amount: healed,
+          },
+          islA.id,
+          islB.id,
+        );
       } else if (spB === 11) {
+        const healed = Math.min(5, Math.max(0, mB.maxHp - mB.hp));
         mB.hp = Math.min(mB.maxHp, mB.hp + 5);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.monsterBattle",
+            island: islB.name,
+            target: islA.name,
+            eventKey: "recover",
+            monsterName: mB.name,
+            amount: healed,
+          },
+          islB.id,
+          islA.id,
+        );
       }
     }
   }

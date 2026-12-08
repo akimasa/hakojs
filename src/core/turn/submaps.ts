@@ -333,7 +333,7 @@ export function executeOceanCommand(
         c.kind === Island.lands.Dokan ||
         (c.kind === Island.lands.Defence && c.value === 3)
       ) {
-        bases.push({ bx, by, level: Math.max(1, expToLevel(c, ctx.warMode)) });
+        bases.push({ bx, by, level: expToLevel(c, ctx.warMode) });
       }
     }
   }
@@ -476,17 +476,30 @@ export function executeOceanCommand(
         if (nextHp <= 0) {
           ocean.grid[tx][ty] = { kind: Island.lands.Sea, value: 0 };
           const expGain = settings.monsterExp[mKind] ?? 10;
-          addBaseExp(island, base.bx, base.by, expGain);
-          island.allex += expGain;
+          const baseCell = island.lands[base.bx]?.[base.by];
+          if (
+            baseCell &&
+            (baseCell.kind === Island.lands.Base ||
+              baseCell.kind === Island.lands.Sbase)
+          ) {
+            addBaseExp(island, base.bx, base.by, expGain);
+            island.allex += expGain;
+          }
+          (island as SpaceIslandExt).displus = 200;
           island.esa = mKind;
+          if (ctx.islandMemo[island.id]) {
+            ctx.islandMemo[island.id].esaAcquired = mKind;
+          }
           // 怪獣賞付与
           const updatedPrize = addMonsterPrize(parsePrize(island.prize), mKind);
           island.prize = formatPrize(updatedPrize);
-          // 海域怪獣賞金2倍
-          const baseValue = settings.monsterValue[mKind] ?? 500;
-          const bounty = baseValue > 0 ? baseValue * 2 : 1000;
-          island.money = Math.min(settings.maxMoney, island.money + bounty);
-          ctx.addPrizeMoney?.(island.id, bounty);
+          // 海域怪獣賞金2倍 (Perl hako-turn.cgi:4143-4148: monsterValue===0 なら賞金0)
+          const baseValue = settings.monsterValue[mKind] ?? 0;
+          if (baseValue > 0) {
+            const bounty = baseValue * 2;
+            island.money = Math.min(settings.maxMoney, island.money + bounty);
+            ctx.addPrizeMoney?.(island.id, bounty);
+          }
           ctx.logEvent(
             {
               v: 1,
@@ -692,7 +705,9 @@ export function wideDamageSpace(
     ) {
       continue;
     }
-    if (cell.kind === Island.lands.SpaceSatellite && cell.nation) {
+    const prevKind = cell.kind;
+    const prevValue = cell.value;
+    if (prevKind === Island.lands.SpaceSatellite && cell.nation) {
       decrementSatelliteOwner(ctx, cell.nation, cell);
     }
     if (mode === 0 || i === 0) {
@@ -702,24 +717,38 @@ export function wideDamageSpace(
         value2: 0,
         nation: 0,
       };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.spaceEvent",
+          island: "宇宙",
+          eventKey: "wideDamageSpaceVoid",
+          point: [sx, sy],
+        },
+        SPACE_LOG_ID,
+      );
     } else {
+      const alreadyDebris =
+        prevKind === Island.lands.SpaceUnit && prevValue === 20;
       space.grid[sx][sy] = {
         kind: Island.lands.SpaceUnit,
         value: 20,
         value2: 0,
         nation: 0,
       };
+      if (!alreadyDebris) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.spaceEvent",
+            island: "宇宙",
+            eventKey: "wideDamageSpaceShatter",
+            point: [sx, sy],
+          },
+          SPACE_LOG_ID,
+        );
+      }
     }
-    ctx.logEvent(
-      {
-        v: 1,
-        kind: "qhako.spaceEvent",
-        island: "宇宙",
-        eventKey: "wideDamageSpace",
-        point: [sx, sy],
-      },
-      SPACE_LOG_ID,
-    );
   }
 }
 
@@ -794,18 +823,29 @@ export function executeSpaceCommand(
     kind === Commands.spaceMissilePP.id ||
     kind === Commands.spaceMissileMGM.id
   ) {
-    // Perl hako-turn.cgi:3605-3820: 自島 SpaceBase 必須・Lv分ループ
+    // Perl hako-turn.cgi:3605-3820: 自島 SpaceBase 必須・ランダム座標順で基地収集
+    const spaceCoords: Array<[number, number]> = [];
+    for (let cx = 0; cx < space.size; cx++) {
+      for (let cy = 0; cy < space.size; cy++) {
+        spaceCoords.push([cx, cy]);
+      }
+    }
+    for (let i = spaceCoords.length - 1; i > 0; i--) {
+      const j = safeRand(ctx.random, i + 1);
+      const tmp = spaceCoords[i];
+      spaceCoords[i] = spaceCoords[j];
+      spaceCoords[j] = tmp;
+    }
+
     const bases: Array<{ bx: number; by: number; level: number }> = [];
-    for (let bx = 0; bx < space.size; bx++) {
-      for (let by = 0; by < space.size; by++) {
-        const c = space.grid[bx][by];
-        if (c.kind === Island.lands.SpaceBase && c.nation === island.id) {
-          bases.push({
-            bx,
-            by,
-            level: Math.max(1, expToLevel(c, ctx.warMode)),
-          });
-        }
+    for (const [bx, by] of spaceCoords) {
+      const c = space.grid[bx][by];
+      if (c.kind === Island.lands.SpaceBase && c.nation === island.id) {
+        bases.push({
+          bx,
+          by,
+          level: Math.max(1, expToLevel(c, ctx.warMode)),
+        });
       }
     }
     if (bases.length === 0) {
@@ -850,22 +890,21 @@ export function executeSpaceCommand(
         let aimX = x;
         let aimY = y;
         if (kind === Commands.spaceMissileMGM.id) {
-          // Perl hako-turn.cgi:3625-3645: 怪獣誘導弾は硬化していない宇宙怪獣を自動追尾攻撃
+          // Perl hako-turn.cgi:3625-3645: 怪獣誘導弾はランダム座標順で硬化していない宇宙怪獣を自動追尾攻撃
           let foundMonster = false;
-          for (let mx = 0; mx < space.size && !foundMonster; mx++) {
-            for (let my = 0; my < space.size && !foundMonster; my++) {
-              const mc = space.grid[mx][my];
-              if (mc.kind === Island.lands.Monster) {
-                const mKind = monsterSpec(mc.value).kind;
-                const sp = settings.monsterSpecial[mKind] ?? 0;
-                const hardened =
-                  (sp === 3 && ctx.turn % 2 === 1) ||
-                  (sp === 4 && ctx.turn % 2 === 0);
-                if (!hardened) {
-                  aimX = mx;
-                  aimY = my;
-                  foundMonster = true;
-                }
+          for (const [mx, my] of spaceCoords) {
+            const mc = space.grid[mx][my];
+            if (mc.kind === Island.lands.Monster) {
+              const mKind = monsterSpec(mc.value).kind;
+              const sp = settings.monsterSpecial[mKind] ?? 0;
+              const hardened =
+                (sp === 3 && ctx.turn % 2 === 1) ||
+                (sp === 4 && ctx.turn % 2 === 0);
+              if (!hardened) {
+                aimX = mx;
+                aimY = my;
+                foundMonster = true;
+                break;
               }
             }
           }
@@ -957,6 +996,9 @@ export function executeSpaceCommand(
             (island as SpaceIslandExt).displus = 200;
             island.allex += expGain;
             island.esa = spec.kind;
+            if (ctx.islandMemo[island.id]) {
+              ctx.islandMemo[island.id].esaAcquired = spec.kind;
+            }
             const updatedPrize = addMonsterPrize(
               parsePrize(island.prize),
               spec.kind,
@@ -1058,7 +1100,6 @@ export function executeSpaceCommand(
     spaceExt.food = (spaceExt.food ?? 0) + foodUse;
     const islExt = island as SpaceIslandExt;
     islExt.comsfood = foodUse;
-    island.spaceDissatisfaction = Math.max(0, island.spaceDissatisfaction - 6);
     ctx.logEvent(
       {
         v: 1,
@@ -1275,9 +1316,11 @@ export function executeSpaceCommand(
       };
     } else if (dest.value === 0) {
       dest.value = 1;
+      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
       dest.nation = island.id;
     } else {
       dest.value = 10;
+      dest.value2 = Math.max(0, (dest.value2 ?? 0) - 30);
       dest.nation = island.id;
     }
   } else if (

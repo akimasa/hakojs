@@ -16,6 +16,7 @@ export interface IslandMemo {
   monstersend2?: number;
   monstersend3?: number;
   monsEnsei?: number;
+  esaAcquired?: number;
   afMissile: number;
   prepareCount: number;
   weatherAbortRemaining: number;
@@ -67,6 +68,7 @@ export function createIslandMemo(): IslandMemo {
     monstersend2: 0,
     monstersend3: 0,
     monsEnsei: 0,
+    esaAcquired: 0,
     afMissile: 0,
     prepareCount: 0,
     weatherAbortRemaining: 10,

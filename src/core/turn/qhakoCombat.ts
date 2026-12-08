@@ -197,9 +197,8 @@ function applySpyEarthquake(
 
 function isUnProtected(tIsland: Island.Island): boolean {
   return (
-    settings.unProtectionTurns > 0 &&
-    (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-      tIsland.evil === 0)
+    tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+    tIsland.evil === 0
   );
 }
 
@@ -314,6 +313,16 @@ export function executeQhakoCombatCommand(
     if (!tIsland) return 0;
     if (!isDelayed) {
       if (isUnProtected(tIsland)) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "unProtected",
+            island: name,
+          },
+          id,
+          target,
+        );
         return 0;
       }
       island.evil += 30;
@@ -453,13 +462,23 @@ export function executeQhakoCombatCommand(
     const tIsland = ctx.getIsland(target);
     if (!tIsland) return 0;
     if (isUnProtected(tIsland)) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "unProtected",
+          island: name,
+        },
+        id,
+        target,
+      );
       return 0;
     }
     island.evil += 30;
     island.money -= cost;
 
     let baseCount = 0;
-    let trapCount = 0;
+    // Perl hako-turn.cgi:1970-1984: 看破対象は Base/Sbase/Forest/Defence/Haribote/Bank/GhostShip/Pirate のみ (Deathtrap は対象外)
     for (let i = 0; i < HEX_RANGE_3; i++) {
       const { sx, sy } = stepHex(x, y, i);
       if (!inBounds(sx, sy)) continue;
@@ -480,10 +499,24 @@ export function executeQhakoCombatCommand(
           target,
           "secret",
         );
+      } else if (tL === Island.lands.Haribote) {
+        // Perl hako-turn.cgi:1974-1977: value === 0 はハリボテ防衛施設、value > 0 はハリボテいのらとして区別報告
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: cell.value > 0 ? "reconHariboteInora" : "reconHaribote",
+            island: tIsland.name,
+            point: [sx, sy],
+            amount: cell.value > 0 ? cell.value : tL,
+          },
+          id,
+          target,
+          "secret",
+        );
       } else if (
         tL === Island.lands.Forest ||
         tL === Island.lands.Defence ||
-        tL === Island.lands.Haribote ||
         tL === Island.lands.Bank ||
         tL === Island.lands.GhostShip ||
         tL === Island.lands.Pirate
@@ -501,8 +534,6 @@ export function executeQhakoCombatCommand(
           target,
           "secret",
         );
-      } else if (tL === Island.lands.Deathtrap) {
-        trapCount++;
       }
     }
     ctx.logEvent(
@@ -513,7 +544,7 @@ export function executeQhakoCombatCommand(
         target: tIsland.name,
         point: [x, y],
         bases: baseCount,
-        traps: trapCount,
+        traps: 0,
       },
       id,
       target,
@@ -559,6 +590,8 @@ export function executeQhakoCombatCommand(
       }
       setSss1Active(island, true, turn);
       setSss2ActiveTurn(island, turn);
+      // Perl hako-turn.cgi:4602: SSS2 遅延発動時は副作用として犯罪多発 (Crime = 1) を設定
+      (island as Island.Island & { Crime?: number }).Crime = 1;
       ctx.logEvent(
         {
           v: 1,
@@ -589,8 +622,8 @@ export function executeQhakoCombatCommand(
         );
         return 0;
       }
-      // 国連保護チェック (Perl L2096-2100)
-      if (target !== id && isUnProtected(tIsland)) {
+      // 国連保護チェック (Perl L2096-2100: 自島撃ちも除外しない)
+      if (isUnProtected(tIsland)) {
         ctx.logEvent(
           {
             v: 1,
@@ -657,16 +690,16 @@ export function executeQhakoCombatCommand(
       island.money -= cost;
       island.weapon -= 200;
       island.evil += 200;
-      // Perl $HcomcolonyTurn = 2 (遅延2T)
+      // Perl hako-turn.cgi:2150, 2157: $arg = 0 にリセットし $HcomcolonyTurn 遅延で登録
       ctx.enqueueDelayedCommand({
-        executeTurn: turn + 2,
+        executeTurn: turn + settings.colonyDelayTurns,
         turn2: turn,
         islandId: id,
         kind,
         target,
         x,
         y,
-        arg,
+        arg: 0,
         ...(command.tx !== undefined ? { tx: command.tx } : {}),
         ...(command.ty !== undefined ? { ty: command.ty } : {}),
       });
@@ -830,7 +863,7 @@ export function executeQhakoCombatCommand(
     const monsterKind = Math.max(0, Math.min(maxKind, arg));
     const bhp = settings.monsterBHP[monsterKind] ?? 2;
     const dhp = settings.monsterDHP[monsterKind] ?? 1;
-    const hp = bhp + ctx.random(dhp + 1);
+    const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
     const totalPoints = settings.islandSize * settings.islandSize;
     let placed = false;
     for (let i = 0; i < totalPoints; i++) {

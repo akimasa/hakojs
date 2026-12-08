@@ -22,7 +22,11 @@ import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
 import settings, { isQhakoRuleset } from "../settings";
 import { advanceWeather, getWeatherTurnFlags } from "../weather";
-import { executeCommand, executeSingleCommand } from "./commands";
+import {
+  executeCommand,
+  executeSingleCommand,
+  expandPrepare2AllWaste,
+} from "./commands";
 import {
   applyIncome,
   createIslandMemo,
@@ -263,7 +267,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     for (const island of hako.islands) {
       islandMemo[island.id] = createIslandMemo();
       // Perl: $island->{'Meteo'} はファイルに保存されない1ターン限りの一時値のためターン開始時にリセット
-      (island as Island.Island & { meteo?: number }).meteo = 0;
+      (island as Island.Island & { meteo?: number; Crime?: number }).meteo = 0;
+      (island as Island.Island & { Crime?: number }).Crime = 0;
       clearTrumpCancelled(island);
     }
 
@@ -330,6 +335,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode) {
         // 怪獣先移動 (Perl hako-turn.cgi:727-742: income 末尾・コマンドフェイズ前、Battle Field 含む)
         processPriorityMonsters(ctx, island, rpx, rpy);
+        // 荒地全地ならし展開 (Perl hako-turn.cgi:744-758: income 末尾でキュー先頭が Prepare2 && arg===22 のときのみ展開)
+        expandPrepare2AllWaste(island, rpx, rpy);
       }
     }
 

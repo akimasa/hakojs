@@ -481,6 +481,19 @@ export function executeQhakoCommand(
     }
     const slot = resolvePresentSlot(arg);
     if ((island.presents[slot] ?? 0) <= 0) {
+      // Perl hako-turn.cgi:1831-1835: 在庫切れ時は対象マスを荒地化し logNoPresent 相当ログを出力して中止
+      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "noPresent",
+          island: name,
+          point,
+          amount: slot,
+        },
+        id,
+      );
       return 0;
     }
     island.presents[slot]--;
@@ -493,8 +506,23 @@ export function executeQhakoCommand(
 
   if (kind === Commands.aidPresent.id) {
     const tIsland = ctx.getIsland(target);
+    if (!tIsland) {
+      return 0;
+    }
     const slot = resolvePresentSlot(arg);
-    if (!tIsland || (island.presents[slot] ?? 0) <= 0) {
+    if ((island.presents[slot] ?? 0) <= 0) {
+      // Perl hako-turn.cgi:1876-1879: 在庫切れ時は logNoPresent 相当ログを出力して中止
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "noPresent",
+          island: name,
+          point,
+          amount: slot,
+        },
+        id,
+      );
       return 0;
     }
     island.presents[slot]--;
@@ -625,23 +653,13 @@ export function executeQhakoCommand(
       return 0;
     }
     if (arg === 0) {
-      // Perl原本準拠: arg=0 は転送先島IDを value に持つ転移装置
-      const destIslandId = target > 0 ? target : id;
-      if (!ctx.getIsland(destIslandId)) {
+      // Perl hako-turn.cgi:1379-1384: target島が存在しなければ中止（自島フォールバック・WarpR同時設置はしない）
+      if (!ctx.getIsland(target)) {
         return 0;
       }
-      island.lands[x][y] = { kind: Island.lands.Warp, value: destIslandId };
-      // 自島かつ有効な第2座標が別マスに指定されていれば転移先装置も配置（互換補助）
-      if (
-        destIslandId === id &&
-        inBounds(tx, ty) &&
-        (tx !== x || ty !== y) &&
-        isBuildableGround(island.lands[tx][ty].kind)
-      ) {
-        island.lands[tx][ty] = { kind: Island.lands.WarpR, value: 1 };
-      }
+      island.lands[x][y] = { kind: Island.lands.Warp, value: target };
     } else {
-      // Perl原本準拠: arg!=0 は転移先装置（value=方角）
+      // Perl hako-turn.cgi:1385-1388: arg!=0 は転移先装置（value=方角）
       island.lands[x][y] = { kind: Island.lands.WarpR, value: arg };
     }
     deductCommandCost(island, cost);
@@ -704,7 +722,7 @@ export function executeQhakoCommand(
       value2: 35,
     };
     deductCommandCost(island, cost);
-    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
 
@@ -735,7 +753,7 @@ export function executeQhakoCommand(
       return 0;
     }
     deductCommandCost(island, cost);
-    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     if (arg > 1) {
       island.commands.unshift({
         kind,
@@ -760,11 +778,21 @@ export function executeQhakoCommand(
       if (!tIsland) {
         return 0;
       }
+      // 国連保護チェック (Perl hako-turn.cgi:1678-1681)
       if (
-        settings.unProtectionTurns > 0 &&
-        (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-          tIsland.evil === 0)
+        tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+        tIsland.evil === 0
       ) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "unProtected",
+            island: name,
+          },
+          id,
+          target,
+        );
         return 0;
       }
       island.evil += 70;
@@ -846,13 +874,6 @@ export function executeQhakoCommand(
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       return 1;
     }
-    // 既存テスト (core.test.ts:2441,2482) 互換: Fire(lv < 10) への重ね建て強化
-    if (landKind === Island.lands.Fire && lv < 10) {
-      island.lands[x][y].value = Math.min(10, lv + 5);
-      deductCommandCost(island, Math.floor(cost / 2));
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
-      return 1;
-    }
     ctx.logData.logLandFail({
       id,
       name,
@@ -877,7 +898,7 @@ export function executeQhakoCommand(
       return 0;
     }
     deductCommandCost(island, cost);
-    ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
+    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
   }
 
@@ -1078,10 +1099,10 @@ export function executeQhakoCommand(
   if (resOp) {
     const units = arg === 0 ? 1 : arg;
     const available = island[resOp.resource];
-    const amount = Math.min(units, available);
-    if (amount <= 0) return 0;
+    const amount = Math.max(0, Math.min(units, available));
 
     if (resOp.action === "sell") {
+      if (amount <= 0) return 0;
       island[resOp.resource] -= amount;
       island.money = Math.min(
         settings.maxMoney,
@@ -1101,6 +1122,7 @@ export function executeQhakoCommand(
       return 0;
     }
 
+    // Perl hako-turn.cgi:3367-3394: BattleField 除外なし、在庫 0 でも amount=0 で援助ログ出力
     if (settings.aidMinPop > 0 && island.pop < settings.aidMinPop) {
       ctx.logEvent(
         {
@@ -1114,7 +1136,7 @@ export function executeQhakoCommand(
       return 0;
     }
     const tIsland = ctx.getIsland(target);
-    if (!tIsland || tIsland.isBattleField || tIsland.id > 90) {
+    if (!tIsland) {
       return 0;
     }
     island[resOp.resource] -= amount;

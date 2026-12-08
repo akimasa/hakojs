@@ -16,7 +16,7 @@ import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "./economy";
-import { executeMissileCommand } from "./missile";
+import { executeMissileCommand, isSss2ActiveTurn } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
 import { executeQhakoCombatCommand } from "./qhakoCombat";
 import {
@@ -24,7 +24,7 @@ import {
   isWeatherAbortedCommand,
   slideBackWeatherAborted,
 } from "./qhakoCommands";
-import { executeShipCommand } from "./qhakoShips";
+import { COM_SPECIAL_SPP, executeShipCommand } from "./qhakoShips";
 import { executeOceanCommand, executeSpaceCommand } from "./submaps";
 import { executeUndergroundCommand } from "./underground";
 
@@ -101,6 +101,142 @@ function slideBackRepeatCommand(
 }
 
 // コマンドフェイズ
+// Perl hako-turn.cgi:886-891: 攻撃制限 ($Hatkturn) 対象コマンド (50..90, >=140, HcomWarp)
+function isAttackRestrictCommand(kind: number): boolean {
+  const C = coms.coms;
+  return (
+    kind === C.missileNM.id ||
+    kind === C.missilePP.id ||
+    kind === C.missileSPP.id ||
+    kind === C.missileDM.id ||
+    kind === C.missileST.id ||
+    kind === C.missileLD.id ||
+    kind === C.missilePLD.id ||
+    kind === C.missileRM.id ||
+    kind === C.missileSRM.id ||
+    kind === C.bioMissile.id ||
+    kind === C.missileNCM.id ||
+    kind === C.missileMGM.id ||
+    kind === C.missileGM.id ||
+    kind === C.missileRNG.id ||
+    kind === C.colonyDrop.id ||
+    kind === C.sendmonster.id ||
+    kind === C.sendSMonster.id ||
+    kind === C.manipulateMonster.id ||
+    kind === C.manipulateMonsterST.id ||
+    kind === C.spyAgent.id ||
+    kind === C.recon.id ||
+    kind === C.dummyOrder.id ||
+    kind === C.shipOrder.id ||
+    kind === C.shipOrderAll.id ||
+    kind === C.oceanMissileNM.id ||
+    kind === C.oceanMissilePP.id ||
+    kind === C.oceanMissileST.id ||
+    kind === C.warp.id
+  );
+}
+
+// Perl hako-turn.cgi:893-919: 対象島ありコマンド全般（SSS2 防壁 & Battle Field 制限の共通対象）
+function isTargetCommand(kind: number): boolean {
+  const C = coms.coms;
+  return (
+    kind === C.monument.id ||
+    kind === C.smonument.id ||
+    kind === C.missileNM.id ||
+    kind === C.missilePP.id ||
+    kind === C.missileSPP.id ||
+    kind === C.missileDM.id ||
+    kind === C.missileST.id ||
+    kind === C.missileLD.id ||
+    kind === C.missilePLD.id ||
+    kind === C.missileRM.id ||
+    kind === C.missileSRM.id ||
+    kind === C.bioMissile.id ||
+    kind === C.missileNCM.id ||
+    kind === C.missileMGM.id ||
+    kind === C.missileGM.id ||
+    kind === C.missileRNG.id ||
+    kind === C.colonyDrop.id ||
+    kind === C.sendmonster.id ||
+    kind === C.sendSMonster.id ||
+    kind === C.manipulateMonster.id ||
+    kind === C.manipulateMonsterST.id ||
+    kind === C.spyAgent.id ||
+    kind === C.recon.id ||
+    kind === C.shipOrder.id ||
+    kind === C.shipOrderAll.id ||
+    kind === C.money.id ||
+    kind === C.food.id ||
+    kind === C.aidPresent.id ||
+    kind === C.emigration.id ||
+    kind === C.monsEnsei.id ||
+    kind === C.monsEsaAid.id ||
+    kind === C.monsAid.id
+  );
+}
+
+// Perl hako-turn.cgi:906-918: Battle Field に対して許可されるコマンド (kind < 50 / 通常・PPミサイル / 怪獣派遣 / 移民)
+function isBattleFieldAllowedCommand(kind: number): boolean {
+  const C = coms.coms;
+  return (
+    kind === C.monument.id ||
+    kind === C.smonument.id ||
+    kind === C.missileNM.id ||
+    kind === C.missilePP.id ||
+    kind === C.sendmonster.id ||
+    kind === C.emigration.id
+  );
+}
+
+/**
+ * Perl hako-turn.cgi:744-758: income() 末尾でキュー先頭（HcomSpecialSPP を除く）が
+ * Prepare2(arg=22) の場合のみ、全荒地 (value <= 1) への地ならしに展開する。
+ */
+export function expandPrepare2AllWaste(
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+): void {
+  const Commands = coms.coms;
+  for (let cNo = 0; cNo < island.commands.length; cNo++) {
+    const cmd = island.commands[cNo];
+    if (!cmd) continue;
+    if (cmd.kind === COM_SPECIAL_SPP) continue;
+    if (cmd.kind === Commands.prepare2.id && cmd.arg === 22) {
+      island.commands.splice(cNo, 1);
+      const expanded: Island.Command[] = [];
+      const totalPoints = settings.islandSize * settings.islandSize;
+      for (let i = 0; i < totalPoints; i++) {
+        const sx = rpx[i];
+        const sy = rpy[i];
+        const c = island.lands[sx]?.[sy];
+        if (c && c.kind === Island.lands.Waste && c.value <= 1) {
+          expanded.push({
+            kind: Commands.prepare2.id,
+            target: island.id,
+            x: sx,
+            y: sy,
+            arg: 0,
+          });
+        }
+      }
+      if (expanded.length > 0) {
+        island.commands.splice(cNo, 0, ...expanded);
+        island.commands.length = settings.commandMax;
+      } else {
+        island.commands.push({
+          kind: Commands.donothing.id,
+          x: 0,
+          y: 0,
+          arg: 0,
+          target: 0,
+        });
+      }
+    }
+    break;
+  }
+}
+
 export function executeCommand(
   ctx: TurnContext,
   island: Island.Island,
@@ -167,41 +303,13 @@ export function executeCommand(
     return 1;
   }
 
-  // qhako: 地ならし(prepare2) + arg=22 で全荒地(value<=1)を自動展開
+  // Perl hako-turn.cgi:851: income() 末尾で展開されなかった Prepare2(arg=22) は doCommand で展開せずターン終了
   if (
     isQhakoRuleset() &&
     peeked.kind === Commands.prepare2.id &&
     peeked.arg === 22
   ) {
-    island.commands.splice(cNo, 1);
-    const expanded: Island.Command[] = [];
-    const totalPoints = settings.islandSize * settings.islandSize;
-    for (let i = 0; i < totalPoints; i++) {
-      const sx = rpx[i];
-      const sy = rpy[i];
-      const c = island.lands[sx][sy];
-      if (c.kind === Island.lands.Waste && c.value <= 1) {
-        expanded.push({
-          kind: Commands.prepare2.id,
-          target: island.id,
-          x: sx,
-          y: sy,
-          arg: 0,
-        });
-      }
-    }
-    if (expanded.length > 0) {
-      island.commands.splice(cNo, 0, ...expanded);
-      island.commands.length = settings.commandMax;
-    } else {
-      island.commands.push({
-        kind: Commands.donothing.id,
-        x: 0,
-        y: 0,
-        arg: 0,
-        target: 0,
-      });
-    }
+    return 1;
   }
 
   // コマンド取り出し（対象を取り出し、以降を詰めて最後に資金繰り）
@@ -280,6 +388,31 @@ export function executeSingleCommand(
   const turn = ctx.turn;
   const memo = ctx.islandMemo[island.id];
 
+  // Perl hako-turn.cgi:886-919: 攻撃制限 ($Hatkturn)・SSS2 防壁 ($HdefenceHex)・Battle Field 制限を一元判定
+  if (isQhakoRuleset() && !isDelayed) {
+    if (
+      settings.attackRestrictTurn > 0 &&
+      id !== target &&
+      isAttackRestrictCommand(kind) &&
+      turn - island.startTurn <= settings.attackRestrictTurn
+    ) {
+      return 0;
+    }
+
+    if (isTargetCommand(kind) && target > 0 && id !== target) {
+      const tIsland = ctx.getIsland(target);
+      if (tIsland && isSss2ActiveTurn(tIsland, turn)) {
+        return 1;
+      }
+      if (
+        (Boolean(tIsland?.isBattleField) || target > 90) &&
+        !isBattleFieldAllowedCommand(kind)
+      ) {
+        return 0;
+      }
+    }
+  }
+
   if (command.kind === Commands.donothing.id) {
     // 資金繰り (Perl hako-turn.cgi:921-925: 作業ターン数 turnsu を1戻す)
     if (isQhakoRuleset()) {
@@ -309,7 +442,7 @@ export function executeSingleCommand(
     if (
       kind === Commands.monument.id &&
       arg === 3 &&
-      landKind !== Island.lands.Monument &&
+      (landKind !== Island.lands.Monument || lv === 3) &&
       landKind !== Island.lands.Base
     ) {
       cost = 2500;
@@ -895,20 +1028,7 @@ export function executeSingleCommand(
         }
       }
     } else if (kind === Commands.monument.id) {
-      // 記念碑 (Perl hako-turn.cgi:1428-1505)
-      if (isQhakoRuleset() && landKind === Island.lands.Monument && lv === 3) {
-        // 廉価記念碑は発射不可
-        ctx.logData.logLandFail({
-          id,
-          name,
-          comId: kind,
-          landKind,
-          landValue: lv,
-          point,
-          turn,
-        });
-        return 0;
-      }
+      // 記念碑 (Perl hako-turn.cgi:1428-1505): lv===3 (廉価記念碑) は発射分岐を除外し通常建造で上書き許可
       if (isQhakoRuleset() && landKind === Island.lands.Monument && lv > 11) {
         // ロケット台からのロケット発射 (LV1=10%..LV7=70%)
         const weather = parseWeather(island.weather);
@@ -966,20 +1086,32 @@ export function executeSingleCommand(
             id,
           );
         }
-      } else if (landKind === Island.lands.Monument) {
-        // すでに記念碑の場合：ターゲット取得
+      } else if (
+        landKind === Island.lands.Monument &&
+        (!isQhakoRuleset() || lv !== 3)
+      ) {
+        // すでに記念碑の場合（Perl hako-turn.cgi:1430: ロケット台・廉価記念碑 lv===3 を除く）：ターゲット取得
         const tIsland = ctx.getIsland(target);
         if (tIsland === undefined) {
           // ターゲットがすでにない場合は何も言わずに中止
           return 0;
         }
         if (isQhakoRuleset()) {
-          // 国連保護チェック
+          // 国連保護チェック (Perl hako-turn.cgi:1436-1440)
           if (
-            settings.unProtectionTurns > 0 &&
-            (tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
-              tIsland.evil === 0)
+            tIsland.turnsu + tIsland.evil < settings.unProtectionTurns ||
+            tIsland.evil === 0
           ) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "unProtected",
+                island: name,
+              },
+              id,
+              target,
+            );
             return 0;
           }
           island.evil += 60;

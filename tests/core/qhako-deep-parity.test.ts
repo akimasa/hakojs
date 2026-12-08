@@ -19,7 +19,7 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     resetSettingsToDefaults();
   });
 
-  it("upgrades Defence to S(2)/SS(3) and Fire to S-Fire(>=10), awards space prize(bit9) and 1.5M expo(bit10)", async () => {
+  it("upgrades Defence to S(2)/SS(3), rejects Fire stacking per Perl, awards space prize(bit9) and 1.5M expo(bit10)", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const id = await mustCreateIsland(hako, "DetailIsl");
@@ -76,7 +76,7 @@ describe("qhako detail gimmicks parity (S/SS dbase, S fire, space/expo prize, an
     }
 
     expect(isl.lands[2][2].value).toBe(3); // SS防衛
-    expect(isl.lands[2][3].value).toBe(10); // S消防署
+    expect(isl.lands[2][3].value).toBe(5); // Perl準拠: 既存消防署への重ね建ては logLandFail で拒否
     const parsed = parsePrize(isl.prize);
     expect((parsed.flags & (1 << 9)) !== 0).toBe(true); // 宇宙賞
     expect((parsed.flags & (1 << 10)) !== 0).toBe(true); // 150万人博覧会フラグ

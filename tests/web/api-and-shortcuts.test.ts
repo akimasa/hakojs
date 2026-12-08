@@ -127,6 +127,8 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
       "spyFoil",
       "reconBase",
       "reconSpot",
+      "reconHaribote",
+      "reconHariboteInora",
       "noSpacePrize",
       "invalidSMonster",
       "sendSMonsterArrive",
@@ -192,6 +194,8 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
 
     for (const spaceKey of [
       "wideDamageSpace",
+      "wideDamageSpaceVoid",
+      "wideDamageSpaceShatter",
       "noSpacePrize",
       "solarWindAbort",
       "solarWindEnd",
