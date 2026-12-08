@@ -239,7 +239,7 @@ export function getShipMeta(kind: Island.lands): ShipMeta | undefined {
   return SHIP_SPECS.find((s) => s.kind === kind);
 }
 
-function isShipKind(kind: Island.lands): boolean {
+export function isShipKind(kind: Island.lands): boolean {
   return kind >= 101 && kind <= 116;
 }
 
@@ -1498,11 +1498,17 @@ function runShipActionStep(
   return { nx: sx, ny: sy };
 }
 
+export interface ProcessQhakoShipsOptions {
+  /** processEachHex 内で既に自島滞在船の維持費を減算済みの場合 true */
+  skipUpkeep?: boolean;
+}
+
 export function processQhakoShips(
   ctx: TurnContext,
   island: Island.Island,
   rpx: number[],
   rpy: number[],
+  options?: ProcessQhakoShipsOptions,
 ): void {
   const lands = island.lands;
   const size = settings.islandSize;
@@ -1600,10 +1606,11 @@ export function processQhakoShips(
       }
     }
 
-    // 維持費 (Perl hako-turn.cgi:5113-5117: 自島滞在時・初回行動時のみ、食料は0クランプしない)
-    if (spec.ownerId === island.id && moveState === 0) {
+    // 維持費 (Perl hako-turn.cgi:5113-5117: 自島滞在時・初回行動時のみ、資金・食料とも0クランプしない)
+    // engine.ts 経由では processEachHex 内の単一ヘクスループで減算済みのため skipUpkeep=true で二重減算を防止
+    if (!options?.skipUpkeep && spec.ownerId === island.id && moveState === 0) {
       if (meta.moneyCost > 0) {
-        island.money = Math.max(0, island.money - meta.moneyCost);
+        island.money -= meta.moneyCost;
       }
       if (meta.foodCost > 0) {
         island.food -= meta.foodCost;

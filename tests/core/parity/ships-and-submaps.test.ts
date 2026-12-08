@@ -27,6 +27,7 @@ import {
 import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import { applyQhakoIncome } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
+import { processEachHex } from "../../../src/core/turn/growth";
 import { getAegisPool, setAegisPool } from "../../../src/core/turn/missile";
 import {
   applyMonsterSei,
@@ -3936,5 +3937,124 @@ describe("w2_09 Task 2: spaceHex SpaceFactory huge meteor appearance log", () =>
     expect(jaText).not.toContain("spaceHugeMeteo");
     expect(enText).toContain("huge meteor");
     expect(enText).not.toContain("spaceHugeMeteo");
+  });
+});
+
+describe("qhako parity w3_02: unclamped ship upkeep in processEachHex propagates to facility upkeep shortage", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("deducts own-island ship upkeep without 0-clamping in processEachHex and cascades shortage to subsequent Fire and foggy Defence hexes without double-charging", async () => {
+    applyRuleset("qhako", {
+      disFire: 0,
+      disMonster: 0,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFalldown: 0,
+    });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "ShipUpkeepCascadeIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.evil = 100;
+    isl.turnsu = 100;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    // (0,0) に自島所属 ProbeShip (moneyCost=100, foodCost=100)
+    isl.lands[0][0] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(2, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    // (1,0) に消防署 (維持費3億, 不足時荒地化)
+    isl.lands[1][0] = { kind: LandKind.Fire, value: 0 };
+    // (5,0) に霧付き防衛施設 (lv=20, 維持費50億, 不足時自爆: 消防署と離して自爆の広域被害を分離)
+    isl.lands[5][0] = { kind: LandKind.Defence, value: 20 };
+
+    // 初期資金 60億: 船舶維持費が無ければ消防署(3億)+霧付き防衛施設(50億)=53億を払って両施設生存する残高
+    // ProbeShip (100億) を先に減算すると -40億 (0クランプなし) となり、後続2施設がともに維持費不足になる
+    isl.money = 60;
+    isl.food = 50;
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let y = 0; y < settings.islandSize; y++) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    const ctx = makeSubmapCtx(hako, (n) => (n > 0 ? n - 1 : 0));
+    processEachHex(ctx, isl, rpx, rpy);
+
+    // 資金・食料は 0 クランプされずマイナスになる
+    expect(isl.money).toBe(-40);
+    expect(isl.food).toBe(-50);
+    // 後続の消防署は維持費不足で荒地化
+    expect(isl.lands[1][0].kind).toBe(LandKind.Waste);
+    // 後続の霧付き防衛施設は維持費不足で自爆（wideDamage により中心マスは海没）
+    expect(isl.lands[5][0].kind).toBe(LandKind.Sea);
+
+    // engine.ts と同様に skipUpkeep: true で後続の processQhakoShips を実行しても二重減算されない
+    processQhakoShips(ctx, isl, rpx, rpy, { skipUpkeep: true });
+    expect(isl.money).toBe(-40);
+    expect(isl.food).toBe(-50);
+  });
+
+  it("does not double-deduct ship upkeep across processEachHex and processQhakoShips during turnMain", async () => {
+    applyRuleset("qhako", {
+      disFire: 0,
+      disMonster: 0,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFalldown: 0,
+      unProtectionTurns: 0,
+    });
+    const hako = new Hakojima();
+    const idWithShip = await mustCreateIsland(hako, "ShipUpkeepWithShip");
+    const idNoShip = await mustCreateIsland(hako, "ShipUpkeepNoShip");
+    const islWithShip = mustGetIsland(hako, idWithShip);
+    const islNoShip = mustGetIsland(hako, idNoShip);
+
+    for (const isl of [islWithShip, islNoShip]) {
+      isl.evil = 100;
+      isl.turnsu = 100;
+      isl.money = 500;
+      isl.food = 500;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      // 人口維持用の最小限の町 (死滅防止)
+      isl.lands[5][5] = { kind: LandKind.Town, value: 10 };
+    }
+    // 島Aのみ防御中の自島イージス艦 (moneyCost=50, foodCost=0) を配置
+    islWithShip.lands[0][0] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(2, 4, idWithShip),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // AegisShip維持費は processEachHex で1回分(-50)のみ減算され、processQhakoShips で二重減算(-100)されない
+    expect(islWithShip.money).toBe(islNoShip.money - 50);
   });
 });

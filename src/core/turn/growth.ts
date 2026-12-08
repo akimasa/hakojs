@@ -9,6 +9,7 @@ import {
   inBounds,
   monsterSpec,
   seaAround,
+  shipSpec,
   stepHex,
   wideDamage,
 } from "../hex";
@@ -22,6 +23,7 @@ import {
   ORDER_FLAG_OIL_MONEY,
 } from "./economy";
 import { evaluatePreHexQhakoEvents } from "./qhakoEvents";
+import { getShipMeta, isShipKind } from "./qhakoShips";
 
 function countAroundWithMinValue(
   lands: Island.Land[][],
@@ -808,6 +810,20 @@ export function processEachHex(
         island.lands[x][y].value++;
       } else {
         island.lands[x][y].value = 200;
+      }
+    } else if (qhakoMode && isShipKind(landKind)) {
+      // 自島滞在船の維持費 (Perl hako-turn.cgi:5113-5117: 単一ヘクスループ内で0クランプせず減算し、後続マスの施設維持費不足判定へ波及させる)
+      const sSpec = shipSpec(lv);
+      if (sSpec.ownerId === id) {
+        const meta = getShipMeta(landKind);
+        if (meta) {
+          if (meta.moneyCost > 0) {
+            island.money -= meta.moneyCost;
+          }
+          if (meta.foodCost > 0) {
+            island.food -= meta.foodCost;
+          }
+        }
       }
     } else if (landKind === Island.lands.Forest) {
       // 森 (Perl hako-turn.cgi:5143-5160: 雨+5 / 日照り-5 / 通常+1 / lv>=200自動伐採)

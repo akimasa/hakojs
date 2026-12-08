@@ -474,7 +474,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       );
       if (qhakoMode) {
         if (!isBf) {
-          processQhakoShips(ctx, island, rpx, rpy);
+          processQhakoShips(ctx, island, rpx, rpy, { skipUpkeep: true });
         }
         processQhakoMonsters(ctx, hako, island, rpx, rpy, {
           skipOverloadSpawn: true,
