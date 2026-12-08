@@ -1,5 +1,6 @@
 import {
   encodeLogEvent,
+  type LandSuccessLabelKey,
   type LogEvent,
   type Point,
   type SeichiLogPoint,
@@ -232,7 +233,7 @@ export default class Log {
     point?: Point | "hidden";
     turn: number;
     secret?: boolean;
-    labelKey?: "autoCut";
+    labelKey?: LandSuccessLabelKey;
   }): void {
     this.pushEvent(
       {

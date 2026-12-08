@@ -617,7 +617,7 @@ export const en = {
       pCmd(getCmdName(e.comId)),
       " scheduled on ",
       pName(fmtIsland(e.island)),
-      " was cancelled because there was no land around ",
+      ` was cancelled because there was no ${e.requiredTerrain === "sea" ? "sea" : "land"} around `,
       pPt(fmtPoint(e.point)),
       ".",
     ],
@@ -640,13 +640,25 @@ export const en = {
           : e.point !== undefined
             ? ` ${fmtPoint(e.point)}`
             : "";
+      const labelMap: Record<string, string> = {
+        autoCut: "Auto-Logging",
+        fujiBuild: "Mt. Fuji Construction",
+        sellFish: "Fish Sale",
+        aquaculture: "Aquaculture Setup",
+        warpDest: "Warp Receiver Construction",
+        underseaFireStation: "Undersea Fire Station Construction",
+        rocketPad: "Rocket Pad Construction",
+        underseaDeathtrap: "Undersea Deathtrap Construction",
+      };
       const cmdLabel =
-        e.labelKey === "autoCut" ? "Auto-Logging" : getCmdName(e.comId);
+        (e.labelKey ? labelMap[e.labelKey] : undefined) ?? getCmdName(e.comId);
       return [
         pCmd(cmdLabel),
         " was carried out on ",
         pName(`${fmtIsland(e.island)}${ptStr}`),
-        ".",
+        e.labelKey === "fujiBuild"
+          ? ". The surrounding ground suddenly rose and formed Mt. Fuji."
+          : ".",
       ];
     },
     "command.plantPublic": (e) => [
@@ -682,6 +694,43 @@ export const en = {
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " found no oil.",
     ],
+    "command.onsenFound": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " with a budget of ",
+      pBold(fmtMoney(e.budget)),
+      " on ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " ",
+      pBold("struck a hot spring!"),
+    ],
+    "command.onsenNotFound": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " with a budget of ",
+      pBold(fmtMoney(e.budget)),
+      " on ",
+      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+      " found no hot spring and turned the area into wasteland.",
+    ],
+    "command.searchResult": (e) => {
+      const suffixMap: Record<string, string> = {
+        gold: " discovered a gold vein.",
+        copper: " discovered a copper vein.",
+        coal: " discovered a coal seam.",
+        onsen: " discovered a hot spring.",
+        groundwater: " hit groundwater and turned the area into shallows.",
+        monster: " unearthed an ancient monster!",
+        none: " found nothing and turned the area into wasteland.",
+      };
+      return [
+        pCmd(getCmdName(e.comId)),
+        " with a budget of ",
+        pBold(fmtMoney(e.budget)),
+        " on ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        suffixMap[e.outcome] ??
+          " found nothing and turned the area into wasteland.",
+      ];
+    },
     "command.dbaseSelfDestructSet": (e) => [
       "The ",
       pBold("self-destruct device was armed"),

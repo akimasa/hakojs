@@ -5004,3 +5004,343 @@ describe("qhako 5.54 parity (sendMonster delayed arrival log & Bigcity spawn wit
     }
   });
 });
+
+describe("qhako 5.54 parity (onsen dig & derived build/sell logs, w2_04, w2_05)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("logs command.onsenFound / command.onsenNotFound and command.searchResult in Perl format (w2_04)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "OnsenTest");
+    const isl = mustGetIsland(hako, id);
+    const ja = getLocale("ja");
+    const en = getLocale("en");
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[10][10] = { kind: LandKind.Town, value: 50 };
+    isl.lands[10][9] = { kind: LandKind.Farm, value: 50 };
+    isl.pop = 50;
+    isl.food = 10000;
+    isl.money = 50000;
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1. 温泉掘削失敗 (random(100)=99 >= p=1)
+    isl.commands[0] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Waste, value: 1 });
+    const onsenFail = hako.logData
+      .getLog()
+      .find(
+        (l) =>
+          l.turn === hako.islandTurn &&
+          parseLogEvent(l.log)?.kind === "command.onsenNotFound",
+      );
+    expect(onsenFail).toBeDefined();
+    if (onsenFail) {
+      expect(formatLogText(onsenFail.log, ja)).toContain(
+        "温泉は見つからず荒地になりました。",
+      );
+      expect(formatLogText(onsenFail.log, en)).toContain(
+        "found no hot spring and turned the area into wasteland.",
+      );
+    }
+
+    // 2. 温泉掘削成功 (random(100)=0 < p=1)
+    isl.commands[0] = {
+      kind: coms.coms.destroy.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 1,
+    };
+    turnMain(hako, {
+      random: (n) => (n === 100 ? 0 : safeRandom(n)),
+    });
+    expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][3].value).toBeGreaterThanOrEqual(20);
+    const onsenFound = hako.logData
+      .getLog()
+      .find(
+        (l) =>
+          l.turn === hako.islandTurn &&
+          parseLogEvent(l.log)?.kind === "command.onsenFound",
+      );
+    expect(onsenFound).toBeDefined();
+    if (onsenFound) {
+      expect(formatLogText(onsenFound.log, ja)).toContain(
+        "温泉が掘り当てられました。",
+      );
+      expect(formatLogText(onsenFound.log, en)).toContain(
+        "struck a hot spring!",
+      );
+    }
+
+    // 3. 地質調査失敗 -> command.searchResult(none) (油田ログにならない)
+    isl.commands[0] = {
+      kind: coms.coms.search.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n === 1000 ? 500 : safeRandom(n)) });
+    const searchNone = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.searchResult" &&
+        ev.outcome === "none"
+      );
+    });
+    expect(searchNone).toBeDefined();
+    if (searchNone) {
+      expect(formatLogText(searchNone.log, ja)).toContain(
+        "何も見つからず荒地になりました。",
+      );
+      expect(formatLogText(searchNone.log, en)).toContain(
+        "found nothing and turned the area into wasteland.",
+      );
+    }
+  });
+
+  it("logs Perl-parity derived construction/sell/port-cancel messages (fujiBuild, aquaculture, sellFish, port no-sea, warpDest, underseaFireStation, rocketPad, underseaDeathtrap) (w2_05)", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "DerivedLog");
+    const isl = mustGetIsland(hako, id);
+    const ja = getLocale("ja");
+    const en = getLocale("en");
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    isl.lands[10][10] = { kind: LandKind.Town, value: 150 };
+    isl.lands[10][9] = { kind: LandKind.Farm, value: 50 };
+    isl.lands[9][10] = { kind: LandKind.Factory, value: 100 };
+    isl.lands[10][11] = { kind: LandKind.Forest, value: 10 };
+    isl.pop = 150;
+    isl.food = 50000;
+    isl.money = 90000;
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+
+    // 1. 富士山造成 (周囲に山2つ・海0の平地へ埋め立て)
+    isl.lands[5][4] = { kind: LandKind.Mountain, value: 0 };
+    isl.lands[6][5] = { kind: LandKind.Mountain, value: 0 };
+    isl.commands[0] = {
+      kind: coms.coms.reclaim.id,
+      target: id,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const fujiLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "fujiBuild"
+      );
+    });
+    expect(fujiLog).toBeDefined();
+    if (fujiLog) {
+      expect(formatLogText(fujiLog.log, ja)).toContain(
+        "富士山造成が行われました。突如として周囲の地盤が隆起し富士山になりました。",
+      );
+      expect(formatLogText(fujiLog.log, en)).toContain("Mt. Fuji Construction");
+    }
+
+    // 2. 養殖場整備 (浅瀬への植林) & 3. 魚売却 (養殖場への伐採)
+    isl.lands[1][1] = { kind: LandKind.Sea, value: 1 };
+    isl.commands[0] = {
+      kind: coms.coms.plant.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const aquaLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "aquaculture"
+      );
+    });
+    expect(aquaLog).toBeDefined();
+    if (aquaLog) {
+      expect(formatLogText(aquaLog.log, ja)).toContain("養殖場整備");
+      expect(formatLogText(aquaLog.log, en)).toContain("Aquaculture Setup");
+    }
+
+    isl.lands[1][1] = { kind: LandKind.Sea, value: 20 };
+    isl.commands[0] = {
+      kind: coms.coms.selltree.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const fishSellLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "sellFish"
+      );
+    });
+    expect(fishSellLog).toBeDefined();
+    if (fishSellLog) {
+      expect(formatLogText(fishSellLog.log, ja)).toContain("魚売却");
+      expect(formatLogText(fishSellLog.log, en)).toContain("Fish Sale");
+    }
+
+    // 4. 港建設で周囲に海がない場合 -> command.cancel.noLandAround (requiredTerrain="sea")
+    isl.commands[0] = {
+      kind: coms.coms.port.id,
+      target: id,
+      x: 8,
+      y: 8,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const portCancelLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.cancel.noLandAround" &&
+        ev.requiredTerrain === "sea"
+      );
+    });
+    expect(portCancelLog).toBeDefined();
+    if (portCancelLog) {
+      expect(formatLogText(portCancelLog.log, ja)).toContain(
+        "周辺に海がなかったため中止されました。",
+      );
+      expect(formatLogText(portCancelLog.log, en)).toContain(
+        "there was no sea around",
+      );
+    }
+
+    // 5. 転移先装置建設 (warp arg!=0)
+    isl.commands[0] = {
+      kind: coms.coms.warp.id,
+      target: id,
+      x: 8,
+      y: 8,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    const warpDestLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "warpDest"
+      );
+    });
+    expect(warpDestLog).toBeDefined();
+    if (warpDestLog) {
+      expect(formatLogText(warpDestLog.log, ja)).toContain("転移先装置建設");
+      expect(formatLogText(warpDestLog.log, en)).toContain(
+        "Warp Receiver Construction",
+      );
+    }
+
+    // 6. 海底消防署建設 (深海へ消防署建設)
+    isl.lands[0][0] = { kind: LandKind.Sea, value: 0 };
+    isl.commands[0] = {
+      kind: coms.coms.fireStation.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const underseaFireLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "underseaFireStation"
+      );
+    });
+    expect(underseaFireLog).toBeDefined();
+    if (underseaFireLog) {
+      expect(formatLogText(underseaFireLog.log, ja)).toContain(
+        "海底消防署建設",
+      );
+      expect(formatLogText(underseaFireLog.log, en)).toContain(
+        "Undersea Fire Station Construction",
+      );
+    }
+
+    // 7. ロケット台建設 (ミサイル基地上へ記念碑建造)
+    isl.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: id,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const rocketPadLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "rocketPad"
+      );
+    });
+    expect(rocketPadLog).toBeDefined();
+    if (rocketPadLog) {
+      expect(formatLogText(rocketPadLog.log, ja)).toContain("ロケット台建設");
+      expect(formatLogText(rocketPadLog.log, en)).toContain(
+        "Rocket Pad Construction",
+      );
+    }
+
+    // 8. 海底デストラップ建設 (深海へデストラップ建設)
+    isl.lands[0][1] = { kind: LandKind.Sea, value: 0 };
+    isl.commands[0] = {
+      kind: coms.coms.deathtrap.id,
+      target: id,
+      x: 0,
+      y: 1,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    const underseaDtLog = hako.logData.getLog().find((l) => {
+      const ev = parseLogEvent(l.log);
+      return (
+        l.turn === hako.islandTurn &&
+        ev?.kind === "command.landSuccess" &&
+        ev.labelKey === "underseaDeathtrap"
+      );
+    });
+    expect(underseaDtLog).toBeDefined();
+    if (underseaDtLog) {
+      expect(formatLogText(underseaDtLog.log, ja)).toContain(
+        "海底デストラップ建設",
+      );
+      expect(formatLogText(underseaDtLog.log, en)).toContain(
+        "Undersea Deathtrap Construction",
+      );
+    }
+  });
+});

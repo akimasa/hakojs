@@ -637,7 +637,14 @@ export function executeSingleCommand(
         }
       }
       island.money -= cost;
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: kind,
+        point,
+        turn,
+        labelKey: "fujiBuild",
+      });
       return 1;
     }
 
@@ -797,13 +804,23 @@ export function executeSingleCommand(
             kind: Island.lands.Waste,
             value: 20 + ctx.random(p + 41),
           };
-          ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "command.onsenFound",
+              island: name,
+              comId: kind,
+              point,
+              budget: spent,
+            },
+            id,
+          );
         } else {
           island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
           ctx.logEvent(
             {
               v: 1,
-              kind: "command.oilNotFound",
+              kind: "command.onsenNotFound",
               island: name,
               comId: kind,
               point,
@@ -839,7 +856,14 @@ export function executeSingleCommand(
     // 伐採 / 養殖場売却
     if (landKind === Island.lands.Sea && lv >= 10 && isQhakoRuleset()) {
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: kind,
+        point,
+        turn,
+        labelKey: "sellFish",
+      });
       island.money += settings.treeValue * lv;
       return 0;
     }
@@ -933,7 +957,14 @@ export function executeSingleCommand(
       if (isQhakoRuleset() && landKind === Island.lands.Sea && lv === 1) {
         // 浅瀬を養殖場にする
         island.lands[x][y] = { kind: Island.lands.Sea, value: 10 };
-        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+        ctx.logData.logLandSuc({
+          id,
+          name,
+          comId: kind,
+          point,
+          turn,
+          labelKey: "aquaculture",
+        });
       } else {
         // 目的の場所を森にする
         island.lands[x][y] = { kind: Island.lands.Forest, value: 1 }; // 木は最低単位
@@ -1215,7 +1246,14 @@ export function executeSingleCommand(
       } else if (isQhakoRuleset() && landKind === Island.lands.Base) {
         // ミサイル基地上へのロケット台建設 (Perl hako-turn.cgi:1489-1493)
         island.lands[x][y] = { kind: Island.lands.Monument, value: 12 };
-        ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+        ctx.logData.logLandSuc({
+          id,
+          name,
+          comId: kind,
+          point,
+          turn,
+          labelKey: "rocketPad",
+        });
       } else {
         // 目的の場所を記念碑に
         island.lands[x][y].kind = Island.lands.Monument;

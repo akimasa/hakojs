@@ -622,7 +622,7 @@ export const ja = {
       pCmd(getCmdName(e.comId)),
       "は、予定地の",
       pPt(fmtPoint(e.point)),
-      "の周辺に陸地がなかったため中止されました。",
+      `の周辺に${e.requiredTerrain === "sea" ? "海" : "陸地"}がなかったため中止されました。`,
     ],
     "command.cancel.noTargetPeople": (e) => [
       pName(fmtIsland(e.island)),
@@ -643,13 +643,25 @@ export const ja = {
           : e.point !== undefined
             ? fmtPoint(e.point)
             : "";
+      const labelMap: Record<string, string> = {
+        autoCut: "自動伐採",
+        fujiBuild: "富士山造成",
+        sellFish: "魚売却",
+        aquaculture: "養殖場整備",
+        warpDest: "転移先装置建設",
+        underseaFireStation: "海底消防署建設",
+        rocketPad: "ロケット台建設",
+        underseaDeathtrap: "海底デストラップ建設",
+      };
       const cmdLabel =
-        e.labelKey === "autoCut" ? "自動伐採" : getCmdName(e.comId);
+        (e.labelKey ? labelMap[e.labelKey] : undefined) ?? getCmdName(e.comId);
       return [
         pName(`${fmtIsland(e.island)}${ptStr}`),
         "で",
         pCmd(cmdLabel),
-        "が行われました。",
+        e.labelKey === "fujiBuild"
+          ? "が行われました。突如として周囲の地盤が隆起し富士山になりました。"
+          : "が行われました。",
       ];
     },
     "command.plantPublic": (e) => [
@@ -684,6 +696,44 @@ export const ja = {
       pCmd(getCmdName(e.comId)),
       "が行われましたが、油田は見つかりませんでした。",
     ],
+    "command.onsenFound": (e) => [
+      pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
+      "で",
+      pBold(fmtMoney(e.budget)),
+      "の予算をつぎ込んだ",
+      pCmd(getCmdName(e.comId)),
+      "が行われ、",
+      pBold("温泉"),
+      "が掘り当てられました。",
+    ],
+    "command.onsenNotFound": (e) => [
+      pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
+      "で",
+      pBold(fmtMoney(e.budget)),
+      "の予算をつぎ込んだ",
+      pCmd(getCmdName(e.comId)),
+      "が行われましたが、温泉は見つからず荒地になりました。",
+    ],
+    "command.searchResult": (e) => {
+      const suffixMap: Record<string, string> = {
+        gold: "、金鉱脈が発見されました。",
+        copper: "、銅鉱脈が発見されました。",
+        coal: "、炭鉱脈が発見されました。",
+        onsen: "、温泉が発見されました。",
+        groundwater: "、大量の地下水が噴出して浅瀬になりました。",
+        monster: "、太古の怪獣が発見されました。",
+        none: "ましたが何も見つからず荒地になりました。",
+      };
+      return [
+        pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
+        "で",
+        pBold(fmtMoney(e.budget)),
+        "の予算をつぎ込んだ",
+        pCmd(getCmdName(e.comId)),
+        "が行われ",
+        suffixMap[e.outcome] ?? "ましたが何も見つからず荒地になりました。",
+      ];
+    },
     "command.dbaseSelfDestructSet": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "の",

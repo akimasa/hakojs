@@ -361,62 +361,64 @@ export function executeQhakoCommand(
     ctx.islandMemo[id].prepare2 += p;
 
     const q = ctx.random(1000);
+    const logSearch = (
+      outcome:
+        | "gold"
+        | "copper"
+        | "coal"
+        | "onsen"
+        | "groundwater"
+        | "monster"
+        | "none",
+    ): void => {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.searchResult",
+          island: name,
+          comId: kind,
+          point,
+          budget,
+          outcome,
+        },
+        id,
+      );
+    };
     if (q < 3 * p) {
       // 金鉱 (30)
       island.lands[x][y] = { kind: Island.lands.Seisei, value: 30 };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      logSearch("gold");
     } else if (q < 17 * p) {
       // 銅鉱 (10)
       island.lands[x][y] = { kind: Island.lands.Seisei, value: 10 };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      logSearch("copper");
     } else if (q < 50 * p) {
       // 炭鉱 (5)
       island.lands[x][y] = { kind: Island.lands.Seisei, value: 5 };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      logSearch("coal");
     } else if (q < 60 * p) {
       // 温泉 (Waste, 20 + random(51))
       island.lands[x][y] = {
         kind: Island.lands.Waste,
         value: 20 + ctx.random(51),
       };
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      logSearch("onsen");
     } else if (q < 86 * p) {
       // 地下水噴出 (浅瀬化)
       island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
       island.area = Math.max(0, island.area - 1);
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      logSearch("groundwater");
     } else if (q < 90 * p) {
       // 太古の怪獣 (kind=12)
       const bhp = settings.monsterBHP[12] ?? 2;
       const dhp = Math.max(1, settings.monsterDHP[12] ?? 2);
       const monLv = encodeMonsterValue(12, bhp + ctx.random(dhp));
       island.lands[x][y] = { kind: Island.lands.Monster, value: monLv };
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "disaster.monsterAppear",
-          island: name,
-          point,
-          landKind,
-          landValue: lv,
-          monsterKind: 12,
-        },
-        id,
-      );
+      logSearch("monster");
     } else {
       // 失敗: 荒地化
       island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "command.oilNotFound",
-          island: name,
-          comId: kind,
-          point,
-          budget,
-        },
-        id,
-      );
+      logSearch("none");
     }
     return 1;
   }
@@ -686,7 +688,14 @@ export function executeQhakoCommand(
       island.lands[x][y] = { kind: Island.lands.WarpR, value: arg };
     }
     deductCommandCost(island, cost);
-    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    ctx.logData.logLandSuc({
+      id,
+      name,
+      comId: kind,
+      point,
+      turn,
+      ...(arg !== 0 ? { labelKey: "warpDest" as const } : {}),
+    });
     return 1;
   }
 
@@ -885,7 +894,14 @@ export function executeQhakoCommand(
     if (landKind === Island.lands.Sea && lv === 0 && !cell.kind2) {
       island.lands[x][y] = { kind: Island.lands.Oil, value: 7 };
       deductCommandCost(island, cost);
-      ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+      ctx.logData.logLandSuc({
+        id,
+        name,
+        comId: kind,
+        point,
+        turn,
+        labelKey: "underseaFireStation",
+      });
       return 1;
     }
     if (isBuildableGround(landKind)) {
@@ -908,7 +924,8 @@ export function executeQhakoCommand(
 
   if (kind === Commands.deathtrap.id) {
     autoCutForest();
-    if (landKind === Island.lands.Sea && lv === 0 && !cell.kind2) {
+    const isUndersea = landKind === Island.lands.Sea && lv === 0 && !cell.kind2;
+    if (isUndersea) {
       island.lands[x][y] = { kind: Island.lands.Oil, value: 6 };
     } else if (landKind === Island.lands.Deathtrap) {
       island.lands[x][y].value = Math.min(3, Math.max(1, lv) + 1);
@@ -918,7 +935,14 @@ export function executeQhakoCommand(
       return 0;
     }
     deductCommandCost(island, cost);
-    ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
+    ctx.logData.logLandSuc({
+      id,
+      name,
+      comId: kind,
+      point,
+      turn,
+      ...(isUndersea ? { labelKey: "underseaDeathtrap" as const } : {}),
+    });
     return 1;
   }
 
@@ -965,15 +989,18 @@ export function executeQhakoCommand(
       return 0;
     }
     if (seaAround(island.lands, x, y, 7) === 0) {
-      ctx.logData.logLandFail({
+      // Perl hako-turn.cgi:1294-1297: logNoLandAround(..., "海", $point)
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noLandAround",
+          island: name,
+          comId: kind,
+          point,
+          requiredTerrain: "sea",
+        },
         id,
-        name,
-        comId: kind,
-        landKind,
-        landValue: lv,
-        point,
-        turn,
-      });
+      );
       return 0;
     }
     if (landKind === Island.lands.Port) {

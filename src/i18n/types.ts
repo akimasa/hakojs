@@ -36,6 +36,25 @@ export type ErrorCode =
   | "MASTER_PASSWORD_INVALID"
   | "BACKUP_NOT_FOUND";
 
+export type LandSuccessLabelKey =
+  | "autoCut"
+  | "fujiBuild"
+  | "sellFish"
+  | "aquaculture"
+  | "warpDest"
+  | "underseaFireStation"
+  | "rocketPad"
+  | "underseaDeathtrap";
+
+export type SearchResultOutcome =
+  | "gold"
+  | "copper"
+  | "coal"
+  | "onsen"
+  | "groundwater"
+  | "monster"
+  | "none";
+
 export type LogEvent =
   | {
       v: 1;
@@ -64,6 +83,7 @@ export type LogEvent =
       island: string;
       comId: number;
       point: Point;
+      requiredTerrain?: "land" | "sea";
     }
   | {
       v: 1;
@@ -83,7 +103,7 @@ export type LogEvent =
       island: string;
       comId: number;
       point?: Point | "hidden";
-      labelKey?: "autoCut";
+      labelKey?: LandSuccessLabelKey;
     }
   | {
       v: 1;
@@ -112,6 +132,31 @@ export type LogEvent =
       comId: number;
       point: Point;
       budget: number;
+    }
+  | {
+      v: 1;
+      kind: "command.onsenFound";
+      island: string;
+      comId: number;
+      point: Point;
+      budget: number;
+    }
+  | {
+      v: 1;
+      kind: "command.onsenNotFound";
+      island: string;
+      comId: number;
+      point: Point;
+      budget: number;
+    }
+  | {
+      v: 1;
+      kind: "command.searchResult";
+      island: string;
+      comId: number;
+      point: Point;
+      budget: number;
+      outcome: SearchResultOutcome;
     }
   | {
       v: 1;
