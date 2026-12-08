@@ -128,10 +128,14 @@ function countBonusFacilities(
         // カジノ: Perl原本準拠のランダム収支 (+100〜-50億)
         commerceBonus += randomFn(151) - 50;
       } else if (
+        cell.kind === Island.lands.Expo ||
+        cell.kind === Island.lands.Stadium ||
+        cell.kind === Island.lands.Dome ||
+        cell.kind === Island.lands.Amusement ||
         cell.kind === Island.lands.Airport ||
-        cell.kind === Island.lands.Expo
+        cell.kind === Island.lands.Zoo
       ) {
-        // 空港・博覧会: 固定収入40億
+        // Perl hako-turn.cgi:5328-5331: 博覧会・スタジアム・ドーム・遊園地・空港・動物園は一律+40億
         commerceBonus += 40;
       } else if (cell.kind === Island.lands.Tcity) {
         commerceBonus += 25;
@@ -154,13 +158,6 @@ function countBonusFacilities(
             : Math.min(26, Math.max(2, cell.value * 2));
       } else if (cell.kind === Island.lands.TreasureS) {
         hasTreasureShip = true;
-      } else if (
-        cell.kind === Island.lands.Stadium ||
-        cell.kind === Island.lands.Amusement ||
-        cell.kind === Island.lands.Dome ||
-        cell.kind === Island.lands.Zoo
-      ) {
-        commerceBonus += 15;
       }
     }
   }

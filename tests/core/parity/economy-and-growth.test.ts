@@ -1460,4 +1460,43 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     expect(islY.food).toBe(500 + 30 - 20);
     expect(islY.ore).toBe(7);
   });
+
+  it("pays uniform +40 money for Expo/Stadium/Dome/Amusement/Airport/Zoo without double-counting Expo (hako-turn.cgi:5328-5331)", async () => {
+    const hako = new Hakojima();
+    const facilityKinds = [
+      LandKind.Expo,
+      LandKind.Stadium,
+      LandKind.Dome,
+      LandKind.Amusement,
+      LandKind.Airport,
+      LandKind.Zoo,
+    ] as const;
+
+    for (const kind of facilityKinds) {
+      const isl = await createCleanIsland(hako, `Fac40_${kind}`);
+      isl.lands[2][2] = { kind, value: 0 };
+      estimateIsland(isl);
+      isl.money = 100;
+      isl.food = 1000;
+      applyQhakoIncome(isl, () => 999);
+      expect(isl.money).toBe(140);
+    }
+
+    // Verify Expo is NOT double-counted (+100) during processQhakoDisastersAndEvents
+    const { processQhakoDisastersAndEvents } = await import(
+      "../../../src/core/turn/qhakoEvents"
+    );
+    const islExpo = await createCleanIsland(hako, "ExpoNoDouble");
+    islExpo.lands[2][2] = { kind: LandKind.Expo, value: 0 };
+    estimateIsland(islExpo);
+    islExpo.money = 100;
+    islExpo.food = 1000;
+    applyQhakoIncome(islExpo, () => 999);
+    expect(islExpo.money).toBe(140);
+
+    const { rpx, rpy } = makeAllPointArrays();
+    const ctx = makeMockCtx(hako, islExpo, () => 999);
+    processQhakoDisastersAndEvents(ctx, islExpo, rpx, rpy);
+    expect(islExpo.money).toBe(140);
+  });
 });

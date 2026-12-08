@@ -692,15 +692,6 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 10. 博覧会収入（良性ランダムイベントは growth.ts のヘックス成長ループ前に判定済み）
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      if (lands[x][y].kind === Island.lands.Expo) {
-        island.money += 100;
-      }
-    }
-  }
-
   // 11. 毎ターン収支差分・天気・割合・島民意見を機密ログ (secret) で出力 (Perl hako-turn.cgi:6910-6988, 7037)
   const turnStart = consumeTurnStartBalance(island);
   const popDelta = island.pop - memo.oldPop;
