@@ -761,7 +761,8 @@ function moveMonsterStep(
       },
       island.id,
     );
-    island.food = Math.max(0, island.food - eatFood);
+    // Perl hako-turn.cgi:10435-10437 準拠で0クランプなし
+    island.food -= eatFood;
   } else if (curKind === 26) {
     // 迷彩いのら(26): 座標秘匿移動ログ (?, ?) (Perl L10438-10441)
     ctx.logEvent(

@@ -5091,3 +5091,43 @@ describe("w4_03: moveMonsterStep event logging parity (hako-turn.cgi:10280, 1036
     }
   });
 });
+
+describe("qhako 5.54 parity (グラテネスいのら食料消費 0 クランプ除去 w4_03)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("allows island.food to go negative (-500 from 500) when Gluttoness Inora (22) eats food (Perl hako-turn.cgi:10435-10437)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "GluttonStarve");
+    const isl = getIsland(hako, id);
+    if (!isl) throw new Error("missing island");
+
+    isl.turnsu = 100;
+    isl.evil = 10;
+    isl.food = 500;
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(22, 3),
+    };
+    const dest = stepHex(4, 4, 2);
+    (isl as typeof isl & { manipulate?: number }).manipulate = 2;
+
+    const { rpx, rpy } = makePoints();
+    const { ctx } = makeTestCtx(hako, 10, () => 0);
+    processQhakoMonsters(ctx, hako, isl, rpx, rpy);
+
+    expect(isl.lands[4][4].kind).toBe(LandKind.Waste);
+    expect(isl.lands[dest.sx][dest.sy].kind).toBe(LandKind.Monster);
+    expect(isl.food).toBe(-500);
+  });
+});
