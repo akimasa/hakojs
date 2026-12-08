@@ -432,10 +432,10 @@ export function executeQhakoCombatCommand(
       return 1;
     }
 
-    // 遅延実行 (arg=0: 3T後地震 / arg=1: 1T後周囲2hexのみ1T防衛無効)
+    // 遅延実行 (Perl hako-turn.cgi:4578-4595: arg===0: 3T後地震 / arg!==0: 周囲2hexのみ1T防衛無効)
     if (arg === 0) {
       applySpyEarthquake(ctx, tIsland, x, y);
-    } else if (arg === 1) {
+    } else {
       const tMemo = ctx.islandMemo[tIsland.id];
       if (tMemo) {
         for (let i = 0; i < HEX_RANGE_2; i++) {

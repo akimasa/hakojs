@@ -714,6 +714,167 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     ).toBe(true);
   });
 
+  it("branches HcomSpy for arg=0, arg=1, and arg=2 in both immediate and delayed execution per Perl hako-turn.cgi", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SpyBranchA");
+    const idB = await mustCreateIsland(hako, "SpyBranchB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    const resetState = () => {
+      islA.money = 50000;
+      islA.weapon = 50;
+      islA.weather = 1114;
+      islB.weather = 1114;
+      islA.absent = 0;
+      islB.absent = 0;
+      islA.food = 10000;
+      islB.turnsu = 100;
+      islB.evil = 10;
+      islB.food = 10000;
+      islA.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      islB.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      clearDefences(islB);
+      hako.delayedCommands = [];
+    };
+
+    // 1) 通常実行: arg=0 (3T後地震キュー登録), arg=1 (1T後アルミ箔キュー登録), arg=2 (即時食料20%減)
+    resetState();
+    islB.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    islA.commands[0] = {
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(hako.delayedCommands).toHaveLength(1);
+    expect(hako.delayedCommands[0].arg).toBe(0);
+    expect(hako.delayedCommands[0].executeTurn).toBe(hako.islandTurn + 3);
+
+    resetState();
+    islA.commands[0] = {
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(hako.delayedCommands).toHaveLength(1);
+    expect(hako.delayedCommands[0].arg).toBe(1);
+    expect(hako.delayedCommands[0].executeTurn).toBe(hako.islandTurn + 1);
+
+    resetState();
+    const foodBefore = islB.food;
+    islA.commands[0] = {
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 5,
+      arg: 2,
+    };
+    turnMain(hako, { random: safeRandom });
+    expect(hako.delayedCommands).toHaveLength(0);
+    expect(islB.food).toBeLessThan(foodBefore - 1500);
+
+    // 2) 遅延実行: arg=0 -> 地震発動 (spyFoil ではない)
+    resetState();
+    islB.lands[6][6] = { kind: LandKind.Factory, value: 0 };
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 1,
+      turn2: hako.islandTurn - 2,
+      islandId: idA,
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 6,
+      y: 6,
+      arg: 0,
+    });
+    turnMain(hako, { random: safeRandom });
+    const logsArg0 = hako.logData.getPublicLogs(hako.islandTurn);
+    expect(
+      logsArg0.some((e) => {
+        const ev = parseLogEvent(e.log);
+        return ev?.kind === "disaster.earthquakeStart";
+      }),
+    ).toBe(true);
+    expect(
+      logsArg0.some((e) => {
+        const ev = parseLogEvent(e.log);
+        return ev?.kind === "qhako.event" && ev.eventKey === "spyFoil";
+      }),
+    ).toBe(false);
+    expect(islB.lands[6][6].kind).toBe(LandKind.Waste);
+
+    // 3) 遅延実行: arg=1 -> アルミ箔散布 (spyFoil + 周囲2hex防衛無効)
+    resetState();
+    islA.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    islB.lands[5][5] = { kind: LandKind.Defence, value: 0 };
+    islB.lands[5][6] = { kind: LandKind.Bank, value: 2 };
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 1,
+      turn2: hako.islandTurn,
+      islandId: idA,
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 6,
+      arg: 1,
+    });
+    islA.commands[0] = {
+      kind: coms.coms.missileGM.id,
+      target: idB,
+      x: 5,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    const logsArg1 = hako.logData.getPublicLogs(hako.islandTurn);
+    expect(
+      logsArg1.some((e) => {
+        const ev = parseLogEvent(e.log);
+        return ev?.kind === "qhako.event" && ev.eventKey === "spyFoil";
+      }),
+    ).toBe(true);
+    expect(islB.lands[5][6].kind).toBe(LandKind.Waste);
+
+    // 4) 遅延実行: arg=2 (arg !== 0) -> Perl hako-turn.cgi:4579-4595 準拠でアルミ箔散布 (spyFoil + 防衛無効)
+    resetState();
+    islA.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    islB.lands[5][5] = { kind: LandKind.Defence, value: 0 };
+    islB.lands[5][6] = { kind: LandKind.Bank, value: 2 };
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 1,
+      turn2: hako.islandTurn,
+      islandId: idA,
+      kind: coms.coms.spyAgent.id,
+      target: idB,
+      x: 5,
+      y: 6,
+      arg: 2,
+    });
+    islA.commands[0] = {
+      kind: coms.coms.missileGM.id,
+      target: idB,
+      x: 5,
+      y: 6,
+      arg: 1,
+    };
+    turnMain(hako, { random: safeRandom });
+    const logsArg2 = hako.logData.getPublicLogs(hako.islandTurn);
+    expect(
+      logsArg2.some((e) => {
+        const ev = parseLogEvent(e.log);
+        return ev?.kind === "qhako.event" && ev.eventKey === "spyFoil";
+      }),
+    ).toBe(true);
+    expect(islB.lands[5][6].kind).toBe(LandKind.Waste);
+  });
+
   it("handles sendSMonster (200 weapon, evil+=40, preserves monster ID) and possess victory disarmament + UN protection", async () => {
     applyRuleset("qhako", { attackRestrictTurn: 0 });
     const hako = new Hakojima();
