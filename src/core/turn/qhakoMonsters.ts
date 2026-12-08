@@ -236,6 +236,19 @@ function canMonsterStep(
   return seaChk === 0;
 }
 
+function canMonsterWarpLand(kind: Island.lands): boolean {
+  // Perl hako-turn.cgi:10856-10862: 海系、山、記念碑、富士山、マイホーム、究想いのら、怪獣以外
+  return (
+    (SEA_CHECK_TABLE[kind] ?? 0) === 0 &&
+    kind !== Island.lands.Mountain &&
+    kind !== Island.lands.Monument &&
+    kind !== Island.lands.Fuji &&
+    kind !== Island.lands.Myhome &&
+    kind !== Island.lands.KInora &&
+    kind !== Island.lands.Monster
+  );
+}
+
 function warpMonsterToTarget(
   ctx: TurnContext,
   island: Island.Island,
@@ -244,8 +257,8 @@ function warpMonsterToTarget(
   mHp: number,
   x: number,
   y: number,
-  ptx: number,
-  pty: number,
+  rpx: number[],
+  rpy: number[],
 ): boolean {
   const targetIsland = ctx.getIsland(destVal);
   if (!targetIsland) return false;
@@ -253,46 +266,71 @@ function warpMonsterToTarget(
   if (isUnderUnProtection(targetIsland)) return false;
 
   const size = settings.islandSize;
-  for (let rx = 0; rx < size; rx++) {
-    for (let ry = 0; ry < size; ry++) {
-      if (targetIsland.lands[rx][ry].kind === Island.lands.WarpR) {
-        for (let d = 1; d <= 6; d++) {
-          const wp = stepHex(rx, ry, d);
-          if (!inBounds(wp.sx, wp.sy)) continue;
-          const wCell = targetIsland.lands[wp.sx][wp.sy];
-          if (canMonsterStep(wCell.kind, wCell.value, mKind)) {
-            targetIsland.lands[wp.sx][wp.sy] = {
-              kind: Island.lands.Monster,
-              value: encodeMonsterValue(mKind, mHp),
-            };
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "qhako.event",
-                eventKey: "warpMonster",
-                island: island.name,
-                point: [ptx, pty],
-              },
-              island.id,
-              targetIsland.id,
-            );
-            return true;
-          }
+  const totalPoints = size * size;
+  let wx = -1;
+  let wy = -1;
+  let foundDevice = false;
+
+  // Perl hako-turn.cgi:10825-10871: ランダム順 (rpx/rpy) で Warp / WarpR を探索
+  for (let count = 0; count < totalPoints; count++) {
+    const rx = rpx[count];
+    const ry = rpy[count];
+    const dev = targetIsland.lands[rx][ry];
+    if (dev.kind === Island.lands.Warp || dev.kind === Island.lands.WarpR) {
+      foundDevice = true;
+      // 転移先装置 (WarpR) は value から開始、通常 Warp は 1 から開始 (i = j..6)
+      const startDir =
+        dev.kind === Island.lands.WarpR ? Math.max(1, dev.value) : 1;
+      for (let i = startDir; i <= 6; i++) {
+        const wp = stepHex(rx, ry, i);
+        if (!inBounds(wp.sx, wp.sy)) continue;
+        const wCell = targetIsland.lands[wp.sx][wp.sy];
+        if (canMonsterWarpLand(wCell.kind)) {
+          wx = wp.sx;
+          wy = wp.sy;
+          break;
         }
       }
+      // Perl hako-turn.cgi:10844-10845, 10869: 最初の装置周囲に適合マスが無ければ即転送失敗
+      if (wx < 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "warpMonsterMiss",
+            island: island.name,
+            point: [x, y],
+          },
+          island.id,
+        );
+        return false;
+      }
+      break;
     }
   }
+
+  // Perl hako-turn.cgi:10872-10876: 相手島に転移装置が1つも無い場合はランダム座標へ強制ワープ
+  if (!foundDevice) {
+    wx = ctx.random(size);
+    wy = ctx.random(size);
+  }
+
+  targetIsland.lands[wx][wy] = {
+    kind: Island.lands.Monster,
+    value: encodeMonsterValue(mKind, mHp),
+  };
   ctx.logEvent(
     {
       v: 1,
       kind: "qhako.event",
-      eventKey: "warpMonsterMiss",
+      eventKey: "warpMonster",
       island: island.name,
-      point: [x, y],
+      point: [wx, wy],
     },
     island.id,
+    targetIsland.id,
   );
-  return false;
+  return true;
 }
 
 function moveMonsterStep(
@@ -304,6 +342,8 @@ function moveMonsterStep(
   mHp: number,
   manipulateDir: number,
   monsterMove: number[][],
+  rpx: number[],
+  rpy: number[],
 ): { nx: number; ny: number; hp: number; kind: number } | null {
   const lands = island.lands;
   let sx = x;
@@ -498,8 +538,8 @@ function moveMonsterStep(
       curHp,
       x,
       y,
-      sx,
-      sy,
+      rpx,
+      rpy,
     );
     if (warped) {
       lands[sx][sy] = { kind: Island.lands.Warp, value: destLv };
@@ -619,7 +659,18 @@ export function processPriorityMonsters(
     const special = settings.monsterSpecial[mSpec.kind] ?? 0;
     if (special !== 6 && special !== 7) continue;
 
-    moveMonsterStep(ctx, island, x, y, mSpec.kind, mSpec.hp, 0, monsterMove);
+    moveMonsterStep(
+      ctx,
+      island,
+      x,
+      y,
+      mSpec.kind,
+      mSpec.hp,
+      0,
+      monsterMove,
+      rpx,
+      rpy,
+    );
     movedCount++;
     if (special === 6) {
       break;
@@ -1081,6 +1132,8 @@ export function processQhakoMonsters(
       curHp,
       manipulateDir,
       monsterMove,
+      rpx,
+      rpy,
     );
     if (!moved) return;
     if (special === 2 || special === 7) {

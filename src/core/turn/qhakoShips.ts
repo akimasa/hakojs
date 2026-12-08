@@ -694,8 +694,8 @@ function warpShipToTarget(
   destVal: number,
   shipKind: Island.lands,
   shipVal: number,
-  ptx: number,
-  pty: number,
+  rpx: number[],
+  rpy: number[],
 ): boolean {
   const targetIsland = ctx.getIsland(destVal);
   if (!targetIsland) return false;
@@ -703,39 +703,65 @@ function warpShipToTarget(
   if (isUnderUnProtection(targetIsland)) return false;
 
   const size = settings.islandSize;
-  for (let rx = 0; rx < size; rx++) {
-    for (let ry = 0; ry < size; ry++) {
-      if (targetIsland.lands[rx][ry].kind === Island.lands.WarpR) {
-        for (let d = 1; d <= 6; d++) {
-          const wp = stepHex(rx, ry, d);
-          if (!inBounds(wp.sx, wp.sy)) continue;
-          const wCell = targetIsland.lands[wp.sx][wp.sy];
-          if (isSeaCellForShip(wCell.kind)) {
-            targetIsland.lands[wp.sx][wp.sy] = {
-              kind: shipKind,
-              value: shipVal,
-              kind2: wCell.kind,
-              value2: wCell.value,
-            };
-            ctx.logEvent(
-              {
-                v: 1,
-                kind: "qhako.shipEvent",
-                island: island.name,
-                eventKey: "warped",
-                shipKind,
-                point: [ptx, pty],
-              },
-              island.id,
-              targetIsland.id,
-            );
-            return true;
-          }
+  const totalPoints = size * size;
+  let wx = -1;
+  let wy = -1;
+  let foundDevice = false;
+
+  // Perl hako-turn.cgi:10825-10871: ランダム順 (rpx/rpy) で Warp / WarpR を探索
+  for (let count = 0; count < totalPoints; count++) {
+    const rx = rpx[count];
+    const ry = rpy[count];
+    const dev = targetIsland.lands[rx][ry];
+    if (dev.kind === Island.lands.Warp || dev.kind === Island.lands.WarpR) {
+      foundDevice = true;
+      // 転移先装置 (WarpR) は value から開始、通常 Warp は 1 から開始 (i = j..6)
+      const startDir = dev.kind === Island.lands.WarpR ? dev.value : 1;
+      for (let i = startDir; i <= 6; i++) {
+        if (i < 1) continue;
+        const wp = stepHex(rx, ry, i);
+        if (!inBounds(wp.sx, wp.sy)) continue;
+        const wCell = targetIsland.lands[wp.sx][wp.sy];
+        if (isSeaCellForShip(wCell.kind)) {
+          wx = wp.sx;
+          wy = wp.sy;
+          break;
         }
       }
+      // Perl hako-turn.cgi:10844-10845, 10869: 最初の装置周囲に適合マスが無ければ即転送失敗
+      if (wx < 0) {
+        return false;
+      }
+      break;
     }
   }
-  return false;
+
+  // Perl hako-turn.cgi:10872-10876: 相手島に転移装置が1つも無い場合はランダム座標へ強制ワープ
+  if (!foundDevice) {
+    wx = ctx.random(size);
+    wy = ctx.random(size);
+  }
+
+  const wCell = targetIsland.lands[wx][wy];
+  targetIsland.lands[wx][wy] = {
+    kind: shipKind,
+    value: shipVal,
+    kind2: wCell.kind,
+    value2: wCell.value,
+  };
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "qhako.shipEvent",
+      island: island.name,
+      eventKey: "warped",
+      shipKind,
+      point: [wx, wy],
+    },
+    island.id,
+    targetIsland.id,
+  );
+  return true;
 }
 
 export function executeShipCommand(
@@ -991,6 +1017,8 @@ function runShipActionStep(
   island: Island.Island,
   x: number,
   y: number,
+  rpx: number[],
+  rpy: number[],
 ): { nx: number; ny: number } | null {
   const lands = island.lands;
   const size = settings.islandSize;
@@ -1312,7 +1340,7 @@ function runShipActionStep(
 
   // 8. 移動先転移装置 (Perl hako-turn.cgi:10704-10720)
   if (destKind === Island.lands.Warp) {
-    warpShipToTarget(ctx, island, destVal, shipKind, cell.value, sx, sy);
+    warpShipToTarget(ctx, island, destVal, shipKind, cell.value, rpx, rpy);
     restoreUnderTerrain(lands, x, y);
     return null;
   }
@@ -1661,7 +1689,7 @@ export function processQhakoShips(
     }
 
     // 行動・移動（Perl hako-turn.cgi:5127-5142: $shipMove 配列による速力制御）
-    const nextPos = runShipActionStep(ctx, island, x, y);
+    const nextPos = runShipActionStep(ctx, island, x, y, rpx, rpy);
     if (!nextPos) continue;
     if (meta.sp === 2) {
       // とても早い船（幽霊船・宝船・翼竜）: 残り走査で再踏破される限り連続行動可能

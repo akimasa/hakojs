@@ -2999,3 +2999,238 @@ describe("checkPossessVictory tournament mode override (Perl hako-init.cgi:124,1
     );
   });
 });
+
+describe("qhako 5.54 parity (warpShipToTarget / warpMonsterToTarget Perl sub warp)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("force-warps ships and monsters to random coords when target island has no Warp/WarpR (Perl hako-turn.cgi:10872-10876)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpSrcA");
+    const idB = await mustCreateIsland(hako, "WarpDstNoDev");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    islA.turnsu = 100;
+    islA.evil = 10;
+    islB.turnsu = 100;
+    islB.evil = 10;
+
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    // islB には Warp / WarpR を1つも置かず、(2,2) は山、(3,3) は海にしておく
+    islB.lands[2][2] = { kind: LandKind.Mountain, value: 0 };
+    islB.lands[3][3] = { kind: LandKind.Sea, value: 0 };
+
+    // 船を Warp(idB) へ移動 -> random(size) が 2 を返すので (2,2) へ強制ワープ
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const shipWarpPt = stepHex(4, 4, 2);
+    islA.lands[shipWarpPt.sx][shipWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as QhakoShipIslandExt).shipMoveM = 2;
+    (islA as QhakoShipIslandExt).shipMoveMt = idA;
+    (islA as QhakoShipIslandExt).shipMoveMid = idA;
+
+    // 怪獣を Warp(idB) へ移動 -> random(size) が 3 を返すので (3,3) へ強制ワープ
+    islA.lands[8][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    const monWarpPt = stepHex(8, 8, 2);
+    islA.lands[monWarpPt.sx][monWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as typeof islA & { manipulate?: number }).manipulate = 2;
+
+    const { rpx, rpy } = makePoints();
+    const shipCtx = makeTestCtx(hako, 20, (n) => (n === size ? 2 : n - 1)).ctx;
+    processQhakoShips(shipCtx, islA, rpx, rpy);
+    expect(islB.lands[2][2].kind).toBe(LandKind.FishSShip);
+    expect(islB.lands[2][2].kind2).toBe(LandKind.Mountain);
+
+    const monCtx = makeTestCtx(hako, 20, (n) => (n === size ? 3 : n - 1)).ctx;
+    processQhakoMonsters(monCtx, hako, islA, rpx, rpy);
+    expect(islB.lands[3][3].kind).toBe(LandKind.Monster);
+    expect(islA.lands[monWarpPt.sx][monWarpPt.sy].kind).toBe(LandKind.Warp);
+  });
+
+  it("matches Perl sub warp: accepts Warp and WarpR in rpx/rpy order, respects WarpR start direction, and fails immediately when first device has no valid neighbor", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "WarpSrcB");
+    const idB = await mustCreateIsland(hako, "WarpDstDev");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    islA.turnsu = 100;
+    islA.evil = 10;
+    islB.turnsu = 100;
+    islB.evil = 10;
+
+    const size = settings.islandSize;
+    const clearBoards = () => {
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
+          islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+          islB.lands[x][y] = { kind: LandKind.Mountain, value: 0 };
+        }
+      }
+    };
+
+    const { rpx, rpy } = makePoints();
+
+    // 1) 通常 Warp (WarpR でない) でも受信し、dir=1..6 の最初の適合マスへ転送される
+    clearBoards();
+    islB.lands[5][5] = { kind: LandKind.Warp, value: idA };
+    const dir2 = stepHex(5, 5, 2);
+    const dir3 = stepHex(5, 5, 3);
+    islB.lands[dir2.sx][dir2.sy] = { kind: LandKind.Sea, value: 0 };
+    islB.lands[dir3.sx][dir3.sy] = { kind: LandKind.Plains, value: 0 };
+
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const shipWarpPt = stepHex(4, 4, 2);
+    islA.lands[shipWarpPt.sx][shipWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as QhakoShipIslandExt).shipMoveM = 2;
+    (islA as QhakoShipIslandExt).shipMoveMt = idA;
+    (islA as QhakoShipIslandExt).shipMoveMid = idA;
+
+    islA.lands[8][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    const monWarpPt = stepHex(8, 8, 2);
+    islA.lands[monWarpPt.sx][monWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as typeof islA & { manipulate?: number }).manipulate = 2;
+
+    const ctx1 = makeTestCtx(hako, 21, (n) => (n > 0 ? n - 1 : 0)).ctx;
+    processQhakoShips(ctx1, islA, rpx, rpy);
+    processQhakoMonsters(ctx1, hako, islA, rpx, rpy);
+    expect(islB.lands[dir2.sx][dir2.sy].kind).toBe(LandKind.FishSShip);
+    expect(islB.lands[dir3.sx][dir3.sy].kind).toBe(LandKind.Monster);
+
+    // 2) WarpR(value=4) は方向 4..6 のみ探索し、方向 1..3 の適合マスを飛ばす
+    clearBoards();
+    islB.lands[5][5] = { kind: LandKind.WarpR, value: 4 };
+    const d1 = stepHex(5, 5, 1);
+    const d5 = stepHex(5, 5, 5);
+    const d6 = stepHex(5, 5, 6);
+    islB.lands[d1.sx][d1.sy] = { kind: LandKind.Sea, value: 0 };
+    islB.lands[d5.sx][d5.sy] = { kind: LandKind.Sea, value: 0 };
+    islB.lands[d6.sx][d6.sy] = { kind: LandKind.Plains, value: 0 };
+
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islA.lands[shipWarpPt.sx][shipWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as QhakoShipIslandExt).shipMoveM = 2;
+    (islA as QhakoShipIslandExt).shipMoveMt = idA;
+    (islA as QhakoShipIslandExt).shipMoveMid = idA;
+
+    islA.lands[8][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    islA.lands[monWarpPt.sx][monWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as typeof islA & { manipulate?: number }).manipulate = 2;
+
+    const ctx2 = makeTestCtx(hako, 22, (n) => (n > 0 ? n - 1 : 0)).ctx;
+    processQhakoShips(ctx2, islA, rpx, rpy);
+    processQhakoMonsters(ctx2, hako, islA, rpx, rpy);
+    // 方向1の海はスキップされ、方向5へ船、方向6へ怪獣が転送される
+    expect(islB.lands[d1.sx][d1.sy].kind).toBe(LandKind.Sea);
+    expect(islB.lands[d5.sx][d5.sy].kind).toBe(LandKind.FishSShip);
+    expect(islB.lands[d6.sx][d6.sy].kind).toBe(LandKind.Monster);
+
+    // 3) rpx/rpy 順で最初に見つかった WarpR の周囲 4..6 に適合マスが無ければ、
+    //    別の WarpR があっても探索を継続せず・ランダム転移もせず即転送失敗する
+    clearBoards();
+    // (1,1) が rpx/rpy 先頭側、(7,7) が後ろ側
+    islB.lands[1][1] = { kind: LandKind.WarpR, value: 4 };
+    // (1,1) の方向 1 だけ海・平地（方向 4..6 はすべて Mountain で適合なし）
+    const b1d1 = stepHex(1, 1, 1);
+    islB.lands[b1d1.sx][b1d1.sy] = { kind: LandKind.Sea, value: 0 };
+    // 2つ目の WarpR (7,7) の周囲はすべて適合するが、最初に見つかった (1,1) で即終了すべき
+    islB.lands[7][7] = { kind: LandKind.WarpR, value: 1 };
+    const b7d1 = stepHex(7, 7, 1);
+    const b7d2 = stepHex(7, 7, 2);
+    islB.lands[b7d1.sx][b7d1.sy] = { kind: LandKind.Sea, value: 0 };
+    islB.lands[b7d2.sx][b7d2.sy] = { kind: LandKind.Plains, value: 0 };
+
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    islA.lands[shipWarpPt.sx][shipWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as QhakoShipIslandExt).shipMoveM = 2;
+    (islA as QhakoShipIslandExt).shipMoveMt = idA;
+    (islA as QhakoShipIslandExt).shipMoveMid = idA;
+
+    islA.lands[8][8] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    islA.lands[monWarpPt.sx][monWarpPt.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    (islA as typeof islA & { manipulate?: number }).manipulate = 2;
+
+    const ctx3 = makeTestCtx(hako, 23, (n) => (n > 0 ? n - 1 : 0)).ctx;
+    processQhakoShips(ctx3, islA, rpx, rpy);
+    processQhakoMonsters(ctx3, hako, islA, rpx, rpy);
+
+    // islB のどこにも船も怪獣も転移していないこと
+    let shipped = false;
+    let monstered = false;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        if (islB.lands[x][y].kind === LandKind.FishSShip) shipped = true;
+        if (islB.lands[x][y].kind === LandKind.Monster) monstered = true;
+      }
+    }
+    expect(shipped).toBe(false);
+    expect(monstered).toBe(false);
+  });
+});
