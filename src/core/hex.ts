@@ -190,6 +190,27 @@ export function isUnderseaCityOrFarm(cell: Island.Land): boolean {
   );
 }
 
+/**
+ * ログ出力用の地形種別・値を解決する。
+ * 海底都市 (Sea + kind2=Town)・海底農場 (Sea + kind2=Farm) は
+ * getLandName が認識する Oil (lv>=35 / 10..34) にマッピングする。
+ */
+export function resolveUnderseaLogLand(cell: Island.Land): {
+  landKind: number;
+  landValue: number;
+} {
+  if (isUnderseaCityOrFarm(cell)) {
+    return {
+      landKind: Island.lands.Oil,
+      landValue:
+        cell.kind2 === Island.lands.Town
+          ? Math.max(35, cell.value2 ?? 35)
+          : Math.min(34, Math.max(10, cell.value2 ?? 10)),
+    };
+  }
+  return { landKind: cell.kind, landValue: cell.value };
+}
+
 export function seaAround(
   land: Island.Land[][],
   x: number,
@@ -1237,33 +1258,46 @@ export function wideDamage(obj: {
       continue;
     }
 
-    const landKind = lands[sx][sy].kind;
-    const lv = lands[sx][sy].value;
+    const cell = lands[sx][sy];
+    const landKind = cell.kind;
+    const lv = cell.value;
+    const isUnderseaFacility = qhakoMode && isUnderseaCityOrFarm(cell);
     const point: [number, number] = [sx, sy];
 
     // 範囲による分岐
     if (i < 7) {
       // 中心、および1ヘックス
-      if (landKind === Island.lands.Sea && (lv === 0 || !qhakoMode)) {
-        lands[sx][sy].value = 0;
+      if (
+        landKind === Island.lands.Sea &&
+        (lv === 0 || !qhakoMode) &&
+        !isUnderseaFacility
+      ) {
+        cell.value = 0;
       } else if (
         qhakoMode
           ? isSeaKind(landKind)
           : landKind === Island.lands.Sbase || landKind === Island.lands.Oil
       ) {
+        const logLand = isUnderseaFacility
+          ? resolveUnderseaLogLand(cell)
+          : { landKind, landValue: lv };
         logEvent(
           {
             v: 1,
             kind: "wideDamage.vanish",
             island: name,
             point,
-            landKind,
-            landValue: lv,
+            landKind: logLand.landKind,
+            landValue: logLand.landValue,
           },
           id,
         );
-        lands[sx][sy].kind = Island.lands.Sea;
-        lands[sx][sy].value = 0;
+        cell.kind = Island.lands.Sea;
+        cell.value = 0;
+        if (isUnderseaFacility) {
+          delete cell.kind2;
+          delete cell.value2;
+        }
       } else {
         if (landKind === Island.lands.Monster) {
           logEvent(

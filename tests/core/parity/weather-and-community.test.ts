@@ -974,6 +974,114 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       expect(farmCount).toBe(1);
     });
 
+    it("destroys undersea city and farm in center and 1-hex ring of wideDamage while preserving nation and protecting 2-hex ring", () => {
+      applyRuleset("qhako");
+      const grid = makeEmptyGrid();
+      const hex1Farm = stepHex(5, 5, 1);
+      const hex2City = stepHex(5, 5, 7);
+      const hex2Farm = stepHex(5, 5, 8);
+
+      // 中心: 海底都市, 1hex: 海底農場, 2hex: 海底都市・海底農場(保護対象)
+      grid[5][5] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Town,
+        value2: 50,
+        nation: 31,
+      };
+      grid[hex1Farm.sx][hex1Farm.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Farm,
+        value2: 20,
+        nation: 32,
+      };
+      grid[hex2City.sx][hex2City.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Town,
+        value2: 60,
+        nation: 33,
+      };
+      grid[hex2Farm.sx][hex2Farm.sy] = {
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Farm,
+        value2: 15,
+        nation: 34,
+      };
+
+      const events: Array<{
+        kind: string;
+        point?: [number, number];
+        landKind?: number;
+        landValue?: number;
+      }> = [];
+      wideDamage({
+        id: 1,
+        name: "UnderseaTest",
+        lands: grid,
+        x: 5,
+        y: 5,
+        z: 0,
+        logEvent: (event) => {
+          events.push(
+            event as {
+              kind: string;
+              point?: [number, number];
+              landKind?: number;
+              landValue?: number;
+            },
+          );
+        },
+      });
+
+      expect(grid[5][5]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 31,
+      });
+      expect(grid[hex1Farm.sx][hex1Farm.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        nation: 32,
+      });
+      // 2hex圏は海系として保護される
+      expect(grid[hex2City.sx][hex2City.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Town,
+        value2: 60,
+        nation: 33,
+      });
+      expect(grid[hex2Farm.sx][hex2Farm.sy]).toEqual({
+        kind: Island.lands.Sea,
+        value: 0,
+        kind2: Island.lands.Farm,
+        value2: 15,
+        nation: 34,
+      });
+
+      // logWideDamageSea2 相当 (wideDamage.vanish) が海底都市・海底農場として出力される
+      const centerLog = events.find(
+        (e) =>
+          e.kind === "wideDamage.vanish" &&
+          e.point?.[0] === 5 &&
+          e.point?.[1] === 5,
+      );
+      expect(centerLog?.landKind).toBe(Island.lands.Oil);
+      expect(centerLog?.landValue).toBe(50);
+
+      const farmLog = events.find(
+        (e) =>
+          e.kind === "wideDamage.vanish" &&
+          e.point?.[0] === hex1Farm.sx &&
+          e.point?.[1] === hex1Farm.sy,
+      );
+      expect(farmLog?.landKind).toBe(Island.lands.Oil);
+      expect(farmLog?.landValue).toBe(20);
+    });
+
     it("applies Perl camouflageLands (ST/SST Forest, Meisai Waste, Fog lv=20/21, Deathtrap visible, GhostShip Sea, ProbeShip visible), computeIslandMetrics, and Log.logLandFail disguise", () => {
       applyRuleset("qhako");
       const grid = makeEmptyGrid();

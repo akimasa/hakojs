@@ -17,7 +17,9 @@ import {
   HEX_RANGE_3,
   inBounds,
   isSeaKind,
+  isUnderseaCityOrFarm,
   monsterSpec,
+  resolveUnderseaLogLand,
   shipSpec,
   stepHex,
 } from "../hex";
@@ -139,27 +141,36 @@ export function wideDamageQhako(
   for (let i = 0; i < HEX_RANGE_2; i++) {
     const { sx, sy } = stepHex(x, y, i);
     if (!inBounds(sx, sy)) continue;
-    const landKind = lands[sx][sy].kind;
-    const lv = lands[sx][sy].value;
+    const cell = lands[sx][sy];
+    const landKind = cell.kind;
+    const lv = cell.value;
+    const isUnderseaFacility = isUnderseaCityOrFarm(cell);
     const point: [number, number] = [sx, sy];
 
     if (i < 7) {
-      if (landKind === Island.lands.Sea && lv === 0) {
-        lands[sx][sy].value = 0;
+      if (landKind === Island.lands.Sea && lv === 0 && !isUnderseaFacility) {
+        cell.value = 0;
       } else if (isSeaKind(landKind)) {
+        const logLand = isUnderseaFacility
+          ? resolveUnderseaLogLand(cell)
+          : { landKind, landValue: lv };
         ctx.logEvent(
           {
             v: 1,
             kind: "wideDamage.vanish",
             island: name,
             point,
-            landKind,
-            landValue: lv,
+            landKind: logLand.landKind,
+            landValue: logLand.landValue,
           },
           id,
         );
-        lands[sx][sy].kind = Island.lands.Sea;
-        lands[sx][sy].value = 0;
+        cell.kind = Island.lands.Sea;
+        cell.value = 0;
+        if (isUnderseaFacility) {
+          delete cell.kind2;
+          delete cell.value2;
+        }
       } else {
         if (landKind === Island.lands.Monster) {
           ctx.logEvent(
