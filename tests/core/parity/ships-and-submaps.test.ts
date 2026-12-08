@@ -5254,3 +5254,70 @@ describe("w7_03 Task 1: space monster move and trample logs (hako-turn.cgi L42)"
     );
   });
 });
+
+describe("w7_03 Task 2: SpaceUnit auto-urbanization sets initial dis=20 (hako-turn.cgi L43)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("sets initial dissatisfaction (value2 / dis) to 20 when completed SpaceUnit becomes SpaceCity", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SpaceUnitUrban");
+    if (!hako.spaceMap) throw new Error("spaceMap missing");
+    hako.spaceMap.solarWindTurn = 100;
+
+    for (let x = 0; x < hako.spaceMap.size; x++) {
+      for (let y = 0; y < hako.spaceMap.size; y++) {
+        if (x === 7 && y === 7) continue;
+        hako.spaceMap.grid[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    const adj1 = stepHex(3, 3, 1);
+    const adj2 = stepHex(9, 9, 1);
+
+    // 1) 所有者ありの完成済み SpaceUnit (隣接に SpaceFarm あり)
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 0,
+      nation: id,
+    };
+    hako.spaceMap.grid[adj1.sx][adj1.sy] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      value2: 0,
+      nation: id,
+    };
+
+    // 2) 無所属 (nation=0) の完成済み SpaceUnit (隣接に SpaceFarm あり)
+    hako.spaceMap.grid[9][9] = {
+      kind: LandKind.SpaceUnit,
+      value: 10,
+      value2: 0,
+      nation: 0,
+    };
+    hako.spaceMap.grid[adj2.sx][adj2.sy] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      value2: 0,
+      nation: 0,
+    };
+
+    // random(10) === 0 で自動都市化を発火させる (巨大隕石・怪獣発生等は 0 で回避されるよう disMonster=0)
+    settings.disMonster = 0;
+    const ctx = makeSubmapCtx(hako, () => 0);
+    spaceHex(ctx, hako, () => 0);
+
+    expect(hako.spaceMap.grid[3][3].kind).toBe(LandKind.SpaceCity);
+    expect(hako.spaceMap.grid[3][3].value).toBe(1);
+    expect(hako.spaceMap.grid[3][3].value2).toBe(20);
+    expect(getSpaceDis(hako.spaceMap.grid[3][3])).toBe(20);
+
+    expect(hako.spaceMap.grid[9][9].kind).toBe(LandKind.SpaceCity);
+    expect(hako.spaceMap.grid[9][9].value).toBe(1);
+    expect(hako.spaceMap.grid[9][9].value2).toBe(20);
+    expect(getSpaceDis(hako.spaceMap.grid[9][9])).toBe(20);
+  });
+});

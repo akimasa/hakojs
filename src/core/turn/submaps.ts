@@ -2090,11 +2090,12 @@ export function spaceHex(
       }
     } else if (cell.kind === Island.lands.SpaceUnit && cell.value === 10) {
       // 完成ユニットの自動都市化 (1/10 & countGrow)
+      // Perl hako-turn.cgi:9257-9266: 都市化直後の # 不満度変動 で $kind == $HlandSunit により dis=20 が設定される
       if (random(10) === 0 && countGrow(space.grid, x, y) > 0) {
         space.grid[x][y] = {
           kind: Island.lands.SpaceCity,
           value: 1,
-          value2: 10,
+          value2: 20,
           nation: cell.nation ?? 0,
         };
       }
@@ -2282,22 +2283,23 @@ export function spaceHex(
     }
 
     // 不満度変動 & 独立蜂起＆周囲1hex波及 (Perl spaceHex:9264-9305: 宇宙衛星も対象)
+    const currentCell = space.grid[x][y];
     if (cell.kind === Island.lands.SpaceUnit) {
-      cell.value2 = 20;
-    } else if (!cell.nation) {
-      setSpaceDis(cell, getSpaceDis(cell) - 4);
+      currentCell.value2 = 20;
+    } else if (!currentCell.nation) {
+      setSpaceDis(currentCell, getSpaceDis(currentCell) - 4);
     }
 
-    const dis = getSpaceDis(cell);
-    if (dis > 30 && cell.nation && owner) {
+    const dis = getSpaceDis(currentCell);
+    if (dis > 30 && currentCell.nation && owner) {
       const prob = dis < 45 ? 1 : dis < 60 ? 3 : dis < 100 ? 8 : 20;
       if (random(100) < prob) {
-        const prevNation = cell.nation;
-        setSpaceDis(cell, dis - 25);
-        if (cell.kind === Island.lands.SpaceSatellite) {
-          decrementSatelliteOwner(ctx, prevNation, cell);
+        const prevNation = currentCell.nation;
+        setSpaceDis(currentCell, dis - 25);
+        if (currentCell.kind === Island.lands.SpaceSatellite) {
+          decrementSatelliteOwner(ctx, prevNation, currentCell);
         }
-        cell.nation = 0;
+        currentCell.nation = 0;
         ctx.logEvent(
           {
             v: 1,
