@@ -784,7 +784,17 @@ const coms = {
   isAutoCommand,
   getEffectiveCommandCost,
   isExecutableCommand(id: number): boolean {
-    return coms.comFromId(id) !== undefined && !isAutoCommand(id);
+    const def = coms.comFromId(id);
+    if (!def || isAutoCommand(id)) {
+      return false;
+    }
+    if (def.hakojsExt) {
+      return false;
+    }
+    if (def.qhakoOnly && !isQhakoRuleset()) {
+      return false;
+    }
+    return true;
   },
 };
 

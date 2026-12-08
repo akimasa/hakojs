@@ -1127,6 +1127,99 @@ describe("Hono API routes", () => {
       settings.gameMode = prevGameMode;
     }
   });
+
+  it("rejects hakojsExt commands (48, 49, 121, 133, 134, 144) and classic-mode qhakoOnly commands on POST /api/island/:id/command/update", async () => {
+    const prevRuleset = settings.ruleset;
+    try {
+      // qhako モード: 独自拡張6種は拒否され、標準 qhakoOnly コマンドは許可される
+      applyRuleset("qhako");
+      const qhakoSrv = setupServer();
+      const qId = await mustCreateIsland(qhakoSrv.hako, "ExtRejectQhako", "pw");
+      qhakoSrv.repo.saveAll(qhakoSrv.hako);
+
+      for (const extKind of [48, 49, 121, 133, 134, 144]) {
+        expect(coms.isExecutableCommand(extKind)).toBe(false);
+        const res = await qhakoSrv.app.request(
+          `/api/island/${qId}/command/update`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              password: "pw",
+              commands: [{ kind: extKind, target: qId, x: 0, y: 0, arg: 0 }],
+            }),
+          },
+        );
+        expect(res.status).toBe(400);
+        const body = (await res.json()) as { errCode?: string };
+        expect(body.errCode).toBe("INVALID_COMMAND");
+      }
+
+      const qhakoOk = await qhakoSrv.app.request(
+        `/api/island/${qId}/command/update`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            password: "pw",
+            commands: [
+              { kind: coms.coms.scity.id, target: qId, x: 0, y: 0, arg: 0 },
+            ],
+          }),
+        },
+      );
+      expect(qhakoOk.status).toBe(200);
+
+      // classic モード: qhakoOnly コマンドも拒否され、classic 標準コマンドは許可される
+      applyRuleset("classic");
+      const classicSrv = setupServer();
+      const cId = await mustCreateIsland(
+        classicSrv.hako,
+        "ExtRejectClassic",
+        "pw",
+      );
+      classicSrv.repo.saveAll(classicSrv.hako);
+
+      for (const qhakoKind of [
+        coms.coms.scity.id,
+        coms.coms.bank.id,
+        coms.coms.reclaim2.id,
+      ]) {
+        expect(coms.isExecutableCommand(qhakoKind)).toBe(false);
+        const res = await classicSrv.app.request(
+          `/api/island/${cId}/command/update`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              password: "pw",
+              commands: [{ kind: qhakoKind, target: cId, x: 0, y: 0, arg: 0 }],
+            }),
+          },
+        );
+        expect(res.status).toBe(400);
+        const body = (await res.json()) as { errCode?: string };
+        expect(body.errCode).toBe("INVALID_COMMAND");
+      }
+
+      const classicOk = await classicSrv.app.request(
+        `/api/island/${cId}/command/update`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            password: "pw",
+            commands: [
+              { kind: coms.coms.prepare.id, target: cId, x: 0, y: 0, arg: 0 },
+            ],
+          }),
+        },
+      );
+      expect(classicOk.status).toBe(200);
+    } finally {
+      applyRuleset(prevRuleset);
+    }
+  });
 });
 
 async function profListListJson(res: Response): Promise<unknown> {

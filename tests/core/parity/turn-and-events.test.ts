@@ -2401,7 +2401,7 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(isl.lands[10][10].kind).toBe(lands.Mountain);
     expect(isl.lands[10][11].kind).toBe(lands.Town);
 
-    // 3) Perl 非存在の独自6コマンドは getStandardQhakoCommands から除外され、実行互換は維持
+    // 3) Perl 非存在の独自6コマンドは getStandardQhakoCommands および isExecutableCommand から除外される
     const stdCommands = getStandardQhakoCommands();
     for (const key of [
       "rocket",
@@ -2415,7 +2415,7 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
       expect(isHakojsExtensionCommand(def.id)).toBe(true);
       expect(stdCommands[key]).toBeUndefined();
       expect(coms.comFromId(def.id)).toBeDefined();
-      expect(coms.isExecutableCommand(def.id)).toBe(true);
+      expect(coms.isExecutableCommand(def.id)).toBe(false);
     }
     expect(stdCommands.prepare).toBeDefined();
     expect(stdCommands.scity).toBeDefined();
