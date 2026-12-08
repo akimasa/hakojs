@@ -206,6 +206,8 @@ export function LbbsListPage() {
     const pType = postTypes[boardKey] ?? "public";
     const vidNum = Number.parseInt(viewerIslandId, 10);
     const hasVid = !Number.isNaN(vidNum) && vidNum > 0;
+    const effectivePassword = password || masterPassword || undefined;
+    const isMasterOnly = !password && Boolean(masterPassword);
     let res: Response;
     if (target.kind === "island") {
       const isOwner = hasVid && vidNum === target.id && Boolean(password);
@@ -213,12 +215,17 @@ export function LbbsListPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          mode: isOwner ? "owner" : password ? "foreigner" : "tourist",
+          mode:
+            isOwner || isMasterOnly
+              ? "owner"
+              : effectivePassword
+                ? "foreigner"
+                : "tourist",
           postType: pType,
           name: author,
           message: msg,
-          password: password || undefined,
-          foreignerId: !isOwner && hasVid ? vidNum : undefined,
+          password: effectivePassword,
+          foreignerId: !isOwner && !isMasterOnly && hasVid ? vidNum : undefined,
         }),
       });
     } else if (target.kind === "space") {
@@ -229,8 +236,8 @@ export function LbbsListPage() {
           name: author,
           message: msg,
           postType: pType,
-          foreignerId: hasVid ? vidNum : undefined,
-          password: password || undefined,
+          foreignerId: !isMasterOnly && hasVid ? vidNum : undefined,
+          password: effectivePassword,
         }),
       });
     } else {
@@ -241,8 +248,8 @@ export function LbbsListPage() {
           name: author,
           message: msg,
           postType: pType,
-          foreignerId: hasVid ? vidNum : undefined,
-          password: password || undefined,
+          foreignerId: !isMasterOnly && hasVid ? vidNum : undefined,
+          password: effectivePassword,
         }),
       });
     }
@@ -367,6 +374,13 @@ export function LbbsListPage() {
   }
 
   function renderTypeBadge(e: LbbsEntry) {
+    if (e.masked) {
+      return (
+        <span className="text-red-700 font-bold">
+          {isJa ? "極秘" : "Secret"}
+        </span>
+      );
+    }
     if (e.postType === "secret" || (e.secret && e.postType !== "ally_secret")) {
       return (
         <span className="text-red-700 font-bold">
@@ -597,7 +611,8 @@ export function LbbsListPage() {
                   <tbody>
                     {board.items.map((e, idx) => {
                       const recent =
-                        e.isRecent || isRecentLbbsTurn(e.turn, currentTurn);
+                        !e.masked &&
+                        (e.isRecent || isRecentLbbsTurn(e.turn, currentTurn));
                       return (
                         <tr
                           key={`lbbs-grp-${board.key}-${idx}`}
@@ -635,7 +650,8 @@ export function LbbsListPage() {
           <tbody>
             {entries.map((e, idx) => {
               const recent =
-                e.isRecent || isRecentLbbsTurn(e.turn, currentTurn);
+                !e.masked &&
+                (e.isRecent || isRecentLbbsTurn(e.turn, currentTurn));
               return (
                 <tr
                   key={`lbbs-all-${idx}`}

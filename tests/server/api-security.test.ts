@@ -127,6 +127,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     const islB = getIsland(hako, idB);
     if (!islA || !islB) return;
 
+    settings.allyFlg = 1;
     islA.ally = 2;
     islB.ally = 2;
     islA.lands[2][2] = { kind: LandKind.Base, value: 120 };
@@ -161,9 +162,10 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.masterPassword,
+        password: settings.specialPassword,
         name: "BF-One",
         preset: 2,
+        bfPassword: "bfpw1",
       }),
     });
     expect(bfRes.status).toBe(200);
@@ -269,7 +271,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(texts).not.toContain("B secret spy on A");
   });
 
-  it("1-5. prevents third-party settlement on /api/exchange/settle", async () => {
+  it("1-5. restricts /api/exchange/settle to master admin only (forbids mid-auction player settlement)", async () => {
     const { app, hako } = setupServer();
     const idSeller = await mustCreateIsland(hako, "Seller", "pwS");
     const idBidder = await mustCreateIsland(hako, "Bidder", "pwB");
@@ -284,7 +286,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     const offer = createExchangeOffer(hako, idSeller, "ore", 50, "money", 100);
     bidExchangeOffer(hako, offer.id, idBidder, 120);
 
-    // Unrelated third-party cannot settle
+    // Third-party, seller, and bidder are all forbidden from mid-auction manual settlement
     const thirdPartyRes = await app.request("/api/exchange/settle", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -295,9 +297,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       }),
     });
     expect(thirdPartyRes.status).toBe(403);
-    expect(hako.community.offers).toHaveLength(1);
 
-    // Seller or bidder CAN settle
     const sellerRes = await app.request("/api/exchange/settle", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -307,7 +307,31 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
         password: "pwS",
       }),
     });
-    expect(sellerRes.status).toBe(200);
+    expect(sellerRes.status).toBe(403);
+
+    const bidderRes = await app.request("/api/exchange/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offerId: offer.id,
+        islandId: idBidder,
+        password: "pwB",
+      }),
+    });
+    expect(bidderRes.status).toBe(403);
+    expect(hako.community.offers).toHaveLength(1);
+
+    // Master admin CAN settle
+    const masterRes = await app.request("/api/exchange/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        offerId: offer.id,
+        islandId: idSeller,
+        password: settings.masterPassword,
+      }),
+    });
+    expect(masterRes.status).toBe(200);
     expect(hako.community.offers).toHaveLength(0);
   });
 
@@ -544,7 +568,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.masterPassword,
+        password: settings.specialPassword,
         islandId: idA,
         x: 3,
         y: 3,
@@ -568,7 +592,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.masterPassword,
+        password: settings.specialPassword,
         islandId: idA,
         x: 3,
         y: 3,
@@ -586,7 +610,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.masterPassword,
+        password: settings.specialPassword,
         name: "BF-Town",
         preset: 4,
         bfPassword: "bfpw",

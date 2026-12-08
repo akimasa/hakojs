@@ -142,7 +142,11 @@ export function computeMissileK(island: Island.Island): number {
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       const cell = island.lands[x][y];
-      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
+      if (
+        cell.kind === Island.lands.Base ||
+        cell.kind === Island.lands.Sbase ||
+        (cell.kind === Island.lands.Defence && cell.value === 3)
+      ) {
         total += expToLevel(
           cell.kind,
           cell.value,
@@ -153,6 +157,16 @@ export function computeMissileK(island: Island.Island): number {
     }
   }
   for (const slot of island.underground) {
+    // 地上出口に土管 (Dokan) がある地下スロットのみ発射能力を合算 (Perl hako-turn.cgi:9690-9693)
+    if (
+      slot.x < 0 ||
+      slot.x >= size ||
+      slot.y < 0 ||
+      slot.y >= size ||
+      island.lands[slot.x]?.[slot.y]?.kind !== Island.lands.Dokan
+    ) {
+      continue;
+    }
     for (const row of slot.grid) {
       for (const uCell of row) {
         if (uCell.kind === 7) {

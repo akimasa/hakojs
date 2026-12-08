@@ -7,7 +7,7 @@ import * as Island from "./Island";
 import * as lib from "./lib";
 import { authIsland, getIsland, pushHistoryEvent } from "./queries";
 import settings, { isQhakoRuleset } from "./settings";
-import { syncOceanMap } from "./turn/submaps";
+import { placeIslandOnOceanMap, syncOceanMap } from "./turn/submaps";
 
 export interface NewIslandArg {
   name: string;
@@ -406,12 +406,15 @@ export async function createNewIsland(
     };
   }
 
+  if (isQhakoRuleset()) {
+    const placed = placeIslandOnOceanMap(hako, island, random);
+    if (!placed) {
+      return { ok: false, ...actionErr("ISLAND_FULL") };
+    }
+  }
   hako.islands.push(island);
   // 人口その他算出
   estimateIsland(island);
-  if (isQhakoRuleset()) {
-    syncOceanMap(hako);
-  }
   // 発見ログ
   pushHistoryEvent(hako, {
     v: 1,
@@ -445,6 +448,9 @@ export function createBattleField(
   }
   if (hako.islands.some((item) => item.name === name)) {
     return { ok: false, ...actionErr("ISLAND_NAME_TAKEN") };
+  }
+  if (options.password !== undefined && options.password === "") {
+    return { ok: false, ...actionErr("PASSWORD_REQUIRED") };
   }
   if (
     options.password2 !== undefined &&
@@ -509,11 +515,14 @@ export function createBattleField(
       arg: 0,
     };
   }
+  if (isQhakoRuleset()) {
+    const placed = placeIslandOnOceanMap(hako, island, random);
+    if (!placed) {
+      return { ok: false, ...actionErr("ISLAND_FULL") };
+    }
+  }
   hako.islands.push(island);
   estimateIsland(island);
-  if (isQhakoRuleset()) {
-    syncOceanMap(hako);
-  }
   if (!options.skipDiscoverHistory) {
     pushHistoryEvent(hako, {
       v: 1,
@@ -546,23 +555,19 @@ export async function updateIslandComment(
   return { ok: true };
 }
 
-// 情報変更（島名・パスワード）
+// 情報変更（島名・パスワード・特殊パスワード満タン化＆「無人」強制削除）
 export async function changeIslandInfo(
   hako: Hakojima,
   arg: ChangeIslandArg,
-): Promise<{ ok: true } | ActionError> {
+): Promise<{ ok: true; deleted?: boolean } | ActionError> {
   const island = getIsland(hako, arg.id);
   if (!island) {
     return actionErr("ISLAND_NOT_FOUND");
   }
 
-  // パスワードチェック
+  // パスワードチェック（満タン化はバリデーション完了後にのみ適用し、エラー時のメモリ改変を防ぐ）
   const isSpecial = await lib.verifySpecialPassword(arg.oldPassword);
-  if (isSpecial) {
-    // 特殊パスワード
-    island.money = settings.maxMoney;
-    island.food = settings.maxFood;
-  } else {
+  if (!isSpecial) {
     try {
       await authIsland(hako, arg.id, arg.oldPassword);
     } catch {
@@ -570,15 +575,31 @@ export async function changeIslandInfo(
     }
   }
 
+  const cleanName = lib.cutColumnEuc(
+    lib.sanitizeControlText(arg.name).trim(),
+    32,
+  );
+
+  // Perl hako-make.cgi:526-531, 620-649: 特殊パスワード＋島名「無人」で島強制削除
+  if (isSpecial && cleanName === "無人") {
+    const targetName = island.name;
+    hako.islands = hako.islands.filter((item) => item.id !== arg.id);
+    delete hako.community.profiles[arg.id];
+    syncOceanMap(hako);
+    pushHistoryEvent(hako, {
+      v: 1,
+      kind: "history.delete",
+      island: targetName,
+    });
+    return { ok: true, deleted: true };
+  }
+
   // 確認用パスワード
   if (arg.password !== arg.password2) {
     return actionErr("PASSWORD_MISMATCH");
   }
 
-  const cleanName = lib.cutColumnEuc(lib.sanitizeControlText(arg.name), 32);
-  let changed = false;
   if (cleanName !== "") {
-    // 名前変更の場合
     // 名前が正当かチェック
     if (isForbiddenIslandName(cleanName)) {
       return actionErr("ISLAND_NAME_INVALID");
@@ -587,15 +608,34 @@ export async function changeIslandInfo(
     if (hako.islands.some((item) => item.name === cleanName)) {
       return actionErr("ISLAND_NAME_TAKEN");
     }
-    // 金が足りない
-    if (island.money < settings.costChangeName) {
+    // 金が足りない（特殊パスワード時は満タン化されるため不要）
+    if (!isSpecial && island.money < settings.costChangeName) {
       return actionErr("INSUFFICIENT_MONEY");
     }
-    // 代金
+  }
+
+  const cleanOwner =
+    arg.ownerName !== undefined
+      ? lib.cutColumnEuc(lib.sanitizeControlText(arg.ownerName).trim(), 32)
+      : "";
+
+  const hasChanges =
+    cleanName !== "" || cleanOwner !== "" || arg.password !== "";
+  if (!hasChanges && !isSpecial) {
+    // どちらも変更されていない
+    return actionErr("CHANGE_EMPTY");
+  }
+
+  // 全バリデーション通過後に状態を更新
+  if (isSpecial) {
+    island.money = settings.maxMoney;
+    island.food = settings.maxFood;
+  }
+
+  if (cleanName !== "") {
     if (!isSpecial) {
       island.money -= settings.costChangeName;
     }
-    // 名前を変更
     pushHistoryEvent(hako, {
       v: 1,
       kind: "history.rename",
@@ -603,31 +643,14 @@ export async function changeIslandInfo(
       newName: cleanName,
     });
     island.name = cleanName;
-    changed = true;
   }
 
-  // オーナー名変更の場合
-  if (arg.ownerName !== undefined) {
-    const cleanOwner = lib.cutColumnEuc(
-      lib.sanitizeControlText(arg.ownerName).trim(),
-      32,
-    );
-    if (cleanOwner !== "") {
-      island.ownerName = cleanOwner;
-      changed = true;
-    }
+  if (cleanOwner !== "") {
+    island.ownerName = cleanOwner;
   }
 
-  // password変更の場合
   if (arg.password !== "") {
-    // パスワードを変更
     island.password = await lib.encodepass(arg.password);
-    changed = true;
-  }
-
-  if (!changed && !isSpecial) {
-    // どちらも変更されていない
-    return actionErr("CHANGE_EMPTY");
   }
 
   return { ok: true };

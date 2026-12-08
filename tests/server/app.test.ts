@@ -602,6 +602,7 @@ describe("Hono API routes", () => {
     const islB = getIsland(hako, idB);
     if (!islA || !islB) return;
 
+    settings.allyFlg = 1;
     islA.ally = 1;
     islB.ally = 1;
     islA.ore = 100;

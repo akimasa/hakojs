@@ -88,7 +88,7 @@ export function formatCampAlistTsv(
       const pop = locale.format.popWithUnit(i.pop);
       const money = locale.format.publicMoney(i.money) ?? secretText;
       const food = locale.format.food(i.food);
-      const weapon = isJa ? `${i.weapon ?? 0}発` : String(i.weapon ?? 0);
+      const weapon = isJa ? `${i.weapon ?? 0}万トン` : String(i.weapon ?? 0);
       return `${name}\t${pop}\t${money}\t${food}\t${weapon}`;
     });
   return [header, ...rows].join("\n");
@@ -142,7 +142,7 @@ export function getCampPopTrend(
   prevPop: number | undefined,
   curPop: number,
   turn: number,
-  turnPrizeInterval = 100,
+  turnPrizeInterval = 20,
 ): "" | "↑" | "↓" | "→" {
   if (turnPrizeInterval > 0 && turn % turnPrizeInterval === 0) return "";
   if (prevPop === undefined) return "→";
@@ -184,6 +184,76 @@ export function buildUpdateScheduleTimes(
 type HomeViewMode = "simple" | "detail" | "settings";
 const STORAGE_HOME_MODE = "hakojs_home_mode";
 
+export type HomeTableColumnKey =
+  | "opponent"
+  | "ocean"
+  | "weather"
+  | "pop"
+  | "area"
+  | "money"
+  | "food"
+  | "warExp"
+  | "protection"
+  | "monsters"
+  | "farm"
+  | "factory"
+  | "comm"
+  | "mountain"
+  | "owner"
+  | "wlPoints"
+  | "possess";
+
+/**
+ * Perl hako-top.cgi:294-341 準拠の簡易/詳細一覧の列構成を返す（順位・島名の2列を除く）。
+ */
+export function getHomeTableColumns(opts: {
+  isQhako: boolean;
+  isDetail: boolean;
+  showMoneyCol: boolean;
+  isWar: boolean;
+  isTournament: boolean;
+}): HomeTableColumnKey[] {
+  const cols: HomeTableColumnKey[] = [];
+  if (opts.isQhako) {
+    if (opts.isTournament) cols.push("opponent");
+    cols.push("ocean", "weather", "pop", "area");
+    if (opts.showMoneyCol) cols.push("money");
+    cols.push("food");
+    if (opts.isWar) cols.push("warExp");
+    cols.push("protection", "monsters");
+    if (opts.isDetail) {
+      cols.push(
+        "farm",
+        "factory",
+        "comm",
+        "mountain",
+        "owner",
+        "wlPoints",
+        "possess",
+      );
+    }
+    return cols;
+  }
+  cols.push("pop", "area");
+  if (opts.showMoneyCol) cols.push("money");
+  cols.push("food", "farm", "factory", "mountain");
+  if (opts.isDetail) {
+    cols.push(
+      "comm",
+      "ocean",
+      "protection",
+      "owner",
+      "weather",
+      "monsters",
+      "warExp",
+      "wlPoints",
+      "possess",
+      "opponent",
+    );
+  }
+  return cols;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
@@ -200,6 +270,10 @@ export function HomePage() {
   const [selectedIslandId, setSelectedIslandId] = useState<string>(
     () => localStorage.getItem("islandid") ?? "",
   );
+  const [viewerIslandId, setViewerIslandId] = useState<string>(
+    () => localStorage.getItem("islandid") ?? "",
+  );
+  const [loginMode, setLoginMode] = useState<"develop" | "sight">("develop");
   const [loginPassword, setLoginPassword] = useState<string>(
     () => localStorage.getItem("password") ?? "",
   );
@@ -241,7 +315,7 @@ export function HomePage() {
           apiClient.api.logs.$get(),
           apiClient.api.history.$get(),
           apiClient.api.ocean.$get().catch(() => null),
-          fetch("/api/camps").catch(() => null),
+          fetch("/api/camp").catch(() => null),
         ]);
       if ((islandsRes.status as number) === 503) {
         setMaintenanceLocked(true);
@@ -261,13 +335,18 @@ export function HomePage() {
       if (campsRes?.ok) {
         try {
           const campsJson = (await campsRes.json()) as {
+            shareHistory?: Array<{
+              turn: number;
+              pops?: Record<string, number>;
+              camps?: Array<{ ally: number; totalPop: number }>;
+            }>;
             history?: Array<{
               turn: number;
               pops?: Record<string, number>;
               camps?: Array<{ ally: number; totalPop: number }>;
             }>;
           };
-          const hist = campsJson.history ?? [];
+          const hist = campsJson.shareHistory ?? campsJson.history ?? [];
           const prevEntry = hist.length >= 2 ? hist[hist.length - 2] : hist[0];
           const prevMap = new Map<number, number>();
           if (prevEntry?.camps) {
@@ -321,6 +400,15 @@ export function HomePage() {
         }
         return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
       });
+      setViewerIslandId((prev) => {
+        if (
+          prev &&
+          islandsData.islands.some((item) => String(item.id) === prev)
+        ) {
+          return prev;
+        }
+        return islandsData.islands[0] ? String(islandsData.islands[0].id) : "";
+      });
       setChangeIslandId((prev) => {
         if (
           prev &&
@@ -357,6 +445,13 @@ export function HomePage() {
   function handleOwnerSubmit(e: FormEvent) {
     e.preventDefault();
     if (!selectedIslandId) return;
+    if (loginMode === "sight") {
+      const ownId = viewerIslandId || selectedIslandId;
+      localStorage.setItem("islandid", ownId);
+      localStorage.setItem("password", loginPassword);
+      navigate(`/island/${selectedIslandId}?authVisit=1`);
+      return;
+    }
     localStorage.setItem("islandid", selectedIslandId);
     localStorage.setItem("password", loginPassword);
     navigate("/login", {
@@ -369,6 +464,17 @@ export function HomePage() {
 
   function handleOwnerOpenNewWindow() {
     if (!selectedIslandId) return;
+    if (loginMode === "sight") {
+      const ownId = viewerIslandId || selectedIslandId;
+      localStorage.setItem("islandid", ownId);
+      localStorage.setItem("password", loginPassword);
+      window.open(
+        `/island/${selectedIslandId}?authVisit=1`,
+        "_blank",
+        "noopener",
+      );
+      return;
+    }
     localStorage.setItem("islandid", selectedIslandId);
     localStorage.setItem("password", loginPassword);
     window.open("/login", "_blank", "noopener");
@@ -502,7 +608,19 @@ export function HomePage() {
   const normalIslands = summary.islands.filter((i) => !i.isBattleField);
   const bfIslands = summary.islands.filter((i) => i.isBattleField);
   const isDetail = homeMode === "detail";
-  const detailColCount = (showMoneyCol ? 7 : 6) + (isDetail ? 10 : 0);
+  const isQhako = summary.settings.ruleset === "qhako";
+  const isWar = summary.settings.gameMode === "war";
+  const isTournamentMode =
+    summary.settings.gameMode === "tournament" ||
+    summary.settings.gameMode === "tournament_monster";
+  const tableColumns = getHomeTableColumns({
+    isQhako,
+    isDetail,
+    showMoneyCol,
+    isWar,
+    isTournament: isTournamentMode,
+  });
+  const detailColCount = tableColumns.length;
 
   const settingsExt = summary.settings;
   const isTournament =
@@ -530,6 +648,7 @@ export function HomePage() {
     : [];
 
   const flexSchedule = (() => {
+    if (summary.gameEnded) return [];
     const flexHours =
       settingsExt.flexTime && settingsExt.flexTime.length > 0
         ? settingsExt.flexTime
@@ -537,10 +656,13 @@ export function HomePage() {
           ? [Math.max(1, Math.round(unitSec / 3600))]
           : [];
     if (!settingsExt.flexTimeSet && !isTournament) return [];
+    const turnIndex = isTournament
+      ? (summary.tournament?.turnCount ?? 0)
+      : summary.islandTurn;
     return buildUpdateScheduleTimes(
       summary.islandLastTime,
       flexHours,
-      summary.islandTurn,
+      turnIndex,
     );
   })();
 
@@ -592,11 +714,12 @@ export function HomePage() {
           <tr>
             <td className="rank center" rowSpan={2}>
               {island.rank}
-              {islandExt.prevRank !== undefined && islandExt.prevRank > 0 && (
-                <span className="text-xs font-normal">
-                  ({islandExt.prevRank})
-                </span>
-              )}
+              {summary?.settings.ruleset === "qhako" &&
+                island.rankPoint !== undefined && (
+                  <span className="text-xs font-normal">
+                    ({island.rankPoint})
+                  </span>
+                )}
             </td>
             <td rowSpan={2}>
               {campMark && <b className="mr-1">{campMark}</b>}
@@ -732,55 +855,112 @@ export function HomePage() {
                 />
               )}
             </td>
-            <td>
-              {locale.format.popWithUnit(island.pop)}
-              {isDetail && (island.spacePop ?? 0) > 0 && (
-                <div className="text-[11px] opacity-80">
-                  ({locale.format.popWithUnit(island.spacePop ?? 0)})
-                </div>
-              )}
-            </td>
-            <td>{locale.format.area(island.area)}</td>
-            {showMoneyCol && (
-              <td>{locale.format.publicMoney(island.money) ?? ""}</td>
-            )}
-            <td>{locale.format.food(island.food)}</td>
-            <td>{scale.farm}</td>
-            <td>{scale.factory}</td>
-            <td>{scale.mountain}</td>
-            {isDetail && (
-              <>
-                <td>{locale.format.scale(island.tower ?? 0)}</td>
-                <td className="center">{oceanCoords.get(island.id) ?? "-"}</td>
-                <td className="center">{protMark}</td>
-                <td>{island.ownerName || "-"}</td>
-                <td className="center">
-                  <span className="inline-flex items-center gap-1">
-                    <img
-                      src={
-                        WEATHER_ICON_URLS[weatherInfo.today] ??
-                        WEATHER_ICON_URLS[1]
-                      }
-                      alt={weatherText}
-                      width={16}
-                      height={16}
-                      className="w-4 h-4 inline-block"
-                      onError={(e) => {
-                        e.currentTarget.style.display = "none";
-                      }}
-                    />
-                    <span>{weatherText || "-"}</span>
-                  </span>
-                </td>
-                <td className="center">{island.monsterCount ?? 0}</td>
-                <td className="center">{island.warExp ?? 0}</td>
-                <td className="center">
-                  {`${islandExt.winP ?? 0}/${islandExt.loseP ?? 0}`}
-                </td>
-                <td className="center">{islandExt.possess ?? island.area}</td>
-                <td>{island.tournamentOpponentName || "-"}</td>
-              </>
-            )}
+            {tableColumns.map((colKey) => {
+              switch (colKey) {
+                case "opponent":
+                  return (
+                    <td key={colKey}>{island.tournamentOpponentName || "-"}</td>
+                  );
+                case "ocean":
+                  return (
+                    <td key={colKey} className="center">
+                      {oceanCoords.get(island.id) ?? "-"}
+                    </td>
+                  );
+                case "weather":
+                  return (
+                    <td key={colKey} className="center">
+                      <span className="inline-flex items-center gap-1">
+                        <img
+                          src={
+                            WEATHER_ICON_URLS[weatherInfo.today] ??
+                            WEATHER_ICON_URLS[1]
+                          }
+                          alt={weatherText}
+                          width={16}
+                          height={16}
+                          className="w-4 h-4 inline-block"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                        <span>{weatherText || "-"}</span>
+                      </span>
+                    </td>
+                  );
+                case "pop":
+                  return (
+                    <td key={colKey}>
+                      {locale.format.popWithUnit(island.pop)}
+                      {isDetail && (island.spacePop ?? 0) > 0 && (
+                        <div className="text-[11px] opacity-80">
+                          ({locale.format.popWithUnit(island.spacePop ?? 0)})
+                        </div>
+                      )}
+                    </td>
+                  );
+                case "area":
+                  return (
+                    <td key={colKey}>{locale.format.area(island.area)}</td>
+                  );
+                case "money":
+                  return (
+                    <td key={colKey}>
+                      {locale.format.publicMoney(island.money) ?? ""}
+                    </td>
+                  );
+                case "food":
+                  return (
+                    <td key={colKey}>{locale.format.food(island.food)}</td>
+                  );
+                case "warExp":
+                  return (
+                    <td key={colKey} className="center">
+                      {island.warExp ?? 0}
+                    </td>
+                  );
+                case "protection":
+                  return (
+                    <td key={colKey} className="center">
+                      {protMark}
+                    </td>
+                  );
+                case "monsters":
+                  return (
+                    <td key={colKey} className="center">
+                      {island.monsterCount ?? 0}
+                    </td>
+                  );
+                case "farm":
+                  return <td key={colKey}>{scale.farm}</td>;
+                case "factory":
+                  return <td key={colKey}>{scale.factory}</td>;
+                case "comm":
+                  return (
+                    <td key={colKey}>
+                      {locale.format.scale(island.tower ?? 0)}
+                    </td>
+                  );
+                case "mountain":
+                  return <td key={colKey}>{scale.mountain}</td>;
+                case "owner":
+                  return <td key={colKey}>{island.ownerName || "-"}</td>;
+                case "wlPoints":
+                  return (
+                    <td key={colKey} className="center">
+                      {`${islandExt.winP ?? 0}/${islandExt.loseP ?? 0}`}
+                    </td>
+                  );
+                case "possess":
+                  return (
+                    <td key={colKey} className="center">
+                      {islandExt.possess ?? island.area}
+                    </td>
+                  );
+                default:
+                  return null;
+              }
+            })}
           </tr>
           <tr>
             <td
@@ -875,9 +1055,13 @@ export function HomePage() {
       <div className="nexttime">
         <span>
           {locale.ui.home.nextUpdatePrefix}
-          {nextTime.toLocaleString(locale.dateLocale)}
+          {summary.gameEnded
+            ? isJa
+              ? "更新無し"
+              : "No further updates"
+            : nextTime.toLocaleString(locale.dateLocale)}
         </span>{" "}
-        <span id="remainingtime">{remainingText}</span>
+        {!summary.gameEnded && <span id="remainingtime">{remainingText}</span>}
         {summary.settings.ruleset === "qhako" && (
           <span className="ml-3 text-xs space-x-2">
             <span className="px-1.5 py-0.5 border border-[var(--border-color)]">
@@ -938,13 +1122,62 @@ export function HomePage() {
             })
           )}
         </select>
+        <div>
+          {isJa
+            ? "あなたの島の名前は？（観光モード用）"
+            : "Your Island (for Sightseeing Mode)"}
+        </div>
+        <select
+          name="PISLANDID"
+          value={viewerIslandId}
+          onChange={(e) => setViewerIslandId(e.target.value)}
+          disabled={summary.islands.length === 0}
+        >
+          {summary.islands.length === 0 ? (
+            <option value="">{locale.ui.home.noIslandsOption}</option>
+          ) : (
+            summary.islands.map((island) => {
+              const mark =
+                allyEnabled && (island.ally ?? 0) > 0
+                  ? `${CAMP_MARKS[island.ally ?? 0] ?? ""} `
+                  : "";
+              return (
+                <option key={`viewer-${island.id}`} value={String(island.id)}>
+                  {mark}
+                  {locale.format.islandName(island.name)}
+                </option>
+              );
+            })
+          )}
+        </select>
         <div>{locale.ui.home.loginPasswordPrompt}</div>
         <input
           type="password"
           value={loginPassword}
           onChange={(e) => setLoginPassword(e.target.value)}
         />
-        <br />
+        <div className="my-1 space-x-3 text-sm">
+          <label>
+            <input
+              type="radio"
+              name="DEVELOPEMODE"
+              value="DEVELOPE"
+              checked={loginMode === "develop"}
+              onChange={() => setLoginMode("develop")}
+            />{" "}
+            {isJa ? "開発モード" : "Develop Mode"}
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="DEVELOPEMODE"
+              value="SIGHT"
+              checked={loginMode === "sight"}
+              onChange={() => setLoginMode("sight")}
+            />{" "}
+            {isJa ? "観光モード" : "Sightseeing Mode"}
+          </label>
+        </div>
         <input
           type="submit"
           value={locale.ui.home.loginSubmit}
@@ -992,7 +1225,11 @@ export function HomePage() {
                         prevPop,
                         c.totalPop,
                         summary.islandTurn,
-                        settingsExt.turnPrizeInterval ?? 100,
+                        (
+                          settingsExt as typeof settingsExt & {
+                            turnPrizeVarious?: number;
+                          }
+                        ).turnPrizeVarious ?? 20,
                       );
                       return (
                         <tr key={`camp-sum-${c.ally}`}>
@@ -1118,27 +1355,64 @@ export function HomePage() {
               <tr>
                 <th>{locale.ui.home.colRank}</th>
                 <th>{locale.ui.home.colIsland}</th>
-                <th>{locale.ui.home.colPop}</th>
-                <th>{locale.ui.home.colArea}</th>
-                {showMoneyCol && <th>{locale.ui.home.colMoney}</th>}
-                <th>{locale.ui.home.colFood}</th>
-                <th>{locale.ui.home.colFarm}</th>
-                <th>{locale.ui.home.colFactory}</th>
-                <th>{locale.ui.home.colMountain}</th>
-                {isDetail && (
-                  <>
-                    <th>{locale.code === "ja" ? "商業" : "Comm"}</th>
-                    <th>{locale.code === "ja" ? "海域" : "Ocean"}</th>
-                    <th>{locale.ui.home.colProtection}</th>
-                    <th>{locale.ui.home.colOwner}</th>
-                    <th>{locale.ui.home.colWeather}</th>
-                    <th>{locale.ui.home.colMonsters}</th>
-                    <th>{locale.ui.home.colWarExp}</th>
-                    <th>{locale.code === "ja" ? "勝P/負P" : "W/L P"}</th>
-                    <th>{locale.code === "ja" ? "占有数" : "Occ"}</th>
-                    <th>{locale.ui.home.colOpponent}</th>
-                  </>
-                )}
+                {tableColumns.map((colKey) => {
+                  switch (colKey) {
+                    case "opponent":
+                      return <th key={colKey}>{locale.ui.home.colOpponent}</th>;
+                    case "ocean":
+                      return (
+                        <th key={colKey}>
+                          {locale.code === "ja" ? "海域" : "Ocean"}
+                        </th>
+                      );
+                    case "weather":
+                      return <th key={colKey}>{locale.ui.home.colWeather}</th>;
+                    case "pop":
+                      return <th key={colKey}>{locale.ui.home.colPop}</th>;
+                    case "area":
+                      return <th key={colKey}>{locale.ui.home.colArea}</th>;
+                    case "money":
+                      return <th key={colKey}>{locale.ui.home.colMoney}</th>;
+                    case "food":
+                      return <th key={colKey}>{locale.ui.home.colFood}</th>;
+                    case "warExp":
+                      return <th key={colKey}>{locale.ui.home.colWarExp}</th>;
+                    case "protection":
+                      return (
+                        <th key={colKey}>{locale.ui.home.colProtection}</th>
+                      );
+                    case "monsters":
+                      return <th key={colKey}>{locale.ui.home.colMonsters}</th>;
+                    case "farm":
+                      return <th key={colKey}>{locale.ui.home.colFarm}</th>;
+                    case "factory":
+                      return <th key={colKey}>{locale.ui.home.colFactory}</th>;
+                    case "comm":
+                      return (
+                        <th key={colKey}>
+                          {locale.code === "ja" ? "商業" : "Comm"}
+                        </th>
+                      );
+                    case "mountain":
+                      return <th key={colKey}>{locale.ui.home.colMountain}</th>;
+                    case "owner":
+                      return <th key={colKey}>{locale.ui.home.colOwner}</th>;
+                    case "wlPoints":
+                      return (
+                        <th key={colKey}>
+                          {locale.code === "ja" ? "勝P/負P" : "W/L P"}
+                        </th>
+                      );
+                    case "possess":
+                      return (
+                        <th key={colKey}>
+                          {locale.code === "ja" ? "占有数" : "Occ"}
+                        </th>
+                      );
+                    default:
+                      return null;
+                  }
+                })}
               </tr>
             </thead>
             <tbody>{renderIslandRows(normalIslands)}</tbody>

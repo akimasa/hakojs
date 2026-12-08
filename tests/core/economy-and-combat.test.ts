@@ -438,6 +438,7 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     if (!isl) return;
 
     isl.money = 50000;
+    isl.lands[6][6] = { kind: LandKind.Plains, value: 0 };
     spawnKInoraMultiHex(isl, 6, 6, 5, 1);
     const outerK = stepHex(6, 6, 1);
     isl.lands[outerK.sx][outerK.sy].value = encodeBigMonsterValue(0, 1, 0, 1);

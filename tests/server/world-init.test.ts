@@ -154,6 +154,10 @@ describe("qhako 5.54 parity (agent-02 server: repository & world init)", () => {
     resetWorld(hako, Date.now(), () => 0.25);
 
     expect(hako.islandTurn).toBe(2);
+    expect(hako.community.tournament.phase).toBe("qualifying");
+    expect(hako.community.tournament.round).toBe(0);
+    expect(hako.community.tournament.turnCount).toBe(0);
+    expect(hako.community.tournament.switchTurn).toBe(48);
     expect(hako.community.settingsOverrides).toEqual({
       gameMode: "tournament",
       unitTime: 1800,
@@ -162,5 +166,24 @@ describe("qhako 5.54 parity (agent-02 server: repository & world init)", () => {
       .flat()
       .filter((c) => c.kind === LandKind.OceanIsland);
     expect(oceanIslands.length).toBeGreaterThan(0);
+  });
+
+  it("initializes tournament state with custom yosenTurn on resetWorld and keeps idle in normal mode", () => {
+    applyRuleset("qhako", { gameMode: "tournament_monster", yosenTurn: 60 });
+    const hako = new Hakojima();
+    resetWorld(hako, Date.now(), () => 0.25);
+    expect(hako.islandTurn).toBe(2);
+    expect(hako.community.tournament).toMatchObject({
+      phase: "qualifying",
+      round: 0,
+      turnCount: 0,
+      switchTurn: 60,
+    });
+
+    applyRuleset("qhako", { gameMode: "normal" });
+    resetWorld(hako, Date.now(), () => 0.25);
+    expect(hako.islandTurn).toBe(1);
+    expect(hako.community.tournament.phase).toBe("idle");
+    expect(hako.community.tournament.switchTurn).toBeUndefined();
   });
 });

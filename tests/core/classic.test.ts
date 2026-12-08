@@ -681,4 +681,61 @@ describe("coms definitions", () => {
     expect(coms.isExecutableCommand(1)).toBe(true);
     expect(coms.comFromId(999)).toBeUndefined();
   });
+
+  it("changeIslandInfo does not mutate money/food on validation error with specialPassword and force-deletes on 無人", async () => {
+    const hako = new Hakojima();
+    const created = await createNewIsland(hako, {
+      name: "CoreSpec",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const isl = getIsland(hako, created.id);
+    if (!isl) return;
+    isl.money = 123;
+    isl.food = 456;
+
+    // Validation error (password mismatch) with specialPassword leaves money/food untouched
+    const mismatchRes = await changeIslandInfo(hako, {
+      id: created.id,
+      name: "",
+      oldPassword: settings.specialPassword,
+      password: "a",
+      password2: "b",
+    });
+    expect("errCode" in mismatchRes && mismatchRes.errCode).toBe(
+      "PASSWORD_MISMATCH",
+    );
+    expect(isl.money).toBe(123);
+    expect(isl.food).toBe(456);
+
+    // Validation error (forbidden name) with specialPassword leaves money/food untouched
+    const badNameRes = await changeIslandInfo(hako, {
+      id: created.id,
+      name: "匿名",
+      oldPassword: settings.specialPassword,
+      password: "",
+      password2: "",
+    });
+    expect("errCode" in badNameRes && badNameRes.errCode).toBe(
+      "ISLAND_NAME_INVALID",
+    );
+    expect(isl.money).toBe(123);
+    expect(isl.food).toBe(456);
+
+    // specialPassword + "無人" force-deletes in core layer with structured history.delete
+    const delRes = await changeIslandInfo(hako, {
+      id: created.id,
+      name: "無人",
+      oldPassword: settings.specialPassword,
+      password: "",
+      password2: "",
+    });
+    expect(delRes).toEqual({ ok: true, deleted: true });
+    expect(getIsland(hako, created.id)).toBeUndefined();
+    expect(
+      hako.history.some((h) => h.log.includes('"kind":"history.delete"')),
+    ).toBe(true);
+  });
 });

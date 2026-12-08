@@ -192,6 +192,161 @@ const CAMP_BAR_COLORS = [
 
 const DEFAULT_CAMP_NAMES_JA = ["無所属", "同盟軍", "連合軍", "帝国軍"];
 const DEFAULT_CAMP_NAMES_EN = ["Unaligned", "Alliance", "Coalition", "Empire"];
+const CAMP_MARKS = ["", "＋", "Й", "Ψ"] as const;
+
+/**
+ * Perl history.cgi:441-542: ワールド統計の1島平均（Math.floor 切り捨て、島数 < 1 は空欄）＋単位付加
+ */
+export function formatWorldStatCell(
+  rawValue: number,
+  islandCount: number,
+  perIslandAvg: boolean,
+  unit: string,
+): string {
+  if (perIslandAvg) {
+    if (islandCount < 1) return "";
+    return `${Math.floor(rawValue / islandCount)}${unit}`;
+  }
+  return `${rawValue}${unit}`;
+}
+
+/**
+ * Perl history.cgi:711-717: 陣営履歴の過去アーカイブ世代（20ターン刻みで最大5世代分）
+ */
+export function buildCampArchiveTurns(
+  currentTurn: number,
+  unit = 20,
+): number[] {
+  const step = Math.max(1, unit);
+  const turns: number[] = [];
+  let logTurn = currentTurn - step - (currentTurn % step);
+  for (let i = 0; i < 5 && logTurn > 0; i++) {
+    turns.push(logTurn);
+    logTurn -= step;
+  }
+  return turns;
+}
+
+export function filterCampSharesByArchive(
+  shares: ReadonlyArray<{ turn: number; shares: Record<number, number> }>,
+  archiveTurn: number,
+  currentTurn: number,
+  unit = 20,
+): Array<{ turn: number; shares: Record<number, number> }> {
+  const step = Math.max(1, unit);
+  if (archiveTurn <= 0) {
+    const latestStart = currentTurn - (currentTurn % step);
+    const inLatest = shares.filter((entry) => entry.turn > latestStart);
+    return inLatest.length > 0 ? [...inLatest] : shares.slice(-step);
+  }
+  return shares.filter(
+    (entry) => entry.turn > archiveTurn && entry.turn <= archiveTurn + step,
+  );
+}
+
+export function CampShareHistorySection({
+  campShares,
+  currentTurn,
+  selectedArchive,
+  onSelectArchive,
+  isJa,
+}: {
+  campShares: ReadonlyArray<{ turn: number; shares: Record<number, number> }>;
+  currentTurn: number;
+  selectedArchive: number;
+  onSelectArchive: (archiveTurn: number) => void;
+  isJa: boolean;
+}) {
+  const archiveTurns = buildCampArchiveTurns(currentTurn, 20);
+  const visibleShares = filterCampSharesByArchive(
+    campShares,
+    selectedArchive,
+    currentTurn,
+    20,
+  );
+  const campNames = isJa ? DEFAULT_CAMP_NAMES_JA : DEFAULT_CAMP_NAMES_EN;
+
+  return (
+    <section>
+      <h2>{isJa ? "陣営の履歴" : "Camp Population Share History"}</h2>
+      <div className="space-y-1 max-w-3xl">
+        {visibleShares.length === 0 ? (
+          <p className="text-xs text-[#666666]">
+            {isJa
+              ? "指定期間の陣営履歴データがありません。"
+              : "No camp history data for this archive window."}
+          </p>
+        ) : (
+          visibleShares.map((entry) => {
+            const entries = Object.entries(entry.shares).filter(
+              ([, v]) => v > 0,
+            );
+            const total = Math.max(
+              1,
+              entries.reduce((acc, [, v]) => acc + v, 0),
+            );
+            return (
+              <div
+                key={`cs-${entry.turn}`}
+                className="flex items-center gap-2 text-xs"
+              >
+                <span className="w-12 font-mono shrink-0">T{entry.turn}</span>
+                <div className="flex-1 flex min-h-6 border border-[var(--border-color)] overflow-hidden">
+                  {entries.map(([allyId, share]) => {
+                    const allyNum = Number(allyId);
+                    const color =
+                      CAMP_BAR_COLORS[allyNum % CAMP_BAR_COLORS.length];
+                    const pct = (share / total) * 100;
+                    const label =
+                      campNames[allyNum] ??
+                      (isJa ? `陣営 #${allyNum}` : `Camp #${allyNum}`);
+                    const mark = allyNum > 0 ? (CAMP_MARKS[allyNum] ?? "") : "";
+                    const cellText = `${mark}${label} (${pct.toFixed(2)}%)`;
+                    return (
+                      <div
+                        key={`${entry.turn}-${allyId}`}
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: color,
+                        }}
+                        className="px-1 text-[11px] leading-6 text-white whitespace-nowrap overflow-hidden text-ellipsis drop-shadow"
+                        title={cellText}
+                      >
+                        {cellText}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+      <div className="mt-2 text-xs flex flex-wrap items-center gap-1">
+        <span>{isJa ? "過去のデータ：" : "Past Archives:"}</span>
+        <button
+          type="button"
+          className="classic-btn text-xs"
+          style={selectedArchive === 0 ? { fontWeight: "bold" } : undefined}
+          onClick={() => onSelectArchive(0)}
+        >
+          {isJa ? "[最新]" : "[Latest]"}
+        </button>
+        {archiveTurns.map((t) => (
+          <button
+            key={`ally-arch-${t}`}
+            type="button"
+            className="classic-btn text-xs"
+            style={selectedArchive === t ? { fontWeight: "bold" } : undefined}
+            onClick={() => onSelectArchive(t)}
+          >
+            [{t}]
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export const WORLD_CHART_METRICS: ReadonlyArray<{
   key: WorldChartMetric;
@@ -270,6 +425,7 @@ export function HistoryPage() {
   const [secretPassword, setSecretPassword] = useState("");
   const [chartMetric, setChartMetric] = useState<WorldChartMetric>("totalPop");
   const [perIslandAvg, setPerIslandAvg] = useState(false);
+  const [selectedCampArchive, setSelectedCampArchive] = useState(0);
   const [campShares, setCampShares] = useState<CampShareEntry[]>([]);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [settings, setSettings] = useState<SummarySettings | null>(null);
@@ -344,10 +500,14 @@ export function HistoryPage() {
     WORLD_CHART_METRICS.find((m) => m.key === chartMetric) ??
     WORLD_CHART_METRICS[0];
   const chartSeries = worldHistory.slice(-30).map((rec) => {
-    const div = perIslandAvg && rec.islandCount > 0 ? rec.islandCount : 1;
+    const value = perIslandAvg
+      ? rec.islandCount < 1
+        ? 0
+        : Math.floor(rec[chartMetric] / rec.islandCount)
+      : rec[chartMetric];
     return {
       turn: rec.turn,
-      value: Math.round(rec[chartMetric] / div),
+      value,
     };
   });
   const maxChartVal = Math.max(1, ...chartSeries.map((pt) => pt.value));
@@ -470,51 +630,94 @@ export function HistoryPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {worldHistory.slice(-20).map((rec) => {
-                      const div =
-                        perIslandAvg && rec.islandCount > 0
-                          ? rec.islandCount
-                          : 1;
-                      const val = (v: number) => Math.round(v / div);
-                      return (
-                        <tr key={`wh-stat-${rec.turn}`}>
-                          <td className="font-mono">T{rec.turn}</td>
-                          <td className="text-right">
-                            {locale.format.popWithUnit(val(rec.totalPop))}
-                          </td>
-                          <td className="text-right">
-                            {locale.format.money(val(rec.totalMoney))}
-                          </td>
-                          <td className="text-right">
-                            {locale.format.area(val(rec.totalArea))}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalBank)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalMissileA)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalFarm)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalTower)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalIndustry)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalYousyoku)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {val(rec.totalForest)}
-                          </td>
-                          <td className="text-right font-mono">
-                            {rec.islandCount}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {worldHistory.map((rec) => (
+                      <tr key={`wh-stat-${rec.turn}`}>
+                        <td className="font-mono">T{rec.turn}</td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalPop,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "百人" : "00",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalMoney,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "億円" : "00M",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalArea,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "百万坪" : "M tsubo",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalBank,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "千億" : "00B",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalMissileA,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "発" : "",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalFarm,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "千規模" : "K",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalTower,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "千規模" : "K",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalIndustry,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "千規模" : "K",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalYousyoku,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "百匹" : "00",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {formatWorldStatCell(
+                            rec.totalForest,
+                            rec.islandCount,
+                            perIslandAvg,
+                            isJa ? "百本" : "00",
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {`${rec.islandCount}${isJa ? "島" : ""}`}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -575,56 +778,13 @@ export function HistoryPage() {
           )}
 
           {showCampSection && (
-            <section>
-              <h2>
-                {isJa
-                  ? "陣営人口占有率推移グラフ"
-                  : "Camp Population Share History"}
-              </h2>
-              <div className="space-y-1 max-w-2xl">
-                {campShares.slice(-15).map((entry) => {
-                  const entries = Object.entries(entry.shares).filter(
-                    ([, v]) => v > 0,
-                  );
-                  const total = Math.max(
-                    1,
-                    entries.reduce((acc, [, v]) => acc + v, 0),
-                  );
-                  const campNames = isJa
-                    ? DEFAULT_CAMP_NAMES_JA
-                    : DEFAULT_CAMP_NAMES_EN;
-                  return (
-                    <div
-                      key={`cs-${entry.turn}`}
-                      className="flex items-center gap-2 text-xs"
-                    >
-                      <span className="w-12 font-mono">T{entry.turn}</span>
-                      <div className="flex-1 flex h-4 border border-[var(--border-color)] overflow-hidden">
-                        {entries.map(([allyId, share]) => {
-                          const allyNum = Number(allyId);
-                          const color =
-                            CAMP_BAR_COLORS[allyNum % CAMP_BAR_COLORS.length];
-                          const pct = (share / total) * 100;
-                          const label =
-                            campNames[allyNum] ??
-                            (isJa ? `陣営 #${allyNum}` : `Camp #${allyNum}`);
-                          return (
-                            <div
-                              key={`${entry.turn}-${allyId}`}
-                              style={{
-                                width: `${pct}%`,
-                                backgroundColor: color,
-                              }}
-                              title={`${label}: ${pct.toFixed(1)}%`}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+            <CampShareHistorySection
+              campShares={campShares}
+              currentTurn={stats.turn}
+              selectedArchive={selectedCampArchive}
+              onSelectArchive={setSelectedCampArchive}
+              isJa={isJa}
+            />
           )}
 
           <section>

@@ -439,7 +439,7 @@ describe("agent-09 qhako frontend parity", () => {
     ] as unknown as SummaryResponse["islands"];
     const tsv = formatCampAlistTsv(1, mockIslands, ja);
     expect(tsv).toContain("島名\t人口\t資金\t食料\t兵器");
-    expect(tsv).toContain("テスト島\t50000人\t1200億円\t30000トン\t15発");
+    expect(tsv).toContain("テスト島\t50000人\t1200億円\t30000トン\t15万トン");
     expect(tsv).not.toContain("BF1");
   });
 });

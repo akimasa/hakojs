@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createExchangeOffer } from "../../../src/core/community";
-import coms from "../../../src/core/coms";
+import {
+  applyAdminPunish,
+  createExchangeOffer,
+} from "../../../src/core/community";
+import coms, {
+  getStandardQhakoCommands,
+  isHakojsExtensionCommand,
+} from "../../../src/core/coms";
 import {
   applyWarModeToNewIsland,
   processGameModeTurnEnd,
@@ -1330,11 +1336,15 @@ describe("qhako 5.54 parity (agent-01 Group 2: economy, growth, events, merge, d
     islCrime.farm = 0;
     islCrime.lands[5][5] = { kind: lands.Town, value: 50 };
     const crimeEvents: string[] = [];
+    let crimeRollCount = 0;
     processEachHex(
       makeCtx(
         islCrime,
         (n) => {
-          if (n === 100000) return 0; // Crime 発火
+          if (n === 100000) {
+            crimeRollCount++;
+            return crimeRollCount === 1 ? 0 : 99999; // 1回目のみ Crime 発火、スラム化は非発火
+          }
           if (n === 100) return 99; // 良性イベント不発
           if (n === 10) return 6; // pop1 -= 6+5 = 11 -> pop1 = -1
           if (n === 1000) return 999; // 火災回避
@@ -2273,5 +2283,132 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     // 2枠の意見 ($iken=highSea, $iken2=seaPopOver) が両方出力される
     expect(loggedOpinions).toContain("highSea");
     expect(loggedOpinions).toContain("seaPopOver");
+  });
+
+  it("integrates slumification, pollution chain, port closure, and onsen income into single growth.ts hex loop without double execution", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "SingleHexLoop",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Plains, value: 0 };
+      }
+    }
+    // 走査順 (0,0)=温泉 -> (1,0)=消防署 -> (2,0)=スラム化対象町 -> (3,0)=内陸港
+    isl.lands[0][0] = { kind: lands.Waste, value: 20 }; // 温泉: 20 * 1 = +20億
+    isl.lands[1][0] = { kind: lands.Fire, value: 0 }; // 消防署: 維持費3億（温泉収入が即座に使われて生存）
+    isl.lands[2][0] = { kind: lands.Town, value: 50 }; // スラム化対象町（同ターン成長スキップ）
+    isl.lands[5][5] = { kind: lands.Port, value: 0 }; // 内陸港（周囲海なし -> 閉鎖）
+    isl.money = 0;
+    isl.food = 10000;
+    isl.pop = 5000;
+    isl.farm = 0;
+    isl.police = 1; // 犯罪多発ログを抑止しつつ失業率でスラム化を検証
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let y = 0; y < settings.islandSize; y++) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    let onsenIncomeCount = 0;
+    const ctx: TurnContext = {
+      turn: 30,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id) => getIsland(hako, id),
+      random: (n) => {
+        if (n === 100) return 99; // 良性イベント不発
+        if (n === 1000) return 999; // 公害・火災・噴火回避
+        if (n === 10) return 9; // 温泉枯渇回避
+        return 0; // スラム化発火・港閉鎖発火・温泉収入最小(1倍)
+      },
+      logEvent: (ev) => {
+        if (ev.kind === "growth.oilIncome") {
+          onsenIncomeCount++;
+        }
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    processEachHex(ctx, isl, rpx, rpy);
+
+    // 温泉収入(+20)が同ループ内で消防署維持費(-3)に即座に使われ、消防署が生存する
+    expect(isl.lands[1][0].kind).toBe(lands.Fire);
+    expect(isl.money).toBe(17);
+    // スラム化した町は同ターン成長をスキップし value=50 のまま Slum 化
+    expect(isl.lands[2][0]).toEqual({ kind: lands.Slum, value: 50 });
+    // 内陸港は growth.ts 内で閉鎖
+    expect(isl.lands[5][5].kind).toBe(lands.Waste);
+    expect(onsenIncomeCount).toBe(1);
+
+    // 続く processQhakoDisastersAndEvents で温泉収入が二重実行されないこと
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+    expect(onsenIncomeCount).toBe(1);
+    expect(isl.money).toBe(17);
+  });
+
+  it("routes applyAdminPunish meteo(5) and eruption(7) through standard disaster logic and filters hakojsExt commands from standard qhako list", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "PunishStd",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    // 1) 隕石(k=5): 隣接 S防衛施設(lv=2)で迎撃され、対象マス(5,5)が破壊されない
+    isl.lands[5][5] = { kind: lands.Town, value: 80 };
+    isl.lands[5][4] = { kind: lands.Defence, value: 2 };
+    applyAdminPunish(hako, isl, 5, { x: 5, y: 5 });
+    expect(isl.lands[5][5].kind).toBe(lands.Town);
+
+    // 2) 噴火(k=7): 隣接1hexに学校(School)があれば中心のみ山化し周囲の町は守られる
+    isl.lands[10][10] = { kind: lands.Plains, value: 0 };
+    isl.lands[10][9] = { kind: lands.School, value: 0 };
+    isl.lands[10][11] = { kind: lands.Town, value: 60 };
+    applyAdminPunish(hako, isl, 7, { x: 10, y: 10 });
+    expect(isl.lands[10][10].kind).toBe(lands.Mountain);
+    expect(isl.lands[10][11].kind).toBe(lands.Town);
+
+    // 3) Perl 非存在の独自6コマンドは getStandardQhakoCommands から除外され、実行互換は維持
+    const stdCommands = getStandardQhakoCommands();
+    for (const key of [
+      "rocket",
+      "seisei",
+      "spaceCity",
+      "spaceTransport",
+      "satControl",
+      "surrender",
+    ] as const) {
+      const def = coms.coms[key];
+      expect(isHakojsExtensionCommand(def.id)).toBe(true);
+      expect(stdCommands[key]).toBeUndefined();
+      expect(coms.comFromId(def.id)).toBeDefined();
+      expect(coms.isExecutableCommand(def.id)).toBe(true);
+    }
+    expect(stdCommands.prepare).toBeDefined();
+    expect(stdCommands.scity).toBeDefined();
   });
 });

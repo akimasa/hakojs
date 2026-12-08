@@ -1,5 +1,7 @@
 import type Hakojima from "./Hakojima";
 import {
+  chkAroundEX,
+  countAround,
   encodeMonsterValue,
   expToLevel,
   HEX_RANGE_2,
@@ -18,6 +20,12 @@ import {
 } from "./turn/context";
 import { processIslandDisastersAndPrizes } from "./turn/disasters";
 import { triggerHexFire } from "./turn/growth";
+import {
+  getAegisPool,
+  isSss1ActiveTurn,
+  isSss2ActiveTurn,
+  setAegisPool,
+} from "./turn/missile";
 import { evacuateIslandShips } from "./turn/qhakoShips";
 
 export type ResourceKey = "money" | "food" | "ore" | "oil" | "weapon";
@@ -28,6 +36,7 @@ export const EXCHANGE_PENALTY_SELLER_ID = -99999;
 export interface ExchangeOffer {
   id: number;
   sellerId: number;
+  turn?: number; // 登録ターン (Perl exchange.cgi:84)
   sellResource: ResourceKey;
   sellAmount: number;
   wantResource: ResourceKey;
@@ -305,6 +314,7 @@ export interface TournamentState {
   phase: TournamentPhase;
   round: number;
   turnCount?: number;
+  switchTurn?: number;
   pairs: TournamentPair[];
   eliminatedIds: number[];
   logs: string[];
@@ -319,7 +329,11 @@ export interface WorldCommunityState {
   offers: ExchangeOffer[];
   punishQueue?: PunishQueueEntry[];
   campBbs: CampBbsEntry[];
-  campShareHistory: Array<{ turn: number; shares: Record<number, number> }>;
+  campShareHistory: Array<{
+    turn: number;
+    shares: Record<number, number>;
+    pops?: Record<number, number>;
+  }>;
   worldStatsHistory?: WorldStatsSnapshot[];
   settingsOverrides?: PersistedGameSettings;
   profiles: Record<number, OwnerProfile>;
@@ -331,7 +345,9 @@ export interface WorldCommunityState {
   tournament: TournamentState;
 }
 
-export function createDefaultTournamentState(): TournamentState {
+export function createDefaultTournamentState(
+  overrides?: Partial<TournamentState>,
+): TournamentState {
   return {
     phase: "idle",
     round: 0,
@@ -341,6 +357,7 @@ export function createDefaultTournamentState(): TournamentState {
     logs: [],
     matchRecords: [],
     loserMaps: {},
+    ...overrides,
   };
 }
 
@@ -908,9 +925,21 @@ export function applyAdminPunish(
     const cx = coords && inBounds(coords.x, coords.y) ? coords.x : fallback.x;
     const cy = coords && inBounds(coords.x, coords.y) ? coords.y : fallback.y;
     if (cx >= 0 && cy >= 0) {
-      if (k === 5) {
-        // 隕石: 1マス浅瀬化
-        island.lands[cx][cy] = { kind: Island.lands.Sea, value: 1 };
+      if (k === 5 || k === 7) {
+        // 隕石(k=5 -> Perl punish 7)・噴火(k=7 -> Perl punish 8):
+        // 通常災害ルーチンへ合流し、防衛迎撃・学校抑止・周囲海→浅瀬/荒地・ログ出力を一貫適用
+        const ctx = createPunishTurnContext(hako, (i) =>
+          Math.floor(Math.random() * i),
+        );
+        const { rpx, rpy } = randomPointArray();
+        processIslandDisastersAndPrizes(
+          ctx,
+          island,
+          rpx,
+          rpy,
+          { kind: k === 5 ? 7 : 8, x: cx, y: cy },
+          true,
+        );
       } else if (k === 6) {
         // 巨大隕石: 中心深海化＋周囲6マス浅瀬/荒地化
         island.lands[cx][cy] = { kind: Island.lands.Sea, value: 0 };
@@ -925,17 +954,6 @@ export function applyAdminPunish(
                 : Island.lands.Waste,
               value: 0,
             };
-          }
-        }
-      } else if (k === 7) {
-        // 噴火: 中心を山化＋周囲6マス荒地化
-        island.lands[cx][cy] = { kind: Island.lands.Mountain, value: 0 };
-        for (let d = 1; d <= 6; d++) {
-          const pt = stepHex(cx, cy, d);
-          if (!inBounds(pt.sx, pt.sy)) continue;
-          const c = island.lands[pt.sx][pt.sy];
-          if (!isSeaKind(c.kind, true) && c.kind !== Island.lands.Hugecity) {
-            island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
           }
         }
       } else {
@@ -1012,7 +1030,6 @@ export function applyAdminPunish(
   );
 }
 
-export const MAX_OFFERS_PER_ISLAND = 5;
 export const DEFAULT_EXCHANGE_DURATION_TURNS = 12;
 
 function getExchangeSettings(hako: Hakojima): {
@@ -1052,19 +1069,12 @@ export function createExchangeOffer(
   if (sellResource === wantResource) {
     throw new Error("SAME_RESOURCE_EXCHANGE");
   }
-  if (sellerId > 0) {
-    const ownCount = hako.community.offers.filter(
-      (o) => o.sellerId === sellerId,
-    ).length;
-    if (ownCount >= MAX_OFFERS_PER_ISLAND) {
-      throw new Error("OFFER_LIMIT_REACHED");
-    }
-  }
   const normalizedSell = quantizeExchangeAmount(sellAmount);
   const normalizedWant = quantizeExchangeAmount(wantAmount);
   const offer: ExchangeOffer = {
     id: hako.community.nextOfferId++,
     sellerId,
+    turn: hako.islandTurn,
     sellResource,
     sellAmount: normalizedSell,
     wantResource,
@@ -1089,10 +1099,6 @@ export function bidExchangeOffer(
   );
   if (!offer) return { ok: false, reason: "OFFER_NOT_FOUND" };
   if (offer.sellerId === bidderId) return { ok: false, reason: "SELF_BID" };
-  // 他島同士の競り合い回数は無制限。同一島が連続で自らの最高入札を3回以上吊り上げる場合のみ抑止
-  if (offer.bidderId === bidderId && offer.bidStage >= 2) {
-    return { ok: false, reason: "MAX_BID_STAGE" };
-  }
   const normalizedBid = quantizeExchangeAmount(bidAmount);
   const minNext =
     offer.bidderId <= 0 ? offer.wantAmount : offer.bidAmount + EXCHANGE_RATE;
@@ -1148,23 +1154,90 @@ export function processExchangePenalties(
     const mode =
       penaltyAttack === 3 ? Math.abs(Math.trunc(random(3))) % 3 : penaltyAttack;
 
+    const innerSpan = Math.max(1, size - 2);
+    const pickInnerCoord = () =>
+      size > 2 ? (Math.abs(Math.trunc(random(innerSpan))) % innerSpan) + 1 : 0;
+    const sssBlocked =
+      isSss1ActiveTurn(targetIsland, hako.islandTurn) ||
+      isSss2ActiveTurn(targetIsland, hako.islandTurn);
+
     if (mode === 0) {
-      // 通常ミサイル: 最大16回 × 5発 = 80発
+      // 通常ミサイル: 最大16回 × 5発 = 80発 (Perl exchange.cgi:870-876 内側座標 1..size-2、防衛・イージス・SSS迎撃、山保護)
       const shots = Math.min(16, rawPenalty) * 5;
       let hits = 0;
-      for (let s = 0; s < shots; s++) {
-        const tx = Math.abs(Math.trunc(random(size))) % size;
-        const ty = Math.abs(Math.trunc(random(size))) % size;
-        const cell = targetIsland.lands[tx]?.[ty];
-        if (
-          cell &&
-          !isSeaKind(cell.kind, true) &&
-          cell.kind !== Island.lands.Waste &&
-          cell.kind !== Island.lands.Hugecity &&
-          cell.kind !== Island.lands.Monument
-        ) {
-          targetIsland.lands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
-          hits++;
+      if (!sssBlocked) {
+        for (let s = 0; s < shots; s++) {
+          const tx = pickInnerCoord();
+          const ty = pickInnerCoord();
+          // イージス艦迎撃 (ターン内共有プール・1/3 & 資金100消費)
+          const curAegis = getAegisPool(targetIsland, hako.islandTurn);
+          if (curAegis > 0) {
+            setAegisPool(targetIsland, hako.islandTurn, curAegis - 1);
+            if (
+              Math.abs(Math.trunc(random(3))) % 3 === 0 &&
+              targetIsland.money > 100
+            ) {
+              targetIsland.money -= 100;
+              continue;
+            }
+          }
+          const cell = targetIsland.lands[tx]?.[ty];
+          if (!cell) continue;
+          // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定
+          if (
+            cell.kind === Island.lands.Defence ||
+            (cell.kind === Island.lands.Oil && cell.value === 5)
+          ) {
+            if (cell.kind === Island.lands.Defence) {
+              if (cell.value === 2) {
+                cell.value = 0;
+                continue;
+              }
+              if (cell.value === 3) {
+                cell.value = 2;
+                continue;
+              }
+              if (cell.value === 11) {
+                cell.value = 10;
+                continue;
+              }
+              if (cell.value === 21) {
+                cell.value = 20;
+                continue;
+              }
+            }
+          } else if (
+            countAround(
+              targetIsland.lands,
+              tx,
+              ty,
+              Island.lands.Defence,
+              HEX_RANGE_2,
+            ) > 0 ||
+            chkAroundEX(
+              targetIsland.lands,
+              tx,
+              ty,
+              Island.lands.Oil,
+              5,
+              HEX_RANGE_2,
+            )
+          ) {
+            continue;
+          }
+          if (
+            !isSeaKind(cell.kind, true) &&
+            cell.kind !== Island.lands.Waste &&
+            cell.kind !== Island.lands.Mountain &&
+            cell.kind !== Island.lands.Hugecity &&
+            cell.kind !== Island.lands.Monument &&
+            cell.kind !== Island.lands.SMonument &&
+            cell.kind !== Island.lands.Sbase &&
+            cell.kind !== Island.lands.Osen
+          ) {
+            targetIsland.lands[tx][ty] = { kind: Island.lands.Waste, value: 0 };
+            hits++;
+          }
         }
       }
       hako.logData.pushEvent(
@@ -1179,11 +1252,11 @@ export function processExchangePenalties(
         targetIsland.id,
       );
     } else if (mode === 1) {
-      // 人造怪獣: 最大16匹
+      // 人造怪獣: 最大16匹 (ランダム座標配置)
       const count = Math.min(16, rawPenalty);
-      let placed = 0;
-      for (let x = 0; x < size && placed < count; x++) {
-        for (let y = 0; y < size && placed < count; y++) {
+      const candidates: Array<{ x: number; y: number }> = [];
+      for (let x = 0; x < size; x++) {
+        for (let y = 0; y < size; y++) {
           const cell = targetIsland.lands[x]?.[y];
           if (
             cell &&
@@ -1192,13 +1265,21 @@ export function processExchangePenalties(
             cell.kind !== Island.lands.KInora &&
             cell.kind !== Island.lands.Hugecity
           ) {
-            targetIsland.lands[x][y] = {
-              kind: Island.lands.Monster,
-              value: encodeMonsterValue(0, 2),
-            };
-            placed++;
+            candidates.push({ x, y });
           }
         }
+      }
+      let placed = 0;
+      while (placed < count && candidates.length > 0) {
+        const pickIdx =
+          Math.abs(Math.trunc(random(candidates.length))) % candidates.length;
+        const pos = candidates.splice(pickIdx, 1)[0];
+        if (!pos) break;
+        targetIsland.lands[pos.x][pos.y] = {
+          kind: Island.lands.Monster,
+          value: encodeMonsterValue(0, 2),
+        };
+        placed++;
       }
       hako.logData.pushEvent(
         {
@@ -1215,9 +1296,9 @@ export function processExchangePenalties(
       // 記念碑落とし: 最大8個
       const count = Math.min(8, rawPenalty);
       let hits = 0;
-      for (let m = 0; m < count; m++) {
-        const tx = Math.abs(Math.trunc(random(size))) % size;
-        const ty = Math.abs(Math.trunc(random(size))) % size;
+      for (let m = 0; m < count && !sssBlocked; m++) {
+        const tx = pickInnerCoord();
+        const ty = pickInnerCoord();
         for (let d = 0; d <= 6; d++) {
           const pt = stepHex(tx, ty, d);
           if (!inBounds(pt.sx, pt.sy)) continue;
@@ -1813,10 +1894,12 @@ export const CAMP_SHARE_HISTORY_MAX = 200;
 export function recordCampShareHistory(hako: Hakojima): void {
   const camps = computeCampInfoList(hako);
   const shares: Record<number, number> = {};
+  const pops: Record<number, number> = {};
   for (const c of camps) {
     shares[c.ally] = c.sharePercent;
+    pops[c.ally] = c.totalPop;
   }
-  hako.community.campShareHistory.push({ turn: hako.islandTurn, shares });
+  hako.community.campShareHistory.push({ turn: hako.islandTurn, shares, pops });
   if (hako.community.campShareHistory.length > CAMP_SHARE_HISTORY_MAX) {
     hako.community.campShareHistory = hako.community.campShareHistory.slice(
       hako.community.campShareHistory.length - CAMP_SHARE_HISTORY_MAX,

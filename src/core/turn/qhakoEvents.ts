@@ -68,6 +68,10 @@ export interface PreHexQhakoEventState {
   pollution: boolean;
   event: boolean;
   achive: number;
+  unemployment: number;
+  crimeDenom: number;
+  handledInGrowth?: boolean;
+  hadOnsen?: boolean;
 }
 
 const preHexEventStateStore = new WeakMap<
@@ -256,6 +260,10 @@ export function evaluatePreHexQhakoEvents(
     pollution,
     event,
     achive,
+    unemployment,
+    crimeDenom,
+    handledInGrowth: false,
+    hadOnsen: false,
   };
   preHexEventStateStore.set(island, state);
   return state;
@@ -310,11 +318,17 @@ export function processQhakoDisastersAndEvents(
 
   const preHexState = consumePreHexQhakoEventState(island);
 
-  // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: pop>=3000, 病院0で町汚染＋31%連鎖）
+  const handledInGrowth = Boolean(preHexState?.handledInGrowth);
+
+  // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: growth.ts 経由時は単一ループ内で処理済み）
   const polRate = Math.min(24, Math.floor(island.pop * 0.001 * disHalf));
-  const pollutionTriggered = preHexState
-    ? preHexState.pollution
-    : island.pop >= 3000 && memo.propaganda !== 1 && ctx.random(1000) < polRate;
+  const pollutionTriggered = handledInGrowth
+    ? false
+    : preHexState
+      ? preHexState.pollution
+      : island.pop >= 3000 &&
+        memo.propaganda !== 1 &&
+        ctx.random(1000) < polRate;
   if (pollutionTriggered) {
     if (island.hospital === 0) {
       let active = true;
@@ -391,45 +405,48 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 4. スラム化・スラム復帰（Perl hako-turn.cgi:4897-4905: 犯罪多発判定は growth.ts のヘックスループ前で実施済み）
-  const jobs =
-    (island.farm +
-      island.factory +
-      island.mountain +
-      island.tower +
-      island.port) *
-    13;
-  const achive = preHexState
-    ? preHexState.achive
-    : consumeIslandRefugeeAchive(island);
-  const unemployment = Math.max(0, island.pop - jobs + achive * 30);
-  const crimeDenom = island.food < 0 ? 20000 : 100000;
   const ecoMeta = getQhakoEconomyMeta(island);
-  const towerD = ecoMeta?.towerD ?? 0;
 
-  for (let i = 0; i < totalPoints; i++) {
-    const px = rpx[i];
-    const py = rpy[i];
-    const cell = lands[px][py];
-    const slumThreshold = unemployment + towerD;
-    if (
-      cell.kind === Island.lands.Town &&
-      cell.value < 130 &&
-      slumThreshold > 0 &&
-      ctx.random(1000) < (slumThreshold * 1000) / crimeDenom
-    ) {
-      lands[px][py] = { kind: Island.lands.Slum, value: cell.value };
-      island.disasterCount++;
-      logQhakoEvent(ctx, island, "crime", undefined, [px, py]);
-    } else if (cell.kind === Island.lands.Slum && cell.value >= 130) {
-      // Perl hako-turn.cgi:9487-9494: スラム規模130以上は通常都市へ自動復帰
-      lands[px][py] = { kind: Island.lands.Town, value: cell.value };
-    } else if (
-      cell.kind === Island.lands.Slum &&
-      unemployment === 0 &&
-      ctx.random(3) === 0
-    ) {
-      lands[px][py] = { kind: Island.lands.Town, value: cell.value };
+  // 4. スラム化・スラム復帰（Perl hako-turn.cgi:4897-4905: growth.ts 経由時は単一ループ内で処理済み）
+  if (!handledInGrowth) {
+    const jobs =
+      (island.farm +
+        island.factory +
+        island.mountain +
+        island.tower +
+        island.port) *
+      13;
+    const achive = preHexState
+      ? preHexState.achive
+      : consumeIslandRefugeeAchive(island);
+    const unemployment = Math.max(0, island.pop - jobs + achive * 30);
+    const crimeDenom = island.food < 0 ? 20000 : 100000;
+    const towerD = ecoMeta?.towerD ?? 0;
+
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      const cell = lands[px][py];
+      const slumThreshold = unemployment + towerD;
+      if (
+        cell.kind === Island.lands.Town &&
+        cell.value < 130 &&
+        slumThreshold > 0 &&
+        ctx.random(1000) < (slumThreshold * 1000) / crimeDenom
+      ) {
+        lands[px][py] = { kind: Island.lands.Slum, value: cell.value };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "crime", undefined, [px, py]);
+      } else if (cell.kind === Island.lands.Slum && cell.value >= 130) {
+        // Perl hako-turn.cgi:9487-9494: スラム規模130以上は通常都市へ自動復帰
+        lands[px][py] = { kind: Island.lands.Town, value: cell.value };
+      } else if (
+        cell.kind === Island.lands.Slum &&
+        unemployment === 0 &&
+        ctx.random(3) === 0
+      ) {
+        lands[px][py] = { kind: Island.lands.Town, value: cell.value };
+      }
     }
   }
 
@@ -461,53 +478,67 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 6. 港閉鎖（Perl hako-turn.cgi:5236-5243: 周囲1hexに海系が無い場合 1/3 で閉鎖・荒地化）
-  for (let i = 0; i < totalPoints; i++) {
-    const px = rpx[i];
-    const py = rpy[i];
-    if (
-      lands[px][py].kind === Island.lands.Port &&
-      seaAround(lands, px, py, HEX_RANGE_1) === 0 &&
-      ctx.random(3) === 0
-    ) {
-      lands[px][py] = { kind: Island.lands.Waste, value: 0 };
-      island.disasterCount++;
-      logQhakoEvent(ctx, island, "portClosed", undefined, [px, py]);
+  // 6. 港閉鎖（Perl hako-turn.cgi:5236-5243: growth.ts 経由時は単一ループ内で処理済み）
+  if (!handledInGrowth) {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (
+        lands[px][py].kind === Island.lands.Port &&
+        seaAround(lands, px, py, HEX_RANGE_1) === 0 &&
+        ctx.random(3) === 0
+      ) {
+        lands[px][py] = { kind: Island.lands.Waste, value: 0 };
+        island.disasterCount++;
+        logQhakoEvent(ctx, island, "portClosed", undefined, [px, py]);
+      }
     }
   }
 
-  // 7. 温泉 (Waste lv>=10: 毎ターン収入・湧出変動・周囲2hex地盤沈下・隣接山再噴火)
+  // 7. 温泉 (Waste lv>=10: 収入・湧出変動は growth.ts 経由時処理済み。周囲2hex地盤沈下・隣接山再噴火は継続実行)
   // Perl hako-turn.cgi:5298-5318, 5612-5634
-  let hasOnsen = false;
-  for (let i = 0; i < totalPoints; i++) {
-    const px = rpx[i];
-    const py = rpy[i];
-    const cell = lands[px][py];
-    if (cell.kind === Island.lands.Waste && cell.value >= 10) {
-      hasOnsen = true;
-      const income = cell.value * (ctx.random(23) + 1);
-      island.money += income;
-      ctx.addPrizeMoney?.(island.id, income, "onsen");
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "growth.oilIncome",
-          island: island.name,
-          point: [px, py],
-          landKind: cell.kind,
-          landValue: cell.value,
-          amount: income,
-        },
-        island.id,
-      );
-      if (ctx.random(10) < 6) {
-        cell.value -= ctx.random(21);
-        if (cell.value < 10) {
-          lands[px][py] = { kind: Island.lands.Waste, value: 1 };
-          logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+  let hasOnsen = Boolean(preHexState?.hadOnsen);
+  if (handledInGrowth) {
+    if (!hasOnsen) {
+      for (let i = 0; i < totalPoints; i++) {
+        const cell = lands[rpx[i]][rpy[i]];
+        if (cell.kind === Island.lands.Waste && cell.value >= 10) {
+          hasOnsen = true;
+          break;
         }
-      } else {
-        cell.value = Math.min(200, cell.value + ctx.random(21));
+      }
+    }
+  } else {
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      const cell = lands[px][py];
+      if (cell.kind === Island.lands.Waste && cell.value >= 10) {
+        hasOnsen = true;
+        const income = cell.value * (ctx.random(23) + 1);
+        island.money += income;
+        ctx.addPrizeMoney?.(island.id, income, "onsen");
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "growth.oilIncome",
+            island: island.name,
+            point: [px, py],
+            landKind: cell.kind,
+            landValue: cell.value,
+            amount: income,
+          },
+          island.id,
+        );
+        if (ctx.random(10) < 6) {
+          cell.value -= ctx.random(21);
+          if (cell.value < 10) {
+            lands[px][py] = { kind: Island.lands.Waste, value: 1 };
+            logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+          }
+        } else {
+          cell.value = Math.min(200, cell.value + ctx.random(21));
+        }
       }
     }
   }

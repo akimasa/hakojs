@@ -13,7 +13,10 @@ export interface ExtendedPetMonster extends PetMonster {
   feed?: string | number;
   feedName?: string;
   bait?: string | number;
+  stayIslandId?: number;
+  stayIslandName?: string;
   opponentId?: number;
+  opponentIslandName?: string;
   opponentName?: string;
   hardened?: boolean;
   skl?: number;
@@ -78,6 +81,67 @@ export function resolveGrowthStageLabel(
 
 export function resolvePetLosses(m: ExtendedPetMonster): number | undefined {
   return m.loses ?? m.losses ?? m.lose;
+}
+
+export function resolveMonsterStatusAndOpponent(
+  item: MonsterEntry,
+  options: {
+    islandNameMap: ReadonlyMap<number, string>;
+    petByIslandId: ReadonlyMap<number, MonsterEntry>;
+    formatIslandName: (name: string) => string;
+    isJa: boolean;
+  },
+): { statusText: string; opponentText: string } {
+  const { islandNameMap, petByIslandId, formatIslandName, isJa } = options;
+  const m = item.monster;
+  const oppId = m.opponentId ?? m.targetId;
+  const hasOpp = oppId !== undefined && oppId > 0;
+  const oppIslandRaw =
+    m.opponentIslandName || (hasOpp ? islandNameMap.get(oppId) : undefined);
+  const oppIslandLabel = oppIslandRaw
+    ? formatIslandName(oppIslandRaw)
+    : hasOpp
+      ? `#${oppId}`
+      : "";
+  const oppPetName =
+    m.opponentName ||
+    (hasOpp ? petByIslandId.get(oppId)?.monster.name : "") ||
+    "";
+
+  if (!hasOpp && !m.away) {
+    return {
+      statusText: isJa ? "自島" : "Home",
+      opponentText: "-",
+    };
+  }
+
+  const stayIslandRaw =
+    m.stayIslandName || (m.away ? oppIslandRaw : item.islandName);
+  const stayIslandLabel = stayIslandRaw
+    ? formatIslandName(stayIslandRaw)
+    : m.away
+      ? isJa
+        ? "遠征先"
+        : "Away"
+      : formatIslandName(item.islandName);
+
+  if (hasOpp) {
+    const vsTarget = oppPetName || oppIslandLabel;
+    return {
+      statusText: isJa
+        ? `${stayIslandLabel}で ${vsTarget} と戦闘中`
+        : `Fighting ${vsTarget} at ${stayIslandLabel}`,
+      opponentText:
+        oppPetName && oppIslandLabel
+          ? `${oppIslandLabel} (${oppPetName})`
+          : oppPetName || oppIslandLabel,
+    };
+  }
+
+  return {
+    statusText: isJa ? "遠征中" : "Away",
+    opponentText: "-",
+  };
 }
 
 const QHAKO_MONSTER_IMAGES: readonly string[] =
@@ -158,47 +222,13 @@ export function MonstersPage() {
 
   const resolveStatusAndOpponent = (
     item: MonsterEntry,
-  ): { statusText: string; opponentText: string } => {
-    const m = item.monster;
-    const oppId = m.opponentId ?? m.targetId;
-    const hasOpp = oppId !== undefined && oppId > 0;
-    const oppIslandRaw =
-      m.opponentName || (hasOpp ? islandNameMap.get(oppId) : undefined);
-    const oppIslandLabel = oppIslandRaw
-      ? locale.format.islandName(oppIslandRaw)
-      : hasOpp
-        ? `#${oppId}`
-        : "";
-    const oppPetName = hasOpp ? petByIslandId.get(oppId)?.monster.name : "";
-
-    if (!hasOpp && !m.away) {
-      return {
-        statusText: isJa ? "自島" : "Home",
-        opponentText: "-",
-      };
-    }
-
-    const stayIslandLabel = m.away
-      ? oppIslandLabel || (isJa ? "遠征先" : "Away")
-      : locale.format.islandName(item.islandName);
-
-    if (hasOpp) {
-      const vsTarget = oppPetName || oppIslandLabel;
-      return {
-        statusText: isJa
-          ? `${stayIslandLabel}で ${vsTarget} と戦闘中`
-          : `Fighting ${vsTarget} at ${stayIslandLabel}`,
-        opponentText: oppPetName
-          ? `${oppIslandLabel} (${oppPetName})`
-          : oppIslandLabel,
-      };
-    }
-
-    return {
-      statusText: isJa ? "遠征中" : "Away",
-      opponentText: "-",
-    };
-  };
+  ): { statusText: string; opponentText: string } =>
+    resolveMonsterStatusAndOpponent(item, {
+      islandNameMap,
+      petByIslandId,
+      formatIslandName: locale.format.islandName,
+      isJa,
+    });
 
   return (
     <div className="p-2">

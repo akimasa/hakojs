@@ -18,8 +18,10 @@ import type { CommandDefMap, SummarySettings } from "../../src/web/lib/api";
 import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
   buildUpdateScheduleTimes,
+  formatCampAlistTsv,
   formatHomeMonthName,
   getCampPopTrend,
+  getHomeTableColumns,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
 import {
@@ -406,11 +408,33 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
     expect(shouldShowDisasterHalfLife(250, 2)).toBe(true);
   });
 
-  it("computes camp population trend arrows (↑/↓/→) matching Perl hako-top.cgi", () => {
-    expect(getCampPopTrend(1000, 1200, 50, 100)).toBe("↑");
-    expect(getCampPopTrend(1200, 1000, 50, 100)).toBe("↓");
-    expect(getCampPopTrend(1000, 1050, 50, 100)).toBe("→");
-    expect(getCampPopTrend(1000, 1200, 100, 100)).toBe("");
+  it("computes camp population trend arrows (↑/↓/→) with 20T hiding and builds alist TSV with 万トン weapon unit", () => {
+    expect(getCampPopTrend(1000, 1200, 19)).toBe("↑");
+    expect(getCampPopTrend(1200, 1000, 19)).toBe("↓");
+    expect(getCampPopTrend(1000, 1050, 19)).toBe("→");
+    // Perl $HturnPrizeVarious = 20: 20T周期では非表示
+    expect(getCampPopTrend(1000, 1200, 20)).toBe("");
+    expect(getCampPopTrend(1000, 1200, 40)).toBe("");
+
+    // alist TSV の兵器単位が 万トン であること (Perl hako-top.cgi:900)
+    const tsv = formatCampAlistTsv(
+      1,
+      [
+        {
+          id: 1,
+          name: "兵器テスト",
+          ally: 1,
+          pop: 500,
+          money: { kind: "exact", value: 1000 },
+          food: 2000,
+          weapon: 350,
+          isBattleField: false,
+        } as unknown as Parameters<typeof formatCampAlistTsv>[1][number],
+      ],
+      ja,
+    );
+    expect(tsv).toContain("350万トン");
+    expect(tsv).not.toContain("350発");
   });
 
   it("builds flexTime / TOURNAMENTTIME update schedule with next update highlighted", () => {
@@ -418,6 +442,11 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
     const schedule = buildUpdateScheduleTimes(baseMs, [6, 6, 6, 6], 1);
     expect(schedule).toHaveLength(4);
     expect(schedule.filter((s) => s.isNext)).toHaveLength(1);
+
+    // トーナメント戦闘フェーズ @HtmTime3 = [8, 0, 8, 0, 8, 0] + turnCount=2
+    const tmSchedule = buildUpdateScheduleTimes(baseMs, [8, 0, 8, 0, 8, 0], 2);
+    expect(tmSchedule).toHaveLength(6);
+    expect(tmSchedule.filter((s) => s.isNext)).toHaveLength(1);
   });
 
   it("renders militaryPower as classified in IslandHeader for tourist when hideMoneyMode !== 1, and exact value for owner or hideMoneyMode === 1", () => {
@@ -645,5 +674,57 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
     expect(html).toContain("不明");
     expect(html).toContain("50%");
     expect(html).toContain("25%");
+  });
+});
+
+describe("qhako parity: HomePage simple/detail columns alignment (hako-top.cgi)", () => {
+  it("shows ocean/weather/protection/monsters/warExp/opponent in qhako simple mode and moves farm/factory/comm/mountain to detail mode", () => {
+    const simpleNormal = getHomeTableColumns({
+      isQhako: true,
+      isDetail: false,
+      showMoneyCol: true,
+      isWar: false,
+      isTournament: false,
+    });
+    expect(simpleNormal).toEqual([
+      "ocean",
+      "weather",
+      "pop",
+      "area",
+      "money",
+      "food",
+      "protection",
+      "monsters",
+    ]);
+    expect(simpleNormal).not.toContain("farm");
+    expect(simpleNormal).not.toContain("factory");
+    expect(simpleNormal).not.toContain("comm");
+    expect(simpleNormal).not.toContain("mountain");
+
+    const simpleWarTourney = getHomeTableColumns({
+      isQhako: true,
+      isDetail: false,
+      showMoneyCol: false,
+      isWar: true,
+      isTournament: true,
+    });
+    expect(simpleWarTourney).toContain("opponent");
+    expect(simpleWarTourney).toContain("warExp");
+    expect(simpleWarTourney).not.toContain("money");
+
+    const detailCols = getHomeTableColumns({
+      isQhako: true,
+      isDetail: true,
+      showMoneyCol: true,
+      isWar: false,
+      isTournament: false,
+    });
+    expect(detailCols).toContain("farm");
+    expect(detailCols).toContain("factory");
+    expect(detailCols).toContain("comm");
+    expect(detailCols).toContain("mountain");
+    expect(detailCols).toContain("owner");
+    expect(detailCols).toContain("wlPoints");
+    expect(detailCols).toContain("possess");
   });
 });

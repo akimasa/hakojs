@@ -194,7 +194,14 @@ export function formatMonsterKillBreakdown(
       const o = row.own?.[i] ?? 0;
       const e = row.ext?.[i] ?? 0;
       if (o > 0 || e > 0) {
-        const label = monsterNames[i] ?? (i === 32 ? "究想いのら" : `#${i}`);
+        const extraNames: Record<number, string> = {
+          32: "宇宙怪獣(緑)",
+          33: "宇宙怪獣(黄)",
+          34: "宇宙怪獣(赤)",
+          35: "宇宙怪獣(青)",
+          36: "究想いのら",
+        };
+        const label = monsterNames[i] ?? extraNames[i] ?? `#${i}`;
         parts.push(e > 0 ? `${label}:${o}(${e})` : `${label}:${o}`);
       }
     }

@@ -1,4 +1,8 @@
-import { createDefaultCommunityState } from "./community";
+import {
+  createDefaultCommunityState,
+  createDefaultTournamentState,
+} from "./community";
+import { TOURNAMENT_QUALIFYING_TURN } from "./gameMode";
 import Hakojima, {
   createSpaceMap,
   createSubmap,
@@ -105,6 +109,15 @@ export function resetWorld(
     : {};
   hako.community = createDefaultCommunityState();
   hako.community.settingsOverrides = prevOverrides;
+  if (isTournament) {
+    // Perl hako-mente.cgi:152-161: 簡易トーナメント初期化 (予選モード, 切替ターン=$HyosenTurn, round=0, turnCount=0)
+    hako.community.tournament = createDefaultTournamentState({
+      phase: "qualifying",
+      round: 0,
+      turnCount: 0,
+      switchTurn: settings.yosenTurn ?? TOURNAMENT_QUALIFYING_TURN,
+    });
+  }
 }
 
 export function toSnapshotData(hako: Hakojima): HakojimaSnapshot {

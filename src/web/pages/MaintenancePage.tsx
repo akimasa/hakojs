@@ -144,6 +144,7 @@ export function MaintenancePage() {
   const [editAlly, setEditAlly] = useState("");
   const [editEvil, setEditEvil] = useState("");
   const [editComment, setEditComment] = useState("");
+  const [editIcSpace, setEditIcSpace] = useState(false);
   const [cfgUnitTime, setCfgUnitTime] = useState("21600");
   const [cfgLastTurn, setCfgLastTurn] = useState("0");
   const [cfgRepeatTurn, setCfgRepeatTurn] = useState("1");
@@ -1149,6 +1150,16 @@ export function MaintenancePage() {
                   onChange={(e) => setEditComment(e.target.value)}
                   className="w-40"
                 />
+                <label className="inline-flex items-center gap-1 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={editIcSpace}
+                    onChange={(e) => setEditIcSpace(e.target.checked)}
+                  />
+                  {isJa
+                    ? "宇宙賞付与 (icSpace)"
+                    : "Grant Space Prize (icSpace)"}
+                </label>
                 <button
                   type="button"
                   className="classic-btn"
@@ -1172,6 +1183,7 @@ export function MaintenancePage() {
                         ...(editAlly !== "" ? { ally: Number(editAlly) } : {}),
                         ...(editEvil !== "" ? { evil: Number(editEvil) } : {}),
                         ...(editComment !== "" ? { comment: editComment } : {}),
+                        ...(editIcSpace ? { icSpace: true } : {}),
                       },
                     });
                     setMessage(

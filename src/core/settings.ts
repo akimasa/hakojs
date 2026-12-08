@@ -87,6 +87,9 @@ export interface Settings {
   eatenFood: number; // 人口1単位あたりの食料消費量
   bigcityFood?: number; // 大都市食料追加消費無効化 ($HbigcityFood: 0=400消費あり, 1=なし)
 
+  // トーナメント予選切替ターン ($HyosenTurn, 既定 48)
+  yosenTurn?: number;
+
   // アクセスログ・解析設定 (Perl init-game.cgi:62,67 / analyzer.cgi:40)
   topAxes: 0 | 1 | 2; // 0:記録しない, 1:通常記録(リファラ非記録・遷移記録), 2:トップ系のみ記録
   axesMax: number; // 生アクセスログ最大保持件数 ($HaxesMax, 既定500)

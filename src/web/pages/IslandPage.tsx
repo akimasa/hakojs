@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { sanitizePetImageUrl } from "../../core/community";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
@@ -127,13 +127,16 @@ export function resolvePetFeedLabel(
 
 export function IslandPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { locale, resolveApiError } = useI18n();
   const [data, setData] = useState<CamouflagedIslandResponse | null>(null);
   const [settings, setSettings] = useState<SummarySettings | null>(null);
   const [islandNames, setIslandNames] = useState<IslandNameItem[]>([]);
   const [jumpTargetId, setJumpTargetId] = useState<string>(id ?? "");
-  const [authVisit, setAuthVisit] = useState(false);
+  const [authVisit, setAuthVisit] = useState(
+    () => searchParams.get("authVisit") === "1",
+  );
   const [transparentOwnShips, setTransparentOwnShips] = useState(true);
   const [viewerUseBgImage, setViewerUseBgImage] = useState<boolean | null>(
     null,

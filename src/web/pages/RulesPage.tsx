@@ -1,6 +1,35 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { RULESET_PRESETS } from "../../core/settings";
 import { useI18n } from "../i18n/I18nContext";
+
+export interface AdminSettingsPayload {
+  debug: number;
+  logMax: number;
+  topLogTurn: number;
+  backupTurn: number;
+  backupTimes: number;
+  historyMax: number;
+}
+
+export interface MonsterLevelEntry {
+  level: number;
+  border: number;
+  monsterIds: number[];
+  monsterNames: string[];
+}
+
+export interface MonsterCatalogEntry {
+  id: number;
+  name: string;
+  image: string;
+  image2?: string;
+  minHp: number;
+  maxHp: number;
+  exp: number;
+  value: number;
+  special: number;
+  specialLabel: string;
+}
 
 export interface RulesPayload {
   ruleset: string;
@@ -33,8 +62,12 @@ export interface RulesPayload {
   disasters: Record<string, number>;
   monsterName?: string[];
   monumentName?: string[];
+  monsterBorders?: number[];
+  monsterLevels?: MonsterLevelEntry[];
+  monsterCatalog?: MonsterCatalogEntry[];
   tournamentSchedule?: TournamentScheduleRow[];
   tournamentAlist?: string;
+  adminSettings?: AdminSettingsPayload;
 }
 
 export interface TournamentScheduleRow {
@@ -55,31 +88,66 @@ const DISASTER_LABELS_JA: Record<string, string> = {
   maizo: "埋蔵金",
   fallBorder: "地盤沈下基準広さ",
   falldown: "地盤沈下",
-  crime: "犯罪係数 (disCrime)",
+  akasio: "赤潮",
+  vgHarvest: "大豊作",
+  gHarvest: "豊作",
+  bHarvest: "凶作",
   pirate: "海賊船出現 (disPirate)",
+  treasureShip: "宝船出現 (disTreasureS)",
   tinka: "温泉地盤沈下 (disTinka)",
   aEruption: "温泉隣接山再噴火 (disAEruption)",
-  monsterU: "埋立いのら・海風船 (disMonsterU)",
+  pollution: "公害 (disPollution)",
+  maxPollution: "公害最大確率 (maxdisPollution)",
+  crime: "犯罪 (disCrime)",
+  spaceHugeMeteo: "宇宙巨大隕石 (disSHugeMeteo)",
   sHugeMeteo: "宇宙巨大隕石 (disSHugeMeteo)",
+  monster: "怪獣出現 (disMonster)",
+  monsterU: "埋立いのら・海風船 (disMonsterU)",
+  spaceMonster1: "宇宙怪獣 (怪獣有り)",
+  spaceMonster2: "宇宙怪獣 (怪獣無し)",
+  seaMonster: "海域怪獣 (disSeaMonster)",
   hangen: "災害率半減期モード (disHangen)",
 };
 
 const MONSTER_SPECIAL_LABELS_JA: Record<number, string> = {
-  0: "通常",
-  1: "2歩移動",
-  2: "高速移動",
-  3: "奇数ターン硬化",
-  4: "偶数ターン硬化",
-  5: "迎撃回避",
-  6: "先移動",
-  7: "先移動・2歩",
-  8: "反撃/特殊",
-  9: "回復",
+  0: "特になし",
+  1: "足が速い(最大2歩あるく)",
+  2: "足がとても速い(最大何歩あるくか不明)",
+  3: "奇数ターンは硬化",
+  4: "偶数ターンは硬化",
+  5: "常に硬化だが２５％であたる",
+  6: "命令処理より先に移動(0-1歩)",
+  7: "命令処理より先に移動(最大何歩あるくか不明)",
+  8: "周囲１へクスに霧を出す",
+  9: "回復する（毎ターンMAX）",
 };
 
+const MONSTER_SPECIAL_LABELS_EN: Record<number, string> = {
+  0: "None",
+  1: "Fast (up to 2 steps)",
+  2: "Very fast (multi-step)",
+  3: "Hardened on odd turns",
+  4: "Hardened on even turns",
+  5: "Always hardened (25% hit)",
+  6: "Moves before commands (0-1 step)",
+  7: "Moves before commands (multi-step)",
+  8: "Emits 1-hex fog",
+  9: "Regenerates to full HP each turn",
+};
+
+const PER_TEN_THOUSAND_KEYS = new Set([
+  "tinka",
+  "monster",
+  "pollution",
+  "crime",
+]);
+
 /**
- * Perl init-game.cgi の災害率（千分率 0..1000）を % 換算表示する。
- * fallBorder（マス数）や hangen（モード番号）は % 換算しない。
+ * Perl hako-make.cgi:1862-1923 の災害率換算ルールに合わせて表示する。
+ * - 千分率 (* 0.1): 一般災害・maxPollution など
+ * - 万分率 (* 0.01): tinka, monster, pollution, crime
+ * - 0.0001% (* 0.0001): spaceHugeMeteo / sHugeMeteo
+ * - 分母型: monsterU, spaceMonster1, spaceMonster2, seaMonster
  */
 export function formatDisasterRate(
   key: string,
@@ -98,7 +166,21 @@ export function formatDisasterRate(
         ? `無効 (${value})`
         : `Disabled (${value})`;
   }
-  const pct = (value / 10).toFixed(1);
+  if (PER_TEN_THOUSAND_KEYS.has(key)) {
+    const pct = (value * 0.01).toFixed(2);
+    return `${pct}% (${value}/10000)`;
+  }
+  if (key === "spaceHugeMeteo" || key === "sHugeMeteo") {
+    const pct = (value * 0.0001).toFixed(4);
+    return isJa ? `${pct}% × 開発面積` : `${pct}% × area`;
+  }
+  if (key === "monsterU" || key === "seaMonster") {
+    return isJa ? `${value} (1/${value})` : `1/${value}`;
+  }
+  if (key === "spaceMonster1" || key === "spaceMonster2") {
+    return isJa ? `${value} / 開発面積` : `${value} / area`;
+  }
+  const pct = (value * 0.1).toFixed(1);
   return `${pct}% (${value}/1000)`;
 }
 
@@ -195,10 +277,157 @@ export function TournamentScheduleTable({
   );
 }
 
+export function AdminSettingsSection({
+  adminSettings,
+  isJa,
+}: {
+  adminSettings: AdminSettingsPayload;
+  isJa: boolean;
+}) {
+  const adminRows: Array<[string, string | number]> = [
+    [
+      isJa ? "デバッグモード (debug)" : "Debug Mode (debug)",
+      adminSettings.debug ? "ON (1)" : "OFF (0)",
+    ],
+    [
+      isJa ? "ログ保持ターン数 (logMax)" : "Log Retention Turns (logMax)",
+      adminSettings.logMax,
+    ],
+    [
+      isJa
+        ? "最近の出来事表示ターン数 (topLogTurn)"
+        : "Top Log Turns (topLogTurn)",
+      adminSettings.topLogTurn,
+    ],
+    [
+      isJa ? "バックアップ間隔ターン (backupTurn)" : "Backup Turn Interval",
+      adminSettings.backupTurn,
+    ],
+    [
+      isJa ? "バックアップ保持回数 (backupTimes)" : "Backup Retention Count",
+      adminSettings.backupTimes,
+    ],
+    [
+      isJa ? "発見ログ保持行数 (historyMax)" : "History Max Rows (historyMax)",
+      adminSettings.historyMax,
+    ],
+  ];
+  return (
+    <section>
+      <h2>
+        {isJa
+          ? "管理人用 運用設定確認データ"
+          : "Administrator Operational Settings"}
+      </h2>
+      <table className="text-xs">
+        <thead>
+          <tr>
+            <th>{isJa ? "項目" : "Setting"}</th>
+            <th>{isJa ? "値" : "Value"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {adminRows.map(([k, v]) => (
+            <tr key={`admin-${k}`}>
+              <td>{k}</td>
+              <td className="font-mono">{String(v)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+export function MonsterCatalogSection({
+  monsterLevels,
+  monsterCatalog,
+  formatMoney,
+  isJa,
+}: {
+  monsterLevels: MonsterLevelEntry[];
+  monsterCatalog: MonsterCatalogEntry[];
+  formatMoney: (value: number) => string;
+  isJa: boolean;
+}) {
+  return (
+    <section>
+      <h2>
+        {isJa
+          ? `怪獣出現基準 & 全${monsterCatalog.length}種 野生怪獣図鑑`
+          : `Monster Spawn Thresholds & ${monsterCatalog.length} Wild Monsters`}
+      </h2>
+      <div className="text-xs mb-2 space-y-1">
+        {monsterLevels.map((lv) => (
+          <div key={`mon-lv-${lv.level}`}>
+            <span className="font-semibold">
+              {isJa
+                ? `Lv${lv.level} (基準人口 ${lv.border}百人): `
+                : `Lv${lv.level} (Pop >= ${lv.border}00): `}
+            </span>
+            <span>{lv.monsterNames.filter(Boolean).join(" / ")}</span>
+          </div>
+        ))}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="text-xs">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>{isJa ? "外観" : "Icon"}</th>
+              <th>{isJa ? "怪獣名" : "Name"}</th>
+              <th>HP (min〜max)</th>
+              <th>EXP</th>
+              <th>{isJa ? "賞金" : "Bounty"}</th>
+              <th>{isJa ? "基本的な能力" : "Trait"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {monsterCatalog.map((mon) => (
+              <tr key={`wild-mon-${mon.id}`}>
+                <td className="font-mono">{mon.id}</td>
+                <td>
+                  <img
+                    src={`/img/${mon.image || "monster0.gif"}`}
+                    alt={mon.name}
+                    width={24}
+                    height={24}
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                </td>
+                <td>{mon.name}</td>
+                <td className="font-mono">
+                  {mon.minHp === mon.maxHp
+                    ? `${mon.minHp}`
+                    : `${mon.minHp}〜${mon.maxHp}`}
+                </td>
+                <td className="font-mono">{mon.exp}</td>
+                <td className="font-mono">{formatMoney(mon.value)}</td>
+                <td>
+                  {isJa
+                    ? mon.specialLabel ||
+                      MONSTER_SPECIAL_LABELS_JA[mon.special] ||
+                      `特性#${mon.special}`
+                    : (MONSTER_SPECIAL_LABELS_EN[mon.special] ??
+                      `Trait #${mon.special}`)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function RulesPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
   const [rules, setRules] = useState<RulesPayload | null>(null);
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/rules")
@@ -208,6 +437,31 @@ export function RulesPage() {
       })
       .catch(() => {});
   }, []);
+
+  async function handleAdminAuth(e: FormEvent) {
+    e.preventDefault();
+    setAdminAuthError(null);
+    try {
+      const res = await fetch("/api/rules", {
+        headers: { "x-admin-password": adminPassword },
+      });
+      if (!res.ok) {
+        setAdminAuthError(isJa ? "取得に失敗しました。" : "Request failed.");
+        return;
+      }
+      const data = (await res.json()) as RulesPayload;
+      setRules(data);
+      if (!data.adminSettings) {
+        setAdminAuthError(
+          isJa
+            ? "管理人パスワードが正しくありません。"
+            : "Invalid admin password.",
+        );
+      }
+    } catch {
+      setAdminAuthError(isJa ? "通信エラーが発生しました。" : "Network error.");
+    }
+  }
 
   if (!rules) {
     return <div>{locale.ui.rulesPage.loading}</div>;
@@ -243,7 +497,7 @@ export function RulesPage() {
     ["oilRatio", rules.oilRatio],
   ];
 
-  // qhako 固有災害率をマージ表示
+  // qhako 固有災害率をマージ表示（/api/rules 返却値を優先）
   const qhakoPreset = RULESET_PRESETS.qhako;
   const mergedDisasters: Array<[string, number]> = [
     ...Object.entries(rules.disasters),
@@ -261,36 +515,98 @@ export function RulesPage() {
   const qhakoExtraDisasters: Array<[string, number | undefined]> = [
     ["crime", qhakoExtra.disCrime ?? 10],
     ["pirate", qhakoExtra.disPirate ?? 20],
-    ["tinka", qhakoExtra.disTinka ?? 3],
-    ["aEruption", qhakoExtra.disAEruption ?? 5],
-    ["monsterU", qhakoExtra.disMonsterU ?? 20],
-    ["sHugeMeteo", qhakoExtra.disSHugeMeteo ?? 25],
+    ["tinka", qhakoExtra.disTinka ?? 9],
+    ["aEruption", qhakoExtra.disAEruption ?? 4],
+    ["monsterU", qhakoExtra.disMonsterU ?? 20000],
+    ["spaceHugeMeteo", qhakoExtra.disSHugeMeteo ?? 25],
     ["hangen", qhakoExtra.disHangen ?? 0],
   ];
   for (const [k, v] of qhakoExtraDisasters) {
-    if (!existingKeys.has(k) && v !== undefined) {
+    if (
+      !existingKeys.has(k) &&
+      !(k === "spaceHugeMeteo" && existingKeys.has("sHugeMeteo")) &&
+      v !== undefined
+    ) {
       mergedDisasters.push([k, v]);
     }
   }
 
-  const monsterNames =
-    rules.monsterName && rules.monsterName.length >= 36
+  // /api/rules の monsterLevels / monsterCatalog を優先し、未提供時のみプリセットへフォールバック
+  const fallbackMonsterNames =
+    rules.monsterName && rules.monsterName.length > 0
       ? rules.monsterName
       : (qhakoPreset.monsterName ?? []);
-  const monsterBHP = qhakoPreset.monsterBHP ?? [];
-  const monsterDHP = qhakoPreset.monsterDHP ?? [];
-  const monsterExp = qhakoPreset.monsterExp ?? [];
-  const monsterValue = qhakoPreset.monsterValue ?? [];
-  const monsterSpecial = qhakoPreset.monsterSpecial ?? [];
-  const monsterImage = qhakoPreset.monsterImage ?? [];
-  const monsterLevels = qhakoPreset.monsterLevel ?? [1000, 2500, 4000];
-  const monsterLevel1 = monsterLevels[0] ?? 1000;
-  const monsterLevel2 = monsterLevels[1] ?? 2500;
-  const monsterLevel3 = monsterLevels[2] ?? 4000;
+  const monsterCatalog: MonsterCatalogEntry[] =
+    rules.monsterCatalog && rules.monsterCatalog.length > 0
+      ? rules.monsterCatalog
+      : fallbackMonsterNames.map((name, idx) => {
+          const bhp = qhakoPreset.monsterBHP?.[idx] ?? 1;
+          const dhp = qhakoPreset.monsterDHP?.[idx] ?? 0;
+          const maxHp = dhp === 0 ? bhp : bhp + dhp - 1;
+          const special = qhakoPreset.monsterSpecial?.[idx] ?? 0;
+          return {
+            id: idx,
+            name,
+            image: qhakoPreset.monsterImage?.[idx] ?? "monster0.gif",
+            minHp: bhp,
+            maxHp,
+            exp: qhakoPreset.monsterExp?.[idx] ?? 0,
+            value: qhakoPreset.monsterValue?.[idx] ?? 0,
+            special,
+            specialLabel: MONSTER_SPECIAL_LABELS_JA[special] ?? "特になし",
+          };
+        });
+
+  const monsterLevels: MonsterLevelEntry[] =
+    rules.monsterLevels && rules.monsterLevels.length > 0
+      ? rules.monsterLevels
+      : [
+          qhakoPreset.disMonsBorder1 ?? 1000,
+          qhakoPreset.disMonsBorder2 ?? 2500,
+          qhakoPreset.disMonsBorder3 ?? 4000,
+          qhakoPreset.disMonsBorder4 ?? 6000,
+          qhakoPreset.disMonsBorder5 ?? 8000,
+        ].map((border, idx) => {
+          const ids = qhakoPreset.monsterLevels?.[idx] ?? [];
+          return {
+            level: idx + 1,
+            border,
+            monsterIds: ids,
+            monsterNames: ids.map((id) => fallbackMonsterNames[id] ?? ""),
+          };
+        });
 
   return (
     <div className="p-2 space-y-6">
       <h1>{locale.ui.rulesPage.title}</h1>
+
+      <section className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)]">
+        <form
+          onSubmit={handleAdminAuth}
+          className="flex flex-wrap items-center gap-2 text-xs"
+        >
+          <span className="font-semibold">
+            {isJa ? "管理人用設定確認:" : "Admin Settings View:"}
+          </span>
+          <input
+            type="password"
+            value={adminPassword}
+            onChange={(e) => setAdminPassword(e.target.value)}
+            placeholder={isJa ? "管理人パスワード" : "Admin Password"}
+            className="w-40"
+          />
+          <button type="submit" className="classic-btn">
+            {isJa ? "運用設定を表示" : "Show Admin Settings"}
+          </button>
+          {adminAuthError && (
+            <span className="text-[#aa0000]">{adminAuthError}</span>
+          )}
+        </form>
+      </section>
+
+      {rules.adminSettings && (
+        <AdminSettingsSection adminSettings={rules.adminSettings} isJa={isJa} />
+      )}
 
       <section>
         <h2>{isJa ? "基本設定" : "Core Settings"}</h2>
@@ -348,70 +664,12 @@ export function RulesPage() {
         />
       </section>
 
-      <section>
-        <h2>
-          {isJa
-            ? `怪獣出現基準 & 全${monsterNames.length}種 野生怪獣図鑑`
-            : `Monster Spawn Thresholds & ${monsterNames.length} Wild Monsters`}
-        </h2>
-        <p className="text-xs mb-2">
-          {isJa
-            ? `出現レベル基準人口: Lv1=${monsterLevel1}百人 / Lv2=${monsterLevel2}百人 / Lv3=${monsterLevel3}百人`
-            : `Spawn Pop Thresholds: Lv1=${monsterLevel1} / Lv2=${monsterLevel2} / Lv3=${monsterLevel3}`}
-        </p>
-        <div className="overflow-x-auto">
-          <table className="text-xs">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>{isJa ? "外観" : "Icon"}</th>
-                <th>{isJa ? "怪獣名" : "Name"}</th>
-                <th>HP</th>
-                <th>EXP</th>
-                <th>{isJa ? "賞金" : "Bounty"}</th>
-                <th>{isJa ? "特性" : "Trait"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {monsterNames.map((name, idx) => {
-                const bhp = monsterBHP[idx] ?? 1;
-                const dhp = monsterDHP[idx] ?? 0;
-                const sp = monsterSpecial[idx] ?? 0;
-                const img = monsterImage[idx] ?? "monster0.gif";
-                return (
-                  <tr key={`wild-mon-${idx}`}>
-                    <td className="font-mono">{idx}</td>
-                    <td>
-                      <img
-                        src={`/img/${img}`}
-                        alt={name}
-                        width={24}
-                        height={24}
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                    </td>
-                    <td>{name}</td>
-                    <td className="font-mono">
-                      {dhp > 0 ? `${bhp}〜${bhp + dhp}` : `${bhp}`}
-                    </td>
-                    <td className="font-mono">{monsterExp[idx] ?? 0}</td>
-                    <td className="font-mono">
-                      {locale.format.money(monsterValue[idx] ?? 0)}
-                    </td>
-                    <td>
-                      {isJa
-                        ? (MONSTER_SPECIAL_LABELS_JA[sp] ?? `特性#${sp}`)
-                        : `Trait #${sp}`}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <MonsterCatalogSection
+        monsterLevels={monsterLevels}
+        monsterCatalog={monsterCatalog}
+        formatMoney={locale.format.money}
+        isJa={isJa}
+      />
     </div>
   );
 }

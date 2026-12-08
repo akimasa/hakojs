@@ -236,17 +236,18 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     buyer.ore = 0;
     buyer.money = 1000;
 
-    // 出品 -> 自由競り上げ(Perl準拠) -> 精算
+    // 出品 -> 自由競り上げ(Perl準拠・回数制限なし) -> 精算
     const offer = createExchangeOffer(hako, idA, "ore", 40, "money", 100, 10);
     expect(bidExchangeOffer(hako, offer.id, idB, 100).ok).toBe(true);
     expect(bidExchangeOffer(hako, offer.id, idB, 120).ok).toBe(true);
-    expect(bidExchangeOffer(hako, offer.id, idB, 150).ok).toBe(false);
+    expect(bidExchangeOffer(hako, offer.id, idB, 120).ok).toBe(false);
+    expect(bidExchangeOffer(hako, offer.id, idB, 150).ok).toBe(true);
 
     const settled = settleExchangeOffer(hako, offer.id);
     expect(settled.ok).toBe(true);
     expect(seller.ore).toBe(60);
     expect(buyer.ore).toBe(40);
-    expect(buyer.money).toBe(880);
+    expect(buyer.money).toBe(850);
 
     // 不履行時の取引委員会制裁
     const offer2 = createExchangeOffer(hako, idA, "oil", 500, "money", 100, 10);

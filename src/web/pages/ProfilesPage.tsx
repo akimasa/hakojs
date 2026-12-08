@@ -56,7 +56,7 @@ interface StoredProfileDraft {
 }
 
 const DRAFT_KEY_PREFIX = "hakojs_profile_draft_";
-export const DEFAULT_USE_BG_IMAGE = false;
+export const DEFAULT_USE_BG_IMAGE = true;
 
 function loadDraft(islandId: string): StoredProfileDraft | null {
   try {
@@ -451,8 +451,12 @@ export function ProfilesPage() {
                 />
                 <input
                   type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   value={age}
-                  onChange={(e) => setAge(e.target.value)}
+                  onChange={(e) =>
+                    setAge(e.target.value.replace(/[^0-9]/g, ""))
+                  }
                   placeholder={isJa ? "年齢" : "Age"}
                   size={5}
                 />

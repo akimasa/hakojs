@@ -9,6 +9,8 @@ export interface CommandDef {
   cost: number;
   id: number;
   qhakoOnly?: boolean;
+  /** Perl qhako 5.54 (init-game.cgi) には存在しない hakojs 独自拡張コマンド */
+  hakojsExt?: boolean;
   qhakoCost?: number;
   warCost?: number;
 }
@@ -444,6 +446,7 @@ const commandDefs = {
     cost: 1000,
     id: 121,
     qhakoOnly: true,
+    hakojsExt: true,
   },
   spaceFarm: {
     name: "宇宙農場整備",
@@ -510,12 +513,14 @@ const commandDefs = {
     cost: 500,
     id: 133,
     qhakoOnly: true,
+    hakojsExt: true,
   },
   satControl: {
     name: "衛星操作",
     cost: 200,
     id: 134,
     qhakoOnly: true,
+    hakojsExt: true,
   },
   spaceFood: {
     name: "宇宙食料打上げ",
@@ -582,6 +587,7 @@ const commandDefs = {
     cost: 0,
     id: 144,
     qhakoOnly: true,
+    hakojsExt: true,
   },
   // 運営系
   donothing: {
@@ -625,12 +631,14 @@ const commandDefs = {
     cost: 5000,
     id: 48,
     qhakoOnly: true,
+    hakojsExt: true,
   },
   seisei: {
     name: "精製場整備",
     cost: 800,
     id: 49,
     qhakoOnly: true,
+    hakojsExt: true,
   },
   aidPresent: {
     name: "プレゼント譲渡",
@@ -742,6 +750,25 @@ export function getEffectiveCommandCost(
     return com.qhakoCost;
   }
   return com.cost;
+}
+
+export function isHakojsExtensionCommand(id: number): boolean {
+  const def = (Object.values(commandDefs) as CommandDef[]).find(
+    (item) => item.id === id,
+  );
+  return Boolean(def?.hakojsExt);
+}
+
+export function getStandardQhakoCommands(): Record<string, CommandDef> {
+  const result: Record<string, CommandDef> = {};
+  for (const [key, def] of Object.entries(commandDefs) as Array<
+    [string, CommandDef]
+  >) {
+    if (!def.hakojsExt) {
+      result[key] = def;
+    }
+  }
+  return result;
 }
 
 const coms = {

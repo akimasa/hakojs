@@ -1594,6 +1594,10 @@ export const en = {
       pBold("sank"),
       " under special rules.",
     ],
+    "history.delete": (e) => [
+      pName(fmtIsland(e.island)),
+      " was struck by divine punishment and sank without a trace.",
+    ],
     "history.prize": (e) => {
       const label =
         e.turnPrize !== undefined

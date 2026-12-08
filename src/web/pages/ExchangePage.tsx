@@ -144,22 +144,6 @@ export function ExchangePage() {
     await load();
   }
 
-  async function handleSettle(offerId: number) {
-    const res = await apiClient.api.exchange.settle.$post({
-      json: { offerId, islandId: Number(islandId), password },
-    });
-    setMessage(
-      res.ok
-        ? isJa
-          ? "取引を精算しました。"
-          : "Offer settled."
-        : isJa
-          ? "精算に失敗しました。"
-          : "Settle failed.",
-    );
-    await load();
-  }
-
   async function handleDelete(offerId: number) {
     const res = await apiClient.api.exchange.delete.$post({
       json: { offerId, islandId: Number(islandId), password },
@@ -289,6 +273,7 @@ export function ExchangePage() {
           <thead>
             <tr>
               <th>ID</th>
+              <th>{isJa ? "登録ターン" : "Reg. Turn"}</th>
               <th>{isJa ? "出品者" : "Seller"}</th>
               <th>{isJa ? "出品資源" : "Sell"}</th>
               <th>{isJa ? "希望数量" : "Want"}</th>
@@ -303,6 +288,7 @@ export function ExchangePage() {
             {offers.map((o) => (
               <tr key={o.id}>
                 <td>{o.id}</td>
+                <td>{o.turn !== undefined ? `T${o.turn}` : "-"}</td>
                 <td>{o.npc ?? islandNameOf(o.sellerId)}</td>
                 <td>
                   {resLabel(o.sellResource)} {o.sellAmount}
@@ -342,13 +328,6 @@ export function ExchangePage() {
                     onClick={() => requestBidConfirm(o)}
                   >
                     {isJa ? "入札" : "Bid"}
-                  </button>
-                  <button
-                    type="button"
-                    className="classic-btn"
-                    onClick={() => handleSettle(o.id)}
-                  >
-                    {isJa ? "精算" : "Settle"}
                   </button>
                   {!o.npc && String(o.sellerId) === islandId && (
                     <button

@@ -14,7 +14,11 @@ import {
 } from "../../src/web/pages/AnalyzerPage";
 import { formatCampMissileText } from "../../src/web/pages/CampPage";
 import {
+  buildCampArchiveTurns,
   buildWeatherHistoryTurns,
+  CampShareHistorySection,
+  filterCampSharesByArchive,
+  formatWorldStatCell,
   normalizeWorldStatsHistory,
   WORLD_CHART_METRICS,
 } from "../../src/web/pages/HistoryPage";
@@ -39,6 +43,7 @@ import {
 import {
   PET_SPECIAL_NAMES_JA,
   resolveGrowthStageLabel,
+  resolveMonsterStatusAndOpponent,
   resolvePetLosses,
   resolvePetSpecialName,
 } from "../../src/web/pages/MonstersPage";
@@ -55,7 +60,9 @@ import {
   type RankingData,
 } from "../../src/web/pages/RankingPage";
 import {
+  AdminSettingsSection,
   formatDisasterRate,
+  MonsterCatalogSection,
   TournamentScheduleTable,
 } from "../../src/web/pages/RulesPage";
 import { buildSpaceTop5 } from "../../src/web/pages/SpacePage";
@@ -121,6 +128,16 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
           "いのら",
         ]),
       ).toBe("いのら:2(1)");
+      // index 32..35 = 宇宙怪獣、index 36 = 究想いのら (Perl ranking.cgi 準拠)
+      const own37 = Array(37).fill(0);
+      own37[32] = 1;
+      own37[36] = 2;
+      expect(
+        formatMonsterKillBreakdown(
+          { id: 1, name: "A", count: 3, own: own37, ext: Array(37).fill(0) },
+          [],
+        ),
+      ).toBe("宇宙怪獣(緑):1, 究想いのら:2");
       expect(formatShipSinkBreakdown(ships[0], true)).toBe("海賊船:1(1)");
     });
 
@@ -203,6 +220,49 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5,
       ]);
       expect(buildWeatherHistoryTurns(3, 11)).toEqual([3, 2, 1]);
+    });
+
+    it("formats world stats with Perl units and Math.floor per-island averages (blank when islandCount < 1)", () => {
+      expect(formatWorldStatCell(105, 2, false, "百人")).toBe("105百人");
+      expect(formatWorldStatCell(105, 2, true, "百人")).toBe("52百人");
+      expect(formatWorldStatCell(105, 0, true, "百人")).toBe("");
+      expect(formatWorldStatCell(300, 3, true, "千規模")).toBe("100千規模");
+    });
+
+    it("renders camp share bars with in-bar mark/name/percentage text and up to 5 past archive toggles", () => {
+      expect(buildCampArchiveTurns(125, 20)).toEqual([100, 80, 60, 40, 20]);
+      expect(buildCampArchiveTurns(55, 20)).toEqual([20]);
+
+      const shares: Array<{ turn: number; shares: Record<number, number> }> = [
+        { turn: 85, shares: { 1: 60, 2: 40 } },
+        { turn: 105, shares: { 0: 25, 1: 50, 2: 25 } },
+        { turn: 122, shares: { 1: 75, 2: 25 } },
+      ];
+      expect(
+        filterCampSharesByArchive(shares, 0, 125, 20).map((s) => s.turn),
+      ).toEqual([122]);
+      expect(
+        filterCampSharesByArchive(shares, 100, 125, 20).map((s) => s.turn),
+      ).toEqual([105]);
+      expect(
+        filterCampSharesByArchive(shares, 80, 125, 20).map((s) => s.turn),
+      ).toEqual([85]);
+
+      const html = renderToStaticMarkup(
+        createElement(CampShareHistorySection, {
+          campShares: shares,
+          currentTurn: 125,
+          selectedArchive: 100,
+          onSelectArchive: () => {},
+          isJa: true,
+        }),
+      );
+      expect(html).toContain("無所属 (25.00%)");
+      expect(html).toContain("＋同盟軍 (50.00%)");
+      expect(html).toContain("Й連合軍 (25.00%)");
+      expect(html).toContain("[最新]");
+      expect(html).toContain("[100]");
+      expect(html).toContain("[20]");
     });
   });
 
@@ -337,8 +397,8 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
   });
 
   describe("ProfilesPage", () => {
-    it("defaults useBgImage to false and validates external .css URLs", () => {
-      expect(DEFAULT_USE_BG_IMAGE).toBe(false);
+    it("defaults useBgImage to true and validates external .css URLs", () => {
+      expect(DEFAULT_USE_BG_IMAGE).toBe(true);
       expect(isExternalCssUrl("https://example.com/theme.css")).toBe(true);
       expect(isExternalCssUrl("http://example.com/a.css?v=2")).toBe(true);
       expect(isExternalCssUrl("javascript:alert(1).css")).toBe(false);
@@ -365,6 +425,76 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
   });
 
   describe("MonstersPage", () => {
+    it("distinguishes stayIslandName from opponentName in both away and defending battles", () => {
+      const islandNameMap = new Map<number, string>([
+        [1, "HomeIsl"],
+        [2, "TargetIsl"],
+      ]);
+      const petByIslandId = new Map();
+      const formatIslandName = (name: string) => `${name}島`;
+
+      // 遠征戦闘中: 滞在先は TargetIsl島、対戦相手は TargetIsl島 (RivalMon)
+      const awayRes = resolveMonsterStatusAndOpponent(
+        {
+          islandId: 1,
+          islandName: "HomeIsl",
+          monster: {
+            name: "Pochi",
+            imageUrl: "",
+            kind: 3,
+            hp: 10,
+            maxHp: 12,
+            atk: 2,
+            def: 2,
+            spd: 2,
+            exp: 0,
+            stage: 0,
+            special: 0,
+            away: true,
+            targetId: 2,
+            opponentId: 2,
+            opponentIslandName: "TargetIsl",
+            opponentName: "RivalMon",
+            stayIslandName: "TargetIsl",
+            wins: 0,
+          },
+        },
+        { islandNameMap, petByIslandId, formatIslandName, isJa: true },
+      );
+      expect(awayRes.statusText).toBe("TargetIsl島で RivalMon と戦闘中");
+      expect(awayRes.opponentText).toBe("TargetIsl島 (RivalMon)");
+
+      // 防衛戦闘中: 滞在先は TargetIsl島、対戦相手は HomeIsl島 (Pochi)
+      const defRes = resolveMonsterStatusAndOpponent(
+        {
+          islandId: 2,
+          islandName: "TargetIsl",
+          monster: {
+            name: "RivalMon",
+            imageUrl: "",
+            kind: 4,
+            hp: 10,
+            maxHp: 10,
+            atk: 2,
+            def: 2,
+            spd: 2,
+            exp: 0,
+            stage: 0,
+            special: 0,
+            away: false,
+            targetId: 1,
+            opponentId: 1,
+            opponentIslandName: "HomeIsl",
+            opponentName: "Pochi",
+            stayIslandName: "TargetIsl",
+            wins: 0,
+          },
+        },
+        { islandNameMap, petByIslandId, formatIslandName, isJa: true },
+      );
+      expect(defRes.statusText).toBe("TargetIsl島で Pochi と戦闘中");
+      expect(defRes.opponentText).toBe("HomeIsl島 (Pochi)");
+    });
     it("maps all 12 special skills (0..11), growth stages, and loses/losses/lose", () => {
       expect(PET_SPECIAL_NAMES_JA).toHaveLength(12);
       expect(resolvePetSpecialName(11, true)).toBe("自動回復");
@@ -482,10 +612,119 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
   });
 
   describe("RulesPage", () => {
-    it("formats disaster probabilities in % and preserves non-percentage settings", () => {
+    it("formats disaster probabilities per Perl hako-make.cgi scales (per-1000, per-10000, 0.0001%, denominator) and non-percentage settings", () => {
       expect(formatDisasterRate("earthquake", 5, true)).toBe("0.5% (5/1000)");
+      expect(formatDisasterRate("maxPollution", 24, true)).toBe(
+        "2.4% (24/1000)",
+      );
+      expect(formatDisasterRate("tinka", 9, true)).toBe("0.09% (9/10000)");
+      expect(formatDisasterRate("monster", 15, true)).toBe("0.15% (15/10000)");
+      expect(formatDisasterRate("pollution", 1, true)).toBe("0.01% (1/10000)");
+      expect(formatDisasterRate("crime", 10, true)).toBe("0.10% (10/10000)");
+      expect(formatDisasterRate("spaceHugeMeteo", 25, true)).toBe(
+        "0.0025% × 開発面積",
+      );
+      expect(formatDisasterRate("monsterU", 20000, true)).toBe(
+        "20000 (1/20000)",
+      );
+      expect(formatDisasterRate("spaceMonster1", 30000, true)).toBe(
+        "30000 / 開発面積",
+      );
+      expect(formatDisasterRate("spaceMonster2", 10000, true)).toBe(
+        "10000 / 開発面積",
+      );
+      expect(formatDisasterRate("seaMonster", 8000, true)).toBe(
+        "8000 (1/8000)",
+      );
       expect(formatDisasterRate("fallBorder", 6, true)).toBe("6 マス");
       expect(formatDisasterRate("hangen", 2, true)).toContain("有効");
+    });
+
+    it("renders AdminSettingsSection and 5-tier MonsterCatalogSection from /api/rules payload", () => {
+      const adminHtml = renderToStaticMarkup(
+        createElement(AdminSettingsSection, {
+          isJa: true,
+          adminSettings: {
+            debug: 1,
+            logMax: 12,
+            topLogTurn: 8,
+            backupTurn: 4,
+            backupTimes: 6,
+            historyMax: 150,
+          },
+        }),
+      );
+      expect(adminHtml).toContain("ON (1)");
+      expect(adminHtml).toContain("12");
+      expect(adminHtml).toContain("150");
+
+      const monHtml = renderToStaticMarkup(
+        createElement(MonsterCatalogSection, {
+          isJa: true,
+          formatMoney: (v) => `${v}億円`,
+          monsterLevels: [
+            {
+              level: 1,
+              border: 1000,
+              monsterIds: [1],
+              monsterNames: ["いのら"],
+            },
+            {
+              level: 2,
+              border: 2500,
+              monsterIds: [3],
+              monsterNames: ["レッドいのら"],
+            },
+            {
+              level: 3,
+              border: 4000,
+              monsterIds: [5],
+              monsterNames: ["いのらゴン"],
+            },
+            {
+              level: 4,
+              border: 6000,
+              monsterIds: [8],
+              monsterNames: ["キングいのら"],
+            },
+            {
+              level: 5,
+              border: 8000,
+              monsterIds: [19],
+              monsterNames: ["アシュラ"],
+            },
+          ],
+          monsterCatalog: [
+            {
+              id: 1,
+              name: "いのら",
+              image: "monster1.gif",
+              minHp: 1,
+              maxHp: 2,
+              exp: 5,
+              value: 400,
+              special: 0,
+              specialLabel: "特になし",
+            },
+            {
+              id: 19,
+              name: "アシュラ",
+              image: "monster19.gif",
+              minHp: 6,
+              maxHp: 6,
+              exp: 50,
+              value: 2000,
+              special: 8,
+              specialLabel: "周囲１へクスに霧を出す",
+            },
+          ],
+        }),
+      );
+      expect(monHtml).toContain("Lv1");
+      expect(monHtml).toContain("Lv5");
+      expect(monHtml).toContain("8000百人");
+      expect(monHtml).toContain("1〜2");
+      expect(monHtml).toContain("周囲１へクスに霧を出す");
     });
 
     it("renders /api/rules tournamentSchedule rows with turn, islandCount, phase, and time without undefined", () => {

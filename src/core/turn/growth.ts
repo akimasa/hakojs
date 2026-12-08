@@ -1,9 +1,11 @@
 import coms from "../coms";
 import {
+  chkAround,
   countAround,
   countGrow,
   inBounds,
   monsterSpec,
+  seaAround,
   stepHex,
   wideDamage,
 } from "../hex";
@@ -376,13 +378,21 @@ export function processEachHex(
     pop3 = qhakoMode ? 4 : 0;
   }
 
+  let preHexEvents: ReturnType<typeof evaluatePreHexQhakoEvents> | undefined;
+  let ecoMeta: ReturnType<typeof getQhakoEconomyMeta>;
+  let pollutionActive = false;
+
   if (qhakoMode) {
     const isBattleField = Boolean(island.isBattleField) || island.id > 90;
-    // ヘックス成長ループ前に犯罪多発 (Crime) と良性イベント (event) を判定 (Perl hako-turn.cgi:4779-4829)
-    const preHexEvents = isBattleField
+    // ヘックス成長ループ前に犯罪多発 (Crime)・公害 (Pollution)・良性イベント (event) を判定 (Perl hako-turn.cgi:4770-4829)
+    preHexEvents = isBattleField
       ? undefined
       : evaluatePreHexQhakoEvents(ctx, island, rpx, rpy);
-    const ecoMeta = getQhakoEconomyMeta(island);
+    if (preHexEvents) {
+      preHexEvents.handledInGrowth = true;
+      pollutionActive = preHexEvents.pollution;
+    }
+    ecoMeta = getQhakoEconomyMeta(island);
     // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
     // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
     if (wFlags?.floodTriggered) {
@@ -450,6 +460,78 @@ export function processEachHex(
         isGiantPairTerrain(landKind) ||
         (landKind === Island.lands.Oil && lv >= 35))
     ) {
+      // Perl (hako-turn.cgi:4897-4917) 準拠:
+      // スラム化・スラム復帰・公害連鎖（変化時は同ターン成長をスキップ）
+      if (preHexEvents) {
+        const slumThreshold =
+          preHexEvents.unemployment + (ecoMeta?.towerD ?? 0);
+        if (
+          landKind === Island.lands.Town &&
+          lv < 130 &&
+          slumThreshold > 0 &&
+          ctx.random(preHexEvents.crimeDenom) < slumThreshold
+        ) {
+          island.lands[x][y] = { kind: Island.lands.Slum, value: lv };
+          island.disasterCount++;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "crime",
+              island: name,
+              point: [x, y],
+            },
+            id,
+          );
+          continue;
+        }
+        if (landKind === Island.lands.Slum && lv >= 130) {
+          island.lands[x][y] = { kind: Island.lands.Town, value: lv };
+          continue;
+        }
+        if (
+          landKind === Island.lands.Slum &&
+          preHexEvents.unemployment === 0 &&
+          ctx.random(3) === 0
+        ) {
+          island.lands[x][y] = { kind: Island.lands.Town, value: lv };
+          continue;
+        }
+        if (
+          pollutionActive &&
+          landKind === Island.lands.Town &&
+          island.hospital === 0
+        ) {
+          if (ctx.random(100) > 30) {
+            pollutionActive = false;
+            (island as Island.Island & { Pollution?: number }).Pollution = 0;
+          }
+          const hasForest = chkAround(
+            island.lands,
+            x,
+            y,
+            Island.lands.Forest,
+            7,
+          );
+          island.lands[x][y] = {
+            kind: Island.lands.Osen,
+            value: hasForest ? 1 : ctx.random(3) + 1,
+          };
+          island.disasterCount++;
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "pollution",
+              island: name,
+              point: [x, y],
+            },
+            id,
+          );
+          continue;
+        }
+      }
+
       // Perl (hako-turn.cgi:4919-5043) 準拠:
       // 3段階成長 + 周囲1hex補正 + 海底都市維持費/海化 + 巨大地形悪条件退化
       let localPop1 = addpop;
@@ -719,6 +801,67 @@ export function processEachHex(
         } else {
           island.money -= 50;
         }
+      }
+    } else if (qhakoMode && landKind === Island.lands.Port) {
+      // 港閉鎖 (Perl hako-turn.cgi:5236-5243: 周囲1hexに海系が無い場合 1/3 で閉鎖・荒地化)
+      if (
+        seaAround(island.lands, x, y, 7, false) === 0 &&
+        ctx.random(3) === 0
+      ) {
+        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        island.disasterCount++;
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "portClosed",
+            island: name,
+            point: [x, y],
+          },
+          id,
+        );
+      }
+    } else if (qhakoMode && landKind === Island.lands.Waste && lv >= 10) {
+      // 温泉収入・湧出変動・枯渇 (Perl hako-turn.cgi:5298-5318)
+      // 単一ヘクスループ内で加算するため、後続ヘクスの維持費支払いに即座に使用可能
+      if (preHexEvents) {
+        preHexEvents.hadOnsen = true;
+      }
+      const income = lv * (ctx.random(23) + 1);
+      island.money += income;
+      ctx.addPrizeMoney?.(id, income, "onsen");
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "growth.oilIncome",
+          island: name,
+          point: [x, y],
+          landKind,
+          landValue: lv,
+          amount: income,
+        },
+        id,
+      );
+      if (ctx.random(10) < 6) {
+        const nextVal = lv - ctx.random(21);
+        if (nextVal < 10) {
+          island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "onsenEvent",
+              island: name,
+              amount: 0,
+              point: [x, y],
+            },
+            id,
+          );
+        } else {
+          island.lands[x][y].value = nextVal;
+        }
+      } else {
+        island.lands[x][y].value = Math.min(200, lv + ctx.random(21));
       }
     } else if (
       qhakoMode &&

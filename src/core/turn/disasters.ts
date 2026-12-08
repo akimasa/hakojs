@@ -1121,9 +1121,17 @@ export function processIslandDisastersAndPrizes(
       }
       let first = true;
       while (first || ctx.random(2) === 0) {
+        const useForcedCoord =
+          first &&
+          forcedPunish?.kind === 7 &&
+          inBounds(forcedPunish.x, forcedPunish.y);
         first = false;
-        const x = ctx.random(settings.islandSize);
-        const y = ctx.random(settings.islandSize);
+        const x = useForcedCoord
+          ? forcedPunish.x
+          : ctx.random(settings.islandSize);
+        const y = useForcedCoord
+          ? forcedPunish.y
+          : ctx.random(settings.islandSize);
         applyMeteoImpact(ctx, island, x, y, qhakoMode, true, rpx, rpy);
       }
     }

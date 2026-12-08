@@ -133,6 +133,8 @@ export class Island {
   public missileA: number; // ミサイル累積発射数
   public popspace: number; // 宇宙人口
   public spa: number; // 宇宙資産スコア
+  public oceanX?: number; // 海域マップ上の配置X座標 (Perl $island->{'x'})
+  public oceanY?: number; // 海域マップ上の配置Y座標 (Perl $island->{'y'})
 
   constructor() {
     this.name = "";

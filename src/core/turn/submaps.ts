@@ -196,13 +196,106 @@ export function oceanMente(hako: Hakojima, islandId: number): void {
  *   それ以外（艦船・海域施設など）は海(0)へ戻して各値を 0 クリアする。
  * - 新規島は既存無人島(71)をランダム置換して配置する。
  */
+/**
+ * Perl hako-main.cgi:2267-2290 `seaAround($Hocean->{'land'}, $x, $y, 7) == 7` 準拠:
+ * 中心および周囲6ヘクス（範囲外は海扱い）がすべて海(Sea)であるかを判定する。
+ */
+export function isOceanSeaAround7(
+  ocean: Island.SubmapState,
+  x: number,
+  y: number,
+): boolean {
+  const size = ocean.size;
+  for (let d = 0; d < 7; d++) {
+    const { sx, sy } = stepHex(x, y, d);
+    if (!inSubmapBounds(size, sx, sy)) continue;
+    if (ocean.grid[sx][sy].kind !== Island.lands.Sea) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Perl hako-make.cgi:160-196 準拠: 新規島を共通海域マップへ配置し座標を記録する。
+ * 1. 無人島 (OceanIsland=71) をランダム探索して置換配置
+ * 2. 無人島枯渇時は周囲1ヘクスが全て海 (seaAround == 7) のマスをランダム探索
+ * 3. いずれも存在しない場合は配置不可として null を返す（海域満杯時拒否）
+ */
+export function placeIslandOnOceanMap(
+  hako: Hakojima,
+  island: Island.Island,
+  random: (n: number) => number = (n) => Math.floor(Math.random() * n),
+): { x: number; y: number } | null {
+  const ocean = hako.oceanMap;
+  const size = ocean.size;
+
+  // 既に配置済みであればその座標を返す
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = ocean.grid[x][y];
+      if (
+        cell.kind === Island.lands.OceanPlayer &&
+        (cell.value === island.id || cell.nation === island.id)
+      ) {
+        island.oceanX = x;
+        island.oceanY = y;
+        return { x, y };
+      }
+    }
+  }
+
+  // 1. 無人島(OceanIsland=71)を探索
+  const uninhabitedSpots: Array<[number, number]> = [];
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      if (ocean.grid[x][y].kind === Island.lands.OceanIsland) {
+        uninhabitedSpots.push([x, y]);
+      }
+    }
+  }
+
+  let chosen: [number, number] | null = null;
+  if (uninhabitedSpots.length > 0) {
+    chosen = uninhabitedSpots[safeRand(random, uninhabitedSpots.length)];
+  } else {
+    // 2. 無人島枯渇時: 周囲1ヘクスが全て海 (seaAround == 7) のマスを探索
+    const seaAround7Spots: Array<[number, number]> = [];
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        if (isOceanSeaAround7(ocean, x, y)) {
+          seaAround7Spots.push([x, y]);
+        }
+      }
+    }
+    if (seaAround7Spots.length > 0) {
+      chosen = seaAround7Spots[safeRand(random, seaAround7Spots.length)];
+    }
+  }
+
+  if (!chosen) {
+    return null;
+  }
+
+  const [px, py] = chosen;
+  ocean.grid[px][py] = {
+    kind: Island.lands.OceanPlayer,
+    value: island.id,
+    value2: 5, // シールド耐久
+    nation: island.id,
+  };
+  island.oceanX = px;
+  island.oceanY = py;
+  return { x: px, y: py };
+}
+
 export function syncOceanMap(
   hako: Hakojima,
   random: (n: number) => number = (n) => Math.floor(Math.random() * n),
 ): void {
   const ocean = hako.oceanMap;
   const size = ocean.size;
-  const activeIds = new Set(hako.islands.map((i) => i.id));
+  const activeById = new Map(hako.islands.map((i) => [i.id, i]));
   const placedIds = new Set<number>();
 
   // 1. 消滅・削除した島の海域マスを Perl OceanMente 仕様で整備
@@ -211,8 +304,11 @@ export function syncOceanMap(
       const cell = ocean.grid[x][y];
       if (cell.kind === Island.lands.OceanPlayer) {
         const playerId = cell.value > 0 ? cell.value : (cell.nation ?? 0);
-        if (playerId > 0 && activeIds.has(playerId)) {
+        const activeIsl = playerId > 0 ? activeById.get(playerId) : undefined;
+        if (activeIsl) {
           placedIds.add(playerId);
+          activeIsl.oceanX = x;
+          activeIsl.oceanY = y;
           if (cell.value !== playerId) {
             cell.value = playerId;
           }
@@ -234,8 +330,8 @@ export function syncOceanMap(
           cell.kind >= 101 && cell.kind <= 116
             ? shipSpec(cell.value).ownerId
             : 0;
-        const isDeadNation = nationOwner > 0 && !activeIds.has(nationOwner);
-        const isDeadShip = shipOwner > 0 && !activeIds.has(shipOwner);
+        const isDeadNation = nationOwner > 0 && !activeById.has(nationOwner);
+        const isDeadShip = shipOwner > 0 && !activeById.has(shipOwner);
         if (isDeadNation || isDeadShip) {
           const nextKind =
             cell.kind === Island.lands.OceanIsland
@@ -253,7 +349,7 @@ export function syncOceanMap(
     }
   }
 
-  // 2. 無人島(OceanIsland=71)が不足していればマップ全体へ分散配置
+  // 2. 無人島(OceanIsland=71)が不足していれば周囲全海 (seaAround == 7) マスへ分散配置
   const uninhabitedSpots: Array<[number, number]> = [];
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
@@ -267,7 +363,7 @@ export function syncOceanMap(
     const seaCells: Array<[number, number]> = [];
     for (let x = 0; x < size; x++) {
       for (let y = 0; y < size; y++) {
-        if (ocean.grid[x][y].kind === Island.lands.Sea) {
+        if (isOceanSeaAround7(ocean, x, y)) {
           seaCells.push([x, y]);
         }
       }
@@ -278,44 +374,18 @@ export function syncOceanMap(
     ) {
       const idx = safeRand(random, seaCells.length);
       const [ux, uy] = seaCells.splice(idx, 1)[0];
+      if (!isOceanSeaAround7(ocean, ux, uy)) continue;
       ocean.grid[ux][uy] = { kind: Island.lands.OceanIsland, value: 0 };
       uninhabitedSpots.push([ux, uy]);
     }
   }
 
-  // 3. 未配置の現役島を既存無人島(71)のランダム置換で配置
+  // 3. 未配置の現役島を無人島(71)または周囲全海(seaAround == 7)マスへ配置
   for (const island of hako.islands) {
     if (placedIds.has(island.id)) continue;
-    if (uninhabitedSpots.length > 0) {
-      const pick = safeRand(random, uninhabitedSpots.length);
-      const [px, py] = uninhabitedSpots.splice(pick, 1)[0];
-      ocean.grid[px][py] = {
-        kind: Island.lands.OceanPlayer,
-        value: island.id,
-        value2: 5, // シールド耐久
-        nation: island.id,
-      };
+    const placed = placeIslandOnOceanMap(hako, island, random);
+    if (placed) {
       placedIds.add(island.id);
-    } else {
-      // 無人島枯渇時フォールバック: 空き海マスへランダム配置
-      const fallbackSea: Array<[number, number]> = [];
-      for (let x = 0; x < size; x++) {
-        for (let y = 0; y < size; y++) {
-          if (ocean.grid[x][y].kind === Island.lands.Sea) {
-            fallbackSea.push([x, y]);
-          }
-        }
-      }
-      if (fallbackSea.length > 0) {
-        const [px, py] = fallbackSea[safeRand(random, fallbackSea.length)];
-        ocean.grid[px][py] = {
-          kind: Island.lands.OceanPlayer,
-          value: island.id,
-          value2: 5,
-          nation: island.id,
-        };
-        placedIds.add(island.id);
-      }
     }
   }
 }

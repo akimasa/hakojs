@@ -13,6 +13,10 @@ import {
   getEffectiveMaxIsland,
   getEffectiveUnitTime,
   isGameEnded,
+  isTournamentMode,
+  TOURNAMENT_TIME_DEVELOP,
+  TOURNAMENT_TIME_FIGHT,
+  TOURNAMENT_TIME_QUALIFYING,
 } from "./gameMode";
 import type Hakojima from "./Hakojima";
 import { camouflageLands, computeIslandMetrics, expToLevel } from "./hex";
@@ -137,7 +141,7 @@ export function getPublicProfile(hako: Hakojima, islandId: number) {
     myhomeImage: sanitizeSafeUrl(p.myhomeImage),
     customBg: sanitizeSafeUrl(p.customBg),
     customCss: sanitizeCustomCss(p.customCss),
-    useBgImage: p.useBgImage ?? false,
+    useBgImage: p.useBgImage ?? true,
     hideProfile: p.hideProfile,
     lastModify: p.lastModify ?? 0,
   };
@@ -444,33 +448,64 @@ export function getIslandsCamouflagedSummary(
 
 export function getSummary(hako: Hakojima) {
   const islands = getIslandsCamouflagedSummary(hako);
-  const campSummary = computeCampInfoList(hako);
+  const rawCampSummary = computeCampInfoList(hako);
+  const campHist = hako.community.campShareHistory;
+  const prevCampEntry =
+    campHist.length >= 2
+      ? campHist[campHist.length - 2]
+      : campHist.length === 1 && campHist[0].turn < hako.islandTurn
+        ? campHist[0]
+        : undefined;
+  const campSummary = rawCampSummary.map((c) => ({
+    ...c,
+    prevTotalPop: prevCampEntry?.pops?.[c.ally],
+  }));
 
-  // Perl hako-top.cgi:95-122: @HflexTime（時間単位配列）または FlexTimeSlot[] を時間配列へ正規化
-  const rawFlex = settings.flexTime as unknown;
-  const flexTime: number[] = Array.isArray(rawFlex)
-    ? rawFlex
-        .map((entry) => {
-          if (
-            typeof entry === "number" &&
-            Number.isFinite(entry) &&
-            entry > 0
-          ) {
-            return entry;
-          }
-          if (
-            entry &&
-            typeof entry === "object" &&
-            "unitTime" in entry &&
-            typeof (entry as { unitTime: unknown }).unitTime === "number" &&
-            (entry as { unitTime: number }).unitTime > 0
-          ) {
-            return (entry as { unitTime: number }).unitTime / 3600;
-          }
-          return 0;
-        })
-        .filter((h) => h > 0)
-    : [];
+  // Perl hako-top.cgi:31-52, 95-122:
+  // トーナメント時はフェーズ別の @HtmTime1..3、通常時は @HflexTime を使用
+  const gameEnded = isGameEnded(hako);
+  let flexTime: number[];
+  if (isTournamentMode(hako)) {
+    const phase = hako.community.tournament.phase;
+    if (gameEnded || phase === "finished") {
+      flexTime = [];
+    } else if (phase === "develop") {
+      flexTime = [...TOURNAMENT_TIME_DEVELOP];
+    } else if (
+      phase === "battle" ||
+      phase === "final" ||
+      phase === "repechage"
+    ) {
+      flexTime = [...TOURNAMENT_TIME_FIGHT];
+    } else {
+      flexTime = [...TOURNAMENT_TIME_QUALIFYING];
+    }
+  } else {
+    const rawFlex = settings.flexTime as unknown;
+    flexTime = Array.isArray(rawFlex)
+      ? rawFlex
+          .map((entry) => {
+            if (
+              typeof entry === "number" &&
+              Number.isFinite(entry) &&
+              entry > 0
+            ) {
+              return entry;
+            }
+            if (
+              entry &&
+              typeof entry === "object" &&
+              "unitTime" in entry &&
+              typeof (entry as { unitTime: unknown }).unitTime === "number" &&
+              (entry as { unitTime: number }).unitTime > 0
+            ) {
+              return (entry as { unitTime: number }).unitTime / 3600;
+            }
+            return 0;
+          })
+          .filter((h) => h > 0)
+      : [];
+  }
   const flexTimeSet = flexTime.length > 0 ? 1 : 0;
   const adminOnlyCreate = Boolean(hako.community.adminOnlyCreate);
 
@@ -489,7 +524,7 @@ export function getSummary(hako: Hakojima) {
     adminOnlyCreate,
     campSummary,
     effectiveUnitTime: getEffectiveUnitTime(hako.islandTurn, hako),
-    gameEnded: isGameEnded(hako),
+    gameEnded,
     gameWinnerName: hako.community.gameWinnerName,
     tournament: hako.community.tournament,
     islands,
@@ -521,6 +556,7 @@ export function getSummary(hako: Hakojima) {
       flexTime,
       turnPrizeUnit: settings.turnPrizeUnit,
       turnPrizeInterval: settings.turnPrizeUnit,
+      ...(settings.ruleset === "qhako" ? { turnPrizeVarious: 20 } : {}),
       adminOnlyCreate,
       adminMode: adminOnlyCreate ? 1 : 0,
       monsterImage: settings.monsterImage,

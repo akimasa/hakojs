@@ -695,6 +695,11 @@ export type HistoryEvent =
     }
   | {
       v: 1;
+      kind: "history.delete";
+      island: string;
+    }
+  | {
+      v: 1;
       kind: "history.prize";
       island: string;
       prizeKind: number;

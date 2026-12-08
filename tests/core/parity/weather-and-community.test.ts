@@ -9,7 +9,6 @@ import {
   EXCHANGE_PENALTY_SELLER_ID,
   EXCHANGE_RATE,
   enqueueAdminPunish,
-  MAX_OFFERS_PER_ISLAND,
   MONSTER_RANKING_POINTS,
   normalizeAccessHost,
   processAdminPunishQueue,
@@ -90,6 +89,7 @@ import {
 } from "../../../src/core/turn/context";
 import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import { turnMain } from "../../../src/core/turn/engine";
+import { setSss1Active } from "../../../src/core/turn/missile";
 import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
@@ -1680,17 +1680,25 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
     const islB = getIsland(hako, rB.id);
     if (!islA || !islB) return;
 
-    // 取引数量倍率 10 & 同時出品上限 5 件
+    // 取引数量倍率 10 & 登録ターン保存 & 6件以上の同時出品許可・同一島連続再入札許可 (Perl exchange.cgi 準拠)
+    hako.islandTurn = 42;
     const o1 = createExchangeOffer(hako, islA.id, "ore", 25, "money", 37);
+    expect(o1.turn).toBe(42);
     expect(o1.sellAmount).toBe(20);
     expect(o1.wantAmount).toBe(30);
     expect(EXCHANGE_RATE).toBe(10);
-    for (let i = 1; i < MAX_OFFERS_PER_ISLAND; i++) {
-      createExchangeOffer(hako, islA.id, "ore", 10, "money", 10);
+    for (let i = 1; i <= 6; i++) {
+      const extra = createExchangeOffer(hako, islA.id, "ore", 10, "money", 10);
+      expect(extra.turn).toBe(42);
     }
-    expect(() =>
-      createExchangeOffer(hako, islA.id, "ore", 10, "money", 10),
-    ).toThrow("OFFER_LIMIT_REACHED");
+    expect(
+      hako.community.offers.filter((o) => o.sellerId === islA.id),
+    ).toHaveLength(7);
+    // 同一島が連続で 3 回以上再入札しても制限されない
+    expect(bidExchangeOffer(hako, o1.id, islB.id, 30).ok).toBe(true);
+    expect(bidExchangeOffer(hako, o1.id, islB.id, 40).ok).toBe(true);
+    expect(bidExchangeOffer(hako, o1.id, islB.id, 50).ok).toBe(true);
+    expect(o1.bidStage).toBe(3);
 
     // 死滅島 (pop=0) による入札放棄: 出品継続＆宛先は出品島・名前は入札島名
     hako.community.offers = [];
@@ -2468,5 +2476,141 @@ describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalY
     expect(camo[2][6].fog).toBeUndefined();
     expect(camo[8][8].fog).toBe(true);
     expect(camo[10][10]).toEqual({ kind: Island.lands.Waste, value: 0 });
+  });
+
+  it("records camp pops in campShareHistory, exposes prevTotalPop and tournament phase flexTime in getSummary", async () => {
+    applyRuleset("qhako", { allyFlg: 1, gameMode: "normal" });
+    const hako = new Hakojima();
+    const r1 = await createNewIsland(hako, {
+      name: "CampPop1",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    const isl1 = getIsland(hako, r1.id);
+    if (!isl1) return;
+    isl1.ally = 1;
+    isl1.pop = 1000;
+    hako.islandTurn = 1;
+    recordCampShareHistory(hako);
+
+    isl1.pop = 1250;
+    hako.islandTurn = 2;
+    recordCampShareHistory(hako);
+
+    expect(hako.community.campShareHistory[0]?.pops?.[1]).toBe(1000);
+    expect(hako.community.campShareHistory[1]?.pops?.[1]).toBe(1250);
+
+    const summary = getSummary(hako);
+    const camp1 = summary.campSummary.find((c) => c.ally === 1);
+    expect(camp1?.totalPop).toBe(1250);
+    expect(camp1?.prevTotalPop).toBe(1000);
+    expect(summary.settings.turnPrizeVarious).toBe(20);
+
+    // トーナメント時はフェーズ別の @HtmTime1..3 を flexTime に返却し、終了時は空
+    applyRuleset("qhako", { gameMode: "tournament" });
+    hako.community.tournament.phase = "qualifying";
+    expect(getSummary(hako).settings.flexTime).toHaveLength(12);
+    hako.community.tournament.phase = "battle";
+    expect(getSummary(hako).settings.flexTime).toEqual([8, 0, 8, 0, 8, 0]);
+    hako.community.gameEnded = true;
+    expect(getSummary(hako).settings.flexTime).toEqual([]);
+  });
+});
+
+describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SSS intercept, Mountain protection, random monster)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("applies inner coords (1..size-2), Defence/Aegis/SSS intercept, Mountain protection on missile penalty, and random monster placement", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "PenTarget",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    hako.islandTurn = 30;
+    const size = settings.islandSize;
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        isl.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      }
+    }
+    isl.pop = 500;
+    isl.money = 10000;
+    // 外周 (0,0) と 内側 (1,1) に平地/山を配置
+    isl.lands[0][0] = { kind: Island.lands.Town, value: 50 };
+    isl.lands[1][1] = { kind: Island.lands.Mountain, value: 0 };
+
+    const pushPenalty = (attackMode: 0 | 1 | 2, penaltyCount = 1) => {
+      hako.community.settingsOverrides = {
+        exchangeAutoMode: true,
+        exchangePenaltySwitch: true,
+        exchangePenaltyAttack: attackMode,
+      };
+      hako.community.offers.push({
+        id: hako.community.nextOfferId++,
+        sellerId: EXCHANGE_PENALTY_SELLER_ID,
+        sellResource: "money",
+        sellAmount: 0,
+        wantResource: "money",
+        wantAmount: 0,
+        bidStage: 0,
+        bidderId: isl.id,
+        bidAmount: penaltyCount,
+        expireTurn: hako.islandTurn + 1,
+      });
+    };
+
+    // 1) random=0 -> 内側座標 (1,1) が狙われ、外周 (0,0) は無傷、山 (1,1) も保護される
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[0][0].kind).toBe(Island.lands.Town);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Mountain);
+
+    // 2) 防衛施設 2hex 圏内は迎撃される
+    isl.lands[1][1] = { kind: Island.lands.Plains, value: 0 };
+    isl.lands[2][1] = { kind: Island.lands.Defence, value: 0 };
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
+
+    // 3) SSS1 発動中は完全に遮断される
+    isl.lands[2][1] = { kind: Island.lands.Sea, value: 0 };
+    setSss1Active(isl, true, hako.islandTurn);
+    pushPenalty(0, 1);
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
+    setSss1Active(isl, false);
+
+    // 4) イージス艦迎撃 (random(3)===0 & money > 100 で迎撃・資金100消費)
+    hako.islandTurn = 31;
+    isl.lands[4][4] = {
+      kind: Island.lands.AegisShip,
+      value: encodeShipValue(0, 3, isl.id),
+      kind2: Island.lands.Sea,
+      value2: 0,
+    };
+    const moneyBeforeAegis = isl.money;
+    pushPenalty(0, 1); // 5発 -> 全てイージス艦(1隻5回プール)で迎撃
+    expect(processExchangePenalties(hako, () => 0)).toBe(1);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
+    expect(isl.money).toBe(moneyBeforeAegis - 500);
+
+    // 5) 怪獣制裁 (mode=1) はランダム座標配置 (random(len) -> len-1 で末尾候補が選ばれる)
+    isl.lands[4][4] = { kind: Island.lands.Sea, value: 0 };
+    isl.lands[8][8] = { kind: Island.lands.Plains, value: 0 };
+    pushPenalty(1, 1);
+    expect(processExchangePenalties(hako, (n) => (n > 0 ? n - 1 : 0))).toBe(1);
+    expect(isl.lands[8][8].kind).toBe(Island.lands.Monster);
+    expect(isl.lands[0][0].kind).toBe(Island.lands.Town);
   });
 });

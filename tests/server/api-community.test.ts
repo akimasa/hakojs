@@ -18,6 +18,7 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../src/core/settings";
+import { formatHistoryText, getLocale } from "../../src/i18n";
 import { createApp } from "../../src/server/app";
 import { openNodeRepository } from "../../src/server/db/node-driver";
 import type { GameRepository } from "../../src/server/db/repository";
@@ -263,7 +264,16 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     const islA = getIsland(hako, idA);
     if (!islA) return;
     islA.ally = 1;
-    // Add underground missile base (kind=7, value=60 => level 3)
+    // Clear surface lands to make computeMissileK deterministic
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    // Surface Dokan at (2,2) + SS Defence (Defence value=3 -> +1)
+    islA.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
+    islA.lands[4][4] = { kind: LandKind.Defence, value: 3 };
+    // Add underground missile base under Dokan (kind=7, value=60 => level 3)
     islA.underground.push({
       x: 2,
       y: 2,
@@ -285,6 +295,28 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
         ],
       ],
     });
+    // Orphan underground base without surface Dokan at (3,3) must be excluded
+    islA.underground.push({
+      x: 3,
+      y: 3,
+      grid: [
+        [
+          { kind: 7, value: 60 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+          { kind: 0, value: 0 },
+        ],
+      ],
+    });
     const bfRes = createBattleField(hako, "ArenaBF");
     expect(bfRes.ok).toBe(true);
     if (bfRes.ok) {
@@ -292,8 +324,9 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       if (bf) bf.ally = 1;
     }
 
-    // allyFlg = 0 -> GET /api/camp disabled
+    // allyFlg = 0 -> GET /api/camp disabled & POST /api/camp/hq forbidden (403)
     settings.allyFlg = 0;
+    settings.allyDisp = 1;
     const disabledCamp = await app.request("/api/camp");
     expect(disabledCamp.status).toBe(200);
     const disabledJson = (await disabledCamp.json()) as {
@@ -302,6 +335,12 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     };
     expect(disabledJson.enabled).toBe(false);
     expect(disabledJson.camps).toEqual([]);
+    const hqBlockedByAllyFlg = await app.request("/api/camp/hq", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ islandId: idA, password: "pwA" }),
+    });
+    expect(hqBlockedByAllyFlg.status).toBe(403);
 
     // allyFlg = 1 -> BF excluded from GET /api/camp
     settings.allyFlg = 1;
@@ -322,7 +361,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     });
     expect(hqBlocked.status).toBe(403);
 
-    // allyDisp = 1 -> HQ includes underground base missileK and missileA
+    // allyDisp = 1 -> HQ returns missileK (SS Defence +1 + Dokan underground +3 = 4, orphan excluded) without duplicate missileA
     settings.allyDisp = 1;
     const hqOk = await app.request("/api/camp/hq", {
       method: "POST",
@@ -331,10 +370,10 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     });
     expect(hqOk.status).toBe(200);
     const hqJson = (await hqOk.json()) as {
-      allies: Array<{ missileA: number; missileK: number }>;
+      allies: Array<{ missileA?: number; missileK: number }>;
     };
-    expect(hqJson.allies[0]?.missileK).toBeGreaterThanOrEqual(3);
-    expect(hqJson.allies[0]?.missileA).toBe(hqJson.allies[0]?.missileK);
+    expect(hqJson.allies[0]?.missileK).toBe(4);
+    expect(hqJson.allies[0]?.missileA).toBeUndefined();
 
     // Tournament mode disables camp APIs
     settings.gameMode = "tournament";
@@ -422,17 +461,57 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(tournSettle.status).toBe(403);
   });
 
-  it("5. profiles API excludes unregistered islands, serves GET /api/profiles/:id, supports ICQ & external .css URL, defaults useBgImage to true, and truncates bio to 250 EUC columns", async () => {
+  it("5. profiles API includes unregistered islands (excluding hideProfile only), validates numeric age, serves GET /api/profiles/:id, supports ICQ & external .css URL, defaults useBgImage to true, and truncates bio to 250 EUC columns", async () => {
     const { app, hako } = setupServer();
     const idUnreg = await mustCreateIsland(hako, "Unregistered", "pwU");
     const idReg = await mustCreateIsland(hako, "Registered", "pwR");
+    const idHidden = await mustCreateIsland(hako, "HiddenIsl", "pwH");
 
-    // Unregistered island excluded from GET /api/profiles
+    // 未登録島 (lastModify=0) も GET /api/profiles に含まれる
     const initList = await app.request("/api/profiles");
     const initJson = (await initList.json()) as {
-      profiles: Array<{ islandId: number }>;
+      profiles: Array<{
+        islandId: number;
+        lastModify: number;
+        useBgImage: boolean;
+      }>;
     };
-    expect(initJson.profiles.some((p) => p.islandId === idUnreg)).toBe(false);
+    const unregEntry = initJson.profiles.find((p) => p.islandId === idUnreg);
+    expect(unregEntry).toBeDefined();
+    expect(unregEntry?.lastModify).toBe(0);
+    expect(unregEntry?.useBgImage).toBe(true);
+
+    // 非半角数字の age は 400 で拒否される
+    const badAgeRes = await app.request(`/api/profiles/${idReg}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwR",
+        bio: "test",
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: false,
+        age: "25歳",
+      }),
+    });
+    expect(badAgeRes.status).toBe(400);
+
+    // hideProfile: true の島は一覧から除外される
+    const hideRes = await app.request(`/api/profiles/${idHidden}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: "pwH",
+        bio: "secret",
+        myhomeImage: "",
+        customBg: "",
+        customCss: "",
+        hideProfile: true,
+        age: "",
+      }),
+    });
+    expect(hideRes.status).toBe(200);
 
     // Save profile with ICQ, external .css URL, and >250 EUC columns bio
     const longBio = "あ".repeat(150); // 300 EUC columns -> truncated to 125 chars (250 cols)
@@ -447,6 +526,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
         customCss: "https://example.com/theme.css",
         hideProfile: false,
         icq: "12345678",
+        age: "28",
       }),
     });
     expect(updateRes.status).toBe(200);
@@ -472,6 +552,23 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(singleJson.profile.islandId).toBe(idReg);
     expect(singleJson.profile.icq).toBe("12345678");
     expect(singleJson.profile.useBgImage).toBe(true);
+
+    // 登録済み島が未登録島より上位 (lastModify 降順) に並び、hideProfile 島は除外される
+    const afterList = await app.request("/api/profiles");
+    const afterJson = (await afterList.json()) as {
+      profiles: Array<{ islandId: number; lastModify: number; age: string }>;
+    };
+    expect(afterJson.profiles.some((p) => p.islandId === idHidden)).toBe(false);
+    expect(afterJson.profiles[0]?.islandId).toBe(idReg);
+    expect(afterJson.profiles[0]?.age).toBe("28");
+    expect(afterJson.profiles.some((p) => p.islandId === idUnreg)).toBe(true);
+
+    // GET /api/island/:id の profile.useBgImage もデフォルト true
+    const islView = await app.request(`/api/island/${idReg}`);
+    const islJson = (await islView.json()) as {
+      island: { profile?: { useBgImage?: boolean } | null };
+    };
+    expect(islJson.island.profile?.useBgImage).toBe(true);
   });
 
   it("6. cross-BBS API supports direct posting, returns orderMarks/comment/0-entry islands, and skips empty lines on submap BBS", async () => {
@@ -550,6 +647,8 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       wins: 3,
     };
     (islA.petMonster as unknown as { loses: number }).loses = 2;
+    islB.esa = 0;
+    islB.monsterFeed = 5; // esa===0 時に怪獣種別として誤変換されないこと
     islB.petMonster = {
       name: "RivalMon",
       imageUrl: "",
@@ -559,10 +658,11 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       atk: 2,
       def: 2,
       spd: 2,
-      exp: 1,
+      exp: 50, // skl 未設定時に exp が命中・成長段階へ誤流用されないこと
       stage: 0,
       special: 0,
       away: false,
+      targetId: idA, // 防衛戦闘中
       wins: 0,
     };
 
@@ -593,6 +693,19 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(rowA?.stayIslandId).toBe(idB);
     expect(rowA?.stayIslandName).toBe("TargetIsl");
     expect(rowA?.opponentName).toBe("RivalMon");
+
+    const rowB = body.monsters.find((m) => m.islandId === idB) as
+      | (typeof body.monsters)[number]
+      | undefined;
+    expect(rowB?.esa).toBe(0);
+    expect(rowB?.feedName).toBe("無");
+    expect(rowB?.growthStage).toBe(0);
+    expect(rowB?.growthStageLabel).toBe("幼年");
+    expect((rowB?.monster as { skl?: number })?.skl).toBe(0);
+    expect(rowB?.stayIslandId).toBe(idB);
+    expect(rowB?.stayIslandName).toBe("TargetIsl");
+    expect(rowB?.opponentName).toBe("Pochi");
+    expect(rowB?.statusText).toBe("TargetIsl島でPochiと戦闘中");
     expect(rowA?.statusText).toContain("TargetIsl島でRivalMonと戦闘中");
   });
 
@@ -1030,9 +1143,11 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(delChange.status).toBe(200);
     expect(getIsland(hako, idA)).toBeUndefined();
-    expect(hako.history.some((h) => h.log.includes("突然天罰が降り"))).toBe(
-      true,
-    );
+    expect(
+      hako.history.some((h) =>
+        formatHistoryText(h.log, getLocale("ja")).includes("突然天罰が降り"),
+      ),
+    ).toBe(true);
   });
 
   it("4. /api/rules returns tournament ALIST schedule, monster borders/levels, 36-species wild monster catalog, and qhako disaster rates", async () => {
@@ -1065,8 +1180,42 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
 
     expect(body.disasters.akasio).toBe(30);
     expect(body.disasters.tinka).toBe(9);
+    expect(body.disasters.maxPollution).toBe(24);
     expect(body.disasters.crime).toBe(10);
     expect(body.disasters.spaceHugeMeteo).toBe(25);
+    expect((body as { adminSettings?: unknown }).adminSettings).toBeUndefined();
+
+    // 不正パスワードでは adminSettings を返却しない
+    const badAuthRes = await app.request("/api/rules", {
+      headers: { "x-admin-password": "wrong-password" },
+    });
+    expect(badAuthRes.status).toBe(200);
+    const badBody = (await badAuthRes.json()) as { adminSettings?: unknown };
+    expect(badBody.adminSettings).toBeUndefined();
+
+    // 管理人パスワード認証時は運用設定 (debug, logMax, topLogTurn, backupTurn, backupTimes, historyMax) を返却
+    const authRes = await app.request("/api/rules", {
+      headers: { "x-admin-password": settings.masterPassword },
+    });
+    expect(authRes.status).toBe(200);
+    const authBody = (await authRes.json()) as {
+      adminSettings?: {
+        debug: number;
+        logMax: number;
+        topLogTurn: number;
+        backupTurn: number;
+        backupTimes: number;
+        historyMax: number;
+      };
+    };
+    expect(authBody.adminSettings).toEqual({
+      debug: settings.debug,
+      logMax: settings.logMax,
+      topLogTurn: settings.topLogTurn,
+      backupTurn: settings.backupTurn,
+      backupTimes: settings.backupTimes,
+      historyMax: settings.historyMax,
+    });
     expect(body.monsterBorders).toHaveLength(5);
     expect(body.monsterLevels).toHaveLength(5);
     expect(body.monsterCatalog).toHaveLength(36);
@@ -1577,5 +1726,249 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       island: { esa?: number };
     };
     expect(viewBody.island.esa).toBe(3);
+  });
+
+  it("enforces specialPassword-only auth on present/punish/edit-land, defaults punish to queue, always logs present history, and prevents specialPassword mutation on change error", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "SpecAuthA", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) return;
+    islA.money = 100;
+    islA.food = 200;
+    repo.saveAll(hako);
+
+    // 1) masterPassword is rejected (403) on present, punish, and edit-land
+    for (const [path, payload] of [
+      [
+        "/api/maintenance/present",
+        { password: settings.masterPassword, islandId: idA, money: 100 },
+      ],
+      [
+        "/api/maintenance/punish",
+        { password: settings.masterPassword, islandId: idA, kind: 10 },
+      ],
+      [
+        "/api/maintenance/edit-land",
+        {
+          password: settings.masterPassword,
+          islandId: idA,
+          x: 2,
+          y: 2,
+          kind: LandKind.Plains,
+          value: 0,
+        },
+      ],
+    ] as const) {
+      const res = await app.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status).toBe(403);
+    }
+
+    // 2) /maintenance/punish defaults to queue even when queued/x/y are omitted
+    const defaultQueueRes = await app.request("/api/maintenance/punish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        kind: 5,
+      }),
+    });
+    expect(defaultQueueRes.status).toBe(200);
+    const defaultQueueJson = (await defaultQueueRes.json()) as {
+      queued: boolean;
+      queue: Array<{ islandId: number; kind: number; x: number; y: number }>;
+    };
+    expect(defaultQueueJson.queued).toBe(true);
+    expect(defaultQueueJson.queue).toEqual([
+      expect.objectContaining({ islandId: idA, kind: 5, x: 0, y: 0 }),
+    ]);
+
+    // 3) /maintenance/present always records history (omitted log & slot-only gift)
+    const histBefore = hako.history.length;
+    const resGiftNoLog = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        money: 100,
+      }),
+    });
+    expect(resGiftNoLog.status).toBe(200);
+    expect(hako.history.length).toBe(histBefore + 1);
+
+    const slotOnlyGift = await app.request("/api/maintenance/present", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: idA,
+        slot: 2,
+        count: 1,
+      }),
+    });
+    expect(slotOnlyGift.status).toBe(200);
+    expect(hako.history.length).toBe(histBefore + 2);
+
+    // 4) specialPassword + password mismatch on /island/:id/change does NOT max out money/food
+    const moneyBefore = islA.money;
+    const foodBefore = islA.food;
+    const badChange = await app.request(`/api/island/${idA}/change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "",
+        oldPassword: settings.specialPassword,
+        password: "new1",
+        password2: "new2",
+      }),
+    });
+    expect(badChange.status).toBe(400);
+    expect(islA.money).toBe(moneyBefore);
+    expect(islA.food).toBe(foodBefore);
+  });
+
+  it("maps index 36 to 究想いのら (not 32), excludes ST-missile prize-only kills when monsterKillDetails tracking exists, rejects wrong masterPassword with 403 on /api/lbbs, and hides masked secret metadata", async () => {
+    const { hako, app } = setupServer();
+    hako.islandTurn = 50;
+    const idA = await mustCreateIsland(hako, "RankA", "pwA");
+    const idB = await mustCreateIsland(hako, "RankB", "pwB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    expect(islA && islB).toBeTruthy();
+    if (!islA || !islB) return;
+
+    // 1. ランキング: index 36 = 究想いのら, index 32 = 宇宙怪獣(緑)
+    recordMonsterKill(hako, idA, idA, 36);
+    recordMonsterKill(hako, idA, idA, 32);
+    // islB は ST ミサイルで討伐賞ビットだけ付いた状態 (monsterKillDetails 未記録) -> ランキングには計上されない
+    islB.prize = "0,1,";
+
+    const rankRes = await app.request("/api/ranking");
+    expect(rankRes.status).toBe(200);
+    const rankBody = (await rankRes.json()) as {
+      monsterKills: Array<{
+        id: number;
+        count: number;
+        points: number;
+        breakdown: Record<string, number>;
+      }>;
+    };
+    const rowA = rankBody.monsterKills.find((r) => r.id === idA);
+    const rowB = rankBody.monsterKills.find((r) => r.id === idB);
+    expect(rowA?.breakdown.究想いのら).toBe(1);
+    expect(rowA?.breakdown["宇宙怪獣(緑)"]).toBe(1);
+    expect(rowB?.count).toBe(0);
+    expect(rowB?.points).toBe(0);
+
+    // 2. /api/lbbs: 誤った masterPassword が明示送信された場合は 403
+    const badMasterRes = await app.request("/api/lbbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ masterPassword: "wrong-master-password" }),
+    });
+    expect(badMasterRes.status).toBe(403);
+
+    // 3. /api/lbbs: 未認証ユーザーに対するマスク済み極秘投稿は turn / isRecent / postType(secret vs ally_secret) を露出しない
+    islA.ally = 1;
+    islA.bbs = [
+      "2<RankA,1<1>49：A主>陣営極秘本文",
+      "1<RankA,1<1>48：A主>個人極秘本文",
+    ];
+    hako.spaceMap.bbs = ["2<RankA,1<0>49：A主>宇宙陣営極秘"];
+    hako.oceanMap.bbs = ["1<RankA,1<0>47：A主>海域個人極秘"];
+
+    const unauthLbbs = await app.request("/api/lbbs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(unauthLbbs.status).toBe(200);
+    const lbbsBody = (await unauthLbbs.json()) as {
+      entries: Array<{
+        source: string;
+        turn: number;
+        isRecent: boolean;
+        secret: boolean;
+        masked?: boolean;
+        postType?: string;
+        raw: string;
+      }>;
+    };
+    expect(lbbsBody.entries.length).toBe(4);
+    for (const entry of lbbsBody.entries) {
+      expect(entry.masked).toBe(true);
+      expect(entry.secret).toBe(true);
+      expect(entry.turn).toBe(0);
+      expect(entry.isRecent).toBe(false);
+      expect(entry.postType).toBeUndefined();
+      expect(entry.raw).toBe("1<<0>->- 極秘 -");
+    }
+  });
+});
+
+describe("qhako 5.54 parity (Wave 6: BF specialPassword-only auth, required hashed bfPassword, single-pass preset)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("enforces specialPassword-only auth, requires bfPassword, hashes it, and applies preset directly", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const app = createApp(hako, repo);
+    settings.masterPassword = "master-only-pass";
+    settings.specialPassword = "special-only-pass";
+
+    // masterPassword では 403 拒否 (Perl hako-make.cgi:804: specialPassword 専用)
+    const masterDenied = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.masterPassword,
+        name: "MasterDeniedBF",
+        bfPassword: "bfpw",
+      }),
+    });
+    expect(masterDenied.status).toBe(403);
+
+    // bfPassword 未指定は 400 PASSWORD_REQUIRED
+    const noPass = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        name: "NoPassBF",
+      }),
+    });
+    expect(noPass.status).toBe(400);
+
+    // specialPassword + bfPassword + preset=2 (全て海) で初回から海地形が生成され、パスワードはハッシュ化保存される
+    const okRes = await app.request("/api/maintenance/bf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        name: "SeaPresetBF",
+        preset: 2,
+        bfPassword: "secret-bf-pw",
+        bfPassword2: "secret-bf-pw",
+      }),
+    });
+    expect(okRes.status).toBe(200);
+    const { id } = (await okRes.json()) as { id: number };
+    const bf = getIsland(hako, id);
+    expect(bf).toBeDefined();
+    expect(bf?.password).not.toBe("secret-bf-pw");
+    expect((bf?.password ?? "").length).toBeGreaterThan(20);
+    expect(bf?.area).toBe(0);
+    expect(bf?.oceanX).toBeTypeOf("number");
+    expect(bf?.oceanY).toBeTypeOf("number");
+    repo.close();
   });
 });

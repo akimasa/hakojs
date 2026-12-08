@@ -1567,6 +1567,10 @@ export const ja = {
       pBold("沈没"),
       "となる。",
     ],
+    "history.delete": (e) => [
+      pName(fmtIsland(e.island)),
+      "に、突然天罰が降りあっというまに海に沈没し跡形もなくなりました。",
+    ],
     "history.prize": (e) => {
       const label =
         e.turnPrize !== undefined

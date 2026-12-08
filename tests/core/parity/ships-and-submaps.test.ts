@@ -63,8 +63,10 @@ import {
   executeSpaceCommand,
   getEarthAttackCount,
   getSpaceDis,
+  isOceanSeaAround7,
   isSolarWindActive,
   oceanMente,
+  placeIslandOnOceanMap,
   processOceanTurn,
   processSpaceTurn,
   type SpaceSubmapState,
@@ -2408,5 +2410,80 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
       .flat()
       .filter((c) => c.kind === LandKind.Monster).length;
     expect(monstersAfter).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("qhako 5.54 parity (Wave 6: oceanMap placement seaAround==7 fallback & full rejection)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("places new islands on OceanIsland first, falls back to seaAround==7, records oceanX/oceanY, and rejects when full", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const ocean = hako.oceanMap;
+    const size = ocean.size;
+
+    // 1. 全マスを他島(OceanPlayer=99)で埋め、(3,3) だけ無人島(OceanIsland)にする
+    for (let x = 0; x < size; x++) {
+      for (let y = 0; y < size; y++) {
+        ocean.grid[x][y] = {
+          kind: LandKind.OceanPlayer,
+          value: 99,
+          nation: 99,
+        };
+      }
+    }
+    ocean.grid[3][3] = { kind: LandKind.OceanIsland, value: 0 };
+
+    const res1 = await createNewIsland(hako, {
+      name: "UninhabitedPick",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res1.ok).toBe(true);
+    if (!res1.ok) return;
+    const isl1 = mustGetIsland(hako, res1.id);
+    expect(isl1.oceanX).toBe(3);
+    expect(isl1.oceanY).toBe(3);
+    expect(ocean.grid[3][3].kind).toBe(LandKind.OceanPlayer);
+    expect(ocean.grid[3][3].value).toBe(res1.id);
+
+    // 2. 無人島なし・海マスが1マスだけ(周囲はOceanPlayerなので seaAround < 7) -> 満杯拒否され島登録されない
+    ocean.grid[5][5] = { kind: LandKind.Sea, value: 0 };
+    expect(isOceanSeaAround7(ocean, 5, 5)).toBe(false);
+    const countBeforeFull = hako.islands.length;
+    const resFull = await createNewIsland(hako, {
+      name: "OceanFullReject",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(resFull.ok).toBe(false);
+    if (!resFull.ok) {
+      expect(resFull.errCode).toBe("ISLAND_FULL");
+    }
+    expect(hako.islands.length).toBe(countBeforeFull);
+
+    // 3. (5,5) と周囲6ヘクスをすべて Sea にすると seaAround==7 となり配置成功
+    for (let d = 0; d < 7; d++) {
+      const { sx, sy } = stepHex(5, 5, d);
+      if (sx >= 0 && sx < size && sy >= 0 && sy < size) {
+        ocean.grid[sx][sy] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    expect(isOceanSeaAround7(ocean, 5, 5)).toBe(true);
+    const res2 = await createNewIsland(hako, {
+      name: "SeaAround7Pick",
+      password: "pw",
+      password2: "pw",
+    });
+    expect(res2.ok).toBe(true);
+    if (!res2.ok) return;
+    const isl2 = mustGetIsland(hako, res2.id);
+    expect(isl2.oceanX).toBe(5);
+    expect(isl2.oceanY).toBe(5);
+    expect(ocean.grid[5][5].kind).toBe(LandKind.OceanPlayer);
+    expect(ocean.grid[5][5].value).toBe(res2.id);
+    void placeIslandOnOceanMap;
   });
 });
