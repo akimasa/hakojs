@@ -76,9 +76,7 @@ function countBonusFacilities(
   randomFn: (n: number) => number,
 ): {
   slumPop: number;
-  bigcityPop: number;
   bigcityCount: number;
-  hugecityCount: number;
   commerceBonus: number;
   windmillFarmBonus: number;
   fujiEventBonus: number;
@@ -87,9 +85,7 @@ function countBonusFacilities(
   surfaceMissileK: number;
 } {
   let slumPop = 0;
-  let bigcityPop = 0;
   let bigcityCount = 0;
-  let hugecityCount = 0;
   let commerceBonus = 0;
   let windmillFarmBonus = 0;
   let fujiEventBonus = 0;
@@ -109,10 +105,7 @@ function countBonusFacilities(
           slumPop += cell.value;
         }
       } else if (cell.kind === Island.lands.Bigcity) {
-        bigcityPop += cell.value;
         bigcityCount++;
-      } else if (cell.kind === Island.lands.Hugecity) {
-        hugecityCount++;
       } else if (cell.kind === Island.lands.Farm) {
         // 風車が周囲2hexにあれば農場生産力2倍
         if (countAround(island.lands, x, y, Island.lands.Windmill, 19) > 0) {
@@ -125,8 +118,8 @@ function countBonusFacilities(
       ) {
         surfaceMissileK++;
       } else if (cell.kind === Island.lands.Casino) {
-        // カジノ: Perl原本準拠のランダム収支 (+100〜-50億)
-        commerceBonus += randomFn(151) - 50;
+        // カジノ: Perl hako-turn.cgi:5334 準拠 random(150) - 50 (-50〜+99億)
+        commerceBonus += randomFn(150) - 50;
       } else if (
         cell.kind === Island.lands.Expo ||
         cell.kind === Island.lands.Stadium ||
@@ -137,25 +130,14 @@ function countBonusFacilities(
       ) {
         // Perl hako-turn.cgi:5328-5331: 博覧会・スタジアム・ドーム・遊園地・空港・動物園は一律+40億
         commerceBonus += 40;
-      } else if (cell.kind === Island.lands.Tcity) {
-        commerceBonus += 25;
       } else if (cell.kind === Island.lands.Fuji) {
-        // Perl (hako-turn.cgi:9532-9534): 富士山1マスごとに event += 2（3マス構造で最大+6）
+        // Perl (hako-turn.cgi:9532-9534): 富士山1マスごとに event += 2（3マス構造で最大+6、固定収入なし）
         fujiEventBonus += 2;
-        commerceBonus += 30;
-      } else if (cell.kind === Island.lands.Flower) {
-        // Perl (hako-turn.cgi:8723-8728): 花1..12＋サボテン(13)
-        commerceBonus += cell.value === 13 ? 12 : 4 + (cell.value % 6);
       } else if (cell.kind === Island.lands.Trump) {
-        // Perl (hako-turn.cgi:9535-9538): トランプ番号ごとのフラグ配列を集計
+        // Perl (hako-turn.cgi:9535-9538): トランプ番号ごとのフラグ配列を集計（固定収入なし）
         if (cell.value >= 1 && cell.value <= 14) {
           trumpFlags[cell.value] = true;
         }
-        // トランプ: ジョーカー(14)は特大ランダム収支、1..13は数字に応じた収入
-        commerceBonus +=
-          cell.value === 14
-            ? randomFn(81) - 20
-            : Math.min(26, Math.max(2, cell.value * 2));
       } else if (cell.kind === Island.lands.TreasureS) {
         hasTreasureShip = true;
       }
@@ -163,9 +145,7 @@ function countBonusFacilities(
   }
   return {
     slumPop,
-    bigcityPop,
     bigcityCount,
-    hugecityCount,
     commerceBonus,
     windmillFarmBonus,
     fujiEventBonus,
@@ -188,9 +168,7 @@ export function applyQhakoIncome(
 ): QhakoEconomyMeta {
   const {
     slumPop,
-    bigcityPop,
     bigcityCount,
-    hugecityCount,
     commerceBonus,
     windmillFarmBonus,
     fujiEventBonus,
@@ -354,28 +332,20 @@ export function applyQhakoIncome(
       workIncome = Math.floor(remainingPop / 10);
     }
 
-    // 5. 資金生産（残余労働 + 商業施設 + 港 + プレゼント施設; 銀行収入は qhakoEvents.ts、精製場収入は growth.ts で Perl 準拠処理）
-    island.money = Math.max(
-      0,
-      island.money + workIncome + island.port * 10 + commerceBonus,
-    );
+    // 5. 資金生産（残余労働 + 対象施設収入; 港の直接資金収入なし、負資金クランプはターン末尾 capAndConvertResources で実施）
+    island.money += workIncome + commerceBonus;
   } else {
     // 農業だけで手一杯の場合（全員野良仕事）
     island.food += Math.trunc(remainingPop * harvestMult);
     remainingPop = 0;
-    island.money = Math.max(0, island.money + island.port * 10 + commerceBonus);
+    island.money += commerceBonus;
   }
 
-  // 食料消費（Perl hako-turn.cgi:5337: $HbigcityFood==0 のとき大都市1マスあたり400追加消費）
-  void bigcityPop;
+  // 食料消費（Perl hako-turn.cgi:725 + 5337: $HbigcityFood==0 のとき大都市1マスあたり400追加消費、Hugecity追加消費なし）
   const bigcityExtra = settings.bigcityFood ? 0 : bigcityCount * 400;
-  const extraFood = bigcityExtra + hugecityCount * 40;
   island.food = Math.trunc(
-    island.food - island.pop * settings.eatenFood - extraFood,
+    island.food - island.pop * settings.eatenFood - bigcityExtra,
   );
-
-  // 資源上限超過分の自動換金とクランプ
-  capAndConvertResources(island);
 
   // Perl hako-turn.cgi:4877, 4883: 宝船 displus=70、黄金期 displus=150
   const displus = goldenAge ? 150 : hasTreasureShip ? 70 : 0;

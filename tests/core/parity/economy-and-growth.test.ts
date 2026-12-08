@@ -1595,4 +1595,54 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
       expect(moneyIncEvents[0].amount).toBe(2400);
     }
   });
+
+  it("removes port/Tcity/Fuji/Flower/Trump surplus income, Hugecity extra food, uses Casino random(150)-50, and defers resource capping (hako-turn.cgi:615-726, 5334, 6915-6941)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "NoSurplusIncomeIsl");
+    isl.lands[0][0] = { kind: LandKind.Port, value: 10 };
+    isl.lands[0][1] = { kind: LandKind.Tcity, value: 0 };
+    isl.lands[0][2] = { kind: LandKind.Fuji, value: 0 };
+    isl.lands[0][3] = { kind: LandKind.Flower, value: 13 };
+    isl.lands[0][4] = { kind: LandKind.Trump, value: 7 };
+    isl.lands[0][5] = { kind: LandKind.Trump, value: 14 };
+    isl.lands[1][0] = { kind: LandKind.Hugecity, value: 0 };
+    estimateIsland(isl);
+
+    // pop = 300 (Tcity) + 400 (Hugecity) = 700 (< 1000 => tower = 0)
+    // Set farm = 70 (farmCap = 700 >= remainingPop = 700 => all-farm branch, workIncome = 0)
+    isl.farm = 70;
+    isl.money = 100;
+    isl.food = 1000;
+    isl.ore = settings.maxOre + 50; // overflowing ore should NOT be clamped inside applyQhakoIncome
+    const meta = applyQhakoIncome(isl, () => 999);
+
+    // No port*10, Tcity+25, Fuji+30, Flower+12, Trump income
+    expect(isl.money).toBe(100);
+    // Fuji event bonus & Trump flags are still tracked
+    expect(meta.fujiEventBonus).toBe(2);
+    expect(meta.trumpFlags[7]).toBe(true);
+    expect(meta.trumpFlags[14]).toBe(true);
+    // Food: +700 (all-farm) - trunc(700 * 0.2) = +560 (NO -40 Hugecity extra food!)
+    expect(isl.food).toBe(1000 + 700 - Math.trunc(700 * settings.eatenFood));
+    // Overflowing ore is NOT capped/converted during applyQhakoIncome
+    expect(isl.ore).toBe(settings.maxOre + 50);
+
+    // Casino uses random(150) - 50 (not 151) and negative money is NOT clamped inside applyQhakoIncome
+    const islCasino = await createCleanIsland(hako, "CasinoRandIsl");
+    islCasino.lands[2][2] = { kind: LandKind.Casino, value: 0 };
+    estimateIsland(islCasino);
+    islCasino.money = 10;
+    const seenArgs: number[] = [];
+    applyQhakoIncome(islCasino, (n) => {
+      seenArgs.push(n);
+      return n === 150 ? 0 : 999; // Casino rolls 0 => -50
+    });
+    expect(seenArgs).toContain(150);
+    expect(seenArgs).not.toContain(151);
+    expect(islCasino.money).toBe(-40);
+
+    // End-of-turn capAndConvertResources clamps negative money to 0
+    capAndConvertResources(islCasino);
+    expect(islCasino.money).toBe(0);
+  });
 });
