@@ -5,7 +5,10 @@ import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
-import { MapStatsTable } from "../components/MapStatsTable";
+import {
+  createMapTerrainLabelResolver,
+  MapStatsTable,
+} from "../components/MapStatsTable";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -393,13 +396,11 @@ export function IslandPage() {
       <MapStatsTable
         grid={data.island.lands}
         islandNameMap={islandNameMap}
-        resolveTerrainLabel={(cell) =>
-          cell.fog
-            ? isJa
-              ? "濃霧"
-              : "Dense Fog"
-            : locale.lands.name(cell.kind, cell.value)
-        }
+        resolveTerrainLabel={createMapTerrainLabelResolver(
+          settings.debug,
+          isJa,
+          (kind, value) => locale.lands.name(kind, value),
+        )}
       />
 
       {data.island.underground && data.island.underground.length > 0 && (

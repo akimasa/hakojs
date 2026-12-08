@@ -19,7 +19,10 @@ import {
 } from "../components/IslandMap";
 import { LocalBbs } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
-import { MapStatsTable } from "../components/MapStatsTable";
+import {
+  createMapTerrainLabelResolver,
+  MapStatsTable,
+} from "../components/MapStatsTable";
 import { QuantityPopup } from "../components/QuantityPopup";
 import { TargetMapModal, type TargetTab } from "../components/TargetMapModal";
 import { useI18n } from "../i18n/I18nContext";
@@ -1673,6 +1676,11 @@ export function LoginPage() {
           <MapStatsTable
             grid={islandData.lands}
             islandNameMap={islandNameMap}
+            resolveTerrainLabel={createMapTerrainLabelResolver(
+              settings.debug,
+              isJa,
+              (kind, value) => locale.lands.name(kind, value),
+            )}
           />
         </div>
 

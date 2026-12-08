@@ -16,6 +16,7 @@ import {
 import {
   computeNationOccupancy,
   computeTerrainCounts,
+  createMapTerrainLabelResolver,
   MapStatsTable,
 } from "../../src/web/components/MapStatsTable";
 import { I18nProvider } from "../../src/web/i18n/I18nContext";
@@ -1006,5 +1007,83 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
     );
     expect(ownerHtml).toContain("(秘)");
     expect(ownerHtml).not.toContain("(陣)");
+  });
+});
+
+describe("qhako parity: tempMapTotal debug-gated terrain summary (hako-map.cgi)", () => {
+  const buildRichGrid = () => {
+    const kinds = [
+      Lands.Sea,
+      Lands.Waste,
+      Lands.Plains,
+      Lands.Town,
+      Lands.Forest,
+      Lands.Farm,
+      Lands.Factory,
+      Lands.Base,
+      Lands.Defence,
+      Lands.Mountain,
+      Lands.Monster,
+      Lands.Sbase,
+      Lands.Oil,
+      Lands.Monument,
+      Lands.Haribote,
+    ];
+    return [
+      kinds.map((kind, idx) => ({
+        kind,
+        value: kind === Lands.Town ? 50 : 0,
+        nation: idx === 0 ? 2 : 0,
+      })),
+    ];
+  };
+
+  it("hides terrain summary when debug=0 while keeping island occupancy table", () => {
+    const grid = buildRichGrid();
+    const nameMap = new Map<number, string>([[2, "青空"]]);
+    const resolver = createMapTerrainLabelResolver(0, true, (k, v) =>
+      ja.lands.name(k, v),
+    );
+    expect(resolver).toBeUndefined();
+
+    const html = renderWithProviders(
+      createElement(MapStatsTable, {
+        grid,
+        islandNameMap: nameMap,
+        resolveTerrainLabel: resolver,
+      }),
+    );
+    expect(html).not.toContain("地名の集計表");
+    expect(html).not.toContain("記念碑");
+    expect(html).toContain("島占有数表");
+    expect(html).toContain("自島");
+    expect(html).toContain("青空島");
+  });
+
+  it("shows all terrain types without 12-item truncation when debug>0", () => {
+    const grid = buildRichGrid();
+    const nameMap = new Map<number, string>([[2, "青空"]]);
+    const resolver = createMapTerrainLabelResolver(1, true, (k, v) =>
+      ja.lands.name(k, v),
+    );
+    if (!resolver) {
+      throw new Error("expected terrain label resolver when debug > 0");
+    }
+
+    const terrains = computeTerrainCounts(grid, resolver);
+    expect(terrains).toHaveLength(15);
+
+    const html = renderWithProviders(
+      createElement(MapStatsTable, {
+        grid,
+        islandNameMap: nameMap,
+        resolveTerrainLabel: resolver,
+      }),
+    );
+    expect(html).toContain("地名の集計表");
+    expect(html).toContain("島占有数表");
+    for (const row of terrains) {
+      expect(html).toContain(row.label);
+    }
   });
 });
