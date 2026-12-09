@@ -1177,7 +1177,9 @@ describe("Agent-04 (v2): Diff Group 1 - ships, pirates, eruption, warp/UN, monst
     expect(ret2).toBe(0);
 
     expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
-    expect(isl.lands[3][3].kind).toBe(LandKind.Sea);
+    // Perl hako-turn.cgi:3138-3142: 通常ミサイル/SPP による怪獣（海獣含む）撃破跡地は荒地 (Waste lv=1)
+    expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][3].value).toBe(1);
     expect((isl as QhakoShipIslandExt).monsship).toBe(0);
 
     // 国連保護 (evil == 0) 中は SpecialSPP をカット

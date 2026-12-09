@@ -35,8 +35,9 @@ export { slideBackRepeatCommand };
 
 import {
   COM_SPECIAL_SPP,
+  countMonsShipPool,
   executeShipCommand,
-  executeSpecialSppCommand,
+  type QhakoShipIslandExt,
 } from "./qhakoShips";
 import { executeOceanCommand, executeSpaceCommand } from "./submaps";
 import { executeUndergroundCommand } from "./underground";
@@ -348,7 +349,7 @@ export function executeSingleCommand(
   const Commands = coms.coms;
 
   // 各要素の取り出しとトーナメント制御・座標クランプ (Perl hako-turn.cgi:779-788, 822-831, 867-880 準拠)
-  const kind = command.kind;
+  let kind = command.kind;
   const target =
     !isDelayed && ctx.hako
       ? resolveTournamentCommandTarget(ctx.hako, island, command.target)
@@ -376,8 +377,28 @@ export function executeSingleCommand(
     command.tx !== undefined ? clampCoord(command.tx) : command.tx;
   const clampedTy =
     command.ty !== undefined ? clampCoord(command.ty) : command.ty;
+  // Perl hako-turn.cgi:857-865, 2274-2286, 3198-3200:
+  // 特殊命令 $HcomSpecialSPP (200) は国連保護・海獣掃討艇存在チェック通過後、
+  // $kind = $HcomMissileSPP, $kind2 = $HcomSpecialSPP として統一ミサイル処理へ合流する
+  let specialSpp = false;
+  if (isQhakoRuleset() && kind === COM_SPECIAL_SPP) {
+    const ext = island as QhakoShipIslandExt;
+    if (ext.monsship === undefined) {
+      ext.monsship = countMonsShipPool(island);
+    }
+    const underUnProtection =
+      (settings.unProtectionTurns > 0 &&
+        island.turnsu + island.evil < settings.unProtectionTurns) ||
+      island.evil === 0;
+    if (underUnProtection || ext.monsship < 1) {
+      return 0;
+    }
+    kind = Commands.missileSPP.id;
+    specialSpp = true;
+  }
   const clampedCommand: Island.Command = {
     ...command,
+    kind,
     target,
     x,
     y,
@@ -395,11 +416,6 @@ export function executeSingleCommand(
   );
   let landKind = island.lands[landX][landY].kind;
   let lv = island.lands[landX][landY].value;
-  // Perl hako-turn.cgi:857-865, 2274-2286, 3198-3200:
-  // 特殊命令 $HcomSpecialSPP (200) は commandDefs 未登録（ユーザー入力不可）のため専用分岐し、ターン非消費 (return 0) で実行
-  if (isQhakoRuleset() && kind === COM_SPECIAL_SPP) {
-    return executeSpecialSppCommand(ctx, island, clampedCommand);
-  }
   const comDef = coms.comFromId(kind);
   if (!comDef) {
     return 1;
@@ -1756,6 +1772,7 @@ export function executeSingleCommand(
       rpy,
       isDelayed,
       cNo,
+      specialSpp ? { specialSpp: true } : undefined,
     );
     if (combatResult !== null) {
       return combatResult;

@@ -23,6 +23,7 @@ import {
   executeQhakoMissileUnified,
   isSss1Active,
   isSss2ActiveTurn,
+  type QhakoMissileOptions,
   setSss1Active,
   setSss2ActiveTurn,
   superDamageQhako,
@@ -211,6 +212,7 @@ export function executeQhakoCombatCommand(
   rpy: number[],
   isDelayed = false,
   cNo = 0,
+  missileOptions?: QhakoMissileOptions,
 ): number | null {
   const Commands = coms.coms;
   const { kind, target, x, y } = command;
@@ -959,7 +961,7 @@ export function executeQhakoCombatCommand(
     return null;
   }
 
-  // 追加ミサイル10種は統一ミサイルエンジンへ委譲
+  // 追加ミサイル10種（および海獣掃討艇 SpecialSPP）は統一ミサイルエンジンへ委譲
   return executeQhakoMissileUnified(
     ctx,
     island,
@@ -972,6 +974,7 @@ export function executeQhakoCombatCommand(
     rpx,
     rpy,
     cNo,
+    missileOptions,
   );
 }
 

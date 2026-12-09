@@ -751,7 +751,11 @@ function distributeRefugees(
   }
 }
 
-// 統一 qhako ミサイル処理（全14種）
+export interface QhakoMissileOptions {
+  specialSpp?: boolean;
+}
+
+// 統一 qhako ミサイル処理（全14種 + 海獣掃討艇 SpecialSPP）
 export function executeQhakoMissileUnified(
   ctx: TurnContext,
   island: Island.Island,
@@ -764,12 +768,15 @@ export function executeQhakoMissileUnified(
   rpx: number[],
   rpy: number[],
   cNo = 0,
+  options?: QhakoMissileOptions,
 ): number {
   const Commands = coms.coms;
   const id = island.id;
   const name = island.name;
   const turn = ctx.turn;
   const totalPoints = settings.islandSize * settings.islandSize;
+  const specialSpp = Boolean(options?.specialSpp);
+  const shipExt = island as Island.Island & { monsship?: number };
 
   let kind = initialKind;
   let target = initialTarget;
@@ -1072,22 +1079,41 @@ export function executeQhakoMissileUnified(
 
   while (
     ((arg > 0 && canAfford()) || (renzoku === 1 && canAfford())) &&
-    count < totalPoints
+    (specialSpp || count < totalPoints)
   ) {
-    while (count < totalPoints) {
-      bx = rpx[count];
-      by = rpy[count];
-      if (isLaunchBaseCell(island.lands[bx][by])) {
+    let level: number;
+    if (specialSpp) {
+      // Perl hako-turn.cgi:2274-2285: 海獣掃討艇によるSPPは基地探索せず monsship プールから最大5発チャンクを取り出す
+      const pool = shipExt.monsship ?? 0;
+      if (pool < 1) {
+        if (flag === 0) {
+          return 0;
+        }
         break;
       }
-      count++;
-    }
-    if (count >= totalPoints) break;
+      if (pool < 5) {
+        level = pool;
+        shipExt.monsship = 0;
+      } else {
+        level = 5;
+        shipExt.monsship = pool - 5;
+      }
+    } else {
+      while (count < totalPoints) {
+        bx = rpx[count];
+        by = rpy[count];
+        if (isLaunchBaseCell(island.lands[bx][by])) {
+          break;
+        }
+        count++;
+      }
+      if (count >= totalPoints) break;
 
-    let level = getLaunchBaseLevel(island, bx, by, ctx.warMode);
-    if (level <= 0) {
-      count++;
-      continue;
+      level = getLaunchBaseLevel(island, bx, by, ctx.warMode);
+      if (level <= 0) {
+        count++;
+        continue;
+      }
     }
     flag = 1;
 
@@ -2415,7 +2441,9 @@ export function executeQhakoMissileUnified(
         });
       }
     }
-    count++;
+    if (!specialSpp) {
+      count++;
+    }
   }
 
   if (flag === 0) {
@@ -2437,6 +2465,11 @@ export function executeQhakoMissileUnified(
   // 難民判定
   if (boat > 0 && id !== target && !isStealth) {
     distributeRefugees(ctx, island, boat, rpx, rpy, true);
+  }
+
+  // Perl hako-turn.cgi:3198-3200: 海獣掃討艇によるSPP ($HcomSpecialSPP) は afMissile を設定せずターン非消費 (return 0)
+  if (specialSpp) {
+    return 0;
   }
 
   // ST / NCM はターン消費 (return 1)、それ以外は afMissile = 2 かつ return 0

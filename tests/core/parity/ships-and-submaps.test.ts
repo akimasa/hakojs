@@ -2780,9 +2780,10 @@ describe("qhako parity w4_01: auto-enqueue SpecialSPP in turnMain", () => {
     const safeRand = (n: number) => (n > 0 ? Math.min(n - 1, 500) : 0);
     turnMain(hako, { random: safeRand });
 
-    // 他島海賊船と海獣は自動迎撃で撃破され、海に戻る
+    // 他島海賊船は海に戻り、海獣は統一ミサイル処理 (Perl hako-turn.cgi:3138-3142) により荒地 (Waste lv=1) になる
     expect(isl.lands[2][2].kind).toBe(LandKind.Sea);
-    expect(isl.lands[3][3].kind).toBe(LandKind.Sea);
+    expect(isl.lands[3][3].kind).toBe(LandKind.Waste);
+    expect(isl.lands[3][3].value).toBe(1);
     // 自島海賊船と陸棲怪獣は自動迎撃対象外（海賊船は移動し得るため全体で残存確認）
     const ownPirateExists = isl.lands.some((col) =>
       col.some(
@@ -5694,5 +5695,273 @@ describe("H01 parity: turnMain spaceEstimate(0) / spaceHex / spaceEstimate(1) or
     expect(hako.islands.find((i) => i.id === idDead)).toBeUndefined();
     expect(hako.spaceMap.grid[4][4].nation).toBe(0);
     expect(getSpaceDis(hako.spaceMap.grid[4][4])).toBe(61);
+  });
+});
+
+describe("qhako 5.54 parity (H03: $HcomSpecialSPP unified missile routing)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("enforces strict > remaining money check in inner loop (Perl hako-turn.cgi:2302)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SppStrictMoney");
+    const isl = mustGetIsland(hako, id);
+    const sppCost = coms.coms.missileSPP.cost;
+    isl.turnsu = 50;
+    isl.evil = 50;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 2),
+    };
+
+    const makeCtx = (): TurnContext => ({
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: (n) => (n === 8 ? 0 : 1),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    });
+
+    // 1. 残金 === sppCost のときは厳密不等号 (>) により1発も発射されず資金が残る
+    isl.money = sppCost;
+    isl.missileA = 0;
+    (isl as unknown as { monsship?: number }).monsship = 5;
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 5,
+    };
+    expect(executeCommand(makeCtx(), isl, [], [])).toBe(0);
+    expect(isl.money).toBe(sppCost);
+    expect(isl.missileA).toBe(0);
+    expect(monsterSpec(isl.lands[4][4].value).hp).toBe(2);
+
+    // 2. 残金 === sppCost + 1 のときは1発のみ発射され、残金1で停止する
+    isl.money = sppCost + 1;
+    (isl as unknown as { monsship?: number }).monsship = 5;
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 5,
+    };
+    expect(executeCommand(makeCtx(), isl, [], [])).toBe(0);
+    expect(isl.money).toBe(1);
+    expect(isl.missileA).toBe(1);
+    expect(monsterSpec(isl.lands[4][4].value).hp).toBe(1);
+  });
+
+  it("applies self-terrain damage, defence interception, missileA count, summary log, and non-turn return without setting afMissile", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 20, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SppUnifiedImpact");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 10000;
+    isl.turnsu = 50;
+    isl.evil = 50;
+    isl.missileA = 0;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const cx = 5;
+    const cy = 5;
+    const townPos = stepHex(cx, cy, 1); // r=1: 誤爆で自島町に着弾
+    const farmPos = stepHex(cx, cy, 4); // r=4: 防衛施設の迎撃圏内にある自島農場
+    const defPos = stepHex(farmPos.sx, farmPos.sy, 4); // farmPos に隣接し、townPos からは3hex離れる位置
+
+    isl.lands[0][0] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    isl.lands[townPos.sx][townPos.sy] = { kind: LandKind.Town, value: 150 };
+    isl.lands[farmPos.sx][farmPos.sy] = { kind: LandKind.Farm, value: 30 };
+    isl.lands[defPos.sx][defPos.sy] = { kind: LandKind.Defence, value: 0 };
+    isl.lands[0][11] = { kind: LandKind.Plains, value: 0 };
+
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: cx,
+      y: cy,
+      arg: 2,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.plant.id,
+      target: id,
+      x: 0,
+      y: 11,
+      arg: 0,
+    };
+
+    const events: LogEvent[] = [];
+    const rolls = [1, 4]; // 1発目: townPos 誤爆、2発目: farmPos (防衛施設で迎撃)
+    let rollIdx = 0;
+    const memo = createIslandMemo();
+    const ctx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: memo },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: (n) => (n === 8 ? (rolls[rollIdx++] ?? 0) : 1),
+      logEvent: (ev) => {
+        events.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+
+    // SpecialSPP 実行: ターン非消費 (0) かつ afMissile は設定されない
+    expect(executeCommand(ctx, isl, [], [])).toBe(0);
+    expect(memo.afMissile).toBe(0);
+    // 1発目で自島町(150)がダメージを受け value=50 に減少、2発目は防衛施設で迎撃され農場(30)は無傷
+    expect(isl.lands[townPos.sx][townPos.sy].kind).toBe(LandKind.Town);
+    expect(isl.lands[townPos.sx][townPos.sy].value).toBe(50);
+    expect(isl.lands[farmPos.sx][farmPos.sy].kind).toBe(LandKind.Farm);
+    expect(isl.lands[farmPos.sx][farmPos.sy].value).toBe(30);
+    // 発射数統計とサマリーログが記録される
+    expect(isl.missileA).toBe(2);
+    const summary = events.find((e) => e.kind === "qhako.missileSummary");
+    expect(summary).toBeDefined();
+    if (summary?.kind === "qhako.missileSummary") {
+      expect(summary.comId).toBe(coms.coms.missileSPP.id);
+      expect(summary.fired).toBe(2);
+      expect(summary.hits).toBe(1);
+      expect(summary.intercepted).toBe(1);
+    }
+
+    // afMissile が立っていないため、後続コマンド (植林) が同一ターン内に実行可能
+    expect(executeCommand(ctx, isl, [], [])).toBe(1);
+    expect(isl.lands[0][11].kind).toBe(LandKind.Forest);
+  });
+
+  it("credits monster kill bounty to prize ranking and logs missile.monsterMoney while leaving Waste(1)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "SppBountyIsl");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 5000;
+    isl.turnsu = 50;
+    isl.evil = 50;
+    isl.missileA = 0;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    isl.lands[1][1] = {
+      kind: LandKind.MonsShip,
+      value: encodeShipValue(0, 2, id),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    // シーいのら (kind=9, HP=1, bounty=settings.monsterValue[9]=2000)
+    isl.lands[4][4] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 1),
+    };
+
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 1,
+    };
+
+    const events: LogEvent[] = [];
+    const prizeCalls: Array<{
+      islandId: number;
+      amount: number;
+      category?: string;
+    }> = [];
+    const killCalls: Array<{
+      attackerId: number;
+      targetId: number;
+      kind: number;
+    }> = [];
+    const ctx: TurnContext = {
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [id]: createIslandMemo() },
+      getIsland: (gid) => hako.islands.find((i) => i.id === gid),
+      random: (n) => (n === 8 ? 0 : 1),
+      logEvent: (ev) => {
+        events.push(ev);
+      },
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+      addPrizeMoney: (islandId, amount, category) => {
+        prizeCalls.push({ islandId, amount, category });
+      },
+      recordMonsterKill: (attackerId, targetId, monsterKind) => {
+        killCalls.push({ attackerId, targetId, kind: monsterKind });
+      },
+    };
+
+    const expectedBounty = settings.monsterValue[9] ?? 0;
+    expect(expectedBounty).toBeGreaterThan(0);
+
+    expect(executeCommand(ctx, isl, [], [])).toBe(0);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Waste);
+    expect(isl.lands[4][4].value).toBe(1);
+    expect(isl.money).toBe(5000 - coms.coms.missileSPP.cost + expectedBounty);
+    expect(isl.missileA).toBe(1);
+    expect(prizeCalls).toEqual([
+      { islandId: id, amount: expectedBounty, category: undefined },
+    ]);
+    expect(killCalls).toEqual([{ attackerId: id, targetId: id, kind: 9 }]);
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "missile.monsterMoney" &&
+          e.monsterKind === 9 &&
+          e.amount === expectedBounty,
+      ),
+    ).toBe(true);
+
+    // unProtectionTurns=0 でも evil=0 なら国連保護としてカットされる (Perl hako-turn.cgi:859)
+    isl.evil = 0;
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(9, 1),
+    };
+    isl.commands[0] = {
+      kind: COM_SPECIAL_SPP,
+      target: id,
+      x: 6,
+      y: 6,
+      arg: 1,
+    };
+    expect(executeCommand(ctx, isl, [], [])).toBe(0);
+    expect(isl.lands[6][6].kind).toBe(LandKind.Monster);
   });
 });

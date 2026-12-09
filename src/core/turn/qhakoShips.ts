@@ -10,10 +10,13 @@ import {
   stepHex,
 } from "../hex";
 import * as Island from "../Island";
-import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings, { isDisasterHalvingTurn } from "../settings";
 import { createIslandMemo, type TurnContext } from "./context";
-import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
+import {
+  executeQhakoMissileUnified,
+  isSss1ActiveTurn,
+  isSss2ActiveTurn,
+} from "./missile";
 import { MONSTER_DESTROY } from "./qhakoMonsters";
 
 // Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
@@ -368,110 +371,79 @@ export function enqueueSpecialSppCommands(island: Island.Island): number {
 
 /**
  * Perl hako-turn.cgi:857-865, 2274-2286, 3198-3200 準拠:
- * 海獣掃討艇用特殊命令 ($HcomSpecialSPP = 200) の発射処理（ターン非消費: return 0）
+ * 海獣掃討艇用特殊命令 ($HcomSpecialSPP = 200) を $HcomMissileSPP として統一ミサイル処理へ委譲（ターン非消費: return 0）
  */
 export function executeSpecialSppCommand(
   ctx: TurnContext,
   island: Island.Island,
   command: Island.Command,
+  rpx: number[] = [],
+  rpy: number[] = [],
+  cNo = 0,
 ): number {
   const ext = island as QhakoShipIslandExt;
   if (ext.monsship === undefined) {
     ext.monsship = countMonsShipPool(island);
   }
-  // 国連保護中（evil == 0 含む）または海獣掃討艇不在時はカット
-  if (isUnderUnProtection(island) || ext.monsship < 1) {
+  // Perl hako-turn.cgi:859: 国連保護中（evil == 0 含む）または海獣掃討艇不在時はカット
+  const underUnProtection =
+    (settings.unProtectionTurns > 0 &&
+      island.turnsu + island.evil < settings.unProtectionTurns) ||
+    island.evil === 0;
+  if (underUnProtection || ext.monsship < 1) {
     return 0;
   }
 
-  const { x, y } = command;
-  if (!inBounds(x, y)) return 0;
+  const maxCoord = Math.max(0, settings.islandSize - 1);
+  const x = Math.max(0, Math.min(maxCoord, Math.trunc(command.x || 0)));
+  const y = Math.max(0, Math.min(maxCoord, Math.trunc(command.y || 0)));
+  const target = command.target > 0 ? command.target : island.id;
+  const sppDef = coms.coms.missileSPP;
+  const sppCost = coms.getEffectiveCommandCost(sppDef, ctx.warMode);
 
-  const sppCost = coms.coms.missileSPP.cost;
-  let remainingArg = command.arg > 0 ? Math.trunc(command.arg) : 5;
+  // Perl hako-turn.cgi:945-950: 事前資金チェック (< cost で中止ログ + return 0)
+  if (sppCost > 0 && island.money < sppCost) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.cancel.noMoney",
+        island: island.name,
+        comId: sppDef.id,
+      },
+      island.id,
+    );
+    return 0;
+  }
 
-  while (remainingArg > 0 && island.money >= sppCost && ext.monsship > 0) {
-    let level: number;
-    if (ext.monsship < 5) {
-      level = ext.monsship;
-      ext.monsship = 0;
-    } else {
-      level = 5;
-      ext.monsship -= 5;
-    }
-
-    while (level > 0 && remainingArg > 0 && island.money >= sppCost) {
-      level--;
-      remainingArg--;
-      island.money -= sppCost;
-
-      // Perl hako-turn.cgi:2223-2224, 2413-2418: SPP 誤差着弾 (err=8; r=7 は中心0扱い)
-      let r = ctx.random(8);
-      if (r === 7) r = 0;
-      const pt = stepHex(x, y, r);
-      if (!inBounds(pt.sx, pt.sy)) {
-        continue;
-      }
-      const tx = pt.sx;
-      const ty = pt.sy;
-      const cell = island.lands[tx][ty];
-      if (cell.kind === Island.lands.Monster) {
-        const mSpec = monsterSpec(cell.value);
-        const mSpecial = settings.monsterSpecial[mSpec.kind] ?? 0;
-        if (
-          (mSpecial === 3 && ctx.turn % 2 === 1) ||
-          (mSpecial === 4 && ctx.turn % 2 === 0) ||
-          (mSpecial === 5 && ctx.random(4) !== 0)
-        ) {
-          continue;
-        }
-        const nextHp = mSpec.hp - 1;
-        if (nextHp > 0) {
-          cell.value = encodeMonsterValue(mSpec.kind, nextHp);
-        } else {
-          const destroySea = isSeaMonsterKind(mSpec.kind);
-          island.lands[tx][ty] = {
-            kind: destroySea ? Island.lands.Sea : Island.lands.Waste,
-            value: 0,
-          };
-          const bounty = settings.monsterValue[mSpec.kind] ?? 0;
-          if (bounty > 0) {
-            island.money = Math.min(settings.maxMoney, island.money + bounty);
-          }
-          let parsed = parsePrize(island.prize);
-          parsed = addMonsterPrize(parsed, mSpec.kind);
-          island.prize = formatPrize(parsed);
-          ctx.recordMonsterKill?.(island.id, island.id, mSpec.kind);
-        }
-      } else if (isShipKind(cell.kind)) {
-        const sSpec = shipSpec(cell.value);
-        const nextHp = sSpec.hp - 1;
-        if (nextHp > 0) {
-          cell.value = encodeShipValue(sSpec.order, nextHp, sSpec.ownerId);
-        } else {
-          const sunkKind = cell.kind;
-          restoreUnderTerrain(island.lands, tx, ty);
-          ctx.addShipSink?.(island.id, 1, sunkKind, true);
-          if (sunkKind === Island.lands.Pirate && ctx.random(5) === 0) {
-            ext.ghost = island.id;
-          }
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "qhako.shipEvent",
-              island: island.name,
-              eventKey: "sunk",
-              shipKind: sunkKind,
-              point: [tx, ty],
-            },
-            island.id,
-          );
-        }
+  // rpx/rpy 未指定時でも Warp 解決等で安全に参照できるようフォールバック配列を用意
+  const totalPoints = settings.islandSize * settings.islandSize;
+  let safeRpx = rpx;
+  let safeRpy = rpy;
+  if (rpx.length < totalPoints || rpy.length < totalPoints) {
+    safeRpx = [];
+    safeRpy = [];
+    for (let cx = 0; cx < settings.islandSize; cx++) {
+      for (let cy = 0; cy < settings.islandSize; cy++) {
+        safeRpx.push(cx);
+        safeRpy.push(cy);
       }
     }
   }
 
-  return 0;
+  return executeQhakoMissileUnified(
+    ctx,
+    island,
+    sppDef.id,
+    target,
+    x,
+    y,
+    command.arg,
+    sppCost,
+    safeRpx,
+    safeRpy,
+    cNo,
+    { specialSpp: true },
+  );
 }
 
 /**
