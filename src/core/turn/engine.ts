@@ -43,7 +43,7 @@ import {
   type TurnContext,
 } from "./context";
 import { processIslandDisastersAndPrizes } from "./disasters";
-import { applyQhakoIncome, capAndConvertResources } from "./economy";
+import { applyQhakoIncome } from "./economy";
 import { processEachHex } from "./growth";
 import { mergeGiantFacilities } from "./merge";
 import { clearTrumpCancelled } from "./missile";
@@ -51,6 +51,7 @@ import { processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
+  finalizeQhakoIslandTurn,
   getPreHexQhakoEventState,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
@@ -509,6 +510,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     }
 
     // 6. 島全体処理および死滅判定 (Perl hako-turn.cgi:122-140)
+    // 6-1. 各島の災害フェーズおよび qhako 災害・イベント (doIslandProcess 前半)
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
@@ -525,9 +527,19 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           // 地下都市増減・地下基地の土管 value++ をターン終了時の estimateIsland 直前に実行し当ターン集計へ即反映
           processUndergroundEconomy(ctx, island);
         }
-        processIslandDisastersAndPrizes(ctx, island, rpx, rpy, islandPunish);
+        processIslandDisastersAndPrizes(
+          ctx,
+          island,
+          rpx,
+          rpy,
+          islandPunish,
+          false,
+          qhakoMode,
+        );
         if (qhakoMode) {
-          processQhakoDisastersAndEvents(ctx, island, rpx, rpy);
+          processQhakoDisastersAndEvents(ctx, island, rpx, rpy, {
+            deferFinalize: true,
+          });
         }
       } else {
         if (islandPunish?.kind === 10) {
@@ -546,6 +558,23 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         }
         // Perl hako-turn.cgi:5777-5810: BF 毎ターンステータス強制リセット
         resetBattleFieldStatus(island);
+      }
+    }
+
+    // 6-2. 育成怪獣バトル (Perl hako-turn.cgi:6495-6896: 最終 estimateE・死滅判定前に実行し難民500人ボーナスを反映)
+    if (qhakoMode) {
+      processPetMonsterBattles(ctx, hako, randomFn);
+    }
+
+    // 6-3. qhako 災害・ペット怪獣戦後の最終再集計 (estimateE) および死滅判定
+    for (let i = 0; i < hako.islands.length; i++) {
+      const island = hako.islands[order[i]];
+      if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
+        continue;
+      }
+      const isBf = qhakoMode && isBattleFieldIsland(island);
+      if (qhakoMode && !isBf) {
+        estimateIsland(island);
       }
 
       // 死滅判定（Battle Field は人口0でも消滅しない）
@@ -571,7 +600,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 7. 死滅島除外を取引所・海域同期・ランキングの前に実施 (Perl hako-turn.cgi:127-154)
+    // 7. 死滅島除外を取引所・海域同期・doIslandProcess2・ランキングの前に実施 (Perl hako-turn.cgi:127-154)
     const deadIslands = hako.islands.filter(
       (island) => islandMemo[island.id]?.dead === 1,
     );
@@ -591,12 +620,19 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         oceanMente(hako, deadId);
       }
       syncOceanMap(hako);
-      processPetMonsterBattles(ctx, hako, randomFn);
       processExchangeTurn(hako, randomFn);
       cleanupExchangeForRemovedIslands(hako, deadIslandIds);
 
+      // Perl hako-turn.cgi:150-152, 6902-7043 (doIslandProcess2):
+      // qhako災害・ペット怪獣戦・資源取引の確定値で収支差分/score/あふれ換金/機密ログ/繁栄賞・災難賞を実行
       for (const island of hako.islands) {
-        capAndConvertResources(island);
+        if (
+          isBattleFieldIsland(island) ||
+          isIslandFrozenForTurn(hako, island)
+        ) {
+          continue;
+        }
+        finalizeQhakoIslandTurn(ctx, island, { includePrizes: true });
       }
 
       // Perl hako-turn.cgi:154: 地上成長・災害・死滅判定・資源取引・doIslandProcess2 の後に spaceEstimate(1) を実行

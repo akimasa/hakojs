@@ -27,6 +27,7 @@ import {
   parseWeather,
 } from "../weather";
 import type { TurnContext } from "./context";
+import { evaluateIslandProsperityAndDisasterPrizes } from "./disasters";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
 import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
 import { isSolarWindActive } from "./submaps";
@@ -97,6 +98,7 @@ function consumePreHexQhakoEventState(
 }
 
 const turnStartBalanceStore = new WeakMap<Island.Island, TurnStartBalance>();
+const processedWeatherTodayStore = new WeakMap<Island.Island, number>();
 
 export function recordTurnStartBalance(
   island: Island.Island,
@@ -284,6 +286,7 @@ export function processQhakoDisastersAndEvents(
   island: Island.Island,
   rpx: number[],
   rpy: number[],
+  options?: { deferFinalize?: boolean },
 ): void {
   const lands = island.lands;
   const totalPoints = settings.islandSize * settings.islandSize;
@@ -291,6 +294,7 @@ export function processQhakoDisastersAndEvents(
   const weather = parseWeather(island.weather);
   const winter = isWinterMonth(ctx.turn);
   const wFlags = consumeWeatherTurnFlags(island);
+  processedWeatherTodayStore.set(island, wFlags?.prevToday ?? weather.today);
 
   // 0. 雨による森潤いログ・平地森増殖 (Perl hako-turn.cgi:4624-4627, 5603-5610)
   // ※既存森の雨天+5成長は growth.ts 側で単独実行するため重複加算しない
@@ -755,9 +759,33 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
+  if (!options?.deferFinalize) {
+    finalizeQhakoIslandTurn(ctx, island, { includePrizes: false });
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:6902-7043 (doIslandProcess2) 相当:
+ * qhako災害・ペット怪獣戦・資源取引精算後の最終確定値で、
+ * 収支差分算出 -> 災害王スコア加算 -> 宇宙賞ログ -> あふれ換金/上限クランプ ->
+ * 島民意見・収支機密ログ -> (includePrizes時) 繁栄賞・災難賞・反核運動鎮静化 を実行する。
+ */
+export function finalizeQhakoIslandTurn(
+  ctx: TurnContext,
+  island: Island.Island,
+  options?: { includePrizes?: boolean },
+): void {
+  const lands = island.lands;
+  const memo = ctx.islandMemo[island.id];
+  const ecoMeta = getQhakoEconomyMeta(island);
+  const processedToday =
+    processedWeatherTodayStore.get(island) ??
+    parseWeather(island.weather).today;
+  processedWeatherTodayStore.delete(island);
+
   // 11. 毎ターン収支差分・天気・割合・島民意見を機密ログ (secret) で出力 (Perl hako-turn.cgi:6910-6988, 7037)
   const turnStart = consumeTurnStartBalance(island);
-  const popDelta = island.pop - memo.oldPop;
+  const popDelta = island.pop - (memo?.oldPop ?? island.pop);
   const moneyDelta = turnStart ? island.money - turnStart.oldMoney : 0;
   const foodDelta = turnStart ? island.food - turnStart.oldFood : 0;
 
@@ -775,7 +803,9 @@ export function processQhakoDisastersAndEvents(
   // Perl hako-turn.cgi:6914-6941: $po/$mo/$fo 算出後にあふれ換金・上限クランプを実行
   capAndConvertResources(island);
 
-  // 海底人口過剰 (kaiteipop: 海底人口 > 陸上人口) を判定 (Perl hako-turn.cgi:9865)
+  // 最新地形の海底系割合・森割合・海底人口過剰 (kaiteipop) を算出 (Perl hako-turn.cgi:9865)
+  const metrics = computeIslandMetrics(island);
+  const kaiteiRate = metrics.seaRate;
   let popSea = 0;
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
@@ -790,7 +820,7 @@ export function processQhakoDisastersAndEvents(
   const kaiteiPop = popSea > island.pop - popSea;
   const forestRate = island.area === 0 ? 0 : metrics.forestRate;
 
-  const wName = WEATHER_NAMES[wFlags?.prevToday ?? weather.today] ?? "晴れ";
+  const wName = WEATHER_NAMES[processedToday] ?? "晴れ";
   const opinions = evaluateIslandOpinions(island, {
     forestRate,
     seaRate: kaiteiRate,
@@ -829,6 +859,10 @@ export function processQhakoDisastersAndEvents(
   const foodStr = formatDelta(foodDelta, settings.unitFood);
   const summaryMsg = `人口${popStr}、資金${moneyStr}、食糧${foodStr}、処理した天気は${wName}。${opinionSuffix}(海底系${kaiteiRate}%森${forestRate}%)`;
   ctx.logData.pushSecret(summaryMsg, ctx.turn, island.id, 0);
+
+  if (options?.includePrizes) {
+    evaluateIslandProsperityAndDisasterPrizes(ctx, island);
+  }
 }
 
 /**

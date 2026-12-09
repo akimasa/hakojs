@@ -4388,3 +4388,314 @@ describe("red tide header log and event-unit disasterCount (Perl hako-turn.cgi:6
     expect(enDamage).toContain("red tide");
   });
 });
+
+describe("qhako 5.54 parity (H09: doIslandProcess2 phase order after qhako disasters, pet monster battles, and exchange)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("reflects qhako disaster pop loss (onsen subsidence) in final pop, Disaster Prize, score, and secret balance log on the same turn", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disPollution: 0,
+      disCrime: 0,
+      disAkasio: 0,
+      disPirate: 0,
+      disTreasureS: 0,
+      disTinka: 10000, // 温泉地盤沈下を確定発生
+      disSpaceMonster1: 0,
+      disSpaceMonster2: 0,
+      disSeaMonster: 0,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 20;
+    const res = await createNewIsland(hako, {
+      name: "OnsenSinkOrder",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("create island failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) throw new Error("missing island");
+
+    isl.money = 50000;
+    isl.food = 50000;
+    isl.weather = 1114;
+    isl.score = 0;
+    isl.prize = "0,0,";
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+      }
+    }
+    // 温泉 (Waste lv>=10) を (5,5) と (6,5) に配置し、周囲1hex圏へ満員町(200) x 5 (= 1000人) + 離れた安全地帯に満員町(200) x 2 (= 400人)
+    isl.lands[5][5] = { kind: lands.Waste, value: 15 };
+    isl.lands[6][5] = { kind: lands.Waste, value: 15 };
+    const sinkTargets: Array<[number, number]> = [
+      [4, 5],
+      [5, 4],
+      [6, 4],
+      [5, 6],
+      [6, 6],
+    ];
+    for (const [tx, ty] of sinkTargets) {
+      isl.lands[tx][ty] = { kind: lands.Town, value: 200 };
+    }
+    isl.lands[14][14] = { kind: lands.Town, value: 200 };
+    isl.lands[14][15] = { kind: lands.Town, value: 200 };
+
+    isl.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: isl.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    // 温泉地盤沈下 (random(10000) < nearbyOnsen * disTinka) のみ発火させ他イベントを抑止
+    turnMain(hako, {
+      random: (n) => (n === 10000 ? 0 : n > 0 ? n - 1 : 0),
+    });
+
+    // 初期人口1400から温泉地盤沈下で少なくとも600人以上減少している
+    const popLoss = 1400 - isl.pop;
+    expect(popLoss).toBeGreaterThanOrEqual(600);
+    // 減少分が同ターンに災害王スコア (score) と災難賞 (damage>=500 -> bit6=64) に反映
+    expect(isl.score).toBe(popLoss);
+    expect(parsePrize(isl.prize).flags & 64).toBe(64);
+    // 機密収支ログにも減少差分 (-popLoss) が出力される
+    const secretLogs = hako.logData
+      .getIslandLogs(isl.id, true, 0)
+      .filter((l) => l.secret);
+    expect(secretLogs.some((l) => l.log.includes(`人口-${popLoss}`))).toBe(
+      true,
+    );
+  });
+
+  it("reflects pet monster tournament 500-refugee bonus in same-turn pop, Prosperity Prize (300k), and secret balance log", async () => {
+    applyRuleset("qhako", {
+      gameMode: "tournament_monster",
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disPollution: 0,
+      disCrime: 0,
+      disAkasio: 0,
+      disPirate: 0,
+      disTreasureS: 0,
+      disTinka: 0,
+      disSpaceMonster1: 0,
+      disSpaceMonster2: 0,
+      disSeaMonster: 0,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 20;
+    const resA = await createNewIsland(hako, {
+      name: "PetWinA",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "PetLoseB",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!resA.ok || !resB.ok) throw new Error("create island failed");
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    for (const isl of [islA, islB]) {
+      isl.money = 50000;
+      isl.food = 50000;
+      isl.weather = 1114;
+      isl.prize = "0,0,";
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+      isl.commands[0] = {
+        kind: coms.coms.donothing.id,
+        target: isl.id,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+    }
+
+    // islA: 満員町(200) x 13 (= 2600) + 受入余地のある町(10) x 10 (= 100) => 合計 2700 (< 3000)
+    // 勝利時の難民500人で 3200 (>= 3000) に到達する設計
+    for (let i = 0; i < 13; i++) {
+      islA.lands[1 + (i % 6)][1 + Math.floor(i / 6)] = {
+        kind: lands.Town,
+        value: 200,
+      };
+    }
+    for (let i = 0; i < 10; i++) {
+      islA.lands[1 + (i % 5)][5 + Math.floor(i / 5)] = {
+        kind: lands.Town,
+        value: 10,
+      };
+    }
+    islB.lands[2][2] = { kind: lands.Town, value: 200 };
+
+    // islA の育成怪獣が islB へ遠征中、一撃で勝利するステータスを設定
+    islA.petMonster = {
+      kind: 1,
+      name: "WinnerMon",
+      imageUrl: "",
+      stage: 0,
+      hp: 40,
+      maxHp: 40,
+      atk: 30,
+      def: 10,
+      spd: 20,
+      exp: 0,
+      wins: 0,
+      special: 0,
+      away: true,
+      targetId: islB.id,
+    };
+    islB.petMonster = {
+      kind: 1,
+      name: "LoserMon",
+      imageUrl: "",
+      stage: 0,
+      hp: 1,
+      maxHp: 40,
+      atk: 1,
+      def: 1,
+      spd: 1,
+      exp: 0,
+      wins: 0,
+      special: 0,
+      away: false,
+      targetId: islA.id,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // 難民500人が当ターン pop に反映され、30万人繁栄賞 (bit0=1) と博覧会プレゼントが当ターン内に授与
+    expect(islA.pop).toBeGreaterThanOrEqual(3000);
+    expect(parsePrize(islA.prize).flags & 1).toBe(1);
+    expect(islA.presents[9]).toBeGreaterThanOrEqual(1);
+    // 機密収支ログにも大幅な人口増加が反映されている
+    const secretLogs = hako.logData
+      .getIslandLogs(islA.id, true, 0)
+      .filter((l) => l.secret);
+    expect(secretLogs.some((l) => /人口\+[5-9]\d{2}/.test(l.log))).toBe(true);
+  });
+
+  it("reflects exchange settlement money and food deltas in same-turn secret balance logs", async () => {
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disPollution: 0,
+      disCrime: 0,
+      disAkasio: 0,
+      disPirate: 0,
+      disTreasureS: 0,
+      disTinka: 0,
+      disSpaceMonster1: 0,
+      disSpaceMonster2: 0,
+      disSeaMonster: 0,
+    });
+    const hako = new Hakojima();
+    hako.islandTurn = 20;
+    const resA = await createNewIsland(hako, {
+      name: "ExSeller",
+      password: "pw",
+      password2: "pw",
+    });
+    const resB = await createNewIsland(hako, {
+      name: "ExBuyer",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!resA.ok || !resB.ok) throw new Error("create island failed");
+    const islA = getIsland(hako, resA.id);
+    const islB = getIsland(hako, resB.id);
+    if (!islA || !islB) throw new Error("missing islands");
+
+    for (const isl of [islA, islB]) {
+      isl.money = 10000;
+      isl.food = 10000;
+      isl.weather = 1114;
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: lands.Sea, value: 0 };
+        }
+      }
+      isl.lands[2][2] = { kind: lands.Town, value: 100 };
+      isl.commands[0] = {
+        kind: coms.coms.donothing.id,
+        target: isl.id,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+    }
+
+    // 島Aが食糧2000を資金5000で出品、島Bが落札済み -> turnMain 内の processExchangeTurn で決済される
+    hako.community.offers.push({
+      id: 1,
+      sellerId: islA.id,
+      turn: 20,
+      sellResource: "food",
+      sellAmount: 2000,
+      wantResource: "money",
+      wantAmount: 5000,
+      bidStage: 1,
+      bidderId: islB.id,
+      bidAmount: 5000,
+      expireTurn: 30,
+    });
+
+    const startMoneyA = islA.money;
+    const startFoodB = islB.food;
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    const actualMoneyDeltaA = islA.money - startMoneyA;
+    const actualFoodDeltaB = islB.food - startFoodB;
+    expect(actualMoneyDeltaA).toBeGreaterThanOrEqual(5000);
+    expect(actualFoodDeltaB).toBeGreaterThanOrEqual(1900);
+
+    // 取引精算による資金+・食糧+が同ターンの機密収支ログに一致して反映される
+    const secretA = hako.logData
+      .getIslandLogs(islA.id, true, 0)
+      .filter((l) => l.secret);
+    const secretB = hako.logData
+      .getIslandLogs(islB.id, true, 0)
+      .filter((l) => l.secret);
+    expect(
+      secretA.some((l) => l.log.includes(`資金+${actualMoneyDeltaA}`)),
+    ).toBe(true);
+    expect(
+      secretB.some((l) => l.log.includes(`食糧+${actualFoodDeltaB}`)),
+    ).toBe(true);
+  });
+});

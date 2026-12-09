@@ -236,6 +236,7 @@ export function processIslandDisastersAndPrizes(
   rpy: number[],
   forcedPunish?: ForcedPunish,
   suppressNatural = false,
+  skipEndPrizes = false,
 ): void {
   const id = island.id;
   const name = island.name;
@@ -1321,9 +1322,26 @@ export function processIslandDisastersAndPrizes(
   // 12. ターン終了時の再集計
   estimateIsland(island);
 
-  // 13. 繁栄賞・災難賞判定（Perl hako-turn.cgi:7003-7023: 30万/50万/100万/150万の各段階で博覧会プレゼント付与）
+  // 13. 繁栄賞・災難賞判定（qhako turnMain では doIslandProcess2 相当の finalizeQhakoIslandTurn 側で遅延実行）
+  if (!skipEndPrizes) {
+    evaluateIslandProsperityAndDisasterPrizes(ctx, island);
+  }
+}
+
+/**
+ * 繁栄賞 (30/50/100/150万＋博覧会プレゼント)・災難賞 (500/1000/2000)・反核運動自然鎮静化。
+ * Perl hako-turn.cgi:6996-7043 (doIslandProcess2) 準拠。
+ */
+export function evaluateIslandProsperityAndDisasterPrizes(
+  ctx: TurnContext,
+  island: Island.Island,
+): void {
+  const id = island.id;
+  const name = island.name;
+  const memo = ctx.islandMemo[id];
+  const qhakoMode = isQhakoRuleset();
   const pop = island.pop;
-  const damage = memo.oldPop - pop;
+  const damage = (memo?.oldPop ?? pop) - pop;
   const parsed = parsePrize(island.prize);
 
   const grantExpoPresent = () => {
