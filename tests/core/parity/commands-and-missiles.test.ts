@@ -2564,7 +2564,7 @@ describe("qhako 5.54 parity (Wave 4: unified Hatkturn/SSS2/BF guards, Prepare2 a
     // warp が実行されず、コスト消費もされない
     expect(islA.money).toBeGreaterThanOrEqual(moneyBeforeWarp);
 
-    // 2. SSS2 防壁: 援助 (money/aidOre)・移民 (emigration)・記念碑発射 (monument) も全て return 1 で遮断
+    // 2. SSS2 防壁: 資源援助 (aidOre)・移民 (emigration)・記念碑発射 (monument) 等は return 1 で遮断
     hako.islandTurn = 50; // 攻撃制限解除
     // islB で SSS2 を起動（arg=2）
     islB.commands[0] = {
@@ -2574,21 +2574,12 @@ describe("qhako 5.54 parity (Wave 4: unified Hatkturn/SSS2/BF guards, Prepare2 a
       y: 0,
       arg: 2,
     };
-    // 同ターンに islA から資金援助 -> SSS2 で遮断 (return 1 で後続コマンドも実行されない)
-    const islBMoneyBefore = islB.money;
     islA.commands[0] = {
-      kind: coms.coms.money.id,
-      target: idB,
+      kind: coms.coms.donothing.id,
+      target: idA,
       x: 0,
       y: 0,
-      arg: 5,
-    };
-    islA.commands[1] = {
-      kind: coms.coms.aidOre.id,
-      target: idB,
-      x: 0,
-      y: 0,
-      arg: 5,
+      arg: 0,
     };
     // islB を先に実行するため order が不定でも確実に SSS2 が有効な次ターンで検証する
     turnMain(hako, { random: safeRandom });
@@ -2612,9 +2603,8 @@ describe("qhako 5.54 parity (Wave 4: unified Hatkturn/SSS2/BF guards, Prepare2 a
     // SSS2 で aidOre が return 1 遮断されたため、ore 増えず、後続の emigration も実行されない（町が残る）
     expect(islB.ore).toBe(oreBBefore);
     expect(islA.lands[2][3].kind).toBe(LandKind.Town);
-    void islBMoneyBefore;
 
-    // 3. Battle Field 制限: 援助 (money/aidOre) や recon は禁止 (return 0)、移民 (emigration) は許可
+    // 3. Battle Field 制限: 資源援助 (aidOre) や recon は禁止 (return 0)、移民 (emigration) は許可
     hako.islandTurn = 70; // SSS2 期限切れ後
     islB.isBattleField = true;
     islB.ore = 100;
@@ -6528,5 +6518,127 @@ describe("qhako 5.54 parity (refugees Plains -> Town value=0 when boat <= 5)", (
     expect(res).toBe(0);
     expect(islA.lands[4][4].kind).toBe(LandKind.Town);
     expect(islA.lands[4][4].value).toBe(0);
+  });
+
+  it("allows money and food aid to SSS2-active islands and Battle Fields without turn consumption (Perl hako-turn.cgi:897, 3447-3480 / H02)", async () => {
+    applyRuleset("qhako", { giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idSender = await mustCreateIsland(hako, "AidSender");
+    const idSss2 = await mustCreateIsland(hako, "AidSss2");
+    const idBf = await mustCreateIsland(hako, "AidBf");
+    const sender = mustGetIsland(hako, idSender);
+    const sss2Isl = mustGetIsland(hako, idSss2);
+    const bfIsl = mustGetIsland(hako, idBf);
+
+    // Battle Field として設定 (id > 90 & isBattleField = true)
+    bfIsl.id = 91;
+    bfIsl.isBattleField = true;
+
+    for (const isl of [sender, sss2Isl]) {
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      // 援助可能人口 (>= aidMinPop=1000) を確保
+      for (let i = 0; i < 6; i++) {
+        isl.lands[2 + i][2] = { kind: LandKind.Town, value: 200 };
+      }
+      isl.weather = 1114;
+      isl.money = 10000;
+      isl.food = 10000;
+      isl.commands[0] = {
+        kind: coms.coms.donothing.id,
+        target: isl.id,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+    }
+    sender.lands[4][4] = { kind: LandKind.Waste, value: 0 };
+    bfIsl.money = 1000;
+    bfIsl.food = 1000;
+
+    // 1) SSS2 発動中の島へ資金援助 (arg=2 -> 200億)・食料援助 (arg=3 -> 300) + 後続の整地が同一ターンに通る
+    hako.islandTurn = 50;
+    setSss2ActiveTurn(sss2Isl, 51);
+    sender.commands[0] = {
+      kind: coms.coms.money.id,
+      target: idSss2,
+      x: 0,
+      y: 0,
+      arg: 2,
+    };
+    sender.commands[1] = {
+      kind: coms.coms.food.id,
+      target: idSss2,
+      x: 0,
+      y: 0,
+      arg: 3,
+    };
+    sender.commands[2] = {
+      kind: coms.coms.prepare.id,
+      target: idSender,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    const sss2MoneyStart = sss2Isl.money;
+    const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
+    turnMain(hako, { random: safeRand });
+
+    const turn51Logs = hako.logData.getLog().filter((l) => l.turn === 51);
+    expect(turn51Logs.some((l) => l.log.includes('"sss2Blocked"'))).toBe(false);
+    expect(
+      turn51Logs.filter(
+        (l) => l.id === idSender && l.log.includes('"command.aid"'),
+      ),
+    ).toHaveLength(2);
+    expect(sss2Isl.money).toBeGreaterThanOrEqual(sss2MoneyStart + 200);
+    // ターン非消費 (return 0) のため後続の整地まで実行されている
+    expect(sender.lands[4][4].kind).toBe(LandKind.Plains);
+
+    // 2) Battle Field (id=91) へ資金援助 (arg=4 -> 400億)・食料援助 (arg=5 -> 500) + 後続の植林が同一ターンに通る
+    sender.weather = 1114;
+    sss2Isl.weather = 1114;
+    sender.commands[0] = {
+      kind: coms.coms.money.id,
+      target: 91,
+      x: 0,
+      y: 0,
+      arg: 4,
+    };
+    sender.commands[1] = {
+      kind: coms.coms.food.id,
+      target: 91,
+      x: 0,
+      y: 0,
+      arg: 5,
+    };
+    sender.commands[2] = {
+      kind: coms.coms.plant.id,
+      target: idSender,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+
+    const bfMoneyBefore = bfIsl.money;
+    const bfFoodBefore = bfIsl.food;
+    turnMain(hako, { random: safeRand });
+
+    const turn52Logs = hako.logData.getLog().filter((l) => l.turn === 52);
+    expect(
+      turn52Logs.some(
+        (l) =>
+          l.log.includes('"command.cancel.noTargetPeople"') ||
+          l.log.includes('"command.cancel.noTarget"'),
+      ),
+    ).toBe(false);
+    // bfIsl 自身の資金繰り (+10) + 資金援助 (+400)
+    expect(bfIsl.money).toBe(bfMoneyBefore + 400 + 10);
+    expect(bfIsl.food).toBe(bfFoodBefore + 500);
+    expect(sender.lands[4][4].kind).toBe(LandKind.Forest);
   });
 });

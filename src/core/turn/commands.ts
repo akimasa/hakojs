@@ -132,6 +132,7 @@ function isAttackRestrictCommand(kind: number): boolean {
 }
 
 // Perl hako-turn.cgi:893-919: 対象島ありコマンド全般（SSS2 防壁 & Battle Field 制限の共通対象）
+// ※ Perl L897 `(($kind >= 92) && ($kind <= 97))` により資金援助 (money=94)・食料援助 (food=95) は対象外
 function isTargetCommand(kind: number): boolean {
   const C = coms.coms;
   return (
@@ -160,8 +161,6 @@ function isTargetCommand(kind: number): boolean {
     kind === C.recon.id ||
     kind === C.shipOrder.id ||
     kind === C.shipOrderAll.id ||
-    kind === C.money.id ||
-    kind === C.food.id ||
     kind === C.aidOre.id ||
     kind === C.aidOil.id ||
     kind === C.aidWeapon.id ||
@@ -1615,12 +1614,9 @@ export function executeSingleCommand(
       );
       return 0;
     }
-    // 援助系：ターゲット取得
+    // 援助系：ターゲット取得 (Perl hako-turn.cgi:897, 3455-3480: Battle Field も制限対象外)
     const tIsland = ctx.getIsland(target);
-    if (
-      tIsland === undefined ||
-      (isQhakoRuleset() && (tIsland.isBattleField || tIsland.id > 90))
-    ) {
+    if (tIsland === undefined) {
       ctx.logEvent(
         {
           v: 1,
