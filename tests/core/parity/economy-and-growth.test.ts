@@ -1732,10 +1732,11 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     estimateIsland(isl);
     expect(isl.factory).toBe(30);
 
-    // towerD check: (factory + port) * 2 = 30 * 2 = 60 < tower(70) -> towerD = 1001 + 70 - 30 = 1041
-    // (if ugOilFactory were double-counted, (30+30)*2 = 120 >= 70 would wrongly yield 0)
+    // Perl estimateS (hako-turn.cgi:9564-9565):
+    // 条件: (baseFactory(0) + port(0) + oilfactory(30)) * 2 = 60 < tower(70) -> true
+    // 値:   1001 + tower(70) - baseFactory(0) - port(0) = 1071 (oilfactory は差し引かない)
     const meta = applyQhakoIncome(isl, () => 999);
-    expect(meta.towerD).toBe(1041);
+    expect(meta.towerD).toBe(1071);
   });
 
   it("reflects underground city growth immediately in same-turn island.pop and preserves underground synthetic oil factory on starvation without strictPerl (Perl hako-turn.cgi:9835-9864)", async () => {
@@ -2407,5 +2408,169 @@ describe("qhako 5.54 parity (H07: Sea+kind2 undersea city/farm fire, kaitei seaR
     processQhakoDisastersAndEvents(ctxLow, islLow, rpx, rpy);
     expect(islLow.lands[3][3].kind).toBe(LandKind.Sea);
     expect(islLow.lands[3][3].kind2).toBe(LandKind.Town);
+  });
+});
+
+describe("qhako 5.54 parity (H10: underground synthetic oil factory excluded from income factory/port boost/weapon/factoryProducesMoney)", () => {
+  beforeEach(() => {
+    applyRuleset("qhako");
+  });
+
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("does not double-count HugOil into port boost, weapon production, or factory-to-money conversion after estimateIsland (Perl hako-turn.cgi:677-717, 9550-9568)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "UgOilNoDoubleIsl");
+    isl.lands[0][0] = { kind: LandKind.Bigcity, value: 0 }; // pop 1000
+    isl.lands[0][1] = { kind: LandKind.Bigcity, value: 0 }; // pop 1000
+    isl.lands[0][2] = { kind: LandKind.Bigcity, value: 0 }; // pop 1000 -> pop 3000
+    isl.lands[1][0] = { kind: LandKind.Factory, value: 10 }; // 通常工場 10
+    isl.lands[1][1] = { kind: LandKind.Port, value: 30 }; // 港 30
+    isl.lands[1][2] = { kind: LandKind.Tower, value: 150 }; // 商業 150
+    isl.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
+    isl.underground.push({
+      x: 2,
+      y: 2,
+      grid: [
+        [
+          { kind: 0, value: 0 },
+          { kind: 8, value: 30 }, // 地下合成石油工場 30 -> oilFactory = 10
+          { kind: 3, value: 0 },
+        ],
+        [
+          { kind: 1, value: 0 },
+          { kind: 2, value: 0 },
+          { kind: 2, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 3, value: 0 },
+          { kind: 3, value: 0 },
+        ],
+      ],
+    });
+    isl.ore = 100;
+    isl.oil = 100;
+    isl.weapon = 0;
+    isl.money = 0;
+    isl.food = 10000;
+    isl.orderFlags = 0;
+
+    // estimateIsland (estimateE 相当) では island.factory = 10 + 30 = 40
+    estimateIsland(isl);
+    expect(isl.factory).toBe(40);
+
+    // applyQhakoIncome では通常工場 baseFactory = 10 のみを使用
+    // 港底上げ: 10 + min(10, 30) = 20（二重計上なら 40 + 30 = 70 になってしまう）
+    // 合成石油: oilFactory = 10 (ore -10, oil +10)
+    // 兵器生産: min(20, 90, 110) = 20 (ore -20, oil -20, weapon +20)
+    // towerD: (10 + 30 + 30) * 2 = 140 < 150 -> 1001 + 150 - 10 - 30 = 1111
+    const meta = applyQhakoIncome(isl, () => 500);
+    expect(meta.ugOilProcessedInEconomy).toBe(true);
+    expect(isl.weapon).toBe(20);
+    expect(isl.ore).toBe(70); // 100 - 10 - 20
+    expect(isl.oil).toBe(90); // 100 + 10 - 20
+    expect(meta.towerD).toBe(1111);
+
+    // 工場資金振替 (ORDER_FLAG_FACTORY_MONEY = 128) でも baseFactory 分 (+20) のみ tower へ加算される
+    const islMoney = await createCleanIsland(hako, "UgOilMoneyIsl");
+    islMoney.lands[0][0] = { kind: LandKind.Bigcity, value: 0 };
+    islMoney.lands[0][1] = { kind: LandKind.Bigcity, value: 0 };
+    islMoney.lands[0][2] = { kind: LandKind.Bigcity, value: 0 }; // pop = 3000
+    islMoney.lands[1][0] = { kind: LandKind.Factory, value: 10 };
+    islMoney.lands[1][1] = { kind: LandKind.Port, value: 30 };
+    islMoney.lands[1][2] = { kind: LandKind.Tower, value: 10 };
+    islMoney.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
+    islMoney.underground.push({
+      x: 2,
+      y: 2,
+      grid: [[{ kind: 8, value: 30 }]],
+    });
+    islMoney.ore = 100;
+    islMoney.oil = 100;
+    islMoney.weapon = 0;
+    islMoney.money = 0;
+    islMoney.food = 10000;
+    islMoney.orderFlags = 128; // ORDER_FLAG_FACTORY_MONEY
+
+    estimateIsland(islMoney);
+    expect(islMoney.factory).toBe(40);
+    applyQhakoIncome(islMoney, () => 500);
+    // tower = 10 + (10 + min(10, 30)) = 30（二重計上なら 10 + 70 = 80）
+    // remainingPop = 3000 - 300(合成石油) = 2700 -> min(floor(2700/10), 30) = 30
+    expect(islMoney.weapon).toBe(0);
+    expect(islMoney.money).toBe(30);
+  });
+
+  it("excludes HugOil in turnMain income (estimateS) while preserving HugOil in end-of-turn island.factory (estimateE)", async () => {
+    applyRuleset("qhako", {
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disFalldown: 0,
+      disPollution: 0,
+      disCrime: 0,
+      disAkasio: 0,
+      disTinka: 0,
+      disMonsterU: 0,
+      disPirate: 0,
+      disVGHarvest: 0,
+      disGHarvest: 0,
+      disBHarvest: 0,
+    });
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "UgOilTurnMainIsl");
+    isl.lands[0][0] = { kind: LandKind.Bigcity, value: 0 };
+    isl.lands[0][1] = { kind: LandKind.Bigcity, value: 0 };
+    isl.lands[0][2] = { kind: LandKind.Bigcity, value: 0 };
+    isl.lands[1][0] = { kind: LandKind.Factory, value: 10 };
+    isl.lands[1][1] = { kind: LandKind.Port, value: 30 };
+    isl.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
+    isl.underground.push({
+      x: 2,
+      y: 2,
+      grid: [
+        [
+          { kind: 0, value: 0 },
+          { kind: 8, value: 30 },
+          { kind: 3, value: 0 },
+        ],
+        [
+          { kind: 1, value: 0 },
+          { kind: 2, value: 0 },
+          { kind: 2, value: 0 },
+        ],
+        [
+          { kind: 0, value: 0 },
+          { kind: 3, value: 0 },
+          { kind: 3, value: 0 },
+        ],
+      ],
+    });
+    isl.ore = 100;
+    isl.oil = 100;
+    isl.weapon = 0;
+    isl.food = 10000;
+    isl.money = 1000;
+    isl.orderFlags = 0;
+    isl.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: isl.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    // 収入フェーズの兵器生産は baseFactory=10 + port底上げ10 = 20 のみ
+    expect(isl.weapon).toBe(20);
+    // ターン終了時の estimateE 集計では地下合成石油工場(30)を含む 40 が残る
+    expect(isl.factory).toBe(40);
   });
 });

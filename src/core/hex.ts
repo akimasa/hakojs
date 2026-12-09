@@ -467,8 +467,39 @@ export function countYousyoku(island: Island.Island): number {
   return total;
 }
 
+export interface EstimateIslandOptions {
+  /**
+   * Perl `estimateE` (ターン終了・表示用) では地下合成石油工場 (`ugCell.kind === 8`) を `island.factory` へ合算する。
+   * Perl `estimateS` (ターン開始・`income` 前) では別枠 `$oilfactory` のみとし `island.factory` へは合算しない。
+   * 既定値 `true` (`estimateE` 相当)。
+   */
+  includeUgOilInFactory?: boolean;
+}
+
+const estimatedUgOilFactoryStore = new WeakMap<
+  Island.Island,
+  { ugOilFactory: number; factoryAtEstimate: number }
+>();
+
+/**
+ * 直近の `estimateIsland()` が `island.factory` に合算した地下合成石油工場 (`ugCell.kind === 8`) の規模を返す。
+ * `island.factory` が手動上書きされている場合や `includeUgOilInFactory: false` の場合は `0` を返す。
+ */
+export function getEstimatedUgOilInFactory(island: Island.Island): number {
+  const rec = estimatedUgOilFactoryStore.get(island);
+  if (!rec || rec.factoryAtEstimate !== island.factory) {
+    return 0;
+  }
+  return rec.ugOilFactory;
+}
+
 // 人口その他の値を算出
-export function estimateIsland(island: Island.Island): void {
+export function estimateIsland(
+  island: Island.Island,
+  options?: EstimateIslandOptions,
+): void {
+  const includeUgOilInFactory = options?.includeUgOilInFactory ?? true;
+  let ugOilInFactory = 0;
   let pop = 0;
   let area = 0;
   let farm = 0;
@@ -647,7 +678,10 @@ export function estimateIsland(island: Island.Island): void {
           } else if (ugCell.kind === 6) {
             factory += ugCell.value; // 地下工場: value加算
           } else if (ugCell.kind === 8) {
-            factory += ugCell.value; // 地下合成石油工場 (Perl hako-turn.cgi:9860-9862: $HugOil -> $factory += $ugV)
+            if (includeUgOilInFactory) {
+              factory += ugCell.value; // 地下合成石油工場 (Perl hako-turn.cgi:9860-9862: estimateE)
+              ugOilInFactory += ugCell.value;
+            }
           }
         }
       }
@@ -671,6 +705,10 @@ export function estimateIsland(island: Island.Island): void {
   island.hospital = hospital;
   island.windmill = windmill;
   island.school = school;
+  estimatedUgOilFactoryStore.set(island, {
+    ugOilFactory: ugOilInFactory,
+    factoryAtEstimate: factory,
+  });
 }
 
 // 艦船情報エンコード/デコード (order * 10000 + hp * 1000 + ownerId)

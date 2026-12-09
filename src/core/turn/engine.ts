@@ -386,7 +386,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (island.startTurn === 0) {
         island.startTurn = Math.max(1, hako.islandTurn - island.turnsu * 3);
       }
-      estimateIsland(island);
+      // Perl estimateS (hako-turn.cgi:9550-9556, 9573): ターン開始時は地下合成石油工場を factory に合算しない
+      // （凍結島はターン終了時の estimateE がスキップされるため表示用の合算状態を維持）
+      estimateIsland(island, {
+        includeUgOilInFactory:
+          !qhakoMode || isIslandFrozenForTurn(hako, island),
+      });
       // ターン開始前の人口・資金・食料・宇宙賞保有状態をメモる (収入処理前: Perl L76-79)
       islandMemo[island.id].oldPop = island.pop;
       if (qhakoMode) {

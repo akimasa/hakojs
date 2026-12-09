@@ -1,4 +1,4 @@
-import { countAround, inBounds } from "../hex";
+import { countAround, getEstimatedUgOilInFactory, inBounds } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import { parseWeather } from "../weather";
@@ -225,10 +225,22 @@ export function applyQhakoIncome(
   // スラム人口を労働力から除外 (Perl L625)
   let remainingPop = Math.max(0, island.pop - slumPop);
 
-  // 商業過剰フラグ towerD (Perl hako-turn.cgi:9867-9871; island.factory に地下合成石油工場を含むため二重計上しない)
+  // Perl estimateS (hako-turn.cgi:9550-9556, 9573, 9585):
+  // 収入フェーズの通常工場枠に地下合成石油工場 ($HugOil) は含めない。
+  // estimateIsland() (estimateE 相当) が island.factory へ合算済みの場合のみ差し引く。
+  const baseFactory = Math.max(
+    0,
+    island.factory - getEstimatedUgOilInFactory(island),
+  );
+
+  // 商業過剰フラグ towerD (Perl hako-turn.cgi:9564-9568 estimateS 準拠)
+  // 条件判定は (baseFactory + port + oilfactory) * 2 < tower、算出式は baseFactory + port を差し引く
   let towerD = 0;
-  if ((island.factory + island.port) * 2 < island.tower && island.pop >= 2000) {
-    towerD = 1001 + island.tower - island.factory - island.port;
+  if (
+    (baseFactory + island.port + ugOilFactory) * 2 < island.tower &&
+    island.pop >= 2000
+  ) {
+    towerD = 1001 + island.tower - baseFactory - island.port;
   } else if (island.tower === 0 && island.pop >= 2000) {
     towerD = 1000;
   }
@@ -271,8 +283,8 @@ export function applyQhakoIncome(
 
   // 人口10万(1000)未満は商業ビル無効 (Perl L675)
   let tower = remainingPop < 1000 ? 0 : island.tower;
-  // 港による工場底上げ（最大2倍まで）(Perl L677-682)
-  let factory = island.factory + Math.min(island.factory, island.port);
+  // 港による工場底上げ（最大2倍まで、地下合成石油工場は含めない）(Perl L677-682)
+  let factory = baseFactory + Math.min(baseFactory, island.port);
   let mountain = island.mountain;
 
   // 採掘場・工場の資金振替 (Perl L683-692)
