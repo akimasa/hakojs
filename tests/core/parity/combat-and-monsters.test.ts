@@ -19,6 +19,7 @@ import { ORDER_FLAG_KEEP_WEATHER_ABORT } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
 import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
 import {
+  executeQhakoCombatCommand,
   isSss1Active,
   isSss2ActiveTurn,
 } from "../../../src/core/turn/qhakoCombat";
@@ -694,12 +695,15 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
     expect(isSss2ActiveTurn(islB, hako.islandTurn)).toBe(true);
 
-    // 3) 通常コロニー落し: 宇宙賞(bit9=512)必須、evil += 200、遅延2T、SuperDamage(中心山隆起)
+    // 3) 通常コロニー落し: 宇宙賞(bit9=512)必須、evil += 200、遅延2T、災害フェーズでランダム座標に SuperDamage(中心山隆起)
     const p = parsePrize(islA.prize);
     p.flags |= 512;
     islA.prize = formatPrize(p);
+    const maxPos = settings.islandSize - 1;
     islB.lands[6][6] = { kind: LandKind.Plains, value: 0 };
     islB.lands[7][6] = { kind: LandKind.Plains, value: 0 };
+    islB.lands[maxPos][maxPos] = { kind: LandKind.Plains, value: 0 };
+    islB.lands[maxPos - 1][maxPos] = { kind: LandKind.Plains, value: 0 };
     islB.weather = 1114;
     const evilBeforeColony = islA.evil;
 
@@ -723,11 +727,16 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     expect(queued?.tx).toBe(7);
     expect(queued?.ty).toBe(8);
 
-    // 2T後に着弾 -> 中心(6,6)が山隆起、1hex(7,6)が深海
+    // 2T後に災害フェーズでランダム座標 (maxPos, maxPos) へ着弾 -> 中心が山隆起、隣接1hexが深海
+    // コマンド指定座標 (6,6) へのピンポイント着弾にはならない (Perl hako-turn.cgi:4605-4608, 6358-6365)
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
     turnMain(hako, { random: (n) => Math.min(n - 1, 500) });
-    expect(islB.lands[6][6].kind).toBe(LandKind.Mountain);
-    expect(islB.lands[7][6]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(islB.lands[maxPos][maxPos].kind).toBe(LandKind.Mountain);
+    expect(islB.lands[maxPos - 1][maxPos]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+    });
+    expect(islB.lands[6][6].kind).not.toBe(LandKind.Mountain);
   });
 
   it("handles spyAgent (arg=0 earthquake, arg=1 local 2-hex 1T foil, arg>=2 immediate 20% food burn) and recon turn consumption", async () => {
@@ -5894,5 +5903,329 @@ describe("Jibakurei reincarnation updates pet.stage to MONSTER_BATTLE_CLS[15] (P
         (e) => e.kind === "qhako.monsterBattle" && e.eventKey === "reincarnate",
       ),
     ).toBe(true);
+  });
+});
+
+describe("qhako 5.54 parity (H04 & H08: delayed colonyDrop phase, random impact, SSS1/SSS2 defense, unified tsunami)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("defers colonyDrop SuperDamage and tsunami to disaster phase at random coordinates (Perl hako-turn.cgi:4604-4608, 6358-6365)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ColLateA");
+    const idB = await mustCreateIsland(hako, "ColLateB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 100000;
+    islA.food = 50000;
+    islB.money = 100000;
+    islB.food = 50000;
+    islB.turnsu = 100;
+    islB.evil = 10;
+    islB.weather = 1114;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islB.lands[0][0] = { kind: LandKind.Town, value: 100 };
+
+    // 1. doCommandLate 実行時点では memo.colony++ / memo.tunami=2 と colonyDrop ログのみで地形破壊しない
+    const { ctx, events } = makeTestCtx(hako, 10, (n) => (n > 0 ? n - 1 : 0));
+    const ret = executeQhakoCombatCommand(
+      ctx,
+      islA,
+      {
+        kind: coms.coms.colonyDrop.id,
+        target: idB,
+        x: 2,
+        y: 2,
+        arg: 0,
+      },
+      0,
+      [],
+      [],
+      true,
+    );
+    expect(ret).toBe(1);
+    expect(ctx.islandMemo[idB].colony).toBe(1);
+    expect(ctx.islandMemo[idB].tunami).toBe(2);
+    expect(islB.lands[2][2].kind).toBe(LandKind.Plains);
+    expect(
+      events.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "colonyDrop",
+      ),
+    ).toBe(true);
+
+    // 2. turnMain 経由ではコマンドフェーズの植林(2,2)が実行された後、災害フェーズでランダム座標(10,10)に落下
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 1,
+      turn2: hako.islandTurn,
+      islandId: idA,
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 2,
+      y: 2,
+      arg: 0,
+    });
+    islB.commands[0] = {
+      kind: coms.coms.plant.id,
+      target: idB,
+      x: 2,
+      y: 2,
+      arg: 0,
+    };
+    const nextTurn = hako.islandTurn + 1;
+    turnMain(hako, {
+      random: (n) => (n === settings.islandSize ? 10 : n > 0 ? n - 1 : 0),
+    });
+
+    // 指定座標 (2,2) はコマンドで森になり、ランダム落下先 (10,10) が山隆起
+    expect(islB.lands[2][2].kind).toBe(LandKind.Forest);
+    expect(islB.lands[10][10].kind).toBe(LandKind.Mountain);
+    const turnLogs = hako.logData.getLog().filter((l) => l.turn === nextTurn);
+    expect(turnLogs.some((l) => l.log.includes('"disaster.bigMissile"'))).toBe(
+      true,
+    );
+    expect(
+      turnLogs.some((l) => l.log.includes('"disaster.tsunamiStart"')),
+    ).toBe(true);
+  });
+
+  it("defends against delayed colonyDrop and its tsunami via SSS1 and SSS2 in disaster phase without sss2Blocked in doCommandLate", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+    });
+
+    // Case 1: 同ターン通常コマンドで SSS1 (arg=1) を発動 -> 到着したコロニー落しと併発津波を完全防御
+    const hako1 = new Hakojima();
+    const idA1 = await mustCreateIsland(hako1, "Sss1Atk");
+    const idB1 = await mustCreateIsland(hako1, "Sss1Def");
+    const islA1 = getIsland(hako1, idA1);
+    const islB1 = getIsland(hako1, idB1);
+    islA1.money = 100000;
+    islB1.money = 100000;
+    islB1.food = 50000;
+    islB1.turnsu = 100;
+    islB1.evil = 10;
+    islB1.weather = 1114;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB1.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islB1.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB1.lands[8][8] = { kind: LandKind.Town, value: 100 };
+
+    hako1.delayedCommands.push({
+      executeTurn: hako1.islandTurn + 1,
+      turn2: hako1.islandTurn,
+      islandId: idA1,
+      kind: coms.coms.colonyDrop.id,
+      target: idB1,
+      x: 8,
+      y: 8,
+      arg: 0,
+    });
+    islB1.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB1,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    const t1 = hako1.islandTurn + 1;
+    turnMain(hako1, {
+      random: (n) => (n === settings.islandSize ? 8 : n > 0 ? n - 1 : 0),
+    });
+
+    // SSS1 により災害フェーズがスキップされ、山隆起も津波も起きない
+    expect(islB1.lands[8][8].kind).toBe(LandKind.Town);
+    const logs1 = hako1.logData.getLog().filter((l) => l.turn === t1);
+    expect(logs1.some((l) => l.log.includes('"colonyDrop"'))).toBe(true);
+    expect(logs1.some((l) => l.log.includes('"disaster.bigMissile"'))).toBe(
+      false,
+    );
+    expect(logs1.some((l) => l.log.includes('"disaster.tsunamiStart"'))).toBe(
+      false,
+    );
+
+    // Case 2: 同ターンに SSS2 (arg=2) が遅延発動 -> doCommandLate では sss2Blocked を出さず colonyDrop を記録し、災害フェーズで防御
+    const hako2 = new Hakojima();
+    const idA2 = await mustCreateIsland(hako2, "Sss2Atk");
+    const idB2 = await mustCreateIsland(hako2, "Sss2Def");
+    const islA2 = getIsland(hako2, idA2);
+    const islB2 = getIsland(hako2, idB2);
+    islA2.money = 100000;
+    islB2.money = 100000;
+    islB2.food = 50000;
+    islB2.turnsu = 100;
+    islB2.evil = 10;
+    islB2.weather = 1114;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB2.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+      }
+    }
+    islB2.lands[0][0] = { kind: LandKind.Town, value: 100 };
+    islB2.lands[8][8] = { kind: LandKind.Town, value: 100 };
+
+    // SSS2 と コロニー落しが同ターン到着
+    hako2.delayedCommands.push(
+      {
+        executeTurn: hako2.islandTurn + 1,
+        turn2: hako2.islandTurn,
+        islandId: idB2,
+        kind: coms.coms.colonyDrop.id,
+        target: idB2,
+        x: 0,
+        y: 0,
+        arg: 2,
+      },
+      {
+        executeTurn: hako2.islandTurn + 1,
+        turn2: hako2.islandTurn,
+        islandId: idA2,
+        kind: coms.coms.colonyDrop.id,
+        target: idB2,
+        x: 8,
+        y: 8,
+        arg: 0,
+      },
+    );
+    const t2 = hako2.islandTurn + 1;
+    turnMain(hako2, {
+      random: (n) => (n === settings.islandSize ? 8 : n > 0 ? n - 1 : 0),
+    });
+
+    expect(islB2.lands[8][8].kind).toBe(LandKind.Town);
+    const logs2 = hako2.logData.getLog().filter((l) => l.turn === t2);
+    expect(logs2.some((l) => l.log.includes('"sss2Blocked"'))).toBe(false);
+    expect(logs2.some((l) => l.log.includes('"colonyDrop"'))).toBe(true);
+    expect(logs2.some((l) => l.log.includes('"disaster.bigMissile"'))).toBe(
+      false,
+    );
+    expect(logs2.some((l) => l.log.includes('"disaster.tsunamiStart"'))).toBe(
+      false,
+    );
+  });
+
+  it("uses unified Perl tsunami logic for colonyDrop (breakwater exclusion, target filtering, staged mitigation, no duplicate tsunami)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 1000, // 自然津波も同ターン発生条件だが二重発生しないことを確認
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+    });
+
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "TsuColA");
+    const idB = await mustCreateIsland(hako, "TsuColB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+    islA.money = 100000;
+    islB.money = 100000;
+    islB.food = 50000;
+    islB.turnsu = 100;
+    islB.evil = 10;
+    islB.weather = 1114;
+
+    // 全面海にしてから検証用セルを配置（random=0 でコロニー本体は (0,0) に落下するため4hex以上離す）
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    // 1. 津波非対象施設（病院・記念碑・消防署・警察署）: 海に囲まれていても津波で壊れない
+    islB.lands[8][1] = { kind: LandKind.Hospital, value: 0 };
+    islB.lands[8][4] = { kind: LandKind.Monument, value: 0 };
+    islB.lands[8][7] = { kind: LandKind.Fire, value: 0 };
+    islB.lands[10][4] = { kind: LandKind.Police, value: 0 };
+
+    // 2. 防波堤で囲んだ町 (8,9): seaAround(..., true) === 0 なので津波被害なし
+    islB.lands[8][9] = { kind: LandKind.Town, value: 100 };
+    for (let dir = 1; dir < 7; dir++) {
+      const pt = stepHex(8, 9, dir);
+      islB.lands[pt.sx][pt.sy] = { kind: LandKind.Breakwater, value: 1 };
+    }
+
+    // 3. 海に囲まれた町 (5,6, lv=100): 段階ダメージ軽減 (random(2)===0 -> lv -= random(40)+20) で壊滅せず残存
+    islB.lands[5][6] = { kind: LandKind.Town, value: 100 };
+
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 1,
+      turn2: hako.islandTurn,
+      islandId: idA,
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 8,
+      y: 1,
+      arg: 0,
+    });
+
+    const targetTurn = hako.islandTurn + 1;
+    // 津波判定(p=12)・段階軽減(2)・ダメージ幅(40)・落下座標(islandSize=18)のみ 0 を返し、他の確率イベントを抑止
+    turnMain(hako, {
+      random: (n) =>
+        n === 12 || n === 2 || n === 40 || n === settings.islandSize
+          ? 0
+          : n > 0
+            ? n - 1
+            : 0,
+    });
+
+    // コロニー本体は (0,0) に落下して山隆起
+    expect(islB.lands[0][0].kind).toBe(LandKind.Mountain);
+    // 津波非対象施設（病院・記念碑・消防署・警察署）は海に囲まれていても無傷
+    expect(islB.lands[8][1].kind).toBe(LandKind.Hospital);
+    expect(islB.lands[8][4].kind).toBe(LandKind.Monument);
+    expect(islB.lands[8][7].kind).toBe(LandKind.Fire);
+    expect(islB.lands[10][4].kind).toBe(LandKind.Police);
+    // 防波堤に囲まれた町 (8,9) は津波被害なし (成長で >= 100)
+    expect(islB.lands[8][9].kind).toBe(LandKind.Town);
+    expect(islB.lands[8][9].value).toBeGreaterThanOrEqual(100);
+    // 海囲みの町 (5,6) は段階軽減により壊滅せずダメージ軽減されて残存 (100 - 20 = 80 前後)
+    expect(islB.lands[5][6].kind).toBe(LandKind.Town);
+    expect(islB.lands[5][6].value).toBeLessThan(100);
+    // 自然津波 (disTsunami=1000) とコロニー津波 (tunami=2) が統合され、津波開始ログは1回のみ
+    const tsunamiStartLogs = hako.logData
+      .getLog()
+      .filter(
+        (l) =>
+          l.turn === targetTurn &&
+          l.id === idB &&
+          l.log.includes('"disaster.tsunamiStart"'),
+      );
+    expect(tsunamiStartLogs).toHaveLength(1);
   });
 });

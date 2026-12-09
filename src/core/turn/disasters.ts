@@ -27,6 +27,7 @@ import {
   isSss2ActiveTurn,
   resolveWarpProjectileTarget,
   setAegisPool,
+  superDamageQhako,
 } from "./missile";
 import {
   spawnKInoraMultiHex,
@@ -319,7 +320,11 @@ export function processIslandDisastersAndPrizes(
   // Perl hako-turn.cgi:5777-5810: Battle Field (id > 90) は制裁10以外の災害・制裁をスキップ
   if (!sssActive && !isBfIsland) {
     // 1. 地震判定（qhako時は4hex距離減衰・遊園地抑止・海震源大津波連動に統一）
-    let quakeTsunami = 0;
+    // Perl hako-turn.cgi:4606, 5837, 5922-5934: 遅延コロニー落しの tunami=2 を引き継ぎ、海震源地震時は 1 (大津波) で上書き
+    let quakeTsunami = memo?.tunami ?? 0;
+    if (memo?.tunami) {
+      memo.tunami = 0;
+    }
     if (
       effectivePunish?.kind === 1 ||
       (!suppressNatural &&
@@ -1130,6 +1135,23 @@ export function processIslandDisastersAndPrizes(
         y,
         logEvent: (event, targetId) => ctx.logEvent(event, targetId),
       });
+    }
+
+    // 8-2. コロニー落し判定 (Perl hako-turn.cgi:6358-6365: ランダム座標へ logMonDamage + SuperDamage)
+    while (!suppressNatural && (memo?.colony ?? 0) > 0) {
+      memo.colony = (memo.colony ?? 1) - 1;
+      const x = ctx.random(settings.islandSize);
+      const y = ctx.random(settings.islandSize);
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.bigMissile",
+          island: name,
+          point: [x, y],
+        },
+        id,
+      );
+      superDamageQhako(ctx, island, x, y);
     }
 
     // 9. 隕石判定（qhako: スペースいのら乗算補正・2hex S/SS防衛迎撃・ターン共有イージス艦迎撃）

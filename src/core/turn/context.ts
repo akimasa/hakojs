@@ -19,6 +19,8 @@ export interface ForcedPunish {
 
 export interface IslandMemo {
   bigmissile: number;
+  colony?: number;
+  tunami?: number;
   propaganda: number;
   dead: number;
   oldPop: number;
@@ -85,6 +87,8 @@ export interface TurnContext {
 export function createIslandMemo(): IslandMemo {
   return {
     bigmissile: 0,
+    colony: 0,
+    tunami: 0,
     propaganda: 0,
     dead: 0,
     oldPop: 0,

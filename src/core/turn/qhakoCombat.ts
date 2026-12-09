@@ -26,7 +26,6 @@ import {
   type QhakoMissileOptions,
   setSss1Active,
   setSss2ActiveTurn,
-  superDamageQhako,
 } from "./missile";
 import { slideBackWeatherAborted } from "./qhakoCommands";
 
@@ -695,62 +694,13 @@ export function executeQhakoCombatCommand(
       return 1;
     }
 
-    // SSS2発動中ならコロニー落しも無効化
-    if (target !== id && isSss2ActiveTurn(tIsland, turn)) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "sss2Blocked",
-          island: tIsland.name,
-          point: [x, y],
-        },
-        tIsland.id,
-        id,
-      );
-      return 1;
-    }
-
-    // 互換: 他島向け arg=1/2 かつ標的周囲2hexにSS防衛/防衛衛星がある場合の軽減
-    let sssDefended = false;
-    if ((arg === 1 || arg === 2) && target !== id) {
-      let hasSsDefence =
-        (tIsland.satellites[4] ?? 0) > 0 || (tIsland.satellites[2] ?? 0) > 0;
-      for (let i = 0; i < HEX_RANGE_2 && !hasSsDefence; i++) {
-        const pt = stepHex(x, y, i);
-        if (!inBounds(pt.sx, pt.sy)) continue;
-        const c = tIsland.lands[pt.sx][pt.sy];
-        if (c.kind === Island.lands.Defence && c.value >= 3) {
-          hasSsDefence = true;
-        }
-      }
-      if (hasSsDefence) {
-        sssDefended = true;
-        if (
-          inBounds(x, y) &&
-          !isSeaKind(tIsland.lands[x][y].kind) &&
-          tIsland.lands[x][y].kind !== Island.lands.Hugecity
-        ) {
-          tIsland.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-        }
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "colonySssDefend",
-            island: tIsland.name,
-            point: [x, y],
-          },
-          tIsland.id,
-          id,
-        );
-      }
-    }
-
-    if (!sssDefended) {
-      // Perl SuperDamage + 津波併発 (tunami = 2)
-      superDamageQhako(ctx, tIsland, x, y);
-      applyTsunamiOnIsland(ctx, tIsland, false);
+    // Perl hako-turn.cgi:4604-4608 (doCommandLate):
+    // 遅延コロニー落し到着時はフラグ (colony++, tunami=2) と墜落ログ出力のみを行い、
+    // ランダム座標への SuperDamage・併発津波・SSS1/SSS2 による防御は災害フェーズ (disasters.ts) に委譲する
+    const tMemo = ctx.islandMemo[tIsland.id];
+    if (tMemo) {
+      tMemo.colony = (tMemo.colony ?? 0) + 1;
+      tMemo.tunami = 2;
     }
     ctx.logEvent(
       {
@@ -758,7 +708,6 @@ export function executeQhakoCombatCommand(
         kind: "qhako.event",
         eventKey: "colonyDrop",
         island: name,
-        point: [x, y],
       },
       id,
       target,
