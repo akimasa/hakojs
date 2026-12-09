@@ -775,11 +775,12 @@ export function computeIslandMetrics(
         ) {
           forestCells++;
         }
-        // Perl estimateS: 海底系 = Sbase + Oil + SMonument
+        // Perl estimateS/E: 海底系 = Sbase + Oil + SMonument (+ hakojs の海底都市/海底農場 Sea+kind2=Town/Farm)
         if (
           cell.kind === Island.lands.Sbase ||
           cell.kind === Island.lands.Oil ||
-          cell.kind === Island.lands.SMonument
+          cell.kind === Island.lands.SMonument ||
+          isUnderseaCityOrFarm(cell)
         ) {
           kaiteiCells++;
         }

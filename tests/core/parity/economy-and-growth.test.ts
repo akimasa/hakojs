@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
-import { estimateIsland, makeNewLand, stepHex } from "../../../src/core/hex";
+import {
+  computeIslandMetrics,
+  estimateIsland,
+  makeNewLand,
+  monsterSpec,
+  stepHex,
+} from "../../../src/core/hex";
 import type * as Island from "../../../src/core/Island";
 import {
   createBattleField,
@@ -30,7 +36,7 @@ import {
   ORDER_FLAG_OIL_MONEY,
 } from "../../../src/core/turn/economy";
 import { checkAndAdvanceTurn, turnMain } from "../../../src/core/turn/engine";
-import { processEachHex } from "../../../src/core/turn/growth";
+import { processEachHex, triggerHexFire } from "../../../src/core/turn/growth";
 import {
   calcMegaMergeDenom,
   checkMegaAround,
@@ -2241,5 +2247,165 @@ describe("qhako 5.54 parity (w3_02 giant terrain degeneration preserves nation)"
     expect(isl.lands[5][0]).toEqual({ kind: LandKind.Warp, value: 1234 });
     expect(isl.lands[5][1]).toEqual({ kind: LandKind.Pirate, value: 11005 });
     expect(isl.lands[5][2]).toEqual({ kind: LandKind.KInora, value: 51000 });
+  });
+});
+
+describe("qhako 5.54 parity (H07: Sea+kind2 undersea city/farm fire, kaitei seaRate, and excess Sea Inora)", () => {
+  beforeEach(() => {
+    applyRuleset("qhako", {
+      disFire: 1000,
+      disKLimit: 50,
+      disPollution: 0,
+      disCrime: 0,
+      disAkasio: 0,
+      disTinka: 0,
+      disMonsterU: 1,
+      disMonsBorder1: 100,
+    });
+  });
+
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("applies undersea fire rules (100-oku extinguish, SMonument immunity, Sea(0) burn with kind2 clear) to Sea+kind2 Town/Farm (Perl hako-turn.cgi:5669-5733)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "UnderseaFireIsl");
+    isl.money = 1000;
+    isl.weather = 1114;
+
+    // 1. 海底都市 (2,2): 隣に森があっても防火されず焼失 -> Sea(0), kind2/value2 クリア、ログは Oil(>=35)
+    isl.lands[2][2] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 50,
+    };
+    isl.lands[2][3] = { kind: LandKind.Forest, value: 100 };
+
+    // 2. 海底農場 (5,5): 隣に海底記念碑があれば防火され残存
+    isl.lands[5][5] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 10,
+    };
+    const adjSmon = stepHex(5, 5, 1);
+    isl.lands[adjSmon.sx][adjSmon.sy] = { kind: LandKind.SMonument, value: 0 };
+
+    // 3. 海底都市 (9,9): 周囲2hexに海底消防署 (Oil,7) があれば消火費100億で消火され残存
+    isl.lands[9][9] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 60,
+    };
+    const adjUFire = stepHex(9, 9, 1);
+    isl.lands[adjUFire.sx][adjUFire.sy] = { kind: LandKind.Oil, value: 7 };
+
+    const events: Array<Record<string, unknown>> = [];
+    const ctx: TurnContext = {
+      ...makeMockCtx(hako, isl, () => 0),
+      logEvent: (ev) => {
+        events.push(ev as unknown as Record<string, unknown>);
+      },
+    };
+
+    triggerHexFire(ctx, isl, 2, 2, true);
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Sea, value: 0 });
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "disaster.fire" &&
+          e.landKind === LandKind.Oil &&
+          Number(e.landValue) >= 35,
+      ),
+    ).toBe(true);
+
+    triggerHexFire(ctx, isl, 5, 5, true);
+    expect(isl.lands[5][5].kind2).toBe(LandKind.Farm);
+
+    triggerHexFire(ctx, isl, 9, 9, true);
+    expect(isl.lands[9][9].kind2).toBe(LandKind.Town);
+    expect(isl.money).toBe(900);
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "fireExtinguish" &&
+          e.amount === 100,
+      ),
+    ).toBe(true);
+  });
+
+  it("counts Sea+kind2 undersea cities/farms in kaitei seaRate and spawns excess Sea Inora while preventing Umetate/Balloon overwrite when <= disKLimit (Perl hako-turn.cgi:5637, 9631-9688)", async () => {
+    const hako = new Hakojima();
+    const isl = await createCleanIsland(hako, "UnderseaKaiteiIsl");
+    isl.money = 10000;
+    isl.food = 10000;
+    isl.pop = 1000;
+    isl.weather = 1114;
+
+    const size = settings.islandSize;
+    const total = size * size;
+    // 1. 海底都市・海底農場を全体の60%以上配置 -> computeIslandMetrics().seaRate > 50
+    let placed = 0;
+    const targetCount = Math.ceil(total * 0.65);
+    for (let x = 0; x < size && placed < targetCount; x++) {
+      for (let y = 0; y < size && placed < targetCount; y++) {
+        isl.lands[x][y] = {
+          kind: LandKind.Sea,
+          value: 0,
+          kind2: placed % 2 === 0 ? LandKind.Town : LandKind.Farm,
+          value2: placed % 2 === 0 ? 50 : 15,
+        };
+        placed++;
+      }
+    }
+
+    const metrics = computeIslandMetrics(isl);
+    expect(metrics.seaRate).toBeGreaterThan(50);
+
+    const { rpx, rpy } = makeAllPointArrays();
+    const events: Array<Record<string, unknown>> = [];
+    const ctx: TurnContext = {
+      ...makeMockCtx(hako, isl, () => 0),
+      logEvent: (ev) => {
+        events.push(ev as unknown as Record<string, unknown>);
+      },
+    };
+    processQhakoDisastersAndEvents(ctx, isl, rpx, rpy);
+
+    // 海底過剰により Sea+kind2 マスからシーいのら (kind=9) が出現し、ログは Oil 相当
+    const seaInoraCells = isl.lands
+      .flat()
+      .filter(
+        (c) => c.kind === LandKind.Monster && monsterSpec(c.value).kind === 9,
+      );
+    expect(seaInoraCells.length).toBeGreaterThan(0);
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "disaster.monsterAppear" &&
+          e.monsterKind === 9 &&
+          e.landKind === LandKind.Oil,
+      ),
+    ).toBe(true);
+
+    // 2. seaRate <= disKLimit のときは Sea+kind2 マスが埋立いのら (kind=16) で上書きされない
+    const islLow = await createCleanIsland(hako, "UnderseaLowRateIsl");
+    islLow.pop = 1000;
+    islLow.weather = 1114;
+    islLow.lands[3][3] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 50,
+    };
+    expect(computeIslandMetrics(islLow).seaRate).toBeLessThanOrEqual(50);
+    const ctxLow = makeMockCtx(hako, islLow, () => 0);
+    processQhakoDisastersAndEvents(ctxLow, islLow, rpx, rpy);
+    expect(islLow.lands[3][3].kind).toBe(LandKind.Sea);
+    expect(islLow.lands[3][3].kind2).toBe(LandKind.Town);
   });
 });

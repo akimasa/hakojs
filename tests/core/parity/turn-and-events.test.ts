@@ -2427,7 +2427,7 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
         [isl.id]: memo,
       },
       getIsland: (id: number) => getIsland(hako, id),
-      random: (n: number) => (n > 1 ? 1 : 0),
+      random: (n: number) => (n > 1 ? n - 1 : 0),
       logEvent: (ev) => {
         if (ev.kind === "qhako.opinion") {
           loggedOpinions.push(ev.opinionKey);

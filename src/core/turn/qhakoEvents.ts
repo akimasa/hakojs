@@ -12,6 +12,8 @@ import {
   getSeaCheckType,
   HEX_RANGE_1,
   HEX_RANGE_2,
+  isUnderseaCityOrFarm,
+  resolveUnderseaLogLand,
   seaAround,
   shipSpec,
 } from "../hex";
@@ -674,14 +676,19 @@ export function processQhakoDisastersAndEvents(
     const px = rpx[i];
     const py = rpy[i];
     const cell = lands[px][py];
+    const isUnderseaFacility = isUnderseaCityOrFarm(cell);
     if (
       kaiteiRate > settings.disKLimit &&
       (cell.kind === Island.lands.Oil ||
         cell.kind === Island.lands.Sbase ||
-        cell.kind === Island.lands.SMonument)
+        cell.kind === Island.lands.SMonument ||
+        isUnderseaFacility)
     ) {
       const ks = Math.min(30, kaiteiRate - settings.disKLimit);
       if (ctx.random(1000) < ks) {
+        const logLand = isUnderseaFacility
+          ? resolveUnderseaLogLand(cell)
+          : { landKind: cell.kind, landValue: cell.value };
         lands[px][py] = {
           kind: Island.lands.Monster,
           value: encodeMonsterValue(9, 5),
@@ -692,8 +699,8 @@ export function processQhakoDisastersAndEvents(
             kind: "disaster.monsterAppear",
             island: island.name,
             point: [px, py],
-            landKind: cell.kind,
-            landValue: cell.value,
+            landKind: logLand.landKind,
+            landValue: logLand.landValue,
             monsterKind: 9,
           },
           island.id,
@@ -702,6 +709,7 @@ export function processQhakoDisastersAndEvents(
     } else if (
       cell.kind === Island.lands.Sea &&
       cell.value <= 1 &&
+      !isUnderseaFacility &&
       island.pop >= settings.disMonsBorder1
     ) {
       if (settings.disMonsterU <= 0) continue;

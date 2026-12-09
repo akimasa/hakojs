@@ -7,7 +7,9 @@ import {
   encodeMonsterValue,
   HEX_RANGE_1,
   inBounds,
+  isUnderseaCityOrFarm,
   monsterSpec,
+  resolveUnderseaLogLand,
   seaAround,
   shipSpec,
   stepHex,
@@ -105,14 +107,21 @@ export function triggerHexFire(
   const wkind = parsedWeather?.today ?? 1;
   const whp = parsedWeather?.whp ?? 4;
 
-  const landKind = island.lands[x][y].kind;
-  const lv = island.lands[x][y].value;
+  const cell = island.lands[x][y];
+  const landKind = cell.kind;
+  const lv = cell.value;
+  const isUnderseaFacility = qhakoMode && isUnderseaCityOrFarm(cell);
+  const isOilOrUndersea = landKind === Island.lands.Oil || isUnderseaFacility;
+  const fireLogLand = isUnderseaFacility
+    ? resolveUnderseaLogLand(cell)
+    : { landKind, landValue: lv };
 
   const isFireTarget = qhakoMode
     ? (landKind === Island.lands.Town && lv > 30) ||
       landKind === Island.lands.Megacity ||
       (landKind === Island.lands.Slum && lv > 30) ||
       (landKind === Island.lands.Oil && lv >= 5) ||
+      isUnderseaFacility ||
       landKind === Island.lands.Haribote ||
       landKind === Island.lands.Fire ||
       landKind === Island.lands.Police ||
@@ -132,7 +141,7 @@ export function triggerHexFire(
 
     // Perl hako-turn.cgi:5676-5690: 分母 wf で天候倍率を表現（乾燥500・通常1000・雨2000・大雨&高保水4000）
     let wf = 1000;
-    if (qhakoMode && landKind !== Island.lands.Oil) {
+    if (qhakoMode && !isOilOrUndersea) {
       if (whp < 2 && wkind < 3) {
         wf = 500;
       } else if (wkind > 3) {
@@ -162,7 +171,7 @@ export function triggerHexFire(
 
     const vulnerable =
       landSafeAround === 0 ||
-      (landKind === Island.lands.Oil && sMonAround === 0) ||
+      (isOilOrUndersea && sMonAround === 0) ||
       (landKind === Island.lands.Oil && lv === 7) ||
       landKind === Island.lands.Fire;
 
@@ -188,7 +197,7 @@ export function triggerHexFire(
       if (
         fire1 + fire2 > 0 &&
         landKind !== Island.lands.Fire &&
-        landKind !== Island.lands.Oil
+        !isOilOrUndersea
       ) {
         // 陸の火災を消防署/S消防署で消火 (消火費50億, Perl hako-turn.cgi:5707-5709 logFireD)
         if (island.money > 50) {
@@ -211,8 +220,8 @@ export function triggerHexFire(
               kind: "disaster.fire",
               island: name,
               point: [x, y],
-              landKind,
-              landValue: lv,
+              landKind: fireLogLand.landKind,
+              landValue: fireLogLand.landValue,
             },
             id,
           );
@@ -224,8 +233,8 @@ export function triggerHexFire(
         }
       } else if (
         fire2 + fire3 > 0 &&
-        landKind === Island.lands.Oil &&
-        lv !== 7
+        isOilOrUndersea &&
+        !(landKind === Island.lands.Oil && lv === 7)
       ) {
         // 海底火災をS消防署/海底消防署で消火 (消火費100億, Perl hako-turn.cgi:5717-5719 logFireD)
         if (island.money > 100) {
@@ -248,8 +257,8 @@ export function triggerHexFire(
               kind: "disaster.fire",
               island: name,
               point: [x, y],
-              landKind,
-              landValue: lv,
+              landKind: fireLogLand.landKind,
+              landValue: fireLogLand.landValue,
             },
             id,
           );
@@ -259,8 +268,11 @@ export function triggerHexFire(
             0,
           );
         }
-      } else if (landKind === Island.lands.Oil) {
-        if ((island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0) {
+      } else if (isOilOrUndersea) {
+        if (
+          landKind === Island.lands.Oil &&
+          (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
+        ) {
           if (lv === 5) {
             island.commands.unshift({
               kind: coms.coms.dbase.id,
@@ -288,8 +300,8 @@ export function triggerHexFire(
             kind: "disaster.fire",
             island: name,
             point: [x, y],
-            landKind,
-            landValue: lv,
+            landKind: fireLogLand.landKind,
+            landValue: fireLogLand.landValue,
           },
           id,
         );
