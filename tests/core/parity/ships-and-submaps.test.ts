@@ -5965,3 +5965,109 @@ describe("qhako 5.54 parity (H03: $HcomSpecialSPP unified missile routing)", () 
     expect(isl.lands[6][6].kind).toBe(LandKind.Monster);
   });
 });
+
+describe("qhako 5.54 parity (H06: TreasureS/GoldenAge displus propagation to spaceEstimate(1))", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("propagates TreasureS (displus=70) and GoldenAge (displus=150) from growth to spaceEstimate(1) dissatisfaction calculation (Perl hako-turn.cgi:4873-4884, 8972)", async () => {
+    const runScenario = async (mode: "none" | "treasure" | "golden") => {
+      applyRuleset("qhako", {
+        giveupTurn: 999,
+        disEarthquake: 0,
+        disTsunami: 0,
+        disMonster: 0,
+        disFire: 0,
+        disTyphoon: 0,
+        disMeteo: 0,
+        disHugeMeteo: 0,
+        disEruption: 0,
+        disPollution: 0,
+        disCrime: 0,
+        disAkasio: 0,
+        disPirate: 0,
+        disTreasureS: 0,
+        disTinka: 0,
+        disSpaceMonster1: 0,
+        disSpaceMonster2: 0,
+        disSeaMonster: 0,
+      });
+      const hako = new Hakojima();
+      hako.islandTurn = 20;
+      const id = await mustCreateIsland(hako, `Displus_${mode}`);
+      const isl = mustGetIsland(hako, id);
+      isl.money = 100000;
+      isl.food = 100000;
+      isl.turnsu = 50;
+      isl.evil = 50;
+      isl.weather = 1114;
+
+      for (let x = 0; x < settings.islandSize; x++) {
+        for (let y = 0; y < settings.islandSize; y++) {
+          isl.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        }
+      }
+      // 満員町(200) 5マス (= pop 1000、成長による pop 変動を 0 に固定)
+      for (let i = 0; i < 5; i++) {
+        isl.lands[2 + i][2] = { kind: LandKind.Town, value: 200 };
+      }
+      if (mode === "treasure") {
+        isl.lands[10][10] = {
+          kind: LandKind.TreasureS,
+          value: encodeShipValue(0, 2, 0),
+          kind2: LandKind.Sea,
+          value2: 0,
+        };
+      }
+      if (mode === "golden") {
+        // 黄金期フラグ: evil === 20000 (Perl hako-turn.cgi:629-633)
+        isl.evil = 20000;
+      }
+
+      // 宇宙都市(spop=10, 初期不満度=50) + 宇宙農場(sfarm=1) -> 人口比率/農場ペナルティなし (基本 di=0)
+      hako.spaceMap.grid[3][3] = {
+        kind: LandKind.SpaceCity,
+        value: 10,
+        value2: 50,
+        nation: id,
+      };
+      hako.spaceMap.grid[3][4] = {
+        kind: LandKind.SpaceFarm,
+        value: 10,
+        value2: 0,
+        nation: id,
+      };
+
+      isl.commands[0] = {
+        kind: coms.coms.donothing.id,
+        target: id,
+        x: 0,
+        y: 0,
+        arg: 0,
+      };
+
+      // random(n) は常に n-1 を返して良性イベント・太陽風・ランダム災害を抑止
+      turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+      return {
+        dis: getSpaceDis(hako.spaceMap.grid[3][3]),
+        displusAfter: (isl as unknown as { displus?: number }).displus,
+      };
+    };
+
+    const resNone = await runScenario("none");
+    const resTreasure = await runScenario("treasure");
+    const resGolden = await runScenario("golden");
+
+    // damage = oldPop(1000) - (pop(1000) + displus):
+    // none: damage = 0 (> -50) -> di -= 3 => 50 - 3 = 47
+    // treasure (displus=70): damage = -70 (-100 < -70 <= -50) -> di -= 6 => 50 - 6 = 44
+    // golden (displus=150): damage = -150 (-200 < -150 <= -100) -> di -= 10 => 50 - 10 = 40
+    expect(resNone.dis).toBe(47);
+    expect(resTreasure.dis).toBe(44);
+    expect(resGolden.dis).toBe(40);
+    // spaceEstimate(1) 末尾で displus は 0 リセットされている
+    expect(resTreasure.displusAfter).toBe(0);
+    expect(resGolden.displusAfter).toBe(0);
+  });
+});

@@ -551,7 +551,10 @@ export function processEachHex(
       pop3 += 5;
     }
     // 人口増イベント2補正: 究想いのら撃破・トランプ一致ボーナス (Perl L4868-4872)
-    const extIsland = island as Island.Island & { event2?: number };
+    const extIsland = island as Island.Island & {
+      event2?: number;
+      displus?: number;
+    };
     if (extIsland.event2 === 1) {
       addpop += 50;
       addpop2 += 15;
@@ -563,12 +566,14 @@ export function processEachHex(
       addpop += 5;
       addpop2 += 2;
       pop3 += 1;
+      extIsland.displus = 70;
     }
     // 黄金期補正 (Perl L4879-4884)
     if (ecoMeta?.goldenAge) {
       addpop += 20;
       addpop2 += 6;
       pop3 += 4;
+      extIsland.displus = 150;
     }
   }
 
