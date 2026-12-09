@@ -6229,3 +6229,222 @@ describe("qhako 5.54 parity (H04 & H08: delayed colonyDrop phase, random impact,
     expect(tsunamiStartLogs).toHaveLength(1);
   });
 });
+
+describe("qhako 5.54 parity (H05: delayed sendSMonster delegates to disaster phase via monsEnsei)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("sets memo.monsEnsei in doCommandLate without overwriting bases/defence/monuments, spawns on Town in disaster phase, and overwrites multiple arrivals to 1 (Perl hako-turn.cgi:4574-4577, 5988-6071)", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SMonAtk1");
+    const idC = await mustCreateIsland(hako, "SMonAtk2");
+    const idB = await mustCreateIsland(hako, "SMonDef");
+    const islA = getIsland(hako, idA);
+    const islC = getIsland(hako, idC);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 100000;
+    islC.money = 100000;
+    islB.money = 100000;
+    islB.food = 50000;
+    islB.turnsu = 100;
+    islB.evil = 10;
+    islB.weather = 1114;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    // 非対象施設のみ（基地・防衛施設・記念碑）と、対象地形の町(6,6)を配置
+    islB.lands[2][2] = { kind: LandKind.Base, value: 50 };
+    islB.lands[2][3] = { kind: LandKind.Defence, value: 3 };
+    islB.lands[2][4] = { kind: LandKind.Monument, value: 0 };
+    islB.lands[6][6] = { kind: LandKind.Town, value: 100 };
+
+    // 1. doCommandLate 直接呼び出し時は monsEnsei 設定と到着ログのみで地形を書き換えない
+    const { ctx, events } = makeTestCtx(hako, 10, (n) => (n > 0 ? n - 1 : 0));
+    const ret = executeQhakoCombatCommand(
+      ctx,
+      islA,
+      {
+        kind: coms.coms.sendSMonster.id,
+        target: idB,
+        x: 2,
+        y: 2,
+        arg: 7,
+      },
+      0,
+      [],
+      [],
+      true,
+    );
+    expect(ret).toBe(1);
+    expect(ctx.islandMemo[idB].monsEnsei).toBe(7);
+    expect(islB.lands[2][2].kind).toBe(LandKind.Base);
+    expect(islB.lands[6][6].kind).toBe(LandKind.Town);
+    expect(
+      events.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "sendSMonsterArrive",
+      ),
+    ).toBe(true);
+
+    // 2. 同一ターンに2島から S怪獣派遣 (arg=7 と arg=18) が到着しても、Perl 通り後着の1体 (kind=18) に上書きされ、
+    //    災害フェーズで町(6,6)のみに出現（基地・防衛・記念碑は破壊されない）
+    //    さらに追加の町(6,7)を置いて複数出現しないことも確認
+    islB.lands[6][7] = { kind: LandKind.Town, value: 100 };
+    hako.delayedCommands.push(
+      {
+        executeTurn: hako.islandTurn + 1,
+        turn2: hako.islandTurn,
+        islandId: idA,
+        kind: coms.coms.sendSMonster.id,
+        target: idB,
+        x: 2,
+        y: 2,
+        arg: 7,
+      },
+      {
+        executeTurn: hako.islandTurn + 1,
+        turn2: hako.islandTurn,
+        islandId: idC,
+        kind: coms.coms.sendSMonster.id,
+        target: idB,
+        x: 2,
+        y: 3,
+        arg: 18,
+      },
+    );
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // 基地・防衛・記念碑は直接上書きされない
+    expect(islB.lands[2][2].kind).toBe(LandKind.Base);
+    expect(islB.lands[2][3].kind).toBe(LandKind.Defence);
+    expect(islB.lands[2][4].kind).toBe(LandKind.Monument);
+
+    // 出現した怪獣は後着の kind=18 の1体のみで、町マスにのみ出現
+    const monsters = islB.lands
+      .flat()
+      .filter((c) => c.kind === LandKind.Monster);
+    expect(monsters).toHaveLength(1);
+    expect(monsterSpec(monsters[0].value).kind).toBe(18);
+  });
+
+  it("does not overwrite bases/defence when no Town/Slum/Bigcity/Windmill exists and is blocked by SSS1", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      giveupTurn: 999,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disMonster: 0,
+      disFire: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "SMonNoTownA");
+    const idB = await mustCreateIsland(hako, "SMonNoTownB");
+    const islA = getIsland(hako, idA);
+    const islB = getIsland(hako, idB);
+
+    islA.money = 100000;
+    islB.money = 100000;
+    islB.food = 50000;
+    islB.turnsu = 100;
+    islB.evil = 10;
+    islB.weather = 1114;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    // 町系なし・海底人口なし -> 基地/防衛/記念碑/工場があっても出現せず破壊されない
+    islB.lands[3][3] = { kind: LandKind.Base, value: 50 };
+    islB.lands[3][4] = { kind: LandKind.Defence, value: 3 };
+    islB.lands[3][5] = { kind: LandKind.Monument, value: 0 };
+    islB.lands[3][6] = { kind: LandKind.Factory, value: 50 };
+
+    // 1) 町系なし状態: doCommandLate で monsEnsei を設定し災害フェーズを通しても基地/防衛/記念碑/工場は無傷
+    const { ctx } = makeTestCtx(hako, 10, (n) => (n > 0 ? n - 1 : 0));
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let cx = 0; cx < settings.islandSize; cx++) {
+      for (let cy = 0; cy < settings.islandSize; cy++) {
+        rpx.push(cx);
+        rpy.push(cy);
+      }
+    }
+    executeQhakoCombatCommand(
+      ctx,
+      islA,
+      {
+        kind: coms.coms.sendSMonster.id,
+        target: idB,
+        x: 3,
+        y: 3,
+        arg: 7,
+      },
+      0,
+      rpx,
+      rpy,
+      true,
+    );
+    expect(ctx.islandMemo[idB].monsEnsei).toBe(7);
+    processIslandDisastersAndPrizes(ctx, islB, rpx, rpy);
+    expect(ctx.islandMemo[idB].monsEnsei).toBe(0);
+    expect(islB.lands[3][3].kind).toBe(LandKind.Base);
+    expect(islB.lands[3][4].kind).toBe(LandKind.Defence);
+    expect(islB.lands[3][5].kind).toBe(LandKind.Monument);
+    expect(islB.lands[3][6].kind).toBe(LandKind.Factory);
+    expect(
+      islB.lands.flat().filter((c) => c.kind === LandKind.Monster),
+    ).toHaveLength(0);
+
+    // 2) 町ありでも SSS1 発動時は災害フェーズ自体がスキップされるため S怪獣は出現しない
+    islB.lands[9][9] = { kind: LandKind.Town, value: 100 };
+    hako.delayedCommands.push({
+      executeTurn: hako.islandTurn + 1,
+      turn2: hako.islandTurn,
+      islandId: idA,
+      kind: coms.coms.sendSMonster.id,
+      target: idB,
+      x: 3,
+      y: 3,
+      arg: 7,
+    });
+    islB.commands[0] = {
+      kind: coms.coms.colonyDrop.id,
+      target: idB,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(islB.lands[3][3].kind).toBe(LandKind.Base);
+    expect(islB.lands[3][4].kind).toBe(LandKind.Defence);
+    expect(islB.lands[3][5].kind).toBe(LandKind.Monument);
+    expect(islB.lands[3][6].kind).toBe(LandKind.Factory);
+    expect(islB.lands[9][9].kind).toBe(LandKind.Town);
+    expect(
+      islB.lands.flat().filter((c) => c.kind === LandKind.Monster),
+    ).toHaveLength(0);
+  });
+});

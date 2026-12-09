@@ -3,7 +3,6 @@ import { getEffectivePossessThreshold, isSurvivalMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   countAround,
-  encodeMonsterValue,
   HEX_RANGE_2,
   HEX_RANGE_3,
   HEX_RANGE_4,
@@ -798,35 +797,14 @@ export function executeQhakoCombatCommand(
       return 1;
     }
 
-    // 遅延到着: 指定怪獣ID (arg) を保持して対象島へ1体配置
+    // Perl hako-turn.cgi:4574-4577 (doCommandLate):
+    // 遅延到着時は monsEnsei フラグ設定 (上書き) と到着ログ出力のみを行い、
+    // 出現対象地形 (町・スラム・大都市・風車、kind=25 は海底都市) や SSS1/SSS2 防御は災害フェーズ (disasters.ts) に委譲する
     const maxKind = Math.max(0, settings.monsterBHP.length - 1);
     const monsterKind = Math.max(0, Math.min(maxKind, arg));
-    const bhp = settings.monsterBHP[monsterKind] ?? 2;
-    const dhp = settings.monsterDHP[monsterKind] ?? 1;
-    const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
-    const totalPoints = settings.islandSize * settings.islandSize;
-    let placed = false;
-    for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      const c = tIsland.lands[px][py];
-      if (
-        !isSeaKind(c.kind) &&
-        c.kind !== Island.lands.Mountain &&
-        c.kind !== Island.lands.Hugecity &&
-        c.kind !== Island.lands.Monster &&
-        c.kind !== Island.lands.KInora
-      ) {
-        tIsland.lands[px][py] = {
-          kind: Island.lands.Monster,
-          value: encodeMonsterValue(monsterKind, hp),
-        };
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) {
-      ctx.islandMemo[tIsland.id].monstersend += 1;
+    const tMemo = ctx.islandMemo[tIsland.id];
+    if (tMemo) {
+      tMemo.monsEnsei = monsterKind;
     }
     ctx.logEvent(
       {
