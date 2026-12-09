@@ -64,7 +64,8 @@ import {
 import {
   oceanMente,
   processOceanTurn,
-  processSpaceTurn,
+  spaceEstimate,
+  spaceHex,
   syncOceanMap,
 } from "./submaps";
 import { processUndergroundEconomy } from "./underground";
@@ -426,6 +427,11 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
+    // 1-2. 宇宙開始集計・太陽風判定・ユニット自動進行 (Perl hako-turn.cgi:83: income 直後・doCommandLate 前)
+    if (qhakoMode) {
+      spaceEstimate(ctx, hako, 0, randomFn);
+    }
+
     // 2. 遅延コマンドキューの消化 (Perl hako-turn.cgi:85)
     processDelayedCommands(ctx, hako, rpx, rpy);
 
@@ -451,10 +457,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
-    // 4. 宇宙・海域の成長処理 (Perl hako-turn.cgi:104-105: doEachHex の直前)
+    // 4. 宇宙・海域の成長処理 (Perl hako-turn.cgi:103-105: doEachHex の直前)
     if (qhakoMode) {
       syncOceanMap(hako);
-      processSpaceTurn(ctx, hako, randomFn);
+      spaceHex(ctx, hako, randomFn);
       processOceanTurn(ctx, hako, randomFn);
     }
 
@@ -566,9 +572,16 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     }
 
     // 7. 死滅島除外を取引所・海域同期・ランキングの前に実施 (Perl hako-turn.cgi:127-154)
-    const deadIslandIds = hako.islands
-      .filter((island) => islandMemo[island.id]?.dead === 1)
-      .map((island) => island.id);
+    const deadIslands = hako.islands.filter(
+      (island) => islandMemo[island.id]?.dead === 1,
+    );
+    if (qhakoMode) {
+      // Perl hako-turn.cgi:128,133: 死滅島は dead=1, pop=-100 の状態で spaceEstimate(1) を通過する
+      for (const deadIsland of deadIslands) {
+        deadIsland.pop = -100;
+      }
+    }
+    const deadIslandIds = deadIslands.map((island) => island.id);
     hako.islands = hako.islands.filter(
       (island) => islandMemo[island.id]?.dead !== 1,
     );
@@ -582,9 +595,15 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       processExchangeTurn(hako, randomFn);
       cleanupExchangeForRemovedIslands(hako, deadIslandIds);
 
-      const spacePopMap = computeSpacePopByIsland(hako);
       for (const island of hako.islands) {
         capAndConvertResources(island);
+      }
+
+      // Perl hako-turn.cgi:154: 地上成長・災害・死滅判定・資源取引・doIslandProcess2 の後に spaceEstimate(1) を実行
+      spaceEstimate(ctx, hako, 1, randomFn, deadIslands);
+
+      const spacePopMap = computeSpacePopByIsland(hako);
+      for (const island of hako.islands) {
         const spacePop = spacePopMap.get(island.id) ?? 0;
         if (spacePop > 0 && !isBattleFieldIsland(island)) {
           island.pop += spacePop;

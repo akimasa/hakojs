@@ -5520,3 +5520,179 @@ describe("qhako 5.54 parity (warpShipToTarget failure emits warpMonsterMiss L48)
     });
   });
 });
+
+describe("H01 parity: turnMain spaceEstimate(0) / spaceHex / spaceEstimate(1) ordering", () => {
+  it("runs spaceEstimate(0) before commands so solar wind onset and SpaceUnit auto-build take effect on the same turn", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "OrderSw");
+    const isl = mustGetIsland(hako, id);
+    isl.money = 50000;
+    isl.food = 50000;
+    const prizeParsed = parsePrize(isl.prize);
+    prizeParsed.flags |= 512;
+    isl.prize = formatPrize(prizeParsed);
+
+    // 1) turn 20 -> 21: solarWindTurn = 21 の開始ターンにコマンド実行前で太陽風判定＆衛星無効化される
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 21;
+    (hako.spaceMap as SpaceSubmapState).solarWindActive = false;
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceSatellite,
+      value: 1, // 通信衛星 (type 1: satControl で資金+100)
+      value2: 100,
+      nation: id,
+    };
+    isl.satellites = [0, 1, 0, 0, 0];
+    isl.commands[0] = {
+      kind: coms.coms.spaceFood.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 1,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.donothing.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(hako.islandTurn).toBe(21);
+    expect(isSolarWindActive(hako.spaceMap)).toBe(true);
+    expect(isl.satellites[1]).toBe(0);
+    const swAbortEvents = hako.logData
+      .getLog()
+      .filter((l) => l.log.includes("solarWindAbort"));
+    expect(swAbortEvents.length).toBe(1);
+
+    // 2) 非太陽風ターンに SpaceUnit(value=1) がコマンド実行前に value=10 へ自動完成し、当ターンに宇宙農場建設が通る
+    (hako.spaceMap as SpaceSubmapState).solarWindActive = false;
+    hako.spaceMap.solarWindTurn = 100;
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceUnit,
+      value: 1,
+      value2: 0,
+      nation: id,
+    };
+    isl.commands[0] = {
+      kind: coms.coms.spaceFarm.id,
+      target: id,
+      x: 3,
+      y: 3,
+      arg: 1,
+    };
+    isl.commands[1] = {
+      kind: coms.coms.donothing.id,
+      target: id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    expect(hako.spaceMap.grid[3][3].kind).toBe(LandKind.SpaceFarm);
+    expect(hako.spaceMap.grid[3][3].nation).toBe(id);
+  });
+
+  it("runs spaceEstimate(1) after ground disasters and applies suzerain death nation=0 & dis-30 on the death turn", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const idAlive = await mustCreateIsland(hako, "DmgOwner");
+    const idDead = await mustCreateIsland(hako, "DoomOwner");
+    const alive = mustGetIsland(hako, idAlive);
+    const doomed = mustGetIsland(hako, idDead);
+
+    hako.islandTurn = 20;
+    hako.spaceMap.solarWindTurn = 100;
+
+    // alive: 地上人口 1000 (Town 200 x 5)、制裁4(巨大隕石 7,7)で地上人口を大きく失わせる
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        alive.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        doomed.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const alivePts: Array<[number, number]> = [
+      [7, 7],
+      [6, 7],
+      [8, 7],
+      [7, 6],
+      [7, 8],
+    ];
+    for (const [px, py] of alivePts) {
+      alive.lands[px][py] = { kind: LandKind.Town, value: 200 };
+    }
+    alive.lands[2][2] = { kind: LandKind.Town, value: 200 };
+    alive.money = 10000;
+    alive.food = 50000;
+    alive.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: idAlive,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    // doomed: Town(50) 1マスのみ、制裁4(巨大隕石 5,5)で当ターンに地上人口 0 -> 滅亡
+    doomed.lands[5][5] = { kind: LandKind.Town, value: 50 };
+    doomed.money = 10000;
+    doomed.food = 50000;
+    doomed.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: idDead,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    // alive の宇宙都市: spop=20, 初期不満度 50, 宇宙農場あり
+    hako.spaceMap.grid[2][2] = {
+      kind: LandKind.SpaceCity,
+      value: 20,
+      value2: 50,
+      nation: idAlive,
+    };
+    hako.spaceMap.grid[2][3] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      value2: 0,
+      nation: idAlive,
+    };
+
+    // doomed の宇宙施設: SpaceFactory, 初期不満度 80, 宇宙農場あり
+    hako.spaceMap.grid[4][4] = {
+      kind: LandKind.SpaceFactory,
+      value: 10,
+      value2: 80,
+      nation: idDead,
+    };
+    hako.spaceMap.grid[4][5] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      value2: 0,
+      nation: idDead,
+    };
+
+    hako.community.punishQueue = [
+      { islandId: idAlive, kind: 6, x: 7, y: 7, turn: 20 },
+      { islandId: idDead, kind: 6, x: 5, y: 5, turn: 20 },
+    ];
+
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+
+    // alive: oldPop=1200 -> 巨大隕石で 5マス(1000)水没し地上 pop ≈ 200 -> damage >= 900 (>= 400 -> +12 or >= 1000 -> +18)
+    // 従来バグでは spaceEstimate(1) が災害前に走り damage=0 (-3) で不満度が減っていたが、修正後は大幅に上昇する
+    expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBeGreaterThan(60);
+
+    // doomed: 当ターン中に死滅除外され、宇宙セルは当ターン内に nation=0 化 かつ $di 加算後 -30 が適用される
+    // doomed: oldPop=50, dead pop=-100 -> spop=0 (pop < 0*3 is true -> di=7), sfarm=1 (+0), damage=50-(-100)=150 (>=70 -> +4) => +11 -> 80+11-30 = 61
+    expect(hako.islands.find((i) => i.id === idDead)).toBeUndefined();
+    expect(hako.spaceMap.grid[4][4].nation).toBe(0);
+    expect(getSpaceDis(hako.spaceMap.grid[4][4])).toBe(61);
+  });
+});

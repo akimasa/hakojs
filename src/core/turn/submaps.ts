@@ -1681,6 +1681,7 @@ export function spaceEstimate(
   hako: Hakojima,
   mode: 0 | 1,
   random: (n: number) => number,
+  deadIslands?: readonly Island.Island[],
 ): void {
   const space = hako.spaceMap as SpaceSubmapState;
   const size = space.size;
@@ -1748,6 +1749,13 @@ export function spaceEstimate(
   const islandById = new Map<number, Island.Island>();
   for (const isl of hako.islands) {
     islandById.set(isl.id, isl);
+  }
+  if (deadIslands) {
+    for (const isl of deadIslands) {
+      if (!islandById.has(isl.id)) {
+        islandById.set(isl.id, isl);
+      }
+    }
   }
 
   let pop = 0;
@@ -1948,6 +1956,13 @@ export function spaceEstimate(
       ext.comsfood = 0;
       ext.displus = 0;
     }
+    if (deadIslands) {
+      for (const isl of deadIslands) {
+        const ext = isl as SpaceIslandExt;
+        ext.comsfood = 0;
+        ext.displus = 0;
+      }
+    }
     const ranked = hako.islands
       .map((isl, idx) => ({
         id: isl.id,
@@ -1980,6 +1995,7 @@ export function spaceHex(
   random: (n: number) => number,
 ): void {
   const space = hako.spaceMap as SpaceSubmapState;
+  space.earthAttack = 0;
   const size = space.size;
   const { ex: earthX, ey: earthY } = ensureSpaceEarth(space);
   const solarWind = isSolarWindActive(space);
