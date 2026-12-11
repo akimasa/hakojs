@@ -272,6 +272,56 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(texts).not.toContain("B secret spy on A");
   });
 
+  it("1-4b. paginates /api/history/logs from newest to oldest while keeping ascending slice order", async () => {
+    const { app, hako } = setupServer();
+    hako.logData.replaceLogs(
+      Array.from({ length: 5 }, (_, i) => ({
+        log: `event-${i + 1}`,
+        turn: i + 1,
+        id: 1,
+        targetId: 0,
+        secret: false,
+      })),
+    );
+
+    const p1Res = await app.request("/api/history/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ page: 1, pageSize: 2 }),
+    });
+    expect(p1Res.status).toBe(200);
+    const p1 = (await p1Res.json()) as {
+      logs: Array<{ log: string }>;
+      total: number;
+      page: number;
+      pageSize: number;
+      totalPages: number;
+    };
+    expect(p1.total).toBe(5);
+    expect(p1.page).toBe(1);
+    expect(p1.pageSize).toBe(2);
+    expect(p1.totalPages).toBe(3);
+    expect(p1.logs.map((l) => l.log)).toEqual(["event-4", "event-5"]);
+
+    const p2Res = await app.request("/api/history/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ page: 2, pageSize: 2 }),
+    });
+    const p2 = (await p2Res.json()) as typeof p1;
+    expect(p2.page).toBe(2);
+    expect(p2.logs.map((l) => l.log)).toEqual(["event-2", "event-3"]);
+
+    const p3Res = await app.request("/api/history/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ page: 99, pageSize: 2 }),
+    });
+    const p3 = (await p3Res.json()) as typeof p1;
+    expect(p3.page).toBe(3);
+    expect(p3.logs.map((l) => l.log)).toEqual(["event-1"]);
+  });
+
   it("1-5. restricts /api/exchange/settle to master admin only (forbids mid-auction player settlement)", async () => {
     const { app, hako } = setupServer();
     const idSeller = await mustCreateIsland(hako, "Seller", "pwS");

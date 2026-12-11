@@ -16,7 +16,7 @@
   - Durable Object 内のリクエストは直列化キューで処理され、アクセス時の遅延ターン進行（`checkAndAdvanceTurn`）の競合を防ぎます。
 - **永続化（SQLite ストレージ & Point-in-Time Recovery）**
   - Node.js 用 `NodeSqliteDriver`（`src/server/db/node-driver.ts`）と Workers 用 `DurableObjectSqlDriver`（`src/server/db/do-driver.ts`）が共通の `SyncSqlDriver`（`src/server/db/driver.ts`）を実装しており、`GameRepository`（`src/server/db/repository.ts`）をそのまま共有します。
-  - 島マップは `islands.lands_json` に 1 島 1 行で保存され、Durable Objects の書き込み行数と起動時ロードを抑えています（旧 `island_lands` テーブルを持つ DB があれば `initSchema()` で自動移行します）。
+  - 島マップ（`islands.lands_json`）およびコマンド計画（`islands.commands_json`）は 1 島 1 行で保存され、Durable Objects の書き込み行数と起動時ロードを抑えています（旧 `island_lands` / `island_commands` テーブルを持つ DB があれば `initSchema()` で自動移行します）。
   - **バックアップと PITR**: Cloudflare Workers 環境では、ターン進行時のバックアップスロットへの自動バックアップは無効化されています（管理画面からの手動バックアップの作成・復元は従来どおり利用可能です）。過去時点への復元には、SQLite ストレージ有効 Durable Objects の **Point-in-Time Recovery (PITR)** API（`getCurrentBookmark` / `getBookmarkForTime` / `onNextSessionRestoreBookmark` + `ctx.abort` によるセッション再起動）を管理画面（`/maintenance`）から利用でき、最大 30 日前までの任意の時点またはブックマークへ復元できます（ローカルの `wrangler dev` では Cloudflare PITR API が非対応のため、本番デプロイ後に有効になります）。
 - **暗号・設定の Web 標準化**
   - パスワードハッシュ（`src/core/lib.ts`）は Web Crypto API（`crypto.subtle.deriveBits` / PBKDF2-SHA512）で実装されており、従来の `node:crypto` 形式（`salt:key`）とバイト互換です（`nodejs_compat` フラグ不要）。

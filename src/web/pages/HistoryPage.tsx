@@ -544,6 +544,11 @@ export function HistoryPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
   const [logs, setLogs] = useState<LogEntryDto[]>([]);
+  const [logPage, setLogPage] = useState(1);
+  const [logPageSize, setLogPageSize] = useState(100);
+  const [logTotal, setLogTotal] = useState(0);
+  const [logTotalPages, setLogTotalPages] = useState(1);
+  const [loadingLogs, setLoadingLogs] = useState(false);
   const [turnFilter, setTurnFilter] = useState("");
   const [islandFilter, setIslandFilter] = useState("");
   const [secretPassword, setSecretPassword] = useState("");
@@ -558,7 +563,9 @@ export function HistoryPage() {
     async function load() {
       const [statsRes, logsRes, campRes, loadedSettings] = await Promise.all([
         apiClient.api.stats.$get(),
-        apiClient.api.history.logs.$post({ json: {} }),
+        apiClient.api.history.logs.$post({
+          json: { page: 1, pageSize: 100 },
+        }),
         apiClient.api.camp.$get(),
         ensureSettings(),
       ]);
@@ -567,8 +574,17 @@ export function HistoryPage() {
         setStats((await statsRes.json()) as StatsResponse);
       }
       if (logsRes.ok) {
-        const j = (await logsRes.json()) as { logs: LogEntryDto[] };
+        const j = (await logsRes.json()) as {
+          logs: LogEntryDto[];
+          total?: number;
+          page?: number;
+          pageSize?: number;
+          totalPages?: number;
+        };
         setLogs(j.logs);
+        setLogTotal(j.total ?? j.logs.length);
+        setLogPage(j.page ?? 1);
+        setLogTotalPages(j.totalPages ?? 1);
       }
       if (campRes.ok) {
         const c = (await campRes.json()) as {
@@ -584,17 +600,37 @@ export function HistoryPage() {
     turn?: string;
     island?: string;
     pw?: string;
+    page?: number;
+    pageSize?: number;
   }) {
-    const res = await apiClient.api.history.logs.$post({
-      json: {
-        ...(opts.turn ? { turn: Number(opts.turn) } : {}),
-        ...(opts.island ? { islandId: Number(opts.island) } : {}),
-        ...(opts.pw ? { password: opts.pw } : {}),
-      },
-    });
-    if (res.ok) {
-      const j = (await res.json()) as { logs: LogEntryDto[] };
-      setLogs(j.logs);
+    const nextPage = opts.page ?? 1;
+    const nextPageSize = opts.pageSize ?? logPageSize;
+    setLoadingLogs(true);
+    try {
+      const res = await apiClient.api.history.logs.$post({
+        json: {
+          ...(opts.turn ? { turn: Number(opts.turn) } : {}),
+          ...(opts.island ? { islandId: Number(opts.island) } : {}),
+          ...(opts.pw ? { password: opts.pw } : {}),
+          page: nextPage,
+          pageSize: nextPageSize,
+        },
+      });
+      if (res.ok) {
+        const j = (await res.json()) as {
+          logs: LogEntryDto[];
+          total?: number;
+          page?: number;
+          pageSize?: number;
+          totalPages?: number;
+        };
+        setLogs(j.logs);
+        setLogTotal(j.total ?? j.logs.length);
+        setLogPage(j.page ?? nextPage);
+        setLogTotalPages(j.totalPages ?? 1);
+      }
+    } finally {
+      setLoadingLogs(false);
     }
   }
 
@@ -604,7 +640,84 @@ export function HistoryPage() {
       turn: turnFilter,
       island: islandFilter,
       pw: secretPassword,
+      page: 1,
     });
+  }
+
+  function renderLogPagination() {
+    const goToPage = (targetPage: number) => {
+      void fetchFilteredLogs({
+        turn: turnFilter,
+        island: islandFilter,
+        pw: secretPassword,
+        page: targetPage,
+        pageSize: logPageSize,
+      });
+    };
+
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 my-2 text-xs">
+        <div>
+          {isJa
+            ? `全 ${logTotal} 件（${logPage} / ${logTotalPages} ページ）`
+            : `${logTotal} logs (Page ${logPage} / ${logTotalPages})`}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={loadingLogs || logPage <= 1}
+            onClick={() => goToPage(1)}
+          >
+            {isJa ? "« 最新" : "« Newest"}
+          </button>
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={loadingLogs || logPage <= 1}
+            onClick={() => goToPage(logPage - 1)}
+          >
+            {isJa ? "‹ 新しいログ" : "‹ Newer"}
+          </button>
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={loadingLogs || logPage >= logTotalPages}
+            onClick={() => goToPage(logPage + 1)}
+          >
+            {isJa ? "古いログ ›" : "Older ›"}
+          </button>
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={loadingLogs || logPage >= logTotalPages}
+            onClick={() => goToPage(logTotalPages)}
+          >
+            {isJa ? "最古 »" : "Oldest »"}
+          </button>
+          <select
+            aria-label={isJa ? "表示件数" : "Logs per page"}
+            value={String(logPageSize)}
+            disabled={loadingLogs}
+            onChange={(e) => {
+              const nextSize = Number(e.target.value);
+              setLogPageSize(nextSize);
+              void fetchFilteredLogs({
+                turn: turnFilter,
+                island: islandFilter,
+                pw: secretPassword,
+                page: 1,
+                pageSize: nextSize,
+              });
+            }}
+          >
+            <option value="50">{isJa ? "50件/頁" : "50 / page"}</option>
+            <option value="100">{isJa ? "100件/頁" : "100 / page"}</option>
+            <option value="200">{isJa ? "200件/頁" : "200 / page"}</option>
+          </select>
+        </div>
+      </div>
+    );
   }
 
   const islandNameMap = new Map(
@@ -1090,7 +1203,9 @@ export function HistoryPage() {
             {isJa ? "絞り込み" : "Filter"}
           </button>
         </form>
+        {renderLogPagination()}
         <LogList logs={logs} />
+        {logTotalPages > 1 && renderLogPagination()}
       </section>
     </div>
   );

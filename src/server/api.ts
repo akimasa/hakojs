@@ -283,6 +283,8 @@ const historyLogsFilterSchema = z.object({
   turn: z.number().int().min(1).optional(),
   islandId: z.number().int().min(1).optional(),
   password: z.string().optional(),
+  page: z.number().int().min(1).optional(),
+  pageSize: z.number().int().min(1).max(200).optional(),
 });
 
 const profileUpdateSchema = z.object({
@@ -2998,7 +3000,13 @@ export function createApiRoutes(
         "/history/logs",
         zValidator("json", historyLogsFilterSchema),
         async (c) => {
-          const { turn, islandId, password } = c.req.valid("json");
+          const {
+            turn,
+            islandId,
+            password,
+            page: rawPage,
+            pageSize: rawPageSize,
+          } = c.req.valid("json");
           let includeSecret = false;
           if (islandId !== undefined && password) {
             try {
@@ -3029,7 +3037,23 @@ export function createApiRoutes(
             }
             return true;
           });
-          return c.json({ logs: filtered }, 200);
+          const total = filtered.length;
+          const pageSize = rawPageSize ?? 100;
+          const totalPages = Math.max(1, Math.ceil(total / pageSize));
+          const page = Math.min(Math.max(1, rawPage ?? 1), totalPages);
+          const end = Math.max(0, total - (page - 1) * pageSize);
+          const start = Math.max(0, end - pageSize);
+          const pagedLogs = filtered.slice(start, end);
+          return c.json(
+            {
+              logs: pagedLogs,
+              total,
+              page,
+              pageSize,
+              totalPages,
+            },
+            200,
+          );
         },
       )
       // オーナープロフィール (/profiles)

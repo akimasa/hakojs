@@ -69,6 +69,7 @@ export default class Log {
   private lateLogPool: LogData[] = []; // 遅延ログ
   private secretLogPool: LogData[] = []; // 機密ログ
   private inTurn = false;
+  private revision = 0;
 
   constructor() {
     this.logData = [];
@@ -78,8 +79,13 @@ export default class Log {
     return this.logData;
   }
 
+  public getRevision(): number {
+    return this.revision;
+  }
+
   public replaceLogs(entries: LogData[]): void {
     this.logData = entries;
+    this.revision++;
   }
 
   public beginTurn(): void {
@@ -161,6 +167,7 @@ export default class Log {
 
   public pruneOlderThan(minTurn: number): void {
     this.logData = this.logData.filter((entry) => entry.turn >= minTurn);
+    this.revision++;
   }
 
   public getPublicLogs(minTurn: number): LogData[] {

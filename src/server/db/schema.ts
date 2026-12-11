@@ -4,7 +4,7 @@ export const SCHEMA_VERSION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS schema_versi
   applied_at INTEGER NOT NULL
 );`;
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS game_state (
@@ -30,19 +30,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     score INTEGER NOT NULL,
     sort_order INTEGER NOT NULL DEFAULT 0,
     lands_json TEXT NOT NULL DEFAULT '[]',
+    commands_json TEXT NOT NULL DEFAULT '[]',
     meta_json TEXT NOT NULL DEFAULT '{}'
-  );`,
-  `CREATE TABLE IF NOT EXISTS island_commands (
-    island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
-    seq INTEGER NOT NULL,
-    kind INTEGER NOT NULL,
-    target INTEGER NOT NULL,
-    x INTEGER NOT NULL,
-    y INTEGER NOT NULL,
-    arg INTEGER NOT NULL,
-    tx INTEGER NOT NULL DEFAULT 0,
-    ty INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (island_id, seq)
   );`,
   `CREATE TABLE IF NOT EXISTS island_bbs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

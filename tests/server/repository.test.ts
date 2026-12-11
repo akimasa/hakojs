@@ -234,11 +234,11 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const remainingIslands = repo.driver.get<{ cnt: number }>(
       "SELECT COUNT(*) AS cnt FROM islands",
     );
-    const remainingCmds = repo.driver.get<{ cnt: number }>(
-      "SELECT COUNT(*) AS cnt FROM island_commands",
+    const remainingBbs = repo.driver.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM island_bbs",
     );
     expect(remainingIslands?.cnt).toBe(0);
-    expect(remainingCmds?.cnt).toBe(0);
+    expect(remainingBbs?.cnt).toBe(0);
   });
 
   it("creates, rotates, restores, and deletes backups", async () => {
@@ -276,18 +276,18 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const repo = openMemoryRepo();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
     expect(repo.listAppliedMigrations().map((m) => m.version)).toEqual([
-      1, 2, 3, 4,
+      1, 2, 3, 4, 5,
     ]);
 
     // Idempotent re-run
     repo.initSchema();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
 
-    // Incremental v5 migration
+    // Incremental v6 migration
     const customMigrations: Migration[] = [
       ...DEFAULT_MIGRATIONS,
       {
-        version: 5,
+        version: 6,
         name: "add_test_meta_table",
         up: (driver) => {
           driver.exec(
@@ -298,7 +298,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       },
     ];
     repo.runMigrations(customMigrations);
-    expect(repo.getSchemaVersion()).toBe(5);
+    expect(repo.getSchemaVersion()).toBe(6);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -306,11 +306,11 @@ describe("GameRepository (SQLite with lands_json)", () => {
       )?.v,
     ).toBe("1");
 
-    // Failed v6 migration rolls back both DDL/DML and schema_version insert
+    // Failed v7 migration rolls back both DDL/DML and schema_version insert
     const failingMigrations: Migration[] = [
       ...customMigrations,
       {
-        version: 6,
+        version: 7,
         name: "failing_migration",
         up: (driver) => {
           driver.run("INSERT INTO test_meta (k, v) VALUES (?, ?)", "bad", "1");
@@ -321,7 +321,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(() => repo.runMigrations(failingMigrations)).toThrow(
       "simulated migration failure",
     );
-    expect(repo.getSchemaVersion()).toBe(5);
+    expect(repo.getSchemaVersion()).toBe(6);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -930,5 +930,201 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const legacyRestored = new Hakojima();
     expect(repo.loadInto(legacyRestored)).toBe(true);
     expect(getIsland(legacyRestored, resC.id)?.orderFlags).toBe(128);
+  });
+
+  it("migrates legacy v4 island_commands table into islands.commands_json and drops island_commands", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE schema_version (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at INTEGER NOT NULL
+      );
+      INSERT INTO schema_version (version, name, applied_at) VALUES
+        (1, 'initial_schema', 1000),
+        (2, 'legacy_logs_target_id_and_lands_json', 1000),
+        (3, 'phase1_commands_tx_ty_delayed_and_island_meta', 1000),
+        (4, 'phase4_submaps', 1000);
+      CREATE TABLE game_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        next_id INTEGER NOT NULL,
+        island_last_time INTEGER NOT NULL,
+        island_turn INTEGER NOT NULL
+      );
+      CREATE TABLE islands (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        prize TEXT NOT NULL DEFAULT '',
+        absent INTEGER NOT NULL,
+        comment TEXT NOT NULL DEFAULT '',
+        password TEXT NOT NULL,
+        money INTEGER NOT NULL,
+        food INTEGER NOT NULL,
+        pop INTEGER NOT NULL,
+        area INTEGER NOT NULL,
+        farm INTEGER NOT NULL,
+        factory INTEGER NOT NULL,
+        mountain INTEGER NOT NULL,
+        score INTEGER NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        lands_json TEXT NOT NULL DEFAULT '[]',
+        meta_json TEXT NOT NULL DEFAULT '{}'
+      );
+      CREATE TABLE island_commands (
+        island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        kind INTEGER NOT NULL,
+        target INTEGER NOT NULL,
+        x INTEGER NOT NULL,
+        y INTEGER NOT NULL,
+        arg INTEGER NOT NULL,
+        tx INTEGER NOT NULL DEFAULT 0,
+        ty INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (island_id, seq)
+      );
+      CREATE TABLE island_bbs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        message TEXT NOT NULL
+      );
+      CREATE TABLE logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        turn INTEGER NOT NULL,
+        island_id INTEGER NOT NULL,
+        target_id INTEGER NOT NULL DEFAULT 0,
+        secret INTEGER NOT NULL DEFAULT 0,
+        log TEXT NOT NULL
+      );
+      CREATE TABLE history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        turn INTEGER NOT NULL,
+        log TEXT NOT NULL
+      );
+      CREATE TABLE backups (
+        slot INTEGER PRIMARY KEY,
+        turn INTEGER NOT NULL,
+        island_last_time INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        snapshot_json TEXT NOT NULL
+      );
+      CREATE TABLE delayed_commands (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        execute_turn INTEGER NOT NULL,
+        turn2 INTEGER NOT NULL DEFAULT -1,
+        island_id INTEGER NOT NULL,
+        kind INTEGER NOT NULL,
+        target INTEGER NOT NULL,
+        x INTEGER NOT NULL,
+        y INTEGER NOT NULL,
+        arg INTEGER NOT NULL,
+        tx INTEGER NOT NULL DEFAULT 0,
+        ty INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE submaps (
+        key TEXT PRIMARY KEY,
+        data_json TEXT NOT NULL
+      );
+      INSERT INTO game_state (id, next_id, island_last_time, island_turn) VALUES (1, 3, 2000, 10);
+      INSERT INTO islands (id, name, prize, absent, comment, password, money, food, pop, area, farm, factory, mountain, score, sort_order)
+      VALUES
+        (1, 'CmdLegacyA', '0,0,', 25, '', 'salt:hash', 100, 100, 10, 1, 0, 0, 0, 10, 0),
+        (2, 'CmdLegacyB', '0,0,', 25, '', 'salt:hash', 100, 100, 10, 1, 0, 0, 0, 10, 1);
+      INSERT INTO island_commands (island_id, seq, kind, target, x, y, arg, tx, ty) VALUES
+        (1, 0, ${coms.coms.farm.id}, 1, 3, 4, 2, -1, -1),
+        (1, 1, ${coms.coms.prepare.id}, 2, 5, 6, 0, 8, 9),
+        (2, 0, ${coms.coms.money.id}, 1, 0, 0, 5, -1, -1);
+    `);
+
+    const driver = new NodeSqliteDriver(db);
+    const repo = new GameRepository(driver);
+    repos.push(repo);
+    repo.initSchema();
+
+    expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
+
+    const islandCols = driver.all<{ name: string }>(
+      "PRAGMA table_info(islands)",
+    );
+    expect(islandCols.some((c) => c.name === "commands_json")).toBe(true);
+
+    const legacyTable = driver.get<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'island_commands'",
+    );
+    expect(legacyTable).toBeUndefined();
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+
+    const islA = getIsland(restored, 1);
+    const islB = getIsland(restored, 2);
+    expect(islA?.commands).toEqual([
+      { kind: coms.coms.farm.id, target: 1, x: 3, y: 4, arg: 2 },
+      {
+        kind: coms.coms.prepare.id,
+        target: 2,
+        x: 5,
+        y: 6,
+        arg: 0,
+        tx: 8,
+        ty: 9,
+      },
+    ]);
+    expect(islB?.commands).toEqual([
+      { kind: coms.coms.money.id, target: 1, x: 0, y: 0, arg: 5 },
+    ]);
+  });
+
+  it("appends new logs incrementally on saveAll without deleting existing rows, and replaces on log reset", async () => {
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    hako.logData.pushPublic("log-1", 1, 1, 0);
+    hako.logData.pushPublic("log-2", 1, 1, 0);
+    repo.saveAll(hako);
+
+    const firstRows = repo.driver.all<{ id: number; log: string }>(
+      "SELECT id, log FROM logs ORDER BY id ASC",
+    );
+    expect(firstRows.map((r) => r.log)).toEqual(["log-1", "log-2"]);
+    const firstIds = firstRows.map((r) => r.id);
+
+    // 新規ログを追記して再保存 -> 既存行の ID が変わらず新規行のみ追記される
+    hako.logData.pushPublic("log-3", 2, 1, 0);
+    repo.saveAll(hako);
+
+    const secondRows = repo.driver.all<{ id: number; log: string }>(
+      "SELECT id, log FROM logs ORDER BY id ASC",
+    );
+    expect(secondRows.map((r) => r.log)).toEqual(["log-1", "log-2", "log-3"]);
+    expect(secondRows.slice(0, 2).map((r) => r.id)).toEqual(firstIds);
+
+    // loadInto 後のインスタンスでも差分追記が機能すること
+    const loaded = new Hakojima();
+    expect(repo.loadInto(loaded)).toBe(true);
+    loaded.logData.pushPublic("log-4", 3, 1, 0);
+    repo.saveAll(loaded);
+
+    const thirdRows = repo.driver.all<{ id: number; log: string }>(
+      "SELECT id, log FROM logs ORDER BY id ASC",
+    );
+    expect(thirdRows.map((r) => r.log)).toEqual([
+      "log-1",
+      "log-2",
+      "log-3",
+      "log-4",
+    ]);
+    expect(thirdRows.slice(0, 2).map((r) => r.id)).toEqual(firstIds);
+
+    // replaceLogs で差し替えた場合は安全に全置換されること
+    loaded.logData.replaceLogs([
+      { turn: 1, id: 1, targetId: 0, secret: false, log: "reset-only" },
+    ]);
+    repo.saveAll(loaded);
+
+    const resetRows = repo.driver.all<{ id: number; log: string }>(
+      "SELECT id, log FROM logs ORDER BY id ASC",
+    );
+    expect(resetRows.map((r) => r.log)).toEqual(["reset-only"]);
   });
 });
