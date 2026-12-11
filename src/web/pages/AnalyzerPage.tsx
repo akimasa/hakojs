@@ -200,7 +200,7 @@ export function AnalyzerPage() {
     [stats],
   );
 
-  // Perl analyzer.cgi:98, 313-322: 未認証でも公開カテゴリ（日別・時間帯・ホスト・UA）を初期表示
+  // 未認証時は公開カテゴリ（日別・時間帯・UA）のみ初期表示（ホスト別集計は非公開）
   useEffect(() => {
     if (sweepUrl) return;
     let cancelled = false;
@@ -329,15 +329,15 @@ export function AnalyzerPage() {
                 isReferer: true,
               },
             ]),
-        {
-          key: "host",
-          title: isJa ? "ホスト別集計" : "By Host",
-          label: isJa ? "ホスト" : "Host",
-          rows: derived.topHosts.rows,
-          total: derived.topHosts.total,
-        },
         ...(isAuthenticated
           ? [
+              {
+                key: "host",
+                title: isJa ? "ホスト別集計" : "By Host",
+                label: isJa ? "ホスト" : "Host",
+                rows: derived.topHosts.rows,
+                total: derived.topHosts.total,
+              },
               {
                 key: "ip",
                 title: isJa ? "IP別集計" : "By IP",
@@ -391,8 +391,8 @@ export function AnalyzerPage() {
           {!isAuthenticated && (
             <p className="text-xs opacity-80">
               {isJa
-                ? "未認証モード（公開カテゴリのみ表示中）：管理パスワードを入力するとIP・島ID・リファラ・直近アクセス履歴を表示できます。"
-                : "Public mode (public categories only): enter the master password to view IP, Island ID, Referer, and recent access logs."}
+                ? "未認証モード（公開カテゴリのみ表示中）：管理パスワードを入力するとホスト・IP・島ID・リファラ・直近アクセス履歴を表示できます。"
+                : "Public mode (public categories only): enter the master password to view Host, IP, Island ID, Referer, and recent access logs."}
             </p>
           )}
 

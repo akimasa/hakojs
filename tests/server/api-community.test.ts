@@ -822,7 +822,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(rowA?.statusText).toContain("TargetIsl島でRivalMonと戦闘中");
   });
 
-  it("8. /api/analyzer supports unauthenticated public view, returns byDate/byDay/byHost/ua, and persists accessStats", async () => {
+  it("8. /api/analyzer supports unauthenticated public view, hides byHost publicly, returns full stats when authenticated, and persists accessStats", async () => {
     const { app, repo } = setupServer();
     await app.request("/api/island/1/login", {
       method: "POST",
@@ -838,7 +838,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       body: JSON.stringify({ password: "pw" }),
     });
 
-    // Unauthenticated GET /api/analyzer returns public stats only (byDate/byHour/byHost/byUa)
+    // Unauthenticated GET /api/analyzer returns public stats only (byDate/byHour/byUa)
     const pubRes = await app.request("/api/analyzer");
     expect(pubRes.status).toBe(200);
     const pubJson = (await pubRes.json()) as {
@@ -862,9 +862,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(
       Object.values(pubJson.byHour).reduce((a, b) => a + b, 0),
     ).toBeGreaterThanOrEqual(1);
-    expect(pubJson.byHost["*.example.ne.jp"]).toBeGreaterThanOrEqual(1);
-    expect(pubJson.byHost["server.hako.example"]).toBeUndefined();
-    expect(pubJson.byHost["proxy.hako.example"]).toBeUndefined();
+    expect(pubJson.byHost).toEqual({});
     expect(pubJson.byUa["ParityAgent/1.0"]).toBeGreaterThanOrEqual(1);
     expect(pubJson.byIp).toEqual({});
     expect(pubJson.byIsland).toEqual({});
@@ -880,9 +878,13 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(authRes.status).toBe(200);
     const authJson = (await authRes.json()) as {
       authenticated: boolean;
+      byHost: Record<string, number>;
       recent: Array<{ ua?: string; userAgent?: string; host?: string }>;
     };
     expect(authJson.authenticated).toBe(true);
+    expect(authJson.byHost["*.example.ne.jp"]).toBeGreaterThanOrEqual(1);
+    expect(authJson.byHost["server.hako.example"]).toBeUndefined();
+    expect(authJson.byHost["proxy.hako.example"]).toBeUndefined();
     expect(authJson.recent.some((r) => r.ua === "ParityAgent/1.0")).toBe(true);
     expect(authJson.recent.some((r) => r.host === "sub.example.ne.jp")).toBe(
       true,
@@ -894,7 +896,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(reloaded.community.accessStats.total).toBeGreaterThanOrEqual(1);
   });
 
-  it("8b. GET /api/analyzer exposes byDate/byHour/byHost/byUa and hides byIp/byIsland/byReferer/recent even when refererHide=false", async () => {
+  it("8b. GET /api/analyzer exposes byDate/byHour/byUa and hides byHost/byIp/byIsland/byReferer/recent even when refererHide=false", async () => {
     const prevTopAxes = settings.topAxes;
     const prevRefererHide = settings.refererHide;
     settings.topAxes = 2;
@@ -929,7 +931,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       expect(pubJson.refererHide).toBe(true);
       expect(Object.keys(pubJson.byDate).length).toBeGreaterThan(0);
       expect(Object.keys(pubJson.byHour).length).toBeGreaterThan(0);
-      expect(pubJson.byHost["*.ocn.ne.jp"]).toBeGreaterThanOrEqual(1);
+      expect(pubJson.byHost).toEqual({});
       expect(pubJson.byUa["PublicViewAgent/2.0"]).toBeGreaterThanOrEqual(1);
       expect(pubJson.byIp).toEqual({});
       expect(pubJson.byIsland).toEqual({});
@@ -955,6 +957,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
         authenticated: boolean;
         refererHide: boolean;
         byHour: Record<string, number>;
+        byHost: Record<string, number>;
         byIp: Record<string, number>;
         byIsland: Record<string, number>;
         byReferer: Record<string, number>;
@@ -963,6 +966,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       expect(authJson.authenticated).toBe(true);
       expect(authJson.refererHide).toBe(false);
       expect(Object.keys(authJson.byHour).length).toBeGreaterThan(0);
+      expect(authJson.byHost["*.ocn.ne.jp"]).toBeGreaterThanOrEqual(1);
       expect(authJson.byIp["203.0.113.55"]).toBeGreaterThanOrEqual(1);
       expect(authJson.byIsland["1"]).toBeGreaterThanOrEqual(1);
       expect(
