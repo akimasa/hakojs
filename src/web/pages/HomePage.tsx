@@ -1346,9 +1346,8 @@ export function HomePage() {
                         src={badge.image}
                         alt={badge.text}
                         title={badge.text}
-                        width={16}
                         height={16}
-                        className="ml-1 inline-block align-middle"
+                        className="ml-1 inline-block align-middle h-4 w-auto max-w-none"
                       />
                     ) : (
                       <span

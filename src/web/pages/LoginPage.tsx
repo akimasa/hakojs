@@ -2286,9 +2286,8 @@ export function LoginPage() {
                       <img
                         src={opt.image}
                         alt={isJa ? opt.ja : opt.en}
-                        width={16}
                         height={16}
-                        className="inline-block"
+                        className="inline-block h-4 w-auto max-w-none"
                       />
                       <span>{isJa ? opt.ja : opt.en}</span>
                     </label>
