@@ -1,58 +1,99 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { I18nProvider, useI18n } from "./i18n/I18nContext";
+import {
+  type RouteLoader,
+  scheduleBackgroundPrefetch,
+} from "./lib/prefetchRoutes";
 import { HomePage } from "./pages/HomePage";
 
+const loadLoginPage = () => import("./pages/LoginPage");
+const loadIslandPage = () => import("./pages/IslandPage");
+const loadRankingPage = () => import("./pages/RankingPage");
+const loadHistoryPage = () => import("./pages/HistoryPage");
+const loadSpacePage = () => import("./pages/SpacePage");
+const loadOceanPage = () => import("./pages/OceanPage");
+const loadExchangePage = () => import("./pages/ExchangePage");
+const loadMonstersPage = () => import("./pages/MonstersPage");
+const loadCampPage = () => import("./pages/CampPage");
+const loadProfilesPage = () => import("./pages/ProfilesPage");
+const loadLbbsListPage = () => import("./pages/LbbsListPage");
+const loadHelpPage = () => import("./pages/HelpPage");
+const loadRulesPage = () => import("./pages/RulesPage");
+const loadAnalyzerPage = () => import("./pages/AnalyzerPage");
+const loadNewIslandPage = () => import("./pages/NewIslandPage");
+const loadMaintenancePage = () => import("./pages/MaintenancePage");
+
+const PRIORITY_ROUTE_LOADERS: readonly RouteLoader[] = [
+  loadLoginPage,
+  loadIslandPage,
+];
+
+const BACKGROUND_ROUTE_LOADERS: readonly RouteLoader[] = [
+  loadRankingPage,
+  loadHistoryPage,
+  loadSpacePage,
+  loadOceanPage,
+  loadExchangePage,
+  loadMonstersPage,
+  loadCampPage,
+  loadProfilesPage,
+  loadLbbsListPage,
+  loadHelpPage,
+  loadRulesPage,
+  loadAnalyzerPage,
+  loadNewIslandPage,
+  loadMaintenancePage,
+];
+
 const AnalyzerPage = lazy(() =>
-  import("./pages/AnalyzerPage").then((m) => ({ default: m.AnalyzerPage })),
+  loadAnalyzerPage().then((m) => ({ default: m.AnalyzerPage })),
 );
 const CampPage = lazy(() =>
-  import("./pages/CampPage").then((m) => ({ default: m.CampPage })),
+  loadCampPage().then((m) => ({ default: m.CampPage })),
 );
 const ExchangePage = lazy(() =>
-  import("./pages/ExchangePage").then((m) => ({ default: m.ExchangePage })),
+  loadExchangePage().then((m) => ({ default: m.ExchangePage })),
 );
 const HelpPage = lazy(() =>
-  import("./pages/HelpPage").then((m) => ({ default: m.HelpPage })),
+  loadHelpPage().then((m) => ({ default: m.HelpPage })),
 );
 const HistoryPage = lazy(() =>
-  import("./pages/HistoryPage").then((m) => ({ default: m.HistoryPage })),
+  loadHistoryPage().then((m) => ({ default: m.HistoryPage })),
 );
 const IslandPage = lazy(() =>
-  import("./pages/IslandPage").then((m) => ({ default: m.IslandPage })),
+  loadIslandPage().then((m) => ({ default: m.IslandPage })),
 );
 const LbbsListPage = lazy(() =>
-  import("./pages/LbbsListPage").then((m) => ({ default: m.LbbsListPage })),
+  loadLbbsListPage().then((m) => ({ default: m.LbbsListPage })),
 );
 const LoginPage = lazy(() =>
-  import("./pages/LoginPage").then((m) => ({ default: m.LoginPage })),
+  loadLoginPage().then((m) => ({ default: m.LoginPage })),
 );
 const MaintenancePage = lazy(() =>
-  import("./pages/MaintenancePage").then((m) => ({
-    default: m.MaintenancePage,
-  })),
+  loadMaintenancePage().then((m) => ({ default: m.MaintenancePage })),
 );
 const MonstersPage = lazy(() =>
-  import("./pages/MonstersPage").then((m) => ({ default: m.MonstersPage })),
+  loadMonstersPage().then((m) => ({ default: m.MonstersPage })),
 );
 const NewIslandPage = lazy(() =>
-  import("./pages/NewIslandPage").then((m) => ({ default: m.NewIslandPage })),
+  loadNewIslandPage().then((m) => ({ default: m.NewIslandPage })),
 );
 const OceanPage = lazy(() =>
-  import("./pages/OceanPage").then((m) => ({ default: m.OceanPage })),
+  loadOceanPage().then((m) => ({ default: m.OceanPage })),
 );
 const ProfilesPage = lazy(() =>
-  import("./pages/ProfilesPage").then((m) => ({ default: m.ProfilesPage })),
+  loadProfilesPage().then((m) => ({ default: m.ProfilesPage })),
 );
 const RankingPage = lazy(() =>
-  import("./pages/RankingPage").then((m) => ({ default: m.RankingPage })),
+  loadRankingPage().then((m) => ({ default: m.RankingPage })),
 );
 const RulesPage = lazy(() =>
-  import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })),
+  loadRulesPage().then((m) => ({ default: m.RulesPage })),
 );
 const SpacePage = lazy(() =>
-  import("./pages/SpacePage").then((m) => ({ default: m.SpacePage })),
+  loadSpacePage().then((m) => ({ default: m.SpacePage })),
 );
 
 function RouteLoadingFallback() {
@@ -61,6 +102,12 @@ function RouteLoadingFallback() {
 }
 
 export function App() {
+  useEffect(() => {
+    return scheduleBackgroundPrefetch(BACKGROUND_ROUTE_LOADERS, {
+      priorityLoaders: PRIORITY_ROUTE_LOADERS,
+    });
+  }, []);
+
   return (
     <I18nProvider>
       <BrowserRouter>
