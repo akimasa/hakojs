@@ -44,6 +44,7 @@ import {
   type CommandEditResult,
   deleteCommand,
   filterCommandsByCategory,
+  formatCellCommands,
   getCommandUsageHint,
   insertCommand,
   moveCommandDown,
@@ -58,7 +59,11 @@ import {
   buildIslandSelectOptions,
   formatIslandOptionLabel,
 } from "../lib/islandList";
-import { getUndergroundCellLabel, getUndergroundImage } from "../lib/landMeta";
+import {
+  getLandMeta,
+  getUndergroundCellLabel,
+  getUndergroundImage,
+} from "../lib/landMeta";
 import {
   readTransparentOwnShips,
   writeTransparentOwnShips,
@@ -1809,30 +1814,70 @@ export function LoginPage() {
         />
       </div>
 
-      {popupAnchor && (
-        <CommandPopupMenu
-          anchor={popupAnchor}
-          point={{ x, y }}
-          point2={popupMode === "underground" ? { tx, ty } : undefined}
-          mode={popupMode}
-          ruleset={settings.ruleset}
-          disableBuyCommand={settings.disableBuyCommand}
-          presents={islandData.presents}
-          commandsMap={commandsMap}
-          onSelectCommand={(cmdId, overrideArg) =>
-            applyCommandEdit("insert", cmdId, undefined, undefined, overrideArg)
+      {popupAnchor &&
+        (() => {
+          let popupTerrainLabel: string | undefined;
+          let popupCommandsText: string | undefined;
+          if (popupMode === "underground") {
+            const ugSlot = islandData.underground?.find(
+              (slot) => slot.x === x && slot.y === y,
+            );
+            const ugCell = ugSlot?.grid[tx]?.[ty] ?? { kind: 0, value: 0 };
+            popupTerrainLabel = getUndergroundCellLabel(
+              ugCell.kind,
+              ugCell.value,
+              isJa,
+              settings.unitPop,
+            );
+          } else {
+            const cell = islandData.lands[x]?.[y] ?? { kind: 0, value: 0 };
+            popupTerrainLabel = getLandMeta(cell, settings, locale, turn, {
+              myhomeImage: islandData.profile?.myhomeImage || undefined,
+              viewerIslandId: islandData.id,
+              islandNameMap,
+            }).alt;
+            popupCommandsText = formatCellCommands(
+              islandData.commands,
+              commandsMap,
+              x,
+              y,
+              locale,
+              islandData.id,
+            );
           }
-          onSelectAutoWaste={(targetKind) => {
-            const autoId =
-              targetKind === commandsMap.prepare.id
-                ? commandsMap.autoPrepare.id
-                : commandsMap.autoPrepare2.id;
-            executeAutoCommand(autoId, slotNumber - 1);
-            setPopupAnchor(null);
-          }}
-          onClose={() => setPopupAnchor(null)}
-        />
-      )}
+          return (
+            <CommandPopupMenu
+              anchor={popupAnchor}
+              point={{ x, y }}
+              point2={popupMode === "underground" ? { tx, ty } : undefined}
+              terrainLabel={popupTerrainLabel}
+              commandsText={popupCommandsText}
+              mode={popupMode}
+              ruleset={settings.ruleset}
+              disableBuyCommand={settings.disableBuyCommand}
+              presents={islandData.presents}
+              commandsMap={commandsMap}
+              onSelectCommand={(cmdId, overrideArg) =>
+                applyCommandEdit(
+                  "insert",
+                  cmdId,
+                  undefined,
+                  undefined,
+                  overrideArg,
+                )
+              }
+              onSelectAutoWaste={(targetKind) => {
+                const autoId =
+                  targetKind === commandsMap.prepare.id
+                    ? commandsMap.autoPrepare.id
+                    : commandsMap.autoPrepare2.id;
+                executeAutoCommand(autoId, slotNumber - 1);
+                setPopupAnchor(null);
+              }}
+              onClose={() => setPopupAnchor(null)}
+            />
+          );
+        })()}
 
       {qtyPopup && (
         <QuantityPopup

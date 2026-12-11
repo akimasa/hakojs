@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import coms from "../../src/core/coms";
 import { lands as Lands } from "../../src/core/lands";
 import { ja } from "../../src/i18n";
+import {
+  formatPopupCommandsText,
+  formatPopupTitle,
+} from "../../src/web/components/CommandPopupMenu";
 import type { CommandItem, LandCell } from "../../src/web/lib/api";
 import {
   applyAutoCutCommand,
@@ -378,5 +382,46 @@ describe("auto command UI options (Perl hako-js.cgi:1369)", () => {
       coms.coms.autoDelete.id,
     ]);
     expect(filteredAuto.some((c) => c.id === coms.coms.autoCut.id)).toBe(false);
+  });
+});
+
+describe("CommandPopupMenu header formatting", () => {
+  it("formats coordinate with terrain label like map status", () => {
+    expect(
+      formatPopupTitle({ x: 3, y: 5 }, undefined, "都市(5000人)", "開発"),
+    ).toBe("(3, 5) 都市(5000人)");
+    expect(
+      formatPopupTitle(
+        { x: 2, y: 4 },
+        { tx: 1, ty: 2 },
+        "地下都市(12000人)",
+        "地下建設",
+      ),
+    ).toBe("(2, 4) → (1, 2) 地下都市(12000人)");
+    expect(formatPopupTitle({ x: 3, y: 5 }, undefined, "", "開発")).toBe(
+      "(3, 5)",
+    );
+    expect(formatPopupTitle(undefined, undefined, "平地", "開発")).toBe("開発");
+  });
+
+  it("displays short commands as-is and truncates overly long command lists cleanly", () => {
+    expect(formatPopupCommandsText(undefined)).toBeNull();
+    expect(formatPopupCommandsText("   ")).toBeNull();
+    expect(formatPopupCommandsText("[1]整地 [2]農場整備(5回)")).toBe(
+      "[1]整地 [2]農場整備(5回)",
+    );
+
+    const longCommands =
+      "[1]整地 [2]農場整備(5回) [3]工場建設 [4]ミサイル基地建設 [5]防衛施設建設 [6]植林";
+    const truncated = formatPopupCommandsText(longCommands, 44);
+    expect(truncated).toBe(
+      "[1]整地 [2]農場整備(5回) [3]工場建設 [4]ミサイル基地建設…",
+    );
+    expect(truncated?.length).toBeLessThanOrEqual(44);
+
+    const singleLongToken = `[1]${"あ".repeat(60)}`;
+    const truncatedSingle = formatPopupCommandsText(singleLongToken, 20);
+    expect(truncatedSingle).toHaveLength(20);
+    expect(truncatedSingle?.endsWith("…")).toBe(true);
   });
 });

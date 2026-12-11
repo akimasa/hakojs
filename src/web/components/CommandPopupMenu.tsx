@@ -29,6 +29,8 @@ interface CommandPopupMenuProps {
   anchor: { clientX: number; clientY: number };
   point?: { x: number; y: number };
   point2?: { tx: number; ty: number };
+  terrainLabel?: string;
+  commandsText?: string;
   mode: PopupMenuMode;
   ruleset?: string;
   disableBuyCommand?: boolean;
@@ -37,6 +39,47 @@ interface CommandPopupMenuProps {
   onSelectCommand: (cmdId: number, overrideArg?: number) => void;
   onSelectAutoWaste?: (targetKind: number) => void;
   onClose: () => void;
+}
+
+export const POPUP_COMMANDS_MAX_LENGTH = 44;
+
+export function formatPopupTitle(
+  point: { x: number; y: number } | undefined,
+  point2: { tx: number; ty: number } | undefined,
+  terrainLabel: string | undefined,
+  fallbackTitle: string,
+): string {
+  if (!point) return fallbackTitle;
+  const coord = point2
+    ? `(${point.x}, ${point.y}) → (${point2.tx}, ${point2.ty})`
+    : `(${point.x}, ${point.y})`;
+  const trimmedTerrain = terrainLabel?.trim();
+  return trimmedTerrain ? `${coord} ${trimmedTerrain}` : coord;
+}
+
+export function formatPopupCommandsText(
+  commandsText: string | undefined,
+  maxLength = POPUP_COMMANDS_MAX_LENGTH,
+): string | null {
+  const trimmed = commandsText?.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= maxLength) return trimmed;
+  if (maxLength <= 1) return "…";
+
+  const tokens = trimmed.split(/\s+/);
+  let acc = "";
+  for (const token of tokens) {
+    const candidate = acc ? `${acc} ${token}` : token;
+    if (candidate.length <= maxLength - 1) {
+      acc = candidate;
+    } else {
+      break;
+    }
+  }
+  if (acc) {
+    return `${acc}…`;
+  }
+  return `${trimmed.slice(0, maxLength - 1)}…`;
 }
 
 export function isPopupCommandHidden(
@@ -50,6 +93,8 @@ export function CommandPopupMenu({
   anchor,
   point,
   point2,
+  terrainLabel,
+  commandsText,
   mode,
   ruleset = "qhako",
   disableBuyCommand = false,
@@ -161,11 +206,8 @@ export function CommandPopupMenu({
               ? locale.ui.loginPage.popupOceanTitle
               : locale.ui.loginPage.popupAttackTitle;
 
-  const coordText = point
-    ? point2
-      ? `(${point.x}, ${point.y}) → (${point2.tx}, ${point2.ty})`
-      : `(${point.x}, ${point.y})`
-    : headerTitle;
+  const coordText = formatPopupTitle(point, point2, terrainLabel, headerTitle);
+  const displayCommandsText = formatPopupCommandsText(commandsText);
 
   const isJa = locale.code === "ja";
   const developIds = isQhako ? POPUP_QHAKO_DEVELOP_IDS : POPUP_DEVELOP_IDS;
@@ -193,7 +235,16 @@ export function CommandPopupMenu({
       aria-label={headerTitle}
     >
       <div className="popup-menu-header">
-        <span className="popup-menu-title">{coordText}</span>
+        <div className="popup-menu-header-info">
+          <div className="popup-menu-title" title={coordText}>
+            {coordText}
+          </div>
+          {displayCommandsText && (
+            <div className="popup-menu-commands" title={commandsText}>
+              {displayCommandsText}
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={onClose}
