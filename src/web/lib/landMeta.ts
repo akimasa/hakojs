@@ -22,14 +22,7 @@ export interface LandMetaOptions {
   islandNameMap?: ReadonlyMap<number, string>;
 }
 
-export const WEATHER_ICON_URLS: readonly string[] = [
-  "/img/weather/kaisei.gif",
-  "/img/weather/hare.gif",
-  "/img/weather/kumori.gif",
-  "/img/weather/noumu.gif",
-  "/img/weather/ame.gif",
-  "/img/weather/ooame.gif",
-];
+export { WEATHER_ICON_URLS } from "./weatherIcons";
 
 const UNDERGROUND_IMAGES: readonly string[] = [
   "/img/ug.gif",

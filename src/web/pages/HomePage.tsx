@@ -21,6 +21,10 @@ import {
   saveCachedSettings,
 } from "../lib/api";
 import {
+  COMMENT_LABEL_OPTIONS,
+  COMMENT_LABEL_SPARE,
+} from "../lib/commentLabels";
+import {
   type BuildIslandListOptions,
   buildIslandSelectOptions,
   CAMP_MARKS,
@@ -28,8 +32,7 @@ import {
   type IslandSelectOption,
   isBattleFieldIsland,
 } from "../lib/islandList";
-import { WEATHER_ICON_URLS } from "../lib/landMeta";
-import { COMMENT_LABEL_OPTIONS, COMMENT_LABEL_SPARE } from "./LoginPage";
+import { WEATHER_ICON_URLS } from "../lib/weatherIcons";
 
 /**
  * Perl hako-top.cgi:70-80 準拠の次回更新時刻・残り秒数の計算と経過時補正。

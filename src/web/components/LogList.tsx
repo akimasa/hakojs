@@ -1,10 +1,6 @@
 import { Fragment, type ReactNode } from "react";
-import {
-  formatHistoryParts,
-  formatLogParts,
-  type LocaleBundle,
-  type LogPart,
-} from "../../i18n";
+import { parseHistoryEvent, parseLogEvent } from "../../i18n/events";
+import type { LocaleBundle, LogPart } from "../../i18n/types";
 import { useI18n } from "../i18n/I18nContext";
 import type { LogEntryDto } from "../lib/api";
 
@@ -74,9 +70,10 @@ export function renderLogParts(parts: LogPart[]): ReactNode {
 }
 
 export function renderLogEntry(raw: string, locale: LocaleBundle): ReactNode {
-  const parts = formatLogParts(raw, locale);
-  if (parts) {
-    return renderLogParts(parts);
+  const event = parseLogEvent(raw);
+  if (event) {
+    const formatter = locale.logs[event.kind] as (e: typeof event) => LogPart[];
+    return renderLogParts(formatter(event));
   }
   return renderLogHtml(raw);
 }
@@ -85,9 +82,12 @@ export function renderHistoryEntry(
   raw: string,
   locale: LocaleBundle,
 ): ReactNode {
-  const parts = formatHistoryParts(raw, locale);
-  if (parts) {
-    return renderLogParts(parts);
+  const event = parseHistoryEvent(raw);
+  if (event) {
+    const formatter = locale.history[event.kind] as (
+      e: typeof event,
+    ) => LogPart[];
+    return renderLogParts(formatter(event));
   }
   return renderLogHtml(raw);
 }
