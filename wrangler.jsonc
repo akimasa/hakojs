@@ -3,6 +3,12 @@
   "name": "hakojs",
   "main": "src/server/worker.ts",
   "compatibility_date": "2026-12-01",
+  "build": {
+    "command": "node scripts/prepare-worker-settings.mjs"
+  },
+  "alias": {
+    "#settings": "./.wrangler/resolved-settings.json"
+  },
   "assets": {
     "directory": "./dist/web",
     "binding": "ASSETS",

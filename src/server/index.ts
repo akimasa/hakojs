@@ -22,6 +22,7 @@ function loadNodeSettingsOverrides(): void {
     ) as Partial<Settings>;
     applySettingsOverrides(parsed);
   }
+  // settings.json が存在しない場合は settings.sample.json 由来の defaultSettings をそのまま使用する
 
   const overrides: Partial<Settings> = {};
   if (process.env.MASTER_PASSWORD) {

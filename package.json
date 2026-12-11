@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Hakoniwa Shoto (箱庭諸島) modernized with Hono, React, SQLite, and TypeScript",
   "type": "module",
+  "imports": {
+    "#settings": "./settings.sample.json"
+  },
   "scripts": {
     "dev": "concurrently -n server,web -c cyan,magenta \"pnpm dev:server\" \"pnpm dev:web\"",
     "dev:server": "node --watch --watch-path=src/core --watch-path=src/server --import tsx src/server/index.ts",

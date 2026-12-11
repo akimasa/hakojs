@@ -79,9 +79,15 @@ pnpm start
 | `PORT` | `3000` | サーバーの待ち受けポート |
 | `DB_PATH` | `data/hakojs.db` | SQLite データベースファイルのパス |
 
-### `settings.json`
+### `settings.json` / `settings.sample.json`
 
-ゲームの動作設定はリポジトリ直下の `settings.json` で管理されています。主な設定項目は以下のとおりです。
+ゲームの動作設定はリポジトリ直下の `settings.json` で管理します。`settings.json` は `.gitignore` の対象となっており、設定をカスタマイズする場合は `settings.sample.json` をコピーして `settings.json` を作成してください。`settings.json` が存在しない場合は、実行時・デプロイ時ともに `settings.sample.json` がそのまま使用されます。
+
+```sh
+cp settings.sample.json settings.json
+```
+
+主な設定項目は以下のとおりです。
 
 - `masterPassword` / `specialPassword`: メンテナンス画面や特殊操作用のパスワード
 - `unitTime`: 1ターンの更新間隔（秒）
@@ -103,6 +109,6 @@ hakojs/
 │   └── web/        # React フロントエンド (pages/, components/, lib/)
 ├── static/img/     # 静的画像ファイル (GIF 等) と CSS
 ├── data/           # SQLite DB 保存先（初回起動時に自動作成）
-└── settings.json   # ゲーム設定ファイル
+└── settings.sample.json  # ゲーム設定ファイルのサンプル（カスタマイズ時は settings.json にコピー）
 ```
 

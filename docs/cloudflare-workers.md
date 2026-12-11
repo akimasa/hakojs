@@ -20,13 +20,13 @@
   - **バックアップと PITR**: Cloudflare Workers 環境では、ターン進行時のバックアップスロットへの自動バックアップは無効化されています（管理画面からの手動バックアップの作成・復元は従来どおり利用可能です）。過去時点への復元には、SQLite ストレージ有効 Durable Objects の **Point-in-Time Recovery (PITR)** API（`getCurrentBookmark` / `getBookmarkForTime` / `onNextSessionRestoreBookmark` + `ctx.abort` によるセッション再起動）を管理画面（`/maintenance`）から利用でき、最大 30 日前までの任意の時点またはブックマークへ復元できます（ローカルの `wrangler dev` では Cloudflare PITR API が非対応のため、本番デプロイ後に有効になります）。
 - **暗号・設定の Web 標準化**
   - パスワードハッシュ（`src/core/lib.ts`）は Web Crypto API（`crypto.subtle.deriveBits` / PBKDF2-SHA512）で実装されており、従来の `node:crypto` 形式（`salt:key`）とバイト互換です（`nodejs_compat` フラグ不要）。
-  - 設定（`src/core/settings.ts`）は `settings.json` を静的インポートで取り込み、実行時の環境変数・Secrets で上書きします。
+  - 設定（`src/core/settings.ts`）はビルド・デプロイ時に `settings.json`（存在しない場合は `settings.sample.json`）を静的インポートで取り込み、実行時の環境変数・Secrets で上書きします。
 
 ---
 
 ## 本番環境で必須の環境変数・Secrets
 
-`settings.json` の初期値は `debug: 1` および開発用デフォルトパスワード（`masterpassword` / `specialpassword`）になっています。そのまま公開すると `/api/debug`（ターン強制進行）や `/api/debug/data`（全状態 JSON 出力）に誰でもアクセスできてしまうため、**本番環境では必ず以下を設定してください**。
+`settings.sample.json` の初期値は開発用デフォルトパスワード（`masterpassword` / `specialpassword`）になっています。また、`debug: 1` のまま公開すると `/api/debug`（ターン強制進行）や `/api/debug/data`（全状態 JSON 出力）に誰でもアクセスできてしまうため、**本番環境では必ず以下を設定してください**。
 
 | 変数名 | 種別 | 設定値・説明 |
 | --- | --- | --- |

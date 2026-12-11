@@ -4,6 +4,7 @@
     "includes": [
       "src/**",
       "tests/**",
+      "scripts/**",
       "vite.config.ts",
       "vitest.config.ts",
       "tsup.config.ts",

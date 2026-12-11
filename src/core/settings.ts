@@ -1,4 +1,4 @@
-import rawSettings from "../../settings.json";
+import rawSettings from "#settings";
 
 export type Ruleset = "classic" | "qhako";
 export type GameMode =
