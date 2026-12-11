@@ -753,6 +753,7 @@ export type LogEvent =
       island: string;
       eventKey: string;
       point?: Point;
+      monsterKind?: number;
     }
   | {
       v: 1;
@@ -760,6 +761,7 @@ export type LogEvent =
       island: string;
       eventKey: string;
       point?: Point;
+      monsterKind?: number;
     }
   | {
       v: 1;

@@ -212,6 +212,81 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
       "ランゲルハンス島(?, ?)に幽霊船出現！！",
     );
 
+    // Perl hako-turn.cgi:4760, 4765 (logEvent2) 準拠の洪水・日照り文面
+    const droughtParts = ja.logs["qhako.event"]({
+      v: 1,
+      kind: "qhako.event",
+      island: "なつかしすぎ",
+      eventKey: "drought",
+      amount: 0,
+    });
+    expect(renderLogPartsText(droughtParts)).toBe(
+      "なつかしすぎ島で日照りが発生！！いろんな被害が出ました。",
+    );
+    expect(droughtParts).toContainEqual({
+      style: "disaster",
+      text: "日照りが発生！！",
+    });
+
+    const floodParts = ja.logs["qhako.event"]({
+      v: 1,
+      kind: "qhako.event",
+      island: "なつかしすぎ",
+      eventKey: "flood",
+      amount: 120,
+    });
+    expect(renderLogPartsText(floodParts)).toBe(
+      "なつかしすぎ島で洪水が発生！！島の人口が減りました。",
+    );
+    expect(floodParts).toContainEqual({
+      style: "disaster",
+      text: "洪水が発生！！",
+    });
+
+    // Perl hako-turn.cgi:4787-4826 準拠の良性ランダムイベント（プレゼント発見）文面
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.event"]({
+          v: 1,
+          kind: "qhako.event",
+          island: "なつかしすぎ",
+          eventKey: "giftFound",
+          amount: 1,
+        }),
+      ),
+    ).toBe(
+      "なつかしすぎ島で、大陸のゼネコンからスタジアム建設資金を寄付され、観光客が集まりました。",
+    );
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.event"]({
+          v: 1,
+          kind: "qhako.event",
+          island: "なつかしすぎ",
+          eventKey: "giftFound",
+          amount: 10,
+        }),
+      ),
+    ).toBe("なつかしすぎ島に翼竜が出現！！観光客が集まりました。");
+
+    // Perl hako-turn.cgi:8281-8283 (logMonsMoveSpace2) 準拠の海域・宇宙怪獣移動文面
+    const oceanMoveParts = ja.logs["qhako.oceanEvent"]({
+      v: 1,
+      kind: "qhako.oceanEvent",
+      island: "海域",
+      eventKey: "monsterMove",
+      point: [5, 9],
+      monsterKind: 9,
+    });
+    expect(renderLogPartsText(oceanMoveParts)).toBe(
+      "海域(5, 9)に怪獣シーいのらが移動しました。",
+    );
+    expect(oceanMoveParts).toContainEqual({
+      style: "bold",
+      text: "怪獣シーいのら",
+    });
+    expect(renderLogPartsText(oceanMoveParts)).not.toContain("海域島");
+
     for (const oceanKey of ["shieldHit", "playerHit"]) {
       const jaText = renderLogPartsText(
         ja.logs["qhako.oceanEvent"]({

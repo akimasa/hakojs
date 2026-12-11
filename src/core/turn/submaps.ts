@@ -838,6 +838,7 @@ export function processOceanTurn(
           eventKey:
             prevKind === Island.lands.Sea ? "monsterMove" : "monsterTrample",
           point: [destX, destY],
+          monsterKind: mKind,
         },
         OCEAN_LOG_ID,
       );
@@ -2290,6 +2291,7 @@ export function spaceHex(
                   ? "spaceMonsterMove"
                   : "spaceMonsterTrample",
               point: [destX, destY],
+              monsterKind: mKind,
             },
             SPACE_LOG_ID,
           );

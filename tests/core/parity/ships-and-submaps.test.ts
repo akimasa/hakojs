@@ -5203,10 +5203,12 @@ describe("w7_03 Task 1: space monster move and trample logs (hako-turn.cgi L42)"
     expect(moveLog.id).toBe(999);
     if (moveLog.event.kind === "qhako.spaceEvent") {
       expect(moveLog.event.point).toEqual([dest.sx, dest.sy]);
+      expect(moveLog.event.monsterKind).toBe(32);
     }
-    expect(formatLogText(JSON.stringify(moveLog.event), ja)).toContain(
-      "宇宙怪獣が移動",
-    );
+    const moveJa = formatLogText(JSON.stringify(moveLog.event), ja);
+    expect(moveJa).toContain(`宇宙(${dest.sx}, ${dest.sy})に怪獣`);
+    expect(moveJa).toContain("が移動しました。");
+    expect(moveJa).not.toContain("宇宙島");
     expect(formatLogText(JSON.stringify(moveLog.event), en)).toContain(
       "Space monster moved",
     );

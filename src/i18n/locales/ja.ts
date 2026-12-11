@@ -1475,6 +1475,46 @@ export const ja = {
           "に生み出そうとしている。",
         ];
       }
+      if (e.eventKey === "flood") {
+        // Perl hako-turn.cgi:4760 (logEvent2)
+        return [
+          pName(fmtIsland(e.island)),
+          "で",
+          pDis("洪水が発生！！"),
+          "島の人口が減りました。",
+        ];
+      }
+      if (e.eventKey === "drought") {
+        // Perl hako-turn.cgi:4765 (logEvent2)
+        return [
+          pName(fmtIsland(e.island)),
+          "で",
+          pDis("日照りが発生！！"),
+          "いろんな被害が出ました。",
+        ];
+      }
+      if (e.eventKey === "giftFound") {
+        // Perl hako-turn.cgi:4787-4826
+        const giftMessages: Record<number, string> = {
+          10: "に翼竜が出現！！観光客が集まりました。",
+          11: "に流氷が出現！！観光客が集まりました。",
+          12: "に夫婦岩が出現！！観光客が集まりました。",
+          13: "に大陸から移民漂着！！人口が増えました。",
+          0: "で、何故か公園が誘致され、観光客が集まりました。",
+          1: "で、大陸のゼネコンからスタジアム建設資金を寄付され、観光客が集まりました。",
+          2: "で、ドーム建設予算案が議会で可決され、観光客が集まりました。",
+          3: "で、大陸の資産家がカジノ建設を決定、観光客が集まりました。",
+          4: "で、島の財閥が遊園地建設を決定、観光客が集まりました。",
+          5: "で、住民が学校の建設を切望し建設が決定、大陸からたくさんの移民者がやってきました。",
+          6: "で、空港建設の予算が組まれ建設することが決定、大陸からたくさんの移民者がやってきました。",
+          7: "で、大都市を建設するという噂が広がり大陸からたくさんの移民者がやってきました。",
+          8: "で、動物好きの実業家が動物園を開園を決定、観光客が集まりました。",
+        };
+        const msg = e.amount !== undefined ? giftMessages[e.amount] : undefined;
+        if (msg) {
+          return [pName(fmtIsland(e.island)), msg];
+        }
+      }
       if (e.eventKey === "redTideStart") {
         return [pName(fmtIsland(e.island)), "に", pDis("赤潮"), "発生！！"];
       }
@@ -1699,6 +1739,21 @@ export const ja = {
       `周辺を偵察（基地${e.bases} / 罠${e.traps}）。`,
     ],
     "qhako.oceanEvent": (e) => {
+      const areaName = e.island === "海域" ? "海域" : fmtIsland(e.island);
+      if (e.eventKey === "monsterMove") {
+        // Perl hako-turn.cgi:8281-8283 (logMonsMoveSpace2)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "海域怪獣";
+        return [
+          pName(areaName),
+          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          "に",
+          pBold(monsterLabel),
+          "が移動しました。",
+        ];
+      }
       const oceanLabels: Record<string, string> = {
         monsterKilled: "海域怪獣を撃破",
         monsterHit: "海域怪獣に命中",
@@ -1710,12 +1765,27 @@ export const ja = {
         monsterTrample: "海域怪獣が艦船・施設を破壊",
       };
       return [
-        pName(fmtIsland(e.island)),
+        pName(areaName),
         ...(e.point ? [pPt(fmtPoint(e.point))] : []),
         `：${oceanLabels[e.eventKey] ?? `海域イベント（${e.eventKey}）`}。`,
       ];
     },
     "qhako.spaceEvent": (e) => {
+      const areaName = e.island === "宇宙" ? "宇宙" : fmtIsland(e.island);
+      if (e.eventKey === "spaceMonsterMove") {
+        // Perl hako-turn.cgi:8281-8283 (logMonsMoveSpace2)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "宇宙怪獣";
+        return [
+          pName(areaName),
+          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          "に",
+          pBold(monsterLabel),
+          "が移動しました。",
+        ];
+      }
       const spaceLabels: Record<string, string> = {
         monsterKilled: "宇宙怪獣を撃破",
         monsterHit: "宇宙怪獣に命中",
@@ -1737,7 +1807,7 @@ export const ja = {
         ? `${getCmdName(Number(e.eventKey.slice(4)))}を実行`
         : (spaceLabels[e.eventKey] ?? `宇宙イベント（${e.eventKey}）`);
       return [
-        pName(fmtIsland(e.island)),
+        pName(areaName),
         ...(e.point ? [pPt(fmtPoint(e.point))] : []),
         `：${label}。`,
       ];
