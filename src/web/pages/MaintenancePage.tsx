@@ -30,6 +30,385 @@ const BF_PRESETS_EN = [
 ] as const;
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const PITR_QUICK_PRESETS = [
+  {
+    key: "10m",
+    offsetMs: 10 * 60 * 1000,
+    labelJa: "10分前",
+    labelEn: "10m ago",
+  },
+  {
+    key: "1h",
+    offsetMs: 60 * 60 * 1000,
+    labelJa: "1時間前",
+    labelEn: "1h ago",
+  },
+  {
+    key: "6h",
+    offsetMs: 6 * 60 * 60 * 1000,
+    labelJa: "6時間前",
+    labelEn: "6h ago",
+  },
+  { key: "24h", offsetMs: DAY_MS, labelJa: "24時間前", labelEn: "24h ago" },
+  { key: "3d", offsetMs: 3 * DAY_MS, labelJa: "3日前", labelEn: "3d ago" },
+  { key: "7d", offsetMs: 7 * DAY_MS, labelJa: "7日前", labelEn: "7d ago" },
+  { key: "14d", offsetMs: 14 * DAY_MS, labelJa: "14日前", labelEn: "14d ago" },
+  { key: "29d", offsetMs: 29 * DAY_MS, labelJa: "29日前", labelEn: "29d ago" },
+] as const;
+
+export type PitrTimestampValidationResult =
+  | "ok"
+  | "invalid"
+  | "future"
+  | "out_of_range";
+
+export function validatePitrTargetMs(
+  ms: number | null,
+  nowMs: number,
+  maxRetentionDays = 30,
+): PitrTimestampValidationResult {
+  if (ms === null || !Number.isFinite(ms) || ms < 0) {
+    return "invalid";
+  }
+  if (ms > nowMs) {
+    return "future";
+  }
+  if (ms < nowMs - maxRetentionDays * DAY_MS) {
+    return "out_of_range";
+  }
+  return "ok";
+}
+
+export function formatJstDateTime(ms: number, isJa: boolean): string {
+  const p = msToJstParts(ms);
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  if (isJa) {
+    return `${p.year}年${pad2(p.month)}月${pad2(p.day)}日 ${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)} (JST)`;
+  }
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)} ${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)} (JST)`;
+}
+
+export interface PitrPendingConfirm {
+  mode: "timestamp" | "bookmark";
+  timestamp?: number;
+  bookmark?: string;
+  label: string;
+}
+
+export interface PitrLastRestoreInfo {
+  restoredBookmark: string;
+  undoBookmark: string;
+  timestamp?: number;
+}
+
+export interface PitrStatusView {
+  supported: boolean;
+  available: boolean;
+  maxRetentionDays: number;
+  currentBookmark: string | null;
+  unavailableReason?: string;
+}
+
+export interface PitrRecoverySectionProps {
+  pitr: PitrStatusView;
+  isJa: boolean;
+  busy: boolean;
+  dtYear: string;
+  dtMonth: string;
+  dtDay: string;
+  dtHour: string;
+  dtMinute: string;
+  dtSecond: string;
+  onChangeYear: (v: string) => void;
+  onChangeMonth: (v: string) => void;
+  onChangeDay: (v: string) => void;
+  onChangeHour: (v: string) => void;
+  onChangeMinute: (v: string) => void;
+  onChangeSecond: (v: string) => void;
+  bookmarkInput: string;
+  onChangeBookmarkInput: (v: string) => void;
+  resolvedBookmark: { bookmark: string; timestamp: number } | null;
+  pendingConfirm: PitrPendingConfirm | null;
+  lastRestore: PitrLastRestoreInfo | null;
+  onApplyPreset: (offsetMs: number) => void;
+  onRefreshCurrentBookmark: () => void;
+  onCopyBookmark: (bookmark: string) => void;
+  onResolveBookmark: () => void;
+  onRequestRestoreByTime: () => void;
+  onRequestRestoreByBookmark: () => void;
+  onRequestUndoRestore: (undoBookmark: string) => void;
+  onConfirmRestore: () => void;
+  onCancelConfirm: () => void;
+}
+
+export function PitrRecoverySection(props: PitrRecoverySectionProps) {
+  const { locale } = useI18n();
+  const t = locale.ui.maintenancePage;
+  const { pitr, isJa, busy } = props;
+  const disabled = busy || !pitr.available;
+  const maxDays = pitr.maxRetentionDays || 30;
+
+  return (
+    <div className="space-y-3 my-2 text-sm">
+      <h2>{t.pitrHeading}</h2>
+      <p className="text-xs">{t.pitrDescription(maxDays)}</p>
+
+      <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
+        <div className="font-bold">
+          {pitr.available
+            ? t.pitrStatusAvailable(maxDays)
+            : pitr.supported
+              ? t.pitrStatusUnavailableLocal
+              : t.pitrStatusUnsupported}
+        </div>
+        {!pitr.available && pitr.supported && pitr.unavailableReason && (
+          <div className="opacity-80 break-all">({pitr.unavailableReason})</div>
+        )}
+        {pitr.available && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{t.pitrCurrentBookmarkLabel}</span>
+            <code className="px-1 py-0.5 border border-[var(--border-color)] break-all">
+              {pitr.currentBookmark ?? "-"}
+            </code>
+            <button
+              type="button"
+              className="classic-btn"
+              disabled={disabled}
+              onClick={props.onRefreshCurrentBookmark}
+            >
+              {t.pitrRefreshBookmarkButton}
+            </button>
+            {pitr.currentBookmark && (
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={() =>
+                  pitr.currentBookmark &&
+                  props.onCopyBookmark(pitr.currentBookmark)
+                }
+              >
+                {t.pitrCopyButton}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {props.lastRestore && (
+        <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-1 text-xs">
+          <div className="font-bold">{t.pitrUndoHeading}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{t.pitrUndoBookmarkLabel}</span>
+            <code className="px-1 py-0.5 border border-[var(--border-color)] break-all">
+              {props.lastRestore.undoBookmark}
+            </code>
+            <button
+              type="button"
+              className="classic-btn"
+              disabled={busy}
+              onClick={() =>
+                props.lastRestore &&
+                props.onCopyBookmark(props.lastRestore.undoBookmark)
+              }
+            >
+              {t.pitrCopyButton}
+            </button>
+            <button
+              type="button"
+              className="classic-btn"
+              disabled={disabled}
+              onClick={() =>
+                props.lastRestore &&
+                props.onRequestUndoRestore(props.lastRestore.undoBookmark)
+              }
+            >
+              {t.pitrUndoButton}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
+        <div className="font-bold">{t.pitrRestoreByTimeHeading}</div>
+        <div className="flex flex-wrap items-center gap-1">
+          <span>{t.pitrQuickPresetsLabel}</span>
+          {PITR_QUICK_PRESETS.map((preset) => (
+            <button
+              key={preset.key}
+              type="button"
+              className="classic-btn"
+              disabled={disabled}
+              onClick={() => props.onApplyPreset(preset.offsetMs)}
+            >
+              {isJa ? preset.labelJa : preset.labelEn}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          <input
+            type="number"
+            value={props.dtYear}
+            onChange={(e) => props.onChangeYear(e.target.value)}
+            disabled={disabled}
+            className="w-16"
+            aria-label={isJa ? "PITR復元年" : "PITR Year"}
+          />
+          <span>{isJa ? "年" : "/"}</span>
+          <input
+            type="number"
+            min={1}
+            max={12}
+            value={props.dtMonth}
+            onChange={(e) => props.onChangeMonth(e.target.value)}
+            disabled={disabled}
+            className="w-12"
+            aria-label={isJa ? "PITR復元月" : "PITR Month"}
+          />
+          <span>{isJa ? "月" : "/"}</span>
+          <input
+            type="number"
+            min={1}
+            max={31}
+            value={props.dtDay}
+            onChange={(e) => props.onChangeDay(e.target.value)}
+            disabled={disabled}
+            className="w-12"
+            aria-label={isJa ? "PITR復元日" : "PITR Day"}
+          />
+          <span>{isJa ? "日" : " "}</span>
+          <input
+            type="number"
+            min={0}
+            max={23}
+            value={props.dtHour}
+            onChange={(e) => props.onChangeHour(e.target.value)}
+            disabled={disabled}
+            className="w-12"
+            aria-label={isJa ? "PITR復元時" : "PITR Hour"}
+          />
+          <span>{isJa ? "時" : ":"}</span>
+          <input
+            type="number"
+            min={0}
+            max={59}
+            value={props.dtMinute}
+            onChange={(e) => props.onChangeMinute(e.target.value)}
+            disabled={disabled}
+            className="w-12"
+            aria-label={isJa ? "PITR復元分" : "PITR Minute"}
+          />
+          <span>{isJa ? "分" : ":"}</span>
+          <input
+            type="number"
+            min={0}
+            max={59}
+            value={props.dtSecond}
+            onChange={(e) => props.onChangeSecond(e.target.value)}
+            disabled={disabled}
+            className="w-12"
+            aria-label={isJa ? "PITR復元秒" : "PITR Second"}
+          />
+          <span>{isJa ? "秒 (JST)" : "(JST)"}</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={disabled}
+            onClick={props.onResolveBookmark}
+          >
+            {t.pitrResolveBookmarkButton}
+          </button>
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={disabled}
+            onClick={props.onRequestRestoreByTime}
+          >
+            {t.pitrRestoreByTimeButton}
+          </button>
+        </div>
+
+        {props.resolvedBookmark && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span>{t.pitrResolvedBookmarkLabel}</span>
+            <code className="px-1 py-0.5 border border-[var(--border-color)] break-all">
+              {props.resolvedBookmark.bookmark}
+            </code>
+            <span>
+              ({formatJstDateTime(props.resolvedBookmark.timestamp, isJa)})
+            </span>
+            <button
+              type="button"
+              className="classic-btn"
+              disabled={busy}
+              onClick={() =>
+                props.resolvedBookmark &&
+                props.onCopyBookmark(props.resolvedBookmark.bookmark)
+              }
+            >
+              {t.pitrCopyButton}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
+        <div className="font-bold">{t.pitrRestoreByBookmarkHeading}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={props.bookmarkInput}
+            onChange={(e) => props.onChangeBookmarkInput(e.target.value)}
+            disabled={disabled}
+            placeholder={t.pitrBookmarkPlaceholder}
+            className="w-80 max-w-full"
+            aria-label={t.pitrRestoreByBookmarkHeading}
+          />
+          <button
+            type="button"
+            className="classic-btn"
+            disabled={disabled}
+            onClick={props.onRequestRestoreByBookmark}
+          >
+            {t.pitrRestoreByBookmarkButton}
+          </button>
+        </div>
+      </div>
+
+      {props.pendingConfirm && (
+        <div className="p-2 border-2 border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
+          <div className="font-bold err">{t.pitrConfirmHeading}</div>
+          <p>{t.pitrConfirmDescription}</p>
+          <p className="font-bold break-all">{props.pendingConfirm.label}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="classic-btn"
+              disabled={disabled}
+              onClick={props.onConfirmRestore}
+            >
+              {t.pitrConfirmExecuteButton}
+            </button>
+            <button
+              type="button"
+              className="classic-btn"
+              disabled={busy}
+              onClick={props.onCancelConfirm}
+            >
+              {t.pitrCancelButton}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface AdminPresentPayload {
   password: string;
@@ -190,6 +569,31 @@ export function MaintenancePage() {
   const [cfgDebug, setCfgDebug] = useState("0");
   const [cfgTopLogTurn, setCfgTopLogTurn] = useState("12");
   const [cfgLogMax, setCfgLogMax] = useState("12");
+  const [pitrYear, setPitrYear] = useState("");
+  const [pitrMonth, setPitrMonth] = useState("");
+  const [pitrDay, setPitrDay] = useState("");
+  const [pitrHour, setPitrHour] = useState("");
+  const [pitrMinute, setPitrMinute] = useState("");
+  const [pitrSecond, setPitrSecond] = useState("");
+  const [pitrBookmarkInput, setPitrBookmarkInput] = useState("");
+  const [pitrResolvedBookmark, setPitrResolvedBookmark] = useState<{
+    bookmark: string;
+    timestamp: number;
+  } | null>(null);
+  const [pitrPendingConfirm, setPitrPendingConfirm] =
+    useState<PitrPendingConfirm | null>(null);
+  const [pitrLastRestore, setPitrLastRestore] =
+    useState<PitrLastRestoreInfo | null>(null);
+
+  function syncPitrDateInputsFromMs(ms: number) {
+    const p = msToJstParts(ms);
+    setPitrYear(String(p.year));
+    setPitrMonth(String(p.month));
+    setPitrDay(String(p.day));
+    setPitrHour(String(p.hour));
+    setPitrMinute(String(p.minute));
+    setPitrSecond(String(p.second));
+  }
 
   function syncDateInputsFromMs(ms: number) {
     const p = msToJstParts(ms);
@@ -215,6 +619,9 @@ export function MaintenancePage() {
     const body = (await res.json()) as ExtendedMaintenanceStatus;
     setStatus(body);
     syncDateInputsFromMs(body.islandLastTime);
+    if (!pitrYear) {
+      syncPitrDateInputsFromMs(Date.now() - 60 * 60 * 1000);
+    }
     if (body.maintenanceLock !== undefined) {
       setLockOn(Boolean(body.maintenanceLock));
     }
@@ -416,6 +823,216 @@ export function MaintenancePage() {
     }
   }
 
+  function parseValidatedPitrTimestamp(): number | null {
+    const t = locale.ui.maintenancePage;
+    const maxDays = status?.pitr?.maxRetentionDays ?? 30;
+    const ms = jstPartsToMs(
+      Number.parseInt(pitrYear, 10),
+      Number.parseInt(pitrMonth, 10),
+      Number.parseInt(pitrDay, 10),
+      Number.parseInt(pitrHour, 10),
+      Number.parseInt(pitrMinute, 10),
+      Number.parseInt(pitrSecond, 10),
+    );
+    const check = validatePitrTargetMs(ms, Date.now(), maxDays);
+    if (check === "invalid") {
+      setErrorMsg(t.pitrInvalidDateTime);
+      return null;
+    }
+    if (check === "future") {
+      setErrorMsg(t.pitrFutureTimestamp);
+      return null;
+    }
+    if (check === "out_of_range") {
+      setErrorMsg(t.pitrOutOfRangeTimestamp(maxDays));
+      return null;
+    }
+    return ms;
+  }
+
+  function formatPitrApiError(
+    err: { errCode?: string; err?: string; detail?: string },
+    fallback: string,
+  ): string {
+    const base = resolveApiError(err, fallback);
+    return err.detail ? `${base} (${err.detail})` : base;
+  }
+
+  async function handleCopyBookmark(bookmark: string) {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(bookmark);
+        setMessage(locale.ui.maintenancePage.pitrCopiedMessage);
+        setErrorMsg(null);
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  async function handleRefreshCurrentBookmark() {
+    setBusy(true);
+    setMessage(null);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.api.maintenance.pitr.bookmark.$post({
+        json: { password },
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as {
+          errCode?: string;
+          err?: string;
+          detail?: string;
+        };
+        setErrorMsg(
+          formatPitrApiError(
+            err,
+            locale.ui.maintenancePage.pitrBookmarkFetchFailed,
+          ),
+        );
+        return;
+      }
+      const data = await res.json();
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              pitr: {
+                ...(prev.pitr ?? {
+                  supported: true,
+                  available: true,
+                  maxRetentionDays: 30,
+                  currentBookmark: null,
+                }),
+                currentBookmark: data.bookmark,
+              },
+            }
+          : prev,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResolvePitrBookmark() {
+    setMessage(null);
+    setErrorMsg(null);
+    const ms = parseValidatedPitrTimestamp();
+    if (ms === null) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.api.maintenance.pitr.bookmark.$post({
+        json: { password, timestamp: ms },
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as {
+          errCode?: string;
+          err?: string;
+          detail?: string;
+        };
+        setErrorMsg(
+          formatPitrApiError(
+            err,
+            locale.ui.maintenancePage.pitrBookmarkFetchFailed,
+          ),
+        );
+        return;
+      }
+      const data = await res.json();
+      setPitrResolvedBookmark({
+        bookmark: data.bookmark,
+        timestamp: data.timestamp,
+      });
+      setPitrBookmarkInput(data.bookmark);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleRequestRestoreByTime() {
+    setMessage(null);
+    setErrorMsg(null);
+    const ms = parseValidatedPitrTimestamp();
+    if (ms === null) return;
+    setPitrPendingConfirm({
+      mode: "timestamp",
+      timestamp: ms,
+      label: isJa
+        ? `復元対象日時：${formatJstDateTime(ms, true)}`
+        : `Target Date/Time: ${formatJstDateTime(ms, false)}`,
+    });
+  }
+
+  function handleRequestRestoreByBookmark() {
+    setMessage(null);
+    setErrorMsg(null);
+    const trimmed = pitrBookmarkInput.trim();
+    if (!trimmed) {
+      setErrorMsg(locale.ui.maintenancePage.pitrBookmarkRequired);
+      return;
+    }
+    setPitrPendingConfirm({
+      mode: "bookmark",
+      bookmark: trimmed,
+      label: isJa
+        ? `復元対象ブックマーク：${trimmed}`
+        : `Target Bookmark: ${trimmed}`,
+    });
+  }
+
+  function handleRequestUndoRestore(undoBookmark: string) {
+    setMessage(null);
+    setErrorMsg(null);
+    setPitrBookmarkInput(undoBookmark);
+    setPitrPendingConfirm({
+      mode: "bookmark",
+      bookmark: undoBookmark,
+      label: isJa
+        ? `復元前の状態ブックマーク (Undo)：${undoBookmark}`
+        : `Pre-restore Undo Bookmark: ${undoBookmark}`,
+    });
+  }
+
+  async function handleConfirmPitrRestore() {
+    if (!pitrPendingConfirm) return;
+    setBusy(true);
+    setMessage(null);
+    setErrorMsg(null);
+    try {
+      const payload =
+        pitrPendingConfirm.mode === "bookmark"
+          ? { password, bookmark: pitrPendingConfirm.bookmark }
+          : { password, timestamp: pitrPendingConfirm.timestamp };
+      const res = await apiClient.api.maintenance.pitr.restore.$post({
+        json: payload,
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as {
+          errCode?: string;
+          err?: string;
+          detail?: string;
+        };
+        setErrorMsg(
+          formatPitrApiError(err, locale.ui.maintenancePage.pitrRestoreFailed),
+        );
+        return;
+      }
+      const data = await res.json();
+      setPitrPendingConfirm(null);
+      setPitrLastRestore({
+        restoredBookmark: data.restoredBookmark,
+        undoBookmark: data.undoBookmark,
+        ...("timestamp" in data && typeof data.timestamp === "number"
+          ? { timestamp: data.timestamp }
+          : {}),
+      });
+      setMessage(locale.ui.maintenancePage.pitrRestoreSuccess);
+      await refreshStatus(password);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const maxCoord = Math.max(0, islandSize - 1);
   const bfPresets = isJa ? BF_PRESETS_JA : BF_PRESETS_EN;
 
@@ -565,6 +1182,11 @@ export function MaintenancePage() {
 
           <hr />
           <h2>{locale.ui.maintenancePage.backupsHeading}</h2>
+          {status.autoBackupOnTurn === false && (
+            <p className="text-xs my-1">
+              {locale.ui.maintenancePage.autoBackupDisabledNote}
+            </p>
+          )}
           {status.backups.length === 0 ? (
             <p>{locale.ui.maintenancePage.noBackups}</p>
           ) : (
@@ -613,6 +1235,46 @@ export function MaintenancePage() {
                 ))}
               </tbody>
             </table>
+          )}
+
+          {status.pitr && (
+            <>
+              <hr className="my-3" />
+              <PitrRecoverySection
+                pitr={status.pitr}
+                isJa={isJa}
+                busy={busy}
+                dtYear={pitrYear}
+                dtMonth={pitrMonth}
+                dtDay={pitrDay}
+                dtHour={pitrHour}
+                dtMinute={pitrMinute}
+                dtSecond={pitrSecond}
+                onChangeYear={setPitrYear}
+                onChangeMonth={setPitrMonth}
+                onChangeDay={setPitrDay}
+                onChangeHour={setPitrHour}
+                onChangeMinute={setPitrMinute}
+                onChangeSecond={setPitrSecond}
+                bookmarkInput={pitrBookmarkInput}
+                onChangeBookmarkInput={setPitrBookmarkInput}
+                resolvedBookmark={pitrResolvedBookmark}
+                pendingConfirm={pitrPendingConfirm}
+                lastRestore={pitrLastRestore}
+                onApplyPreset={(offsetMs) => {
+                  setPitrResolvedBookmark(null);
+                  syncPitrDateInputsFromMs(Date.now() - offsetMs);
+                }}
+                onRefreshCurrentBookmark={handleRefreshCurrentBookmark}
+                onCopyBookmark={handleCopyBookmark}
+                onResolveBookmark={handleResolvePitrBookmark}
+                onRequestRestoreByTime={handleRequestRestoreByTime}
+                onRequestRestoreByBookmark={handleRequestRestoreByBookmark}
+                onRequestUndoRestore={handleRequestUndoRestore}
+                onConfirmRestore={handleConfirmPitrRestore}
+                onCancelConfirm={() => setPitrPendingConfirm(null)}
+              />
+            </>
           )}
 
           <hr className="my-3" />

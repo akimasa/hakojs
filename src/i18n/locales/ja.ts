@@ -500,6 +500,15 @@ const errors: Record<ErrorCode, string> = {
   DEBUG_DISABLED: "デバッグモードが無効です。",
   MASTER_PASSWORD_INVALID: "マスターパスワードが違います。",
   BACKUP_NOT_FOUND: "バックアップが見つかりません。",
+  PITR_NOT_SUPPORTED:
+    "この環境では Point-in-Time Recovery (PITR) はサポートされていません。",
+  PITR_UNAVAILABLE:
+    "現在の実行環境では PITR API を利用できません（ローカル開発環境では非対応です）。",
+  PITR_INVALID_TIMESTAMP:
+    "復元日時の指定が不正です（未来の日時は指定できません）。",
+  PITR_TIMESTAMP_OUT_OF_RANGE:
+    "復元日時は最大30日前までの範囲で指定してください。",
+  PITR_FAILED: "Point-in-Time Recovery (PITR) の処理に失敗しました。",
 };
 
 function missileActor(island: string | undefined): LogPart {
@@ -2533,6 +2542,47 @@ export const ja = {
       backupSlotLabel: (slot) => `バックアップ${slot}`,
       restoreButton: "このデータを現役に",
       deleteButton: "削除",
+      autoBackupDisabledNote:
+        "※ Cloudflare Workers 環境ではターン進行時の自動バックアップは無効です（手動での作成・復元のみ）。過去時点への復元には下の Point-in-Time Recovery (PITR) をご利用ください。",
+      pitrHeading: "Point-in-Time Recovery (PITR / Durable Objects SQLite)",
+      pitrDescription: (days) =>
+        `SQLite ストレージを有効にした Cloudflare Durable Objects の PITR 機能を使い、最大 ${days} 日前までの任意の時点またはブックマークへデータベース全体を復元できます。`,
+      pitrStatusAvailable: (days) =>
+        `利用可能（最大 ${days} 日前まで復元可能）`,
+      pitrStatusUnavailableLocal:
+        "Cloudflare Workers 環境ですが、現在のランタイム（ローカルの wrangler dev 等）では PITR API を利用できません。本番デプロイ後に有効になります。",
+      pitrStatusUnsupported:
+        "この環境（Node.js 等）では PITR は利用できません。Cloudflare Workers (SQLite 有効 Durable Objects) 環境専用です。",
+      pitrCurrentBookmarkLabel: "現在のブックマーク：",
+      pitrRefreshBookmarkButton: "最新ブックマークを取得",
+      pitrCopyButton: "コピー",
+      pitrCopiedMessage: "ブックマークをクリップボードにコピーしました。",
+      pitrRestoreByTimeHeading: "日時指定 (JST) で復元",
+      pitrQuickPresetsLabel: "クイック指定：",
+      pitrResolveBookmarkButton: "この日時のブックマークを確認",
+      pitrRestoreByTimeButton: "この時点に復元...",
+      pitrResolvedBookmarkLabel: "解決されたブックマーク：",
+      pitrRestoreByBookmarkHeading: "ブックマーク指定で復元",
+      pitrBookmarkPlaceholder: "復元するブックマーク文字列を入力",
+      pitrRestoreByBookmarkButton: "このブックマークに復元...",
+      pitrConfirmHeading: "PITR 復元の確認",
+      pitrConfirmDescription:
+        "Durable Object の SQLite ストレージ全体を指定時点へ巻き戻し、セッションを再起動します（現在のデータおよび手動バックアップスロットも指定時点の状態へ戻ります）。復元直後に発行される Undo ブックマークで元に戻すことも可能です。",
+      pitrConfirmExecuteButton: "復元を実行する",
+      pitrCancelButton: "キャンセル",
+      pitrRestoreSuccess:
+        "Point-in-Time Recovery (PITR) でデータを復元し、Durable Object を再起動しました。",
+      pitrRestoreFailed: "PITR 復元に失敗しました。",
+      pitrBookmarkFetchFailed: "ブックマークの取得に失敗しました。",
+      pitrUndoHeading: "直前の復元を取り消す (Undo)",
+      pitrUndoBookmarkLabel: "復元前の状態ブックマーク (Undo)：",
+      pitrUndoButton: "復元前の状態に戻す...",
+      pitrInvalidDateTime:
+        "復元日時が不正です（存在しない日付や範囲外の値は指定できません）。",
+      pitrFutureTimestamp: "未来の日時は指定できません。",
+      pitrOutOfRangeTimestamp: (days) =>
+        `復元日時は現在時刻から最大 ${days} 日前までの範囲で指定してください。`,
+      pitrBookmarkRequired: "復元するブックマークを入力してください。",
     },
   },
 } satisfies LocaleBundle;

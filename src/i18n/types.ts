@@ -34,7 +34,12 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "DEBUG_DISABLED"
   | "MASTER_PASSWORD_INVALID"
-  | "BACKUP_NOT_FOUND";
+  | "BACKUP_NOT_FOUND"
+  | "PITR_NOT_SUPPORTED"
+  | "PITR_UNAVAILABLE"
+  | "PITR_INVALID_TIMESTAMP"
+  | "PITR_TIMESTAMP_OUT_OF_RANGE"
+  | "PITR_FAILED";
 
 export type LandSuccessLabelKey =
   | "autoCut"
@@ -1292,6 +1297,38 @@ export interface LocaleBundle {
       backupSlotLabel: (slot: number) => string;
       restoreButton: string;
       deleteButton: string;
+      autoBackupDisabledNote: string;
+      pitrHeading: string;
+      pitrDescription: (days: number) => string;
+      pitrStatusAvailable: (days: number) => string;
+      pitrStatusUnavailableLocal: string;
+      pitrStatusUnsupported: string;
+      pitrCurrentBookmarkLabel: string;
+      pitrRefreshBookmarkButton: string;
+      pitrCopyButton: string;
+      pitrCopiedMessage: string;
+      pitrRestoreByTimeHeading: string;
+      pitrQuickPresetsLabel: string;
+      pitrResolveBookmarkButton: string;
+      pitrRestoreByTimeButton: string;
+      pitrResolvedBookmarkLabel: string;
+      pitrRestoreByBookmarkHeading: string;
+      pitrBookmarkPlaceholder: string;
+      pitrRestoreByBookmarkButton: string;
+      pitrConfirmHeading: string;
+      pitrConfirmDescription: string;
+      pitrConfirmExecuteButton: string;
+      pitrCancelButton: string;
+      pitrRestoreSuccess: string;
+      pitrRestoreFailed: string;
+      pitrBookmarkFetchFailed: string;
+      pitrUndoHeading: string;
+      pitrUndoBookmarkLabel: string;
+      pitrUndoButton: string;
+      pitrInvalidDateTime: string;
+      pitrFutureTimestamp: string;
+      pitrOutOfRangeTimestamp: (days: number) => string;
+      pitrBookmarkRequired: string;
     };
   };
 }

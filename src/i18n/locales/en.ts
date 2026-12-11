@@ -498,6 +498,15 @@ const errors: Record<ErrorCode, string> = {
   DEBUG_DISABLED: "Debug mode is disabled.",
   MASTER_PASSWORD_INVALID: "Invalid master password.",
   BACKUP_NOT_FOUND: "Backup not found.",
+  PITR_NOT_SUPPORTED:
+    "Point-in-Time Recovery (PITR) is not supported in this environment.",
+  PITR_UNAVAILABLE:
+    "PITR API is unavailable in the current runtime (not supported in local development).",
+  PITR_INVALID_TIMESTAMP:
+    "Invalid restore timestamp (future timestamps are not allowed).",
+  PITR_TIMESTAMP_OUT_OF_RANGE:
+    "Restore timestamp must be within the last 30 days.",
+  PITR_FAILED: "Point-in-Time Recovery (PITR) operation failed.",
 };
 
 function missileActor(island: string | undefined): LogPart {
@@ -2427,6 +2436,46 @@ export const en = {
       backupSlotLabel: (slot) => `Backup ${slot}`,
       restoreButton: "Restore",
       deleteButton: "Delete",
+      autoBackupDisabledNote:
+        "Note: Automatic turn-based backups to backup slots are disabled on Cloudflare Workers (manual create/restore only). Use Point-in-Time Recovery (PITR) below to recover past points in time.",
+      pitrHeading: "Point-in-Time Recovery (PITR / Durable Objects SQLite)",
+      pitrDescription: (days) =>
+        `Restore the entire SQLite-backed Cloudflare Durable Object database to any point within the last ${days} days or to a specific bookmark.`,
+      pitrStatusAvailable: (days) => `Available (up to ${days} days retention)`,
+      pitrStatusUnavailableLocal:
+        "PITR API is unavailable in the current runtime (e.g., local wrangler dev). It becomes active once deployed to Cloudflare Workers.",
+      pitrStatusUnsupported:
+        "PITR is not available in this runtime (Node.js). It is exclusive to Cloudflare Workers with SQLite-backed Durable Objects.",
+      pitrCurrentBookmarkLabel: "Current Bookmark: ",
+      pitrRefreshBookmarkButton: "Refresh Bookmark",
+      pitrCopyButton: "Copy",
+      pitrCopiedMessage: "Bookmark copied to clipboard.",
+      pitrRestoreByTimeHeading: "Restore by Date/Time (JST)",
+      pitrQuickPresetsLabel: "Quick presets: ",
+      pitrResolveBookmarkButton: "Resolve Bookmark",
+      pitrRestoreByTimeButton: "Restore to This Time...",
+      pitrResolvedBookmarkLabel: "Resolved Bookmark: ",
+      pitrRestoreByBookmarkHeading: "Restore by Bookmark",
+      pitrBookmarkPlaceholder: "Enter bookmark string to restore",
+      pitrRestoreByBookmarkButton: "Restore Bookmark...",
+      pitrConfirmHeading: "Confirm PITR Restore",
+      pitrConfirmDescription:
+        "This will roll back the entire Durable Object SQLite database to the target point and restart the session (including manual backup slots stored in SQLite). An undo bookmark will be returned so you can revert if needed.",
+      pitrConfirmExecuteButton: "Confirm & Restore",
+      pitrCancelButton: "Cancel",
+      pitrRestoreSuccess:
+        "Point-in-Time Recovery (PITR) restore completed and Durable Object restarted.",
+      pitrRestoreFailed: "PITR restore failed.",
+      pitrBookmarkFetchFailed: "Failed to fetch PITR bookmark.",
+      pitrUndoHeading: "Undo Last Restore",
+      pitrUndoBookmarkLabel: "Pre-restore Bookmark (Undo): ",
+      pitrUndoButton: "Revert to Pre-restore State...",
+      pitrInvalidDateTime:
+        "Invalid restore date/time (rollover dates such as Feb 31 are rejected).",
+      pitrFutureTimestamp: "Future timestamps are not allowed.",
+      pitrOutOfRangeTimestamp: (days) =>
+        `Restore timestamp must be within the last ${days} days.`,
+      pitrBookmarkRequired: "Please enter a bookmark string to restore.",
     },
   },
 } satisfies LocaleBundle;

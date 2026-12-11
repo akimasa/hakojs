@@ -68,8 +68,11 @@ import {
 } from "../../src/web/pages/LoginPage";
 import {
   buildAdminPresentPayload,
+  formatJstDateTime,
   jstPartsToMs,
   msToJstParts,
+  PitrRecoverySection,
+  validatePitrTargetMs,
 } from "../../src/web/pages/MaintenancePage";
 import {
   PET_SPECIAL_NAMES_JA,
@@ -1205,13 +1208,13 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(derived.topIps.total).toBe(ipSum);
     });
 
-    it("derives public categories (byDate/byHour/byHost/byUa) from unauthenticated response without sensitive rows", () => {
+    it("derives public categories (byDate/byHour/byUa) from unauthenticated response without sensitive rows", () => {
       const derived = buildDerivedAnalyzerStats({
         total: 3,
         byCategory: { login: 3 },
         byDate: { "2026-12-08": 3 },
         byHour: { "09": 1, "14": 2 },
-        byHost: { "*.ocn.ne.jp": 3 },
+        byHost: {},
         byUa: { "PublicAgent/1.0": 3 },
         byIp: {},
         byIsland: {},
@@ -1224,7 +1227,7 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(derived.dailyEntries).toEqual([["2026-12-08", 3]]);
       expect(derived.byHour[9]).toBe(1);
       expect(derived.byHour[14]).toBe(2);
-      expect(derived.topHosts.rows).toEqual([["*.ocn.ne.jp", 3]]);
+      expect(derived.topHosts.rows).toEqual([]);
       expect(derived.topUas.rows).toEqual([["PublicAgent/1.0", 3]]);
       expect(derived.topIps.rows).toEqual([]);
       expect(derived.topIslands.rows).toEqual([]);
@@ -1310,6 +1313,138 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         money: 1000,
         log: "へ記念品と資金を贈呈。",
       });
+    });
+
+    it("validates PITR target timestamps within the 30-day window and formats JST date/time", () => {
+      const now = Date.UTC(2026, 11, 9, 12, 0, 0); // 2026-12-09 21:00:00 JST
+      const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+      expect(validatePitrTargetMs(now - 60_000, now, 30)).toBe("ok");
+      expect(validatePitrTargetMs(now - thirtyDays, now, 30)).toBe("ok");
+      expect(validatePitrTargetMs(null, now, 30)).toBe("invalid");
+      expect(validatePitrTargetMs(now + 1000, now, 30)).toBe("future");
+      expect(validatePitrTargetMs(now - thirtyDays - 1, now, 30)).toBe(
+        "out_of_range",
+      );
+      expect(formatJstDateTime(now, true)).toBe(
+        "2026年12月09日 21:00:00 (JST)",
+      );
+      expect(formatJstDateTime(now, false)).toBe("2026-12-09 21:00:00 (JST)");
+    });
+
+    it("renders PitrRecoverySection across available, local-unavailable, unsupported, confirm, and undo states", () => {
+      const noop = () => {};
+      const baseProps = {
+        isJa: true,
+        busy: false,
+        dtYear: "2026",
+        dtMonth: "12",
+        dtDay: "9",
+        dtHour: "20",
+        dtMinute: "0",
+        dtSecond: "0",
+        onChangeYear: noop,
+        onChangeMonth: noop,
+        onChangeDay: noop,
+        onChangeHour: noop,
+        onChangeMinute: noop,
+        onChangeSecond: noop,
+        bookmarkInput: "bm-target",
+        onChangeBookmarkInput: noop,
+        resolvedBookmark: {
+          bookmark: "bm-resolved",
+          timestamp: Date.UTC(2026, 11, 9, 11, 0, 0),
+        },
+        pendingConfirm: {
+          mode: "timestamp" as const,
+          timestamp: Date.UTC(2026, 11, 9, 11, 0, 0),
+          label: "復元対象日時：2026年12月09日 20:00:00 (JST)",
+        },
+        lastRestore: {
+          restoredBookmark: "bm-resolved",
+          undoBookmark: "bm-undo-prev",
+        },
+        onApplyPreset: noop,
+        onRefreshCurrentBookmark: noop,
+        onCopyBookmark: noop,
+        onResolveBookmark: noop,
+        onRequestRestoreByTime: noop,
+        onRequestRestoreByBookmark: noop,
+        onRequestUndoRestore: noop,
+        onConfirmRestore: noop,
+        onCancelConfirm: noop,
+      };
+
+      const availableHtml = renderToStaticMarkup(
+        createElement(
+          I18nProvider,
+          null,
+          createElement(PitrRecoverySection, {
+            ...baseProps,
+            pitr: {
+              supported: true,
+              available: true,
+              maxRetentionDays: 30,
+              currentBookmark: "bm-now-123",
+            },
+          }),
+        ),
+      );
+      expect(availableHtml).toContain("Point-in-Time Recovery");
+      expect(availableHtml).toContain("最大 30 日前まで復元可能");
+      expect(availableHtml).toContain("bm-now-123");
+      expect(availableHtml).toContain("bm-resolved");
+      expect(availableHtml).toContain("bm-undo-prev");
+      expect(availableHtml).toContain("復元を実行する");
+
+      const localHtml = renderToStaticMarkup(
+        createElement(
+          I18nProvider,
+          null,
+          createElement(PitrRecoverySection, {
+            ...baseProps,
+            resolvedBookmark: null,
+            pendingConfirm: null,
+            lastRestore: null,
+            pitr: {
+              supported: true,
+              available: false,
+              maxRetentionDays: 30,
+              currentBookmark: null,
+              unavailableReason: "Not supported locally",
+            },
+          }),
+        ),
+      );
+      expect(localHtml).toContain("wrangler dev");
+      expect(localHtml).toContain("Not supported locally");
+
+      const nodeHtml = renderToStaticMarkup(
+        createElement(
+          I18nProvider,
+          null,
+          createElement(PitrRecoverySection, {
+            ...baseProps,
+            isJa: false,
+            resolvedBookmark: null,
+            pendingConfirm: null,
+            lastRestore: null,
+            pitr: {
+              supported: false,
+              available: false,
+              maxRetentionDays: 30,
+              currentBookmark: null,
+            },
+          }),
+        ),
+      );
+      expect(nodeHtml).toContain("Cloudflare Workers");
+      expect(nodeHtml).toContain("disabled");
+      expect(en.ui.maintenancePage.pitrStatusUnsupported).toContain(
+        "exclusive to Cloudflare Workers",
+      );
+      expect(ja.ui.maintenancePage.autoBackupDisabledNote).toContain(
+        "自動バックアップは無効",
+      );
     });
   });
 

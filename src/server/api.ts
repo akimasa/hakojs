@@ -192,6 +192,22 @@ const backupSlotSchema = z.object({
   slot: z.number().int().min(0),
 });
 
+const pitrBookmarkSchema = z.object({
+  password: z.string(),
+  timestamp: z.number().int().min(0).optional(),
+});
+
+const pitrRestoreSchema = z
+  .object({
+    password: z.string(),
+    timestamp: z.number().int().min(0).optional(),
+    bookmark: z.string().trim().min(1).max(512).optional(),
+  })
+  .refine(
+    (data) => data.timestamp !== undefined || data.bookmark !== undefined,
+    { message: "Either timestamp or bookmark is required" },
+  );
+
 const authVisitSchema = z.object({
   viewerIslandId: z.number().int().min(1).optional(),
   password: z.string().optional(),
@@ -525,7 +541,7 @@ function formatAnalyzerResponse(
       byDay: byDate,
       byHour,
       byUa,
-      byHost,
+      byHost: {},
       byIp: {},
       byReferer: {},
       byIsland: {},
@@ -1154,18 +1170,98 @@ async function hasMasterBypassOnMaintenance(c: Context): Promise<boolean> {
   return false;
 }
 
+export const PITR_MAX_RETENTION_DAYS = 30;
+export const PITR_MAX_RETENTION_MS =
+  PITR_MAX_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+export const PITR_RESTART_HEADER = "x-hako-pitr-restart";
+
+export interface PitrStatus {
+  supported: boolean;
+  available: boolean;
+  maxRetentionDays: number;
+  currentBookmark: string | null;
+  unavailableReason?: string;
+}
+
+export interface PitrRestoreResult {
+  restoredBookmark: string;
+  undoBookmark: string;
+  requiresRestart?: boolean;
+}
+
+export interface PitrController {
+  getStatus(): Promise<PitrStatus>;
+  getCurrentBookmark(): Promise<string>;
+  getBookmarkForTime(timestampMs: number): Promise<string>;
+  restoreBookmark(bookmark: string): Promise<PitrRestoreResult>;
+}
+
+export interface ApiRoutesOptions {
+  /**
+   * ターン進行時にバックアップスロットへ自動バックアップを行うか。
+   * Cloudflare Workers (Durable Objects SQLite PITR 環境) では false を指定し、
+   * ユーザーによる手動バックアップのみ許可する。デフォルトは true。
+   */
+  autoBackupOnTurn?: boolean;
+  /**
+   * Cloudflare Durable Objects SQLite Point-in-Time Recovery (PITR) コントローラ。
+   */
+  pitr?: PitrController;
+}
+
+export function validatePitrTimestampMs(
+  timestampMs: number,
+  nowMs = Date.now(),
+  maxRetentionDays = PITR_MAX_RETENTION_DAYS,
+): "PITR_INVALID_TIMESTAMP" | "PITR_TIMESTAMP_OUT_OF_RANGE" | null {
+  if (!Number.isFinite(timestampMs) || timestampMs < 0 || timestampMs > nowMs) {
+    return "PITR_INVALID_TIMESTAMP";
+  }
+  const minAllowedMs = nowMs - maxRetentionDays * 24 * 60 * 60 * 1000;
+  if (timestampMs < minAllowedMs) {
+    return "PITR_TIMESTAMP_OUT_OF_RANGE";
+  }
+  return null;
+}
+
+function isPitrUnavailableError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const text = `${err.name} ${err.message}`.toLowerCase();
+  return (
+    text.includes("notsupported") ||
+    text.includes("not supported") ||
+    text.includes("unimplemented") ||
+    text.includes("not implemented") ||
+    text.includes("local development")
+  );
+}
+
 // ターン処理判定およびバックアップターン処理
-function maybeAdvanceTurn(hako: Hakojima, repo: GameRepository): void {
+function maybeAdvanceTurn(
+  hako: Hakojima,
+  repo: GameRepository,
+  autoBackupOnTurn: boolean,
+): void {
   if (checkAndAdvanceTurn(hako)) {
     repo.saveAll(hako);
-    // バックアップターンであればバックアップを作成
-    if (hako.islandTurn % settings.backupTurn === 0) {
+    // バックアップターンであれば自動バックアップを作成（Cloudflare Workers では無効）
+    if (
+      autoBackupOnTurn &&
+      settings.backupTurn > 0 &&
+      hako.islandTurn % settings.backupTurn === 0
+    ) {
       repo.createBackup(hako, settings.backupTimes);
     }
   }
 }
 
-export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
+export function createApiRoutes(
+  hako: Hakojima,
+  repo: GameRepository,
+  options?: ApiRoutesOptions,
+) {
+  const autoBackupOnTurn = options?.autoBackupOnTurn ?? true;
+  const pitr = options?.pitr;
   // DB復元済みの設定オーバーライドを適用
   applyPersistedGameSettings(hako);
 
@@ -1237,7 +1333,7 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           !reqPath.startsWith("/api/maintenance") &&
           !reqPath.startsWith("/api/debug")
         ) {
-          maybeAdvanceTurn(hako, repo);
+          maybeAdvanceTurn(hako, repo, autoBackupOnTurn);
         }
         await next();
       })
@@ -1496,7 +1592,11 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
       .get("/debug", (c) => {
         if (debugAdvanceTurn(hako)) {
           repo.saveAll(hako);
-          if (hako.islandTurn % settings.backupTurn === 0) {
+          if (
+            autoBackupOnTurn &&
+            settings.backupTurn > 0 &&
+            hako.islandTurn % settings.backupTurn === 0
+          ) {
             repo.createBackup(hako, settings.backupTimes);
           }
           return c.json({ ok: true }, 200);
@@ -1940,6 +2040,14 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
           if (!(await verifyMasterPassword(password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
+          const pitrStatus: PitrStatus = pitr
+            ? await pitr.getStatus()
+            : {
+                supported: false,
+                available: false,
+                maxRetentionDays: PITR_MAX_RETENTION_DAYS,
+                currentBookmark: null,
+              };
           return c.json(
             {
               islandTurn: hako.islandTurn,
@@ -1947,6 +2055,8 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
               islandCount: hako.islands.length,
               maintenanceLock: hako.community.maintenanceLock,
               adminOnlyCreate: hako.community.adminOnlyCreate,
+              autoBackupOnTurn,
+              pitr: pitrStatus,
               backups: repo.listBackups(),
               gameSettings: {
                 unitTime: settings.unitTime,
@@ -2038,6 +2148,88 @@ export function createApiRoutes(hako: Hakojima, repo: GameRepository) {
             return c.json(apiErr("BACKUP_NOT_FOUND"), 404);
           }
           return c.json({ ok: true, backups: repo.listBackups() }, 200);
+        },
+      )
+      .post(
+        "/maintenance/pitr/bookmark",
+        zValidator("json", pitrBookmarkSchema),
+        async (c) => {
+          const { password, timestamp } = c.req.valid("json");
+          if (!(await verifyMasterPassword(password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          if (!pitr) {
+            return c.json(apiErr("PITR_NOT_SUPPORTED"), 501);
+          }
+          if (timestamp !== undefined) {
+            const validationErr = validatePitrTimestampMs(timestamp);
+            if (validationErr) {
+              return c.json(apiErr(validationErr), 400);
+            }
+          }
+          try {
+            const resolvedTimestamp = timestamp ?? Date.now();
+            const bookmark =
+              timestamp !== undefined
+                ? await pitr.getBookmarkForTime(timestamp)
+                : await pitr.getCurrentBookmark();
+            return c.json(
+              {
+                ok: true,
+                bookmark,
+                timestamp: resolvedTimestamp,
+              },
+              200,
+            );
+          } catch (err) {
+            const detail = err instanceof Error ? err.message : String(err);
+            if (isPitrUnavailableError(err)) {
+              return c.json({ ...apiErr("PITR_UNAVAILABLE"), detail }, 503);
+            }
+            return c.json({ ...apiErr("PITR_FAILED"), detail }, 400);
+          }
+        },
+      )
+      .post(
+        "/maintenance/pitr/restore",
+        zValidator("json", pitrRestoreSchema),
+        async (c) => {
+          const { password, timestamp, bookmark } = c.req.valid("json");
+          if (!(await verifyMasterPassword(password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          if (!pitr) {
+            return c.json(apiErr("PITR_NOT_SUPPORTED"), 501);
+          }
+          if (bookmark === undefined && timestamp !== undefined) {
+            const validationErr = validatePitrTimestampMs(timestamp);
+            if (validationErr) {
+              return c.json(apiErr(validationErr), 400);
+            }
+          }
+          try {
+            const targetBookmark =
+              bookmark ?? (await pitr.getBookmarkForTime(timestamp as number));
+            const result = await pitr.restoreBookmark(targetBookmark);
+            if (result.requiresRestart) {
+              c.header(PITR_RESTART_HEADER, "1");
+            }
+            return c.json(
+              {
+                ok: true,
+                restoredBookmark: result.restoredBookmark,
+                undoBookmark: result.undoBookmark,
+                ...(timestamp !== undefined ? { timestamp } : {}),
+              },
+              200,
+            );
+          } catch (err) {
+            const detail = err instanceof Error ? err.message : String(err);
+            if (isPitrUnavailableError(err)) {
+              return c.json({ ...apiErr("PITR_UNAVAILABLE"), detail }, 503);
+            }
+            return c.json({ ...apiErr("PITR_FAILED"), detail }, 400);
+          }
         },
       )
       // 資源取引所 (/exchange)

@@ -3,14 +3,18 @@ import * as path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type Hakojima from "../core/Hakojima";
-import { type AppType, createApiRoutes } from "./api";
+import { type ApiRoutesOptions, type AppType, createApiRoutes } from "./api";
 import type { GameRepository } from "./db/repository";
 
-export { type AppType, createApiRoutes };
+export { type ApiRoutesOptions, type AppType, createApiRoutes };
 
-export function createApp(hako: Hakojima, repo: GameRepository): Hono {
+export function createApp(
+  hako: Hakojima,
+  repo: GameRepository,
+  options?: ApiRoutesOptions,
+): Hono {
   const app = new Hono();
-  const api = createApiRoutes(hako, repo);
+  const api = createApiRoutes(hako, repo, options);
 
   // PBKDF2 等の非同期処理中に複数リクエストが競合して不整合や SQLite ロックを起こさないよう、
   // /api 以下のリクエストを FIFO キューで単一直列化する（worker.ts の HakojimaWorld と同等の排他制御）。
