@@ -185,6 +185,33 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
       expect(jaText).not.toContain(shipKey);
     }
 
+    // Perl hako-turn.cgi:8172-8175 (logShipCome) 準拠の艦船出現文面
+    for (const appearKey of ["appear", "appeared"]) {
+      const balloonParts = ja.logs["qhako.shipEvent"]({
+        v: 1,
+        kind: "qhako.shipEvent",
+        island: "ランゲルハンス",
+        point: [7, 2],
+        shipKind: Lands.BalloonS,
+        eventKey: appearKey,
+      });
+      expect(renderLogPartsText(balloonParts)).toBe(
+        "ランゲルハンス島(7, 2)に海風船出現！！",
+      );
+      expect(balloonParts).toContainEqual({ style: "bold", text: "海風船" });
+    }
+    const ghostParts = ja.logs["qhako.shipEvent"]({
+      v: 1,
+      kind: "qhako.shipEvent",
+      island: "ランゲルハンス",
+      point: "hidden",
+      shipKind: Lands.GhostShip,
+      eventKey: "appeared",
+    });
+    expect(renderLogPartsText(ghostParts)).toBe(
+      "ランゲルハンス島(?, ?)に幽霊船出現！！",
+    );
+
     for (const oceanKey of ["shieldHit", "playerHit"]) {
       const jaText = renderLogPartsText(
         ja.logs["qhako.oceanEvent"]({

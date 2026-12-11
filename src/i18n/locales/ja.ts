@@ -1649,12 +1649,22 @@ export const ja = {
       `を行いました。(命中${e.hits}、無害${e.harmless}、天候${e.weather}、防衛${e.intercepted})`,
     ],
     "qhako.shipEvent": (e) => {
+      const pointText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+      const shipName = getLandName(e.shipKind, 0);
+      if (e.eventKey === "appear" || e.eventKey === "appeared") {
+        // Perl hako-turn.cgi:8172-8175 (logShipCome)
+        return [
+          pName(fmtIsland(e.island)),
+          pPt(pointText),
+          "に",
+          pBold(shipName),
+          "出現！！",
+        ];
+      }
       const shipActions: Record<string, string> = {
         built: "建造",
         sold: "売却",
         dispatched: "他島派遣",
-        appear: "自然出現",
-        appeared: "自然出現",
         returned: "自島へ帰還",
         warped: "転移装置で転送",
         orderChanged: "指令変更",
@@ -1671,8 +1681,8 @@ export const ja = {
       };
       return [
         pName(fmtIsland(e.island)),
-        pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)),
-        `で艦船（${getLandName(e.shipKind, 0)}）：${shipActions[e.eventKey] ?? e.eventKey}。`,
+        pPt(pointText),
+        `で艦船（${shipName}）：${shipActions[e.eventKey] ?? e.eventKey}。`,
       ];
     },
     "qhako.possessVictory": (e) => [
