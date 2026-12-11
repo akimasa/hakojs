@@ -1456,6 +1456,27 @@ export function LoginPage() {
                 ))}
               </select>
             </div>
+            {(() => {
+              const selDef = commandList.find((c) => c.id === kind);
+              if (!selDef) return null;
+              const costLabel =
+                selDef.cost > 0
+                  ? locale.format.money(selDef.cost)
+                  : selDef.cost < 0
+                    ? locale.format.food(-selDef.cost)
+                    : "0";
+              return (
+                <div className="mt-1.5 p-1.5 text-left text-xs font-normal border border-[var(--border-color)] bg-[var(--panel-bg)]">
+                  <div className="font-bold">
+                    {locale.ui.loginPage.commandHelpHeading}:{" "}
+                    {getCommandLabel(selDef.id, selDef.name)} ({costLabel})
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-snug opacity-90">
+                    {getCommandUsageHint(selDef.id, localeCode === "ja")}
+                  </div>
+                </div>
+              );
+            })()}
             <hr />
             <div>{locale.ui.loginPage.commandInputField}</div>
             <div className="space-x-2 mt-1">
@@ -1708,30 +1729,6 @@ export function LoginPage() {
                 <div key={`sc-${i}`}>{line}</div>
               ))}
             </div>
-            {(() => {
-              const selDef = commandList.find((c) => c.id === kind);
-              if (!selDef) return null;
-              const costLabel =
-                selDef.cost > 0
-                  ? locale.format.money(selDef.cost)
-                  : selDef.cost < 0
-                    ? locale.format.food(-selDef.cost)
-                    : "0";
-              return (
-                <div className="mt-2 p-1.5 text-left text-xs font-normal border border-[var(--border-color)] bg-[var(--panel-bg)]">
-                  <div className="font-bold">
-                    {locale.ui.loginPage.commandHelpHeading}:{" "}
-                    {getCommandLabel(selDef.id, selDef.name)}
-                  </div>
-                  <div>
-                    ID #{selDef.id} / Cost: {costLabel}
-                  </div>
-                  <div className="mt-0.5 text-[11px] opacity-90">
-                    {getCommandUsageHint(selDef.id, localeCode === "ja")}
-                  </div>
-                </div>
-              );
-            })()}
           </form>
         </div>
 

@@ -11,6 +11,7 @@ import {
   applyAutoCutCommand,
   applyAutoDeleteCommand,
   applyAutoWasteCommand,
+  COMMAND_USAGE_HINTS,
   deleteCommand,
   filterCommandsByCategory,
   formatCellCommands,
@@ -423,5 +424,34 @@ describe("CommandPopupMenu header formatting", () => {
     const truncatedSingle = formatPopupCommandsText(singleLongToken, 20);
     expect(truncatedSingle).toHaveLength(20);
     expect(truncatedSingle?.endsWith("…")).toBe(true);
+  });
+});
+
+describe("Perl $HcomMsg command usage hints coverage", () => {
+  it("provides dedicated ja/en explanations for every command in coms.ts", () => {
+    for (const def of Object.values(coms.coms)) {
+      const entry = COMMAND_USAGE_HINTS[def.id];
+      expect(entry, `missing hint for #${def.id} (${def.name})`).toBeDefined();
+      expect(entry.ja.trim().length).toBeGreaterThan(0);
+      expect(entry.en.trim().length).toBeGreaterThan(0);
+      expect(getCommandUsageHint(def.id, true)).toBe(entry.ja);
+      expect(getCommandUsageHint(def.id, false)).toBe(entry.en);
+    }
+
+    expect(getCommandUsageHint(coms.coms.prepare.id, true)).toBe(
+      "荒地、建物系を平地にします。(海底系は海)",
+    );
+    expect(getCommandUsageHint(coms.coms.prepare2.id, true)).toBe(
+      "ターン消費なしの整地、たくさんやるほど地震の確率が上昇",
+    );
+    expect(getCommandUsageHint(coms.coms.dbase.id, true)).toContain(
+      "周囲２マスのミサイルを防ぐ",
+    );
+    expect(getCommandUsageHint(coms.coms.missileSPP.id, true)).toBe(
+      "誤差１、中心２倍",
+    );
+    expect(getCommandUsageHint(coms.coms.autoPrepare.id, true)).toBe(
+      "今ある荒地にすべて整地をセット",
+    );
   });
 });

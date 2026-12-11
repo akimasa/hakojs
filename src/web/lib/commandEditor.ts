@@ -173,86 +173,492 @@ export function filterCommandsByCategory(
   return base.filter((cmd) => getCommandCategory(cmd.id) === category);
 }
 
+// Perl hako-map.cgi:44-153 ($HcomMsg) 準拠のコマンド解説文
+export const COMMAND_USAGE_HINTS: Readonly<
+  Record<number, { ja: string; en: string }>
+> = {
+  1: {
+    ja: "荒地、建物系を平地にします。(海底系は海)",
+    en: "Clears wasteland or buildings into plains (seafloor tiles become sea).",
+  },
+  2: {
+    ja: "ターン消費なしの整地、たくさんやるほど地震の確率が上昇",
+    en: "No-turn-cost land clearing; repeated use increases earthquake risk.",
+  },
+  3: {
+    ja: "海→浅瀬→荒地。陸の周囲のみ可能です。周りに養殖場があるときは注意",
+    en: "Sea → Shallow → Wasteland. Only adjacent to land; watch out for nearby aquaculture.",
+  },
+  4: {
+    ja: "荒地、平地、町系で数量指定すると温泉掘削",
+    en: "Excavates tile; specifying Qty on wasteland/plains/town drills for hot springs (on sea, oil-drilling budget).",
+  },
+  5: {
+    ja: "ターン消費無し、森(平地に変化)、養殖場(浅瀬に変化)で実行可能",
+    en: "No turn cost; works on Forest (→ Plains) and Aquaculture (→ Shallow).",
+  },
+  6: {
+    ja: "ターン消費なしの埋め立て、たくさんやるほど地震の確率が上昇",
+    en: "No-turn-cost reclamation; repeated use increases earthquake risk.",
+  },
+  7: {
+    ja: "ターン消費なしの掘削、たくさんやるほど地震の確率が上昇",
+    en: "No-turn-cost excavation; repeated use increases earthquake risk.",
+  },
+  8: {
+    ja: "荒地、平地、町系で実行可能、鉱脈などが発見できます",
+    en: "Usable on wasteland/plains/towns to discover mineral veins and hidden deposits.",
+  },
+  9: {
+    ja: "平地に村ができる",
+    en: "Establishes a new village on plains.",
+  },
+  10: {
+    ja: "1回までターン消費なし、町を指定する",
+    en: "No turn cost up to once per turn; target a town tile.",
+  },
+  11: {
+    ja: "平地、町系で実行可能、浅瀬にやると養殖場",
+    en: "Usable on plains/towns to plant forest; on shallows builds aquaculture.",
+  },
+  12: {
+    ja: "食糧を作る職場。最大5万。(複数可)",
+    en: "Food-producing workplace. Up to 50,000 scale (repeatable with Qty).",
+  },
+  13: {
+    ja: "最大10万(複数可)",
+    en: "Factory workplace. Up to 100,000 scale (repeatable with Qty).",
+  },
+  14: {
+    ja: "災害に強い、最大20万(複数可)",
+    en: "Disaster-resistant mine. Up to 200,000 scale (repeatable with Qty).",
+  },
+  15: {
+    ja: "ミサイルを撃つのに必要、EX20までは追加建設で5増えます。それ以降は1",
+    en: "Required to fire missiles. Rebuilding adds +5 EXP up to EXP 20, then +1.",
+  },
+  16: {
+    ja: "周囲２マスのミサイルを防ぐ(自身を除く)、海にもつくれます(海は火災で燃える)",
+    en: "Intercepts missiles within 2 hexes (excluding itself); buildable on sea (flammable).",
+  },
+  17: {
+    ja: "海にミサイル基地を作る",
+    en: "Builds a camouflaged missile base in the sea.",
+  },
+  18: {
+    ja: "ミサイル基地に作るとロケット台に",
+    en: "Builds a monument; building on a Missile Base turns it into a Rocket Pad.",
+  },
+  19: {
+    ja: "見た目が防衛施設、視覚効果以外意味無し",
+    en: "Decoy disguised as a Defense Facility; visual effect only.",
+  },
+  20: {
+    ja: "プレゼントがないと建設不可。0公園.1スタジアム.2ドーム.3カジノ.4遊園地.5学校.6空港.7大都市.8動物園.9博覧会.10怪獣記念碑.11災害の碑",
+    en: "Requires an owned present (Qty 0..11: Park, Stadium, Dome, Casino, Theme Park, School, Airport, Metropolis, Zoo, Expo, Monster Monument, Disaster Monument).",
+  },
+  21: {
+    ja: "利子が毎ターン入る。預けた金は戻らない(まれに倒産)",
+    en: "Earns interest every turn; principal is non-refundable (rarely goes bankrupt).",
+  },
+  22: {
+    ja: "災害に強い、最大20万(複数可)",
+    en: "Disaster-resistant commercial building. Up to 200,000 scale (repeatable).",
+  },
+  23: {
+    ja: "範囲２で火災を防ぐ(自身を除く)、海にも作れる(陸は陸の施設、海は海の施設にしか効果無し）",
+    en: "Prevents fires within 2 hexes (excluding itself); land protects land, sea protects sea.",
+  },
+  24: {
+    ja: "周囲１へクスの農場(陸)の生産量を２倍、維持費１０億",
+    en: "Doubles adjacent land farm output within 1 hex; upkeep 1B/turn.",
+  },
+  25: {
+    ja: "工業系の職場。初期値４万規模で追加建設ごと２万増、最大２０万(複数可)",
+    en: "Industrial workplace. Starts at 40k, +20k per upgrade up to 200k (repeatable).",
+  },
+  26: {
+    ja: "１つでも建設すると犯罪多発が全く起きなくなります。維持費が毎ターン５億で火災で燃えます。",
+    en: "Building at least one prevents crime waves. Upkeep 0.5B/turn; vulnerable to fire.",
+  },
+  27: {
+    ja: "１つでも建設すると効果があります。維持費が毎ターン５億で火災で燃えます。",
+    en: "Effective with at least one built. Upkeep 0.5B/turn; vulnerable to fire.",
+  },
+  28: {
+    ja: "浅瀬に津波対策の防波堤を建設",
+    en: "Builds an anti-tsunami breakwater on shallows.",
+  },
+  29: {
+    ja: "海に作る火災で燃える、食糧を倍消費",
+    en: "Built on sea; vulnerable to fire and consumes double food.",
+  },
+  30: {
+    ja: "海に作る火災で燃える、最大3万(複数可)",
+    en: "Built on sea; vulnerable to fire. Up to 30,000 scale (repeatable).",
+  },
+  31: {
+    ja: "誤差２",
+    en: "Missile strike with scatter radius 2.",
+  },
+  32: {
+    ja: "誤差１",
+    en: "Precision missile strike with scatter radius 1.",
+  },
+  33: {
+    ja: "誤差２、むやみに撃つのはやめましょう",
+    en: "Stealth missile (scatter radius 2). Use responsibly.",
+  },
+  34: {
+    ja: "誤差２、陸破壊(山→荒地→浅瀬→海)",
+    en: "Land destroyer (scatter radius 2: Mountain → Wasteland → Shallow → Sea).",
+  },
+  35: {
+    ja: "数量を１メカジラ、２グラテネスいのら、３海底メカいのら",
+    en: "Dispatches a monster (Qty 1: Mecha-Zira, 2: Grateness Inora, 3: Sea Mecha-Inora).",
+  },
+  36: {
+    ja: "ここに乗ったもの、落ちたものを任意の島に転移させる。1回で壊れる。",
+    en: "Warps whatever lands or steps here to the target island. Breaks after 1 use.",
+  },
+  37: {
+    ja: "進入してきた怪獣にダメージを与える、または倒す。追加建設可能、海にも作れる。",
+    en: "Damages or kills monsters entering this hex. Upgradeable; buildable on sea.",
+  },
+  38: {
+    ja: "海底版の記念碑です。海底に建設します。追加建設するとやっぱり飛びます＾＾",
+    en: "Undersea monument built in the sea. Upgrading it still launches it!",
+  },
+  39: {
+    ja: "追加建設を行うと耐久力が増します。島に一つしか作れません",
+    en: "Upgrading increases durability. Only one allowed per island.",
+  },
+  40: {
+    ja: "ランダムでお花が生えます。何も効果はありません。",
+    en: "Plants random flowers. Purely decorative.",
+  },
+  41: {
+    ja: "10億入ります",
+    en: "Gains 10 (1B) funds.",
+  },
+  42: {
+    ja: "ターン消費なし",
+    en: "No turn cost.",
+  },
+  43: {
+    ja: "ターン消費なし",
+    en: "No turn cost.",
+  },
+  44: {
+    ja: "ターン消費なし",
+    en: "No turn cost.",
+  },
+  45: {
+    ja: "人口が増えます(複数可)",
+    en: "Attracts new residents (repeatable).",
+  },
+  46: {
+    ja: "島がなくなります",
+    en: "Abandons and deletes your island.",
+  },
+  47: {
+    ja: "やることが無くなった人用のイベント地形です。詳しくは説明書をよんでね。",
+    en: "Event tile for players looking for extra fun. See the manual for details.",
+  },
+  48: {
+    ja: "ロケット台を建設します。Lv7で宇宙進出が可能になります。",
+    en: "Builds a Rocket Pad. Reaching Lv7 unlocks Space development.",
+  },
+  49: {
+    ja: "鉱石から石油を精製する精製場を建設します。",
+    en: "Builds a Refinery that refines ore into oil.",
+  },
+  50: {
+    ja: "誤差１、中心２倍",
+    en: "Scatter radius 1, double hit chance on center hex.",
+  },
+  51: {
+    ja: "誤差３",
+    en: "Cluster missile with scatter radius 3.",
+  },
+  52: {
+    ja: "誤差１の陸地破壊弾です",
+    en: "Precision land-destroying missile with scatter radius 1.",
+  },
+  53: {
+    ja: "海→浅瀬→荒地に、陸地限界値の時は効果無し",
+    en: "Reclaims Sea → Shallow → Wasteland; no effect at land limit.",
+  },
+  54: {
+    ja: "山は出来ません。",
+    en: "Super reclamation missile (cannot raise mountains).",
+  },
+  55: {
+    ja: "誤差１、落ちた所が汚染します。",
+    en: "Scatter radius 1; pollutes the impact tile.",
+  },
+  56: {
+    ja: "1発で10発分消費、ミサイル数30未満の島へは不可。誤差４の巨大隕石落としプラス汚染",
+    en: "Consumes 10 salvo capacity; cannot target islands under 30 missiles. Radius-4 mega meteor + pollution.",
+  },
+  57: {
+    ja: "怪獣に自動で向かっていく、複数時ランダム",
+    en: "Automatically homes in on monsters (random if multiple).",
+  },
+  58: {
+    ja: "誤差なし、１発しか撃てません",
+    en: "Zero scatter; limited to 1 shot.",
+  },
+  59: {
+    ja: "絶対に誤差３固定",
+    en: "Always impacts at exact ring distance 3.",
+  },
+  61: {
+    ja: "今ある荒地にすべて整地をセット",
+    en: "Queues Prepare on all current wasteland tiles.",
+  },
+  62: {
+    ja: "今ある荒地にすべて地ならしをセット",
+    en: "Queues Fast Prepare on all current wasteland tiles.",
+  },
+  63: {
+    ja: "計画を全て入れなおしたい時に",
+    en: "Clears all remaining commands from the current slot onward.",
+  },
+  64: {
+    ja: "数量の数(単位百)より少ない森が対象",
+    en: "Targets forests with fewer trees than Qty (in hundreds).",
+  },
+  65: {
+    ja: "宇宙賞を取ってないとできない。座標を指定できませんがこの箱庭最強兵器です。",
+    en: "Requires the Space Prize. Untargeted, but the strongest weapon in the game.",
+  },
+  66: {
+    ja: "他の島に地震、アルミ箔散布、食料の焼き討ちなどを行う",
+    en: "Dispatches spies to cause earthquakes, chaff scattering, or food arson on another island.",
+  },
+  67: {
+    ja: "他の島の指定座標とその周囲３ヘクスの地形調査",
+    en: "Scouts the target coordinate and surrounding 3 hexes on another island.",
+  },
+  68: {
+    ja: "ST系と併用しましょう",
+    en: "Dummy order; use together with stealth (ST) commands.",
+  },
+  69: {
+    ja: "数量指定で任意の怪獣を派遣します。",
+    en: "Dispatches a specific monster chosen by Qty.",
+  },
+  70: {
+    ja: "数量で方向指定、複数いる時は硬化してないすべての怪獣が対象",
+    en: "Specify direction via Qty; affects all non-hardened monsters.",
+  },
+  71: {
+    ja: "ログに島名が表示されない",
+    en: "Stealth monster manipulation; hides your island name in logs.",
+  },
+  80: {
+    ja: "港から２マス以内の浅瀬で実行できる。範囲内の漁船に追加実行できる。",
+    en: "Usable on shallows within 2 hexes of a Port; can also upgrade fishing boats in range.",
+  },
+  81: {
+    ja: "0特殊(一部の船系のみ)、1移動、2防御(自然回復)、3撤退、4攻撃",
+    en: "0: Special (certain ships), 1: Move, 2: Defend (auto-heal), 3: Retreat, 4: Attack.",
+  },
+  82: {
+    ja: "数量で方向指定、防御、撤退を除いたターゲットの自島所属の船全てが対象です。",
+    en: "Specify direction via Qty; moves all own ships at target except defending/retreating ones.",
+  },
+  83: {
+    ja: "ターン消費なし、自所属の船を売ります。売ると海になります。値段は説明書参照。",
+    en: "No turn cost; sells your own ship (tile becomes sea). See manual for prices.",
+  },
+  85: {
+    ja: "地下の入り口建設",
+    en: "Builds an underground tunnel entrance.",
+  },
+  86: {
+    ja: "地下建設、数値指定",
+    en: "Underground construction; specify facility type via Qty.",
+  },
+  98: {
+    ja: "プレゼントがないと不可。0公園.1スタジアム.2ドーム.3カジノ.4遊園地.5学校.6空港.7大都市.8動物園.9博覧会.10怪獣記念碑.11災害の碑",
+    en: "Requires an owned present (Qty 0..11) to transfer to target island.",
+  },
+  101: {
+    ja: "ターン消費なし（数量=1単位で鉱石売却）",
+    en: "No turn cost (sell ore, Qty x1).",
+  },
+  102: {
+    ja: "ターン消費なし（数量=1単位で鉱石援助）",
+    en: "No turn cost (send ore aid, Qty x1).",
+  },
+  103: {
+    ja: "ターン消費なし（数量=1単位で原油売却）",
+    en: "No turn cost (sell oil, Qty x1).",
+  },
+  104: {
+    ja: "ターン消費なし（数量=1単位で原油援助）",
+    en: "No turn cost (send oil aid, Qty x1).",
+  },
+  105: {
+    ja: "ターン消費なし（数量=1単位で兵器売却）",
+    en: "No turn cost (sell weapons, Qty x1).",
+  },
+  106: {
+    ja: "ターン消費なし（数量=1単位で兵器援助）",
+    en: "No turn cost (send weapon aid, Qty x1).",
+  },
+  107: {
+    ja: "ターン消費有り",
+    en: "Consumes a turn (buy ore).",
+  },
+  108: {
+    ja: "ターン消費有り",
+    en: "Consumes a turn (buy oil).",
+  },
+  109: {
+    ja: "ターン消費有り",
+    en: "Consumes a turn (buy weapons).",
+  },
+  110: {
+    ja: "怪獣コマンド、怪獣バトルするにはこれを買いましょう。",
+    en: "Monster command: purchase this to start raising a battle monster.",
+  },
+  111: {
+    ja: "怪獣コマンド、餌を使用し怪獣を訓練します。餌を空にしたいときに使う。餌による訓練の差は無し。",
+    en: "Monster command: trains your monster using feed (same effect regardless of feed species).",
+  },
+  112: {
+    ja: "怪獣コマンド、倒した怪獣の残骸を食べさせて進化させましょう。",
+    en: "Monster command: feed defeated monster remains to evolve your pet.",
+  },
+  113: {
+    ja: "怪獣コマンド、どんどん戦わせて強くさせましょう。",
+    en: "Monster command: send your monster on expeditions to battle and grow stronger.",
+  },
+  114: {
+    ja: "怪獣コマンド、ターン消費なし、逃げても負けです。攻められているときは相手に帰ってもらいます。",
+    en: "Monster command (no turn cost): retreat (counts as a loss), or send an invading monster home.",
+  },
+  115: {
+    ja: "怪獣コマンド、ターン消費なし、自分のストック餌を譲渡します。ただし相手の餌が無い時のみ",
+    en: "Monster command (no turn cost): gift your stocked feed (only if target has none).",
+  },
+  116: {
+    ja: "怪獣コマンド、ターン消費なし、自分の怪獣を譲渡します。ただし相手に怪獣がいないときのみ",
+    en: "Monster command (no turn cost): gift your pet monster (only if target has none).",
+  },
+  117: {
+    ja: "怪獣コマンド、ターン消費なし、（勝数＋１）×　１０００億で売ります。売ると２度と復活しません。",
+    en: "Monster command (no turn cost): sells for (Wins + 1) x 100B. Permanent.",
+  },
+  120: {
+    ja: "宇宙コマンド、追加建設可、何も無い空間から建造物、町系の土台を作成します。３回行う必要があります。",
+    en: "Space command (upgradeable): builds a Space Unit foundation from empty space (requires 3 builds).",
+  },
+  121: {
+    ja: "宇宙コマンド、宇宙ユニットに都市を建設します。",
+    en: "Space command: builds a Space City on a Space Unit.",
+  },
+  122: {
+    ja: "宇宙コマンド、追加建設可、農場を建設。",
+    en: "Space command (upgradeable): builds a Space Farm.",
+  },
+  123: {
+    ja: "宇宙コマンド、宇宙ユニットに村を作成します。",
+    en: "Space command: establishes a village on a Space Unit.",
+  },
+  124: {
+    ja: "宇宙コマンド、追加建設可、工場を建設。",
+    en: "Space command (upgradeable): builds a Space Factory.",
+  },
+  125: {
+    ja: "宇宙コマンド、追加建設可、宇宙ミ基地を建設。追加建設で経験値稼ぎ",
+    en: "Space command (upgradeable): builds a Space Missile Base; rebuilding grants EXP.",
+  },
+  126: {
+    ja: "宇宙コマンド、周囲２マスのミサイルを防ぐ(自身を除く)",
+    en: "Space command: intercepts missiles within 2 hexes (excluding itself).",
+  },
+  127: {
+    ja: "宇宙コマンド、誤差２のミサイルを撃ちます。宇宙ミサイル基地が必要です。",
+    en: "Space command: fires a scatter-2 space missile (requires Space Missile Base).",
+  },
+  128: {
+    ja: "宇宙コマンド、追加建設可、様々な効果があります。",
+    en: "Space command (upgradeable): launches a Weather Satellite with various effects.",
+  },
+  129: {
+    ja: "宇宙コマンド、追加建設可、様々な効果があります。",
+    en: "Space command (upgradeable): launches a Recon Satellite with various effects.",
+  },
+  130: {
+    ja: "宇宙コマンド、追加建設可、様々な効果があります。",
+    en: "Space command (upgradeable): launches an Intercept Satellite with various effects.",
+  },
+  131: {
+    ja: "宇宙コマンド、追加建設可、様々な効果があります。",
+    en: "Space command (upgradeable): launches a Military Satellite with various effects.",
+  },
+  132: {
+    ja: "宇宙コマンド、追加建設可、様々な効果があります。",
+    en: "Space command (upgradeable): launches a Defense Satellite with various effects.",
+  },
+  133: {
+    ja: "宇宙コマンド、宇宙マップへ物資を輸送します。",
+    en: "Space command: transports supplies to the Space map.",
+  },
+  134: {
+    ja: "宇宙コマンド、人工衛星の操作を行います。",
+    en: "Space command: operates deployed satellites.",
+  },
+  135: {
+    ja: "宇宙コマンド、占領を行い自島所属にします。条件等は説明書確認。",
+    en: "Space command: occupies a space tile for your island. See manual for conditions.",
+  },
+  136: {
+    ja: "宇宙コマンド、自島、無所属地形の１マスを虚無に戻す。自島の場合はターン消費なし",
+    en: "Space command: clears an own or neutral space tile back to void (no turn cost on own tile).",
+  },
+  137: {
+    ja: "宇宙コマンド、誤差無しのミサイルを撃ちます。宇宙ミサイル基地が必要です。",
+    en: "Space command: fires a zero-scatter guided missile (requires Space Missile Base).",
+  },
+  138: {
+    ja: "宇宙コマンド、誤差１のミサイルを撃ちます。宇宙ミサイル基地が必要です。",
+    en: "Space command: fires a scatter-1 PP missile (requires Space Missile Base).",
+  },
+  139: {
+    ja: "宇宙コマンド、１発のみで怪獣に自動で向かっていく、複数時ランダム。",
+    en: "Space command: single shot that homes in on space monsters (random if multiple).",
+  },
+  140: {
+    ja: "海域マップの指定座標へミサイルを発射します（誤差２）。",
+    en: "Fires a scatter-2 missile at the specified Shared Ocean coordinate.",
+  },
+  141: {
+    ja: "海域マップの指定座標へPPミサイルを発射します（誤差１）。",
+    en: "Fires a scatter-1 PP missile at the specified Shared Ocean coordinate.",
+  },
+  142: {
+    ja: "海域マップの指定座標へSPPミサイルを発射します（誤差１、中心２倍）。",
+    en: "Fires a scatter-1 SPP missile (2x center hit) at the specified Shared Ocean coordinate.",
+  },
+  143: {
+    ja: "宇宙コマンド、宇宙ユニットに村を作成します。（宇宙マップ座標を指定）",
+    en: "Space command: establishes a village on a Space Unit (specify Space map coordinate).",
+  },
+  144: {
+    ja: "目標の島を指定して降伏します（賠償金を支払い占有を解除）。",
+    en: "Select a target island to surrender (pays reparations and clears occupation).",
+  },
+};
+
 export function getCommandUsageHint(cmdId: number, isJa: boolean): string {
-  if (isMissileCommand(cmdId)) {
-    return isJa
-      ? "目標の島と座標(x,y)を指定。数量=発射数(0で無制限)。"
-      : "Set target island & (x,y). Qty = shots (0 = unlimited).";
-  }
-  if (cmdId === 20 || cmdId === 98) {
-    return isJa
-      ? "数量=プレゼント種別(0..11)。プレゼントポップアップから選ぶと簡単です。"
-      : "Qty = present type (0..11). Use the Presents popup toggle for quick selection.";
-  }
-  if (cmdId === 36) {
-    return isJa
-      ? "座標1に転移装置を作成。目標の島・座標2で転移先を指定。"
-      : "Build warp gate at Coord 1; set target island / Coord 2 for destination.";
-  }
-  if (cmdId === 80) {
-    return isJa
-      ? "海マスを指定して造船。数量で艦種を選択します。"
-      : "Select a sea tile to build a ship. Qty selects the ship class.";
-  }
-  if (cmdId === 81) {
-    return isJa
-      ? "座標1の艦船へ指令変更。数量で指令種別(0:特殊〜4:攻撃)を指定。"
-      : "Change ship orders at Coord 1. Qty selects order (0:Special..4:Attack).";
-  }
-  if (cmdId === 85) {
-    return isJa
-      ? "平地に地下入口(土管)を建設します。"
-      : "Build an underground tunnel entrance on plains.";
-  }
-  if (cmdId === 86) {
-    return isJa
-      ? "座標1=土管位置、座標2=地下マス(0..2,0..2)、数量=施設種別(0..4)。"
-      : "Coord 1 = tunnel, Coord 2 = underground cell (0..2), Qty = facility (0..4).";
-  }
-  if (cmdId === 70 || cmdId === 71) {
-    return isJa
-      ? "目標島の座標1の怪獣を数量(1..6方向)へ操作します。"
-      : "Direct monster at Coord 1 on target island using Qty (1..6 direction).";
-  }
-  if (cmdId === 65) {
-    return isJa
-      ? "目標の島へコロニー落し。数量1,2でSSS防衛発動。"
-      : "Colony drop on target island. Qty 1/2 activates SSS shield.";
-  }
-  if (cmdId >= 101 && cmdId <= 106) {
-    return isJa
-      ? "数量=取引量(1単位)。援助系は目標の島を指定します。"
-      : "Qty = resource units (x1). Aid commands require a target island.";
-  }
-  if (cmdId >= 107 && cmdId <= 109) {
-    return isJa
-      ? "数量=購入数(0で1個)。鉱石2億 / 石油5億 / 兵器24億。"
-      : "Qty = purchase units (0 = 1). Ore 2 / Oil 5 / Weapons 24 per unit.";
-  }
-  if (cmdId === 144) {
-    return isJa
-      ? "目標の島を指定して降伏します（賠償金を支払い占有を解除）。"
-      : "Select a target island to surrender (pays reparations and clears occupation).";
-  }
-  if ((cmdId >= 120 && cmdId <= 139) || cmdId === 143) {
-    return isJa
-      ? "宇宙マップ(16×16)の座標を指定。目標捕捉の「宇宙」タブからも入力可能です。"
-      : "Target coordinates on the 16x16 Space map (also available via Target Map > Space).";
-  }
-  if (cmdId >= 110 && cmdId <= 117) {
-    return isJa
-      ? "育成怪獣コマンド。遠征/譲渡系は目標の島を指定します。"
-      : "Pet monster action. Expedition and gift actions use target island.";
-  }
-  if (cmdId === 12 || cmdId === 13 || cmdId === 14) {
-    return isJa
-      ? "座標(x,y)に建設・拡張。数量=連続実行回数(0で1回)。"
-      : "Build/upgrade at (x,y). Qty = repeat count (0 = once).";
-  }
-  if (cmdId === 4) {
-    return isJa
-      ? "座標(x,y)を掘削。海で実行すると数量×コストの予算で油田調査。"
-      : "Excavate at (x,y). On sea, Qty sets oil-drilling budget.";
+  const entry = COMMAND_USAGE_HINTS[cmdId];
+  if (entry) {
+    return isJa ? entry.ja : entry.en;
   }
   return isJa
     ? "座標(x,y)を指定して実行します。"

@@ -4,6 +4,7 @@ import type { CommandDef } from "../../core/coms";
 import { useI18n } from "../i18n/I18nContext";
 import type { CommandDefMap } from "../lib/api";
 import {
+  getCommandUsageHint,
   getShortcutKeyForCommand,
   isBuyCommand,
   POPUP_ATTACK_IDS,
@@ -166,10 +167,12 @@ export function CommandPopupMenu({
   }, [onClose]);
 
   function formatCostTitle(def: CommandDef): string {
-    return locale.format.commandWithCost(
+    const base = locale.format.commandWithCost(
       locale.commands[def.id] ?? def.name,
       def.cost,
     );
+    const hint = getCommandUsageHint(def.id, locale.code === "ja");
+    return hint ? `${base} — ${hint}` : base;
   }
 
   function renderCmdButton(cmdId: number) {
