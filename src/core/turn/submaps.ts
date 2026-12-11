@@ -706,6 +706,7 @@ export function processOceanTurn(
             island: "海域",
             eventKey: "monsterCome",
             point: [x, y],
+            monsterKind: mKind,
           },
           OCEAN_LOG_ID,
         );
@@ -2083,6 +2084,7 @@ export function spaceHex(
             island: "宇宙",
             eventKey: "spaceMonsterCome",
             point: [x, y],
+            monsterKind: mKind,
           },
           SPACE_LOG_ID,
         );
@@ -2245,6 +2247,7 @@ export function spaceHex(
             island: "宇宙",
             eventKey: "spaceMonsterEarthAttack",
             point: [destX, destY],
+            monsterKind: mKind,
           },
           SPACE_LOG_ID,
         );
@@ -2268,6 +2271,7 @@ export function spaceHex(
               island: "宇宙",
               eventKey: "spaceDefenceSelfDestruct",
               point: [destX, destY],
+              monsterKind: mKind,
             },
             SPACE_LOG_ID,
           );

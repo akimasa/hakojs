@@ -1740,6 +1740,22 @@ export const ja = {
     ],
     "qhako.oceanEvent": (e) => {
       const areaName = e.island === "海域" ? "海域" : fmtIsland(e.island);
+      if (e.eventKey === "monsterCome") {
+        // Perl hako-turn.cgi:8266-8269 (logMonsComeOcean)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "海域怪獣";
+        return [
+          pName(areaName),
+          "に",
+          pBold(monsterLabel),
+          "出現！！",
+          ...(e.point ? [pPt(fmtPoint(e.point)), "の"] : []),
+          pBold(getLandName(lands.Sea, 0)),
+          "が跡形も無く破壊されました。",
+        ];
+      }
       if (e.eventKey === "monsterMove") {
         // Perl hako-turn.cgi:8281-8283 (logMonsMoveSpace2)
         const monsterLabel =
@@ -1772,6 +1788,56 @@ export const ja = {
     },
     "qhako.spaceEvent": (e) => {
       const areaName = e.island === "宇宙" ? "宇宙" : fmtIsland(e.island);
+      if (e.eventKey === "spaceMonsterCome") {
+        // Perl hako-turn.cgi:8260-8263 (logMonsComeSpace)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "宇宙怪獣";
+        return [
+          pName(areaName),
+          "に",
+          pBold(monsterLabel),
+          "出現！！",
+          ...(e.point ? [pPt(fmtPoint(e.point)), "の"] : []),
+          pBold(getLandName(lands.SpaceCity, 100)),
+          "が跡形も無く破壊されました。",
+        ];
+      }
+      if (e.eventKey === "spaceMonsterEarthAttack") {
+        // Perl hako-turn.cgi:8290-8293 (logMonsMoveEarth)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "宇宙怪獣";
+        return [
+          pBold(monsterLabel),
+          "が",
+          pName(areaName),
+          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          "の",
+          pBold(getLandName(lands.SpaceEarth, 0)),
+          "の引力に引きずり込まれ跡形も無く消え去りました。",
+        ];
+      }
+      if (e.eventKey === "spaceDefenceSelfDestruct") {
+        // Perl hako-turn.cgi:8285-8288 (logMonsMoveDefenceS)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "宇宙怪獣";
+        const defName = getLandName(lands.SpaceDefence, 0);
+        return [
+          pBold(monsterLabel),
+          "が",
+          pName(areaName),
+          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          "の",
+          pBold(defName),
+          "へ到達、",
+          pBold(`${defName}の自爆装置が作動！！`),
+        ];
+      }
       if (e.eventKey === "spaceMonsterMove") {
         // Perl hako-turn.cgi:8281-8283 (logMonsMoveSpace2)
         const monsterLabel =

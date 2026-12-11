@@ -287,6 +287,59 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
     });
     expect(renderLogPartsText(oceanMoveParts)).not.toContain("海域島");
 
+    // Perl hako-turn.cgi:8260-8269, 8285-8293 準拠の海域・宇宙怪獣出現・到達文面
+    const oceanComeParts = ja.logs["qhako.oceanEvent"]({
+      v: 1,
+      kind: "qhako.oceanEvent",
+      island: "海域",
+      eventKey: "monsterCome",
+      point: [10, 2],
+      monsterKind: 21,
+    });
+    expect(renderLogPartsText(oceanComeParts)).toBe(
+      "海域に怪獣シーゴースト出現！！(10, 2)の海が跡形も無く破壊されました。",
+    );
+    expect(oceanComeParts).toContainEqual({
+      style: "bold",
+      text: "怪獣シーゴースト",
+    });
+
+    const spaceComeParts = ja.logs["qhako.spaceEvent"]({
+      v: 1,
+      kind: "qhako.spaceEvent",
+      island: "宇宙",
+      eventKey: "spaceMonsterCome",
+      point: [3, 4],
+      monsterKind: 32,
+    });
+    expect(renderLogPartsText(spaceComeParts)).toMatch(
+      /^宇宙に怪獣.+出現！！\(3, 4\)の宇宙都市が跡形も無く破壊されました。$/,
+    );
+
+    const spaceEarthParts = ja.logs["qhako.spaceEvent"]({
+      v: 1,
+      kind: "qhako.spaceEvent",
+      island: "宇宙",
+      eventKey: "spaceMonsterEarthAttack",
+      point: [5, 5],
+      monsterKind: 32,
+    });
+    expect(renderLogPartsText(spaceEarthParts)).toMatch(
+      /^怪獣.+が宇宙\(5, 5\)の地球の引力に引きずり込まれ跡形も無く消え去りました。$/,
+    );
+
+    const spaceDefParts = ja.logs["qhako.spaceEvent"]({
+      v: 1,
+      kind: "qhako.spaceEvent",
+      island: "宇宙",
+      eventKey: "spaceDefenceSelfDestruct",
+      point: [6, 7],
+      monsterKind: 32,
+    });
+    expect(renderLogPartsText(spaceDefParts)).toMatch(
+      /^怪獣.+が宇宙\(6, 7\)の宇宙防衛施設へ到達、宇宙防衛施設の自爆装置が作動！！$/,
+    );
+
     for (const oceanKey of ["shieldHit", "playerHit"]) {
       const jaText = renderLogPartsText(
         ja.logs["qhako.oceanEvent"]({

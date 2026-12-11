@@ -1730,6 +1730,7 @@ export const en = {
     ],
     "qhako.oceanEvent": (e) => {
       const oceanLabels: Record<string, string> = {
+        monsterCome: "an ocean monster appeared",
         monsterKilled: "defeated an ocean monster",
         monsterHit: "hit an ocean monster",
         missileSplash: "ocean missile splashed",
@@ -1747,6 +1748,9 @@ export const en = {
     },
     "qhako.spaceEvent": (e) => {
       const spaceLabels: Record<string, string> = {
+        spaceMonsterCome: "Space monster appeared",
+        spaceMonsterEarthAttack: "Space monster raided Earth",
+        spaceDefenceSelfDestruct: "Space defence facility self-destructed",
         monsterKilled: "defeated a space monster",
         monsterHit: "hit a space monster",
         solarWind: "Solar wind struck",
