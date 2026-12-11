@@ -1,5 +1,6 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -9,6 +10,7 @@ import {
   type MaintenanceStatusResponse,
 } from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
+import type { SubmapCell } from "../lib/submapMeta";
 
 interface ExtendedMaintenanceStatus extends MaintenanceStatusResponse {
   islandSize?: number;
@@ -558,6 +560,24 @@ export function MaintenancePage() {
   const [editAlly, setEditAlly] = useState("");
   const [editEvil, setEditEvil] = useState("");
   const [editComment, setEditComment] = useState("");
+  const [oceanPreview, setOceanPreview] = useState<{
+    size: number;
+    turn: number;
+    grid: SubmapCell[][];
+    currentGrid: SubmapCell[][];
+    islandNames: Array<{ id: number; name: string }>;
+  } | null>(null);
+
+  const oceanPreviewNameMap = useMemo(
+    () =>
+      new Map(
+        (oceanPreview?.islandNames ?? islands).map((item) => [
+          item.id,
+          item.name,
+        ]),
+      ),
+    [islands, oceanPreview?.islandNames],
+  );
   const [editIcSpace, setEditIcSpace] = useState(false);
   const [cfgUnitTime, setCfgUnitTime] = useState("21600");
   const [cfgLastTurn, setCfgLastTurn] = useState("0");
@@ -2031,6 +2051,171 @@ export function MaintenancePage() {
                   {isJa ? "設定反映" : "Apply Settings"}
                 </button>
               </div>
+            </div>
+
+            <div className="border-t border-[var(--border-color)] pt-2 space-y-2">
+              <div className="font-semibold">
+                {isJa
+                  ? "海域マップ再生成（プレビュー・反映）"
+                  : "Regenerate Ocean Map (Preview & Apply)"}
+              </div>
+              <p className="text-xs opacity-90">
+                {isJa
+                  ? "現役島（シールド耐久含む）と海域BBSを保持したまま、島の配置を偏りなく再生成します。プレビューを確認し、納得できる配置になってから反映できます。"
+                  : "Regenerates the ocean map with balanced island distribution while keeping active islands (including shield HP) and ocean BBS. Preview before applying."}
+              </p>
+              <div className="flex flex-wrap gap-2 items-center">
+                <button
+                  type="button"
+                  className="classic-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setErrorMsg(null);
+                    setMessage(null);
+                    try {
+                      const res =
+                        await apiClient.api.maintenance.ocean.preview.$post({
+                          json: { password },
+                        });
+                      if (!res.ok) {
+                        const errBody = (await res.json()) as {
+                          errCode?: string;
+                          err?: string;
+                        };
+                        setErrorMsg(
+                          resolveApiError(
+                            errBody,
+                            isJa
+                              ? "海域マップのプレビュー生成に失敗しました。"
+                              : "Failed to generate ocean map preview.",
+                          ),
+                        );
+                        return;
+                      }
+                      const body = (await res.json()) as {
+                        size: number;
+                        turn: number;
+                        grid: SubmapCell[][];
+                        currentGrid: SubmapCell[][];
+                        islandNames: Array<{ id: number; name: string }>;
+                      };
+                      setOceanPreview({
+                        size: body.size,
+                        turn: body.turn,
+                        grid: body.grid,
+                        currentGrid: body.currentGrid,
+                        islandNames: body.islandNames,
+                      });
+                      setMessage(
+                        isJa
+                          ? "海域マップの再生成プレビューを作成しました。内容を確認して「この海域マップを反映」を押してください。"
+                          : "Generated ocean map preview. Review it and click Apply to save.",
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {oceanPreview
+                    ? isJa
+                      ? "もう一度再生成（プレビュー更新）"
+                      : "Regenerate Preview"
+                    : isJa
+                      ? "海域マップを再生成（プレビュー）"
+                      : "Generate Ocean Preview"}
+                </button>
+                {oceanPreview && (
+                  <>
+                    <button
+                      type="button"
+                      className="classic-btn font-bold"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setErrorMsg(null);
+                        setMessage(null);
+                        try {
+                          const res =
+                            await apiClient.api.maintenance.ocean.apply.$post({
+                              json: {
+                                password,
+                                size: oceanPreview.size,
+                                grid: oceanPreview.grid,
+                              },
+                            });
+                          if (!res.ok) {
+                            const errBody = (await res.json()) as {
+                              errCode?: string;
+                              err?: string;
+                            };
+                            setErrorMsg(
+                              resolveApiError(
+                                errBody,
+                                isJa
+                                  ? "海域マップの反映に失敗しました。"
+                                  : "Failed to apply ocean map.",
+                              ),
+                            );
+                            return;
+                          }
+                          const appliedGrid = oceanPreview.grid;
+                          setOceanPreview((prev) =>
+                            prev ? { ...prev, currentGrid: appliedGrid } : null,
+                          );
+                          setMessage(
+                            isJa
+                              ? "再生成した海域マップを反映しました。"
+                              : "Applied regenerated ocean map.",
+                          );
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      {isJa ? "この海域マップを反映" : "Apply Previewed Map"}
+                    </button>
+                    <button
+                      type="button"
+                      className="classic-btn"
+                      disabled={busy}
+                      onClick={() => setOceanPreview(null)}
+                    >
+                      {isJa ? "プレビューを閉じる" : "Close Preview"}
+                    </button>
+                  </>
+                )}
+              </div>
+              {oceanPreview && (
+                <div className="flex flex-wrap gap-6 pt-2">
+                  <div>
+                    <div className="font-semibold mb-1">
+                      {isJa ? "現在の海域マップ" : "Current Ocean Map"}
+                    </div>
+                    <SubmapGrid
+                      variant="ocean"
+                      size={oceanPreview.size}
+                      turn={oceanPreview.turn}
+                      grid={oceanPreview.currentGrid}
+                      islandNameMap={oceanPreviewNameMap}
+                      showBottomNavi={true}
+                    />
+                  </div>
+                  <div>
+                    <div className="font-semibold mb-1 text-[#006600]">
+                      {isJa ? "再生成プレビュー" : "Regenerated Preview"}
+                    </div>
+                    <SubmapGrid
+                      variant="ocean"
+                      size={oceanPreview.size}
+                      turn={oceanPreview.turn}
+                      grid={oceanPreview.grid}
+                      islandNameMap={oceanPreviewNameMap}
+                      showBottomNavi={true}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

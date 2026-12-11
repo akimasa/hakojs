@@ -98,6 +98,8 @@ import {
 } from "../core/turn/qhakoCombat";
 import { computeMissileK } from "../core/turn/qhakoMonsters";
 import {
+  applyRegeneratedOceanMap,
+  generateRegeneratedOceanMap,
   SPACE_EFFICIENCY,
   SPACE_INCOME,
   syncOceanMap,
@@ -337,6 +339,24 @@ const lockSchema = z.object({
 const adminIslandTargetSchema = z.object({
   password: z.string(),
   islandId: z.number().int().min(1),
+});
+
+const oceanCellSchema = z.object({
+  kind: z.number().int(),
+  value: z.number().int(),
+  kind2: z.number().int().optional(),
+  value2: z.number().int().optional(),
+  nation: z.number().int().optional(),
+});
+
+const adminOceanPreviewSchema = z.object({
+  password: z.string(),
+});
+
+const adminOceanApplySchema = z.object({
+  password: z.string(),
+  size: z.number().int().min(4).max(32),
+  grid: z.array(z.array(oceanCellSchema)),
 });
 
 const adminPresentSchema = z.object({
@@ -3854,6 +3874,57 @@ export function createApiRoutes(
                 topLogTurn: settings.topLogTurn,
                 logMax: settings.logMax,
               },
+            },
+            200,
+          );
+        },
+      )
+      .post(
+        "/maintenance/ocean/preview",
+        zValidator("json", adminOceanPreviewSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyAdminPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const preview = generateRegeneratedOceanMap(hako);
+          return c.json(
+            {
+              ok: true,
+              turn: hako.islandTurn,
+              size: preview.size,
+              grid: preview.grid,
+              currentGrid: hako.oceanMap.grid,
+              islandNames: hako.islands.map((i) => ({
+                id: i.id,
+                name: i.name,
+              })),
+            },
+            200,
+          );
+        },
+      )
+      .post(
+        "/maintenance/ocean/apply",
+        zValidator("json", adminOceanApplySchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyAdminPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          if (body.size !== hako.oceanMap.size) {
+            return c.json({ err: "Ocean map size mismatch." }, 400);
+          }
+          const result = applyRegeneratedOceanMap(hako, body.grid);
+          if (!result.ok) {
+            return c.json({ err: result.err }, 400);
+          }
+          repo.saveAll(hako);
+          return c.json(
+            {
+              ok: true,
+              size: hako.oceanMap.size,
+              grid: hako.oceanMap.grid,
             },
             200,
           );

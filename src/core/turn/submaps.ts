@@ -396,6 +396,204 @@ export function syncOceanMap(
   }
 }
 
+/**
+ * 共通海域マップを偏りなく再生成したプレビュー用グリッドを返す（hako.oceanMap は変更しない）。
+ * - 現役島はすべて配置し、既存のシールド耐久 (value2) を引き継ぐ
+ * - 無人島とあわせて maxIsland 以上（最低でも 現役島数+4）の島をマップ全体へ均等に分散配置する
+ */
+export function generateRegeneratedOceanMap(
+  hako: Hakojima,
+  random: (n: number) => number = (n) => Math.floor(Math.random() * n),
+): { size: number; grid: Island.Land[][] } {
+  const size = hako.oceanMap?.size || 12;
+  const grid: Island.Land[][] = Array.from({ length: size }, () =>
+    Array.from({ length: size }, () => ({
+      kind: Island.lands.Sea,
+      value: 0,
+    })),
+  );
+  const tempOcean: Island.SubmapState = {
+    size,
+    grid,
+    bbs: [],
+  };
+
+  // 既存のシールド耐久 (value2) を引き継ぐ
+  const existingShields = new Map<number, number>();
+  if (hako.oceanMap?.grid) {
+    for (let x = 0; x < hako.oceanMap.size; x++) {
+      for (let y = 0; y < hako.oceanMap.size; y++) {
+        const cell = hako.oceanMap.grid[x]?.[y];
+        if (cell?.kind === Island.lands.OceanPlayer) {
+          const id = cell.value > 0 ? cell.value : (cell.nation ?? 0);
+          if (id > 0) {
+            existingShields.set(id, cell.value2 ?? 5);
+          }
+        }
+      }
+    }
+  }
+
+  const innerSpan = Math.max(0, size - 2);
+  const maxInnerCells = innerSpan * innerSpan;
+  const desiredTotal = Math.min(
+    maxInnerCells,
+    Math.max(settings.maxIsland, hako.islands.length + 4, 8),
+  );
+
+  const spots: Array<[number, number]> = [];
+  if (innerSpan > 0 && desiredTotal > 0) {
+    // 1点目は内側マスからランダムに配置
+    const firstX = safeRand(random, innerSpan) + 1;
+    const firstY = safeRand(random, innerSpan) + 1;
+    spots.push([firstX, firstY]);
+    grid[firstX][firstY] = { kind: Island.lands.OceanIsland, value: 0 };
+
+    // 2点目以降は既存配置点からの最小距離が大きい上位候補からランダム選択し、偏りを抑える
+    while (spots.length < desiredTotal) {
+      const seaAroundCandidates: Array<[number, number]> = [];
+      const fallbackCandidates: Array<[number, number]> = [];
+      for (let x = 1; x < size - 1; x++) {
+        for (let y = 1; y < size - 1; y++) {
+          if (grid[x][y].kind !== Island.lands.Sea) continue;
+          if (isOceanSeaAround7(tempOcean, x, y)) {
+            seaAroundCandidates.push([x, y]);
+          } else {
+            fallbackCandidates.push([x, y]);
+          }
+        }
+      }
+      const pool =
+        seaAroundCandidates.length > 0
+          ? seaAroundCandidates
+          : fallbackCandidates;
+      if (pool.length === 0) break;
+
+      const scored = pool.map(([cx, cy]) => {
+        let minDistSq = Number.POSITIVE_INFINITY;
+        for (const [sx, sy] of spots) {
+          const dx = cx - sx;
+          const dy = cy - sy;
+          const d = dx * dx + dy * dy;
+          if (d < minDistSq) minDistSq = d;
+        }
+        return { x: cx, y: cy, minDistSq };
+      });
+      scored.sort((a, b) => b.minDistSq - a.minDistSq);
+      const topK = Math.min(6, scored.length);
+      const chosen = scored[safeRand(random, topK)];
+      spots.push([chosen.x, chosen.y]);
+      grid[chosen.x][chosen.y] = { kind: Island.lands.OceanIsland, value: 0 };
+    }
+  }
+
+  // 配置スポットをシャッフルして現役島を割り当て
+  for (let i = spots.length - 1; i > 0; i--) {
+    const j = safeRand(random, i + 1);
+    const tmp = spots[i];
+    spots[i] = spots[j];
+    spots[j] = tmp;
+  }
+
+  for (let i = 0; i < hako.islands.length && i < spots.length; i++) {
+    const isl = hako.islands[i];
+    const [px, py] = spots[i];
+    grid[px][py] = {
+      kind: Island.lands.OceanPlayer,
+      value: isl.id,
+      value2: existingShields.get(isl.id) ?? 5,
+      nation: isl.id,
+    };
+  }
+
+  return { size, grid };
+}
+
+/**
+ * プレビュー済みの海域マップグリッドを検証のうえ hako.oceanMap へ反映する。
+ * - 海域BBS (hako.oceanMap.bbs) は保持する
+ * - 現役島の oceanX / oceanY を新座標へ同期する
+ */
+export function applyRegeneratedOceanMap(
+  hako: Hakojima,
+  nextGrid: Island.Land[][],
+): { ok: true } | { ok: false; err: string } {
+  const size = hako.oceanMap?.size || 12;
+  if (!Array.isArray(nextGrid) || nextGrid.length !== size) {
+    return { ok: false, err: "Invalid ocean map size." };
+  }
+
+  const activeIds = new Set(hako.islands.map((i) => i.id));
+  const placedCoords = new Map<number, { x: number; y: number }>();
+  const clonedGrid: Island.Land[][] = [];
+
+  for (let x = 0; x < size; x++) {
+    const col = nextGrid[x];
+    if (!Array.isArray(col) || col.length !== size) {
+      return { ok: false, err: "Invalid ocean map column length." };
+    }
+    const nextCol: Island.Land[] = [];
+    for (let y = 0; y < size; y++) {
+      const cell = col[y];
+      if (!cell || typeof cell.kind !== "number") {
+        return { ok: false, err: "Invalid ocean map cell." };
+      }
+      const sanitized: Island.Land = {
+        kind: cell.kind,
+        value: typeof cell.value === "number" ? cell.value : 0,
+        ...(cell.kind2 !== undefined ? { kind2: cell.kind2 } : {}),
+        ...(cell.value2 !== undefined ? { value2: cell.value2 } : {}),
+        ...(cell.nation !== undefined ? { nation: cell.nation } : {}),
+      };
+      if (sanitized.kind === Island.lands.OceanPlayer) {
+        const id =
+          sanitized.value > 0 ? sanitized.value : (sanitized.nation ?? 0);
+        if (!activeIds.has(id)) {
+          return {
+            ok: false,
+            err: `Ocean map contains unknown island id #${id}.`,
+          };
+        }
+        if (placedCoords.has(id)) {
+          return {
+            ok: false,
+            err: `Ocean map contains duplicate island id #${id}.`,
+          };
+        }
+        sanitized.value = id;
+        sanitized.nation = id;
+        placedCoords.set(id, { x, y });
+      }
+      nextCol.push(sanitized);
+    }
+    clonedGrid.push(nextCol);
+  }
+
+  for (const isl of hako.islands) {
+    if (!placedCoords.has(isl.id)) {
+      return {
+        ok: false,
+        err: `Ocean map is missing active island #${isl.id}.`,
+      };
+    }
+  }
+
+  hako.oceanMap = {
+    ...hako.oceanMap,
+    size,
+    grid: clonedGrid,
+  };
+  for (const isl of hako.islands) {
+    const coord = placedCoords.get(isl.id);
+    if (coord) {
+      isl.oceanX = coord.x;
+      isl.oceanY = coord.y;
+    }
+  }
+
+  return { ok: true };
+}
+
 export function executeOceanCommand(
   ctx: TurnContext,
   island: Island.Island,
