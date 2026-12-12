@@ -549,6 +549,11 @@ html[data-skin="ocean"] {
   color: var(--notsent-color);
 }
 
+.island-header {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
 .home table th,
 .home table .rank,
 .island-header table th {
@@ -558,6 +563,23 @@ html[data-skin="ocean"] {
 .home table td,
 .island-header table td {
   background-color: var(--table-cell-bg);
+}
+
+.island-header table.qhako-island-info {
+  margin: 0 auto;
+  font-size: 0.85rem;
+}
+
+.island-header table.qhako-island-info th,
+.island-header table.qhako-island-info td {
+  white-space: nowrap;
+  padding: 2px 5px;
+}
+
+.island-header table th.sub-label {
+  background-color: var(--table-comment-bg);
+  font-weight: normal;
+  text-align: left;
 }
 
 .err {

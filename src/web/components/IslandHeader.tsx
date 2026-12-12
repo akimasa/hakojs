@@ -33,6 +33,7 @@ interface IslandHeaderProps {
     weather?: number;
     rankPoint?: number;
     sfarm?: number;
+    yousyoku?: number;
     tower?: number;
     seisei?: number;
     bank?: number;
@@ -44,6 +45,7 @@ interface IslandHeaderProps {
     militaryPower?: number;
     shipCount?: number;
     spacePop?: number;
+    popspace?: number;
     forestRate?: number;
     seaRate?: number;
     lands?: LandCell[][];
@@ -152,8 +154,6 @@ export function IslandHeader({
   if (settings?.ruleset === "qhako") {
     const w = parseWeather(island.weather ?? 14);
     const wNames = locale.ui.header.weatherNames;
-    const weatherText = `${wNames[w.today] ?? "?"} (${w.whp})`;
-    const forecastText = `${wNames[w.tomorrow] ?? "?"} → ${wNames[w.dayAfter] ?? "?"}`;
 
     const isBattleField =
       Boolean(island.isBattleField) ||
@@ -168,7 +168,7 @@ export function IslandHeader({
                 <th>ID</th>
                 <td>{island.id ?? "-"}</td>
                 <th>{locale.ui.header.weather}</th>
-                <th>{isJa ? "今日" : "Today"}</th>
+                <th className="sub-label">{isJa ? "今日" : "Today"}</th>
                 <td>
                   <span className="inline-flex items-center gap-1">
                     <img
@@ -184,11 +184,11 @@ export function IslandHeader({
                     <span>{wNames[w.today] ?? "?"}</span>
                   </span>
                 </td>
-                <th>{isJa ? "明日" : "Tomorrow"}</th>
+                <th className="sub-label">{isJa ? "明日" : "Tomorrow"}</th>
                 <td>{wNames[w.tomorrow] ?? "?"}</td>
-                <th>{isJa ? "明後日" : "Day After"}</th>
+                <th className="sub-label">{isJa ? "明後日" : "Day After"}</th>
                 <td>{wNames[w.dayAfter] ?? "?"}</td>
-                <th>{isJa ? "湿度" : "Humidity"}</th>
+                <th className="sub-label">{isJa ? "湿度" : "Humidity"}</th>
                 <td>{w.whp}</td>
               </tr>
             </tbody>
@@ -220,8 +220,6 @@ export function IslandHeader({
     // Perl hako-map.cgi:753-770: 管理人認証観光等でサーバーから missileK/missileA が数値返却されている場合も実値表示
     const hasServerMissileK = typeof island.missileK === "number";
     const hasServerMissileA = typeof island.missileA === "number";
-    const showExactMilitary =
-      isOwner || hideMode === 1 || hasServerMissileK || hasServerMissileA;
     const missileKText =
       isOwner || hideMode === 1 || hasServerMissileK
         ? String(missileK)
@@ -229,10 +227,6 @@ export function IslandHeader({
     const missileAText =
       isOwner || hideMode === 1 || hasServerMissileA
         ? String(missileA)
-        : secretText;
-    const militaryPowerText =
-      showExactMilitary && (isOwner || island.militaryPower !== undefined)
-        ? `${island.militaryPower ?? 0}P`
         : secretText;
 
     // Perl hako-map.cgi:708-709, 807: 新規島(turnsu===0 && pop===10)は順位 "-"、順位欄は "${rank}(${zyuni})"
@@ -248,15 +242,30 @@ export function IslandHeader({
         ? `${baseRankText}(${rankSubValue})`
         : baseRankText;
 
-    const sfarmVal = island.sfarm ?? 0;
+    // Perl hako-map.cgi:727, 743-748: 養殖場規模 ($island->{'yousyoku'})
+    let yousyokuVal = island.yousyoku;
+    if (yousyokuVal === undefined && island.lands) {
+      let calcYousyoku = 0;
+      for (const col of island.lands) {
+        for (const cell of col) {
+          if (cell.kind === Lands.Sea && cell.value >= 10) {
+            calcYousyoku += cell.value;
+          }
+        }
+      }
+      yousyokuVal = calcYousyoku;
+    }
+    const resolvedYousyoku = yousyokuVal ?? island.sfarm ?? 0;
+
     const towerVal = island.tower ?? 0;
     const portVal = island.port ?? 0;
     const oreVal = island.ore ?? 0;
     const oilVal = island.oil ?? 0;
     const weaponVal = island.weapon ?? 0;
+    const popspaceVal = island.spacePop ?? island.popspace ?? 0;
 
-    // 食料最大生産 = 農場*10 + 養殖場
-    const maxFoodProd = island.farm * 10 + sfarmVal;
+    // Perl hako-map.cgi:732, 746, 749: 食料最大生産 = 農場*10 + 養殖場
+    const maxFoodProd = island.farm * 10 + resolvedYousyoku;
     const maxFoodProdText =
       maxFoodProd === 0
         ? isJa
@@ -264,34 +273,51 @@ export function IslandHeader({
           : "None"
         : locale.format.food(maxFoodProd);
 
-    // 総職数 = int((工場 + 港 + 採掘場 + 商業 + 農場 + 養殖場/10) * 10)
+    // Perl hako-map.cgi:731, 742: 総職数 = int((工場 + 港 + 採掘場 + 商業 + 農場 + 養殖場/10) * 10)
     const totalJobs = Math.floor(
       (island.factory +
         portVal +
         island.mountain +
         towerVal +
         island.farm +
-        sfarmVal / 10) *
+        resolvedYousyoku / 10) *
         10,
     );
     const totalJobsText =
       totalJobs === 0 ? noneText : locale.format.popWithUnit(totalJobs);
 
+    // Perl hako-map.cgi:734-748, init-game.cgi:122-130
+    const farmText = locale.format.scale(island.farm);
+    const factoryText = locale.format.scale(island.factory);
+    const mountainText = locale.format.scale(island.mountain);
+    const portText = locale.format.scale(portVal);
+    const towerText = locale.format.scale(towerVal);
     const oreText =
       oreVal === 0 ? noneText : isJa ? `${oreVal}トン` : `${oreVal}t`;
     const oilText =
-      oilVal === 0 ? noneText : isJa ? `${oilVal}バレル` : `${oilVal}bbl`;
+      oilVal === 0 ? noneText : isJa ? `${oilVal}万バレル` : `${oilVal}0k bbl`;
     const weaponText =
-      weaponVal === 0 ? noneText : isJa ? `${weaponVal}発` : `${weaponVal}`;
-    const sfarmText =
-      sfarmVal === 0 ? noneText : isJa ? `${sfarmVal}00匹` : `${sfarmVal}00`;
-    const towerText = towerVal === 0 ? noneText : locale.format.scale(towerVal);
-    const portText = portVal === 0 ? noneText : locale.format.scale(portVal);
+      weaponVal === 0
+        ? noneText
+        : isJa
+          ? `${weaponVal}万トン`
+          : `${weaponVal}0k t`;
+    const yousyokuText =
+      resolvedYousyoku === 0
+        ? noneText
+        : isJa
+          ? `${resolvedYousyoku}00匹`
+          : `${resolvedYousyoku}00`;
+    // Perl hako-map.cgi:771-772: 宇宙民は 0 以下のとき全角スペース
+    const popspaceText =
+      popspaceVal > 0 ? locale.format.popWithUnit(popspaceVal) : "\u3000";
 
     const solarWindText = formatSolarWindIndicator(
       solarWindActive ?? (isOwner ? island.solarWindActive : false),
       isJa,
     );
+
+    const emptyCell = "\u3000";
 
     return (
       <div className="island-header">
@@ -305,23 +331,23 @@ export function IslandHeader({
             {isJa ? "所属陣営" : "Camp"}: {allyMark} {allyName}
           </div>
         )}
-        <table>
+        <table className="qhako-island-info">
           <thead>
             <tr>
-              <th>{locale.ui.header.rank}</th>
-              <th>{locale.ui.header.rankPoint}</th>
-              <th>{locale.ui.header.pop}</th>
-              <th>{locale.ui.header.area}</th>
-              <th>{locale.ui.header.weather}</th>
-              <th>{locale.ui.header.forecast}</th>
+              <th colSpan={2}>{isJa ? "成績" : "Stats"}</th>
+              <th colSpan={2}>{isJa ? "天候" : "Weather"}</th>
+              <th colSpan={2}>{isJa ? "資産" : "Assets"}</th>
+              <th colSpan={2}>{isJa ? "一次産業" : "Primary"}</th>
+              <th colSpan={2}>{isJa ? "二次産業" : "Secondary"}</th>
+              <th colSpan={2}>{isJa ? "三次産業" : "Tertiary"}</th>
+              <th colSpan={2}>{isJa ? "軍事力" : "Military"}</th>
             </tr>
           </thead>
           <tbody>
             <tr>
+              <th className="sub-label">{isJa ? "順　位" : "Rank"}</th>
               <td>{rankDisplay}</td>
-              <td>{island.rankPoint ?? 0}</td>
-              <td>{locale.format.popWithUnit(island.pop)}</td>
-              <td>{locale.format.area(island.area)}</td>
+              <th className="sub-label">{isJa ? "今日" : "Today"}</th>
               <td>
                 <span className="inline-flex items-center gap-1">
                   <img
@@ -334,96 +360,77 @@ export function IslandHeader({
                       e.currentTarget.style.display = "none";
                     }}
                   />
-                  <span>{weatherText}</span>
+                  <span>{wNames[w.today] ?? "?"}</span>
                 </span>
               </td>
-              <td>{forecastText}</td>
-            </tr>
-          </tbody>
-          <thead>
-            <tr>
-              <th>{locale.ui.header.money}</th>
-              <th>{locale.ui.header.food}</th>
-              <th>{locale.ui.header.ore}</th>
-              <th>{locale.ui.header.oil}</th>
-              <th>{locale.ui.header.weapon}</th>
-              <th>{locale.ui.header.safety}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
+              <th className="sub-label">{isJa ? "資金" : "Funds"}</th>
               <td>{moneyDisplay ?? secretText}</td>
-              <td>{locale.format.food(island.food)}</td>
-              <td>{oreText}</td>
-              <td>{oilText}</td>
-              <td>{weaponText}</td>
-              <td>
-                {`${island.fireStation ?? 0}/${island.police ?? 0}/${island.hospital ?? 0}/${island.windmill ?? 0}`}
-              </td>
-            </tr>
-          </tbody>
-          <thead>
-            <tr>
-              <th>{locale.ui.header.farm}</th>
-              <th>{locale.ui.header.sfarm}</th>
-              <th>{locale.ui.header.factory}</th>
-              <th>{locale.ui.header.mountain}</th>
-              <th>{locale.ui.header.tower}</th>
-              <th>
-                {`${locale.ui.header.seisei}/${locale.ui.header.bank}/${locale.ui.header.port}`}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>{scale.farm}</td>
-              <td>{sfarmText}</td>
-              <td>{scale.factory}</td>
-              <td>{scale.mountain}</td>
+              <th className="sub-label">{isJa ? "農業規模" : "Farms"}</th>
+              <td>{farmText}</td>
+              <th className="sub-label">{isJa ? "工場" : "Factories"}</th>
+              <td>{factoryText}</td>
+              <th className="sub-label">{isJa ? "商業" : "Commerce"}</th>
               <td>{towerText}</td>
-              <td>{`${island.seisei ?? 0}/${island.bank ?? 0}/${portText}`}</td>
-            </tr>
-          </tbody>
-          <thead>
-            <tr>
-              <th>{isJa ? "食料最大生産" : "Max Food Prod"}</th>
-              <th>{isJa ? "総職数" : "Total Jobs"}</th>
-              <th>{isJa ? "ミサイル発射可能数" : "Missile Cap"}</th>
-              <th>{isJa ? "発射ミサイル数" : "Fired Missiles"}</th>
-              <th>{isJa ? "総獲得経験値" : "Total EXP"}</th>
-              <th>{isJa ? "宇宙人口 / 艦船" : "Space / Ships"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>{maxFoodProdText}</td>
-              <td>{totalJobsText}</td>
+              <th className="sub-label">
+                {isJa ? "ミサイル発射可能数" : "Missile Cap"}
+              </th>
               <td>{missileKText}</td>
+            </tr>
+            <tr>
+              <th className="sub-label">{isJa ? "総人口" : "Pop"}</th>
+              <td>{locale.format.popWithUnit(island.pop)}</td>
+              <th className="sub-label">{isJa ? "明日" : "Tomorrow"}</th>
+              <td>{wNames[w.tomorrow] ?? "?"}</td>
+              <th className="sub-label">{isJa ? "食料" : "Food"}</th>
+              <td>{locale.format.food(island.food)}</td>
+              <th className="sub-label">
+                {isJa ? "養殖場規模" : "Aquaculture"}
+              </th>
+              <td>{yousyokuText}</td>
+              <th className="sub-label">{isJa ? "港" : "Ports"}</th>
+              <td>{portText}</td>
+              <th className="sub-label">{emptyCell}</th>
+              <td>{emptyCell}</td>
+              <th className="sub-label">{isJa ? "兵器量" : "Weapons"}</th>
+              <td>{weaponText}</td>
+            </tr>
+            <tr>
+              <th className="sub-label">{isJa ? "宇宙民" : "Space Pop"}</th>
+              <td>{popspaceText}</td>
+              <th className="sub-label">{isJa ? "明後日" : "Day After"}</th>
+              <td>{wNames[w.dayAfter] ?? "?"}</td>
+              <th className="sub-label">{isJa ? "鉱石" : "Ore"}</th>
+              <td>{oreText}</td>
+              <th className="sub-label">{emptyCell}</th>
+              <td>{emptyCell}</td>
+              <th className="sub-label">{isJa ? "採掘場" : "Mines"}</th>
+              <td>{mountainText}</td>
+              <th className="sub-label">{emptyCell}</th>
+              <td>{emptyCell}</td>
+              <th className="sub-label">
+                {isJa ? "発射ミサイル数" : "Fired Missiles"}
+              </th>
               <td>{missileAText}</td>
+            </tr>
+            <tr>
+              <th className="sub-label">{isJa ? "面積" : "Area"}</th>
+              <td>{locale.format.area(island.area)}</td>
+              <th className="sub-label">{isJa ? "湿度" : "Humidity"}</th>
+              <td>{w.whp}</td>
+              <th className="sub-label">{isJa ? "原油" : "Oil"}</th>
+              <td>{oilText}</td>
+              <th className="sub-label">
+                {isJa ? "食料最大生産" : "Max Food"}
+              </th>
+              <td>{maxFoodProdText}</td>
+              <th className="sub-label">{emptyCell}</th>
+              <td>{emptyCell}</td>
+              <th className="sub-label">{isJa ? "総職数" : "Total Jobs"}</th>
+              <td>{totalJobsText}</td>
+              <th className="sub-label">
+                {isJa ? "総獲得経験値" : "Total EXP"}
+              </th>
               <td>{allex}</td>
-              <td>
-                {`${locale.format.popWithUnit(island.spacePop ?? 0)} / ${island.shipCount ?? 0}`}
-              </td>
-            </tr>
-          </tbody>
-          <thead>
-            <tr>
-              <th>{isJa ? "軍事力" : "Military"}</th>
-              <th>{isJa ? "森林率" : "Forest %"}</th>
-              <th>{isJa ? "海底率" : "Sea %"}</th>
-              <th colSpan={3}>{isJa ? "島バランス" : "Balance"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>{militaryPowerText}</td>
-              <td>{`${island.forestRate ?? 0}%`}</td>
-              <td>{`${island.seaRate ?? 0}%`}</td>
-              <td colSpan={3}>
-                {isJa
-                  ? `森${island.forestRate ?? 0}% / 海${island.seaRate ?? 0}%`
-                  : `F ${island.forestRate ?? 0}% / S ${island.seaRate ?? 0}%`}
-              </td>
             </tr>
           </tbody>
         </table>

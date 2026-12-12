@@ -565,7 +565,7 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
     expect(tmSchedule.filter((s) => s.isNext)).toHaveLength(1);
   });
 
-  it("renders militaryPower as classified in IslandHeader for tourist when hideMoneyMode !== 1, and exact value for owner or hideMoneyMode === 1", () => {
+  it("renders missileK/missileA as classified in IslandHeader for tourist when hideMoneyMode !== 1, and exact values for owner or hideMoneyMode === 1 (Perl hako-map.cgi:753-770)", () => {
     const touristHtml = renderWithProviders(
       createElement(IslandHeader, {
         island: {
@@ -579,13 +579,14 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
           factory: 5,
           mountain: 3,
           weather: 1114,
-          militaryPower: undefined,
+          missileK: undefined,
+          missileA: undefined,
         },
         settings: { ...baseSettings, hideMoneyMode: 2 },
       }),
     );
     expect(touristHtml).toContain("機密");
-    expect(touristHtml).not.toContain("0P");
+    expect(touristHtml).not.toContain("軍事力</td>");
 
     const ownerHtml = renderWithProviders(
       createElement(IslandHeader, {
@@ -600,12 +601,14 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
           factory: 5,
           mountain: 3,
           weather: 1114,
-          militaryPower: 145,
+          missileK: 12,
+          missileA: 7,
         },
         settings: { ...baseSettings, hideMoneyMode: 2 },
       }),
     );
-    expect(ownerHtml).toContain("145P");
+    expect(ownerHtml).toContain("<td>12</td>");
+    expect(ownerHtml).toContain("<td>7</td>");
 
     const publicMode1Html = renderWithProviders(
       createElement(IslandHeader, {
@@ -620,12 +623,77 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
           factory: 5,
           mountain: 3,
           weather: 1114,
-          militaryPower: 145,
+          missileK: 12,
+          missileA: 7,
         },
         settings: { ...baseSettings, hideMoneyMode: 1 },
       }),
     );
-    expect(publicMode1Html).toContain("145P");
+    expect(publicMode1Html).toContain("<td>12</td>");
+    expect(publicMode1Html).toContain("<td>7</td>");
+  });
+
+  it("matches Perl hako-map.cgi islandInfo 7-category layout, units (万バレル/万トン), separate factory/port, and yousyoku calculations", () => {
+    const html = renderWithProviders(
+      createElement(IslandHeader, {
+        island: {
+          id: 1,
+          name: "PerlParity",
+          rank: 2,
+          zyuni: 15,
+          turnsu: 10,
+          pop: 120,
+          money: 5000,
+          food: 800,
+          area: 30,
+          farm: 10,
+          yousyoku: 50,
+          factory: 8,
+          port: 4,
+          mountain: 6,
+          tower: 3,
+          ore: 12,
+          oil: 25,
+          weapon: 7,
+          weather: 1235,
+          missileK: 9,
+          missileA: 3,
+          allex: 42,
+          spacePop: 0,
+        },
+        settings: baseSettings,
+      }),
+    );
+    // 7カテゴリ見出し
+    for (const heading of [
+      "成績",
+      "天候",
+      "資産",
+      "一次産業",
+      "二次産業",
+      "三次産業",
+      "軍事力",
+    ]) {
+      expect(html).toContain(`<th colSpan="2">${heading}</th>`);
+    }
+    // 工場(8000人)と港(4000人)が合算されず別表示
+    expect(html).toContain('<th class="sub-label">工場</th><td>8000人</td>');
+    expect(html).toContain('<th class="sub-label">港</th><td>4000人</td>');
+    // 養殖場規模(5000匹)・食料最大生産(10*10+50=150 -> 15000トン)・総職数(int((8+4+6+3+10+50/10)*10)=360 -> 36000人)
+    expect(html).toContain(
+      '<th class="sub-label">養殖場規模</th><td>5000匹</td>',
+    );
+    expect(html).toContain(
+      '<th class="sub-label">食料最大生産</th><td>15000トン</td>',
+    );
+    expect(html).toContain('<th class="sub-label">総職数</th><td>36000人</td>');
+    // 単位: 原油=万バレル, 兵器量=万トン
+    expect(html).toContain(
+      '<th class="sub-label">原油</th><td>25万バレル</td>',
+    );
+    expect(html).toContain('<th class="sub-label">兵器量</th><td>7万トン</td>');
+    // 宇宙民が0のときは全角スペース
+    expect(html).toContain('<th class="sub-label">宇宙民</th><td>\u3000</td>');
   });
 });
 
@@ -729,10 +797,8 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
     );
     expect(adminVisitHtml).toContain("<td>3(7)</td>");
     expect(adminVisitHtml).not.toContain("<td>3(120)</td>");
-    expect(adminVisitHtml).toContain("<td>120</td>");
     expect(adminVisitHtml).toContain("<td>7</td>");
     expect(adminVisitHtml).toContain("<td>4</td>");
-    expect(adminVisitHtml).toContain("<td>99P</td>");
 
     const prevRankFallbackHtml = renderWithProviders(
       createElement(IslandHeader, {
