@@ -49,6 +49,7 @@ import type Hakojima from "../core/Hakojima";
 import {
   camouflageLands,
   computeIslandMetrics,
+  countYousyoku,
   estimateIsland,
 } from "../core/hex";
 import { type Island, lands as LandKind } from "../core/Island";
@@ -482,6 +483,8 @@ function toOwnerIsland(
     hako.spaceMap.solarWindTurn,
   ).active;
   const metrics = computeIslandMetrics(island, hako.spaceMap);
+  const missileK = computeMissileK(island, hako);
+  const yousyoku = countYousyoku(island);
   return {
     ...safeIsland,
     lands,
@@ -489,6 +492,8 @@ function toOwnerIsland(
     solarWindActive,
     rank,
     ...metrics,
+    missileK,
+    yousyoku,
     profile: getPublicProfile(hako, island.id),
   };
 }

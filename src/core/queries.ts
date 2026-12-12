@@ -22,7 +22,7 @@ import {
   TOURNAMENT_TIME_QUALIFYING,
 } from "./gameMode";
 import type Hakojima from "./Hakojima";
-import { camouflageLands, computeIslandMetrics, expToLevel } from "./hex";
+import { camouflageLands, computeIslandMetrics, countYousyoku } from "./hex";
 import * as Island from "./Island";
 import { maskBbsForViewer } from "./islandActions";
 import * as lib from "./lib";
@@ -31,6 +31,7 @@ import settings, {
   getEffectiveSBaseLevelUp,
   isQhakoRuleset,
 } from "./settings";
+import { computeMissileK } from "./turn/qhakoMonsters";
 import { getSeasonMonth, parseWeather, WEATHER_FOG } from "./weather";
 
 export interface ExtendedIslandSummary extends Island.IslandSummary {
@@ -51,50 +52,13 @@ export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
   allex: number;
   turnsu: number;
   zyuni: number;
+  yousyoku: number;
   missileK?: number;
   missileA?: number;
   cmdTurn?: number;
   cmdIp?: string;
   cmdId?: number;
   cmdtime?: number;
-}
-
-function computeRawMissileK(island: Island.Island, hako?: Hakojima): number {
-  let total = 0;
-  const size = settings.islandSize;
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
-      const cell = island.lands[x]?.[y];
-      if (!cell) continue;
-      if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-        total += expToLevel(cell, hako);
-      }
-    }
-  }
-  for (const slot of island.underground) {
-    // 地上出口の土管が生存している地下スロットのみ加算
-    if (
-      slot.x >= 0 &&
-      slot.y >= 0 &&
-      island.lands[slot.x]?.[slot.y]?.kind !== Island.lands.Dokan
-    ) {
-      continue;
-    }
-    for (const row of slot.grid) {
-      for (const uCell of row) {
-        if (uCell.kind === 7) {
-          total += expToLevel(
-            {
-              kind: Island.lands.Base,
-              value: uCell.value,
-            },
-            hako,
-          );
-        }
-      }
-    }
-  }
-  return total;
 }
 
 export function getIsland(
@@ -257,7 +221,7 @@ export function getCamouflagedIsland(
   // Perl hako-map.cgi:729-770: MissileK / MissileA は owner・admin・hideMoneyMode===1 のみ実値表示、観光時は機密(null)
   const canSeeSecretMilitary =
     isPrivilegedViewer || settings.hideMoneyMode === 1;
-  const rawMissileK = computeRawMissileK(island, hako);
+  const rawMissileK = computeMissileK(island, hako);
   const rawMissileA = typeof island.missileA === "number" ? island.missileA : 0;
 
   return {
@@ -295,6 +259,7 @@ export function getCamouflagedIsland(
     vprizes: island.vprizes,
     rankPoint: island.rankPoint,
     sfarm: island.sfarm,
+    yousyoku: countYousyoku(island),
     tower: island.tower,
     seisei: island.seisei,
     bank: island.bank,
