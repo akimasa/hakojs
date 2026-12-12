@@ -31,6 +31,7 @@ import { getOceanCellMeta } from "../../src/web/lib/submapMeta";
 import {
   buildLoginIslandSelectOptions,
   buildNewIslandPayload,
+  buildOwnerNavigationTarget,
   buildOwnerProfileLink,
   buildTournamentBanner,
   buildUpdateScheduleTimes,
@@ -47,8 +48,10 @@ import {
   hasPrize11Flag,
   isMonsterTournamentGameMode,
   isTournamentCreateBlocked,
+  OWNER_NEW_WINDOW_NAME,
   PRESENT_ICON_FILES,
   resolveCommentLabelBadges,
+  resolveHomeViewMode,
   resolveIslandPossessCount,
   shouldShowDisasterHalfLife,
 } from "../../src/web/pages/HomePage";
@@ -1920,5 +1923,49 @@ describe("qhako parity: HomePage login island options BF exclusion (hako-top.cgi
       { id: 92, name: "BF2" },
     ];
     expect(buildLoginIslandSelectOptions(bfOnly)).toEqual([]);
+  });
+});
+
+describe("qhako parity: HomePage view mode routing and new window target (hako-top.cgi)", () => {
+  it("resolves URL mode query into simple / detail / settings", () => {
+    expect(resolveHomeViewMode(null)).toBe("simple");
+    expect(resolveHomeViewMode("")).toBe("simple");
+    expect(resolveHomeViewMode("unknown")).toBe("simple");
+    expect(resolveHomeViewMode("detail")).toBe("detail");
+    expect(resolveHomeViewMode("settings")).toBe("settings");
+  });
+
+  it("builds owner navigation targets for develop and sight modes and reuses named newWindow target", () => {
+    expect(OWNER_NEW_WINDOW_NAME).toBe("newWindow");
+    expect(
+      buildOwnerNavigationTarget({
+        loginMode: "develop",
+        selectedIslandId: "5",
+        viewerIslandId: "2",
+      }),
+    ).toEqual({
+      url: "/login",
+      storedIslandId: "5",
+    });
+    expect(
+      buildOwnerNavigationTarget({
+        loginMode: "sight",
+        selectedIslandId: "5",
+        viewerIslandId: "2",
+      }),
+    ).toEqual({
+      url: "/island/5?authVisit=1",
+      storedIslandId: "2",
+    });
+    expect(
+      buildOwnerNavigationTarget({
+        loginMode: "sight",
+        selectedIslandId: "5",
+        viewerIslandId: "",
+      }),
+    ).toEqual({
+      url: "/island/5?authVisit=1",
+      storedIslandId: "5",
+    });
   });
 });

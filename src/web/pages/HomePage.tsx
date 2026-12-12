@@ -5,7 +5,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { lands as Lands } from "../../core/lands";
 import { hasMonsterPrize, parsePrize } from "../../core/prize";
 import { parseWeather } from "../../core/weather";
@@ -32,6 +32,17 @@ import {
   type IslandSelectOption,
   isBattleFieldIsland,
 } from "../lib/islandList";
+import {
+  readTransparentOwnShips,
+  writeTransparentOwnShips,
+} from "../lib/myshipPrefs";
+import {
+  readSkin,
+  SKIN_CHANGE_EVENT,
+  SKIN_KEYS,
+  type SkinKey,
+  writeSkin,
+} from "../lib/skinPrefs";
 import { WEATHER_ICON_URLS } from "../lib/weatherIcons";
 
 /**
@@ -286,8 +297,40 @@ export function buildUpdateScheduleTimes(
   return [...items, ...afterNext];
 }
 
-type HomeViewMode = "simple" | "detail" | "settings";
-const STORAGE_HOME_MODE = "hakojs_home_mode";
+export type HomeViewMode = "simple" | "detail" | "settings";
+export const OWNER_NEW_WINDOW_NAME = "newWindow";
+
+/**
+ * Perl hako-top.cgi の mode 切替 (?list=0 / ?settei=0) に相当する
+ * URL クエリ (?mode=detail / ?mode=settings) から表示モードを解決する。
+ */
+export function resolveHomeViewMode(
+  modeParam: string | null | undefined,
+): HomeViewMode {
+  if (modeParam === "detail") return "detail";
+  if (modeParam === "settings") return "settings";
+  return "simple";
+}
+
+export function buildOwnerNavigationTarget(params: {
+  loginMode: "develop" | "sight";
+  selectedIslandId: string;
+  viewerIslandId: string;
+}): {
+  url: string;
+  storedIslandId: string;
+} {
+  if (params.loginMode === "sight") {
+    return {
+      url: `/island/${params.selectedIslandId}?authVisit=1`,
+      storedIslandId: params.viewerIslandId || params.selectedIslandId,
+    };
+  }
+  return {
+    url: "/login",
+    storedIslandId: params.selectedIslandId,
+  };
+}
 
 export type HomeTableColumnKey =
   | "opponent"
@@ -809,13 +852,15 @@ export function formatTournamentOpponentLabel(params: {
 
 export function HomePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { locale, resolveApiError } = useI18n();
-  const [homeMode, setHomeMode] = useState<HomeViewMode>(() => {
-    const saved = localStorage.getItem(STORAGE_HOME_MODE);
-    return saved === "simple" || saved === "detail" || saved === "settings"
-      ? saved
-      : "simple";
-  });
+  const homeMode = resolveHomeViewMode(searchParams.get("mode"));
+  const [transparentOwnShips, setTransparentOwnShips] = useState<boolean>(() =>
+    readTransparentOwnShips(),
+  );
+  const [shipPrefSaved, setShipPrefSaved] = useState(false);
+  const [selectedSkin, setSelectedSkin] = useState<SkinKey>(() => readSkin());
+  const [skinSaved, setSkinSaved] = useState(false);
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [logs, setLogs] = useState<LogEntryDto[]>([]);
   const [history, setHistory] = useState<HistoryEntryDto[]>([]);
@@ -986,8 +1031,16 @@ export function HomePage() {
   }, [fetchData]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_HOME_MODE, homeMode);
-  }, [homeMode]);
+    const handleSkinChange = (e: Event) => {
+      const next = (e as CustomEvent<SkinKey>).detail;
+      if (next && SKIN_KEYS.includes(next)) {
+        setSelectedSkin(next);
+      }
+    };
+    window.addEventListener(SKIN_CHANGE_EVENT, handleSkinChange);
+    return () =>
+      window.removeEventListener(SKIN_CHANGE_EVENT, handleSkinChange);
+  }, []);
 
   useEffect(() => {
     if (!summary) return;
@@ -1006,16 +1059,18 @@ export function HomePage() {
   function handleOwnerSubmit(e: FormEvent) {
     e.preventDefault();
     if (!selectedIslandId) return;
+    const target = buildOwnerNavigationTarget({
+      loginMode,
+      selectedIslandId,
+      viewerIslandId,
+    });
+    localStorage.setItem("islandid", target.storedIslandId);
+    localStorage.setItem("password", loginPassword);
     if (loginMode === "sight") {
-      const ownId = viewerIslandId || selectedIslandId;
-      localStorage.setItem("islandid", ownId);
-      localStorage.setItem("password", loginPassword);
-      navigate(`/island/${selectedIslandId}?authVisit=1`);
+      navigate(target.url);
       return;
     }
-    localStorage.setItem("islandid", selectedIslandId);
-    localStorage.setItem("password", loginPassword);
-    navigate("/login", {
+    navigate(target.url, {
       state: {
         id: selectedIslandId,
         password: loginPassword,
@@ -1025,20 +1080,26 @@ export function HomePage() {
 
   function handleOwnerOpenNewWindow() {
     if (!selectedIslandId) return;
-    if (loginMode === "sight") {
-      const ownId = viewerIslandId || selectedIslandId;
-      localStorage.setItem("islandid", ownId);
-      localStorage.setItem("password", loginPassword);
-      window.open(
-        `/island/${selectedIslandId}?authVisit=1`,
-        "_blank",
-        "noopener",
-      );
-      return;
-    }
-    localStorage.setItem("islandid", selectedIslandId);
+    const target = buildOwnerNavigationTarget({
+      loginMode,
+      selectedIslandId,
+      viewerIslandId,
+    });
+    localStorage.setItem("islandid", target.storedIslandId);
     localStorage.setItem("password", loginPassword);
-    window.open("/login", "_blank", "noopener");
+    window.open(target.url, OWNER_NEW_WINDOW_NAME);
+  }
+
+  function handleTransparentShipSubmit(e: FormEvent) {
+    e.preventDefault();
+    writeTransparentOwnShips(transparentOwnShips);
+    setShipPrefSaved(true);
+  }
+
+  function handleSkinSubmit(e: FormEvent) {
+    e.preventDefault();
+    writeSkin(selectedSkin);
+    setSkinSaved(true);
   }
 
   async function handleNewIslandSubmit(e: FormEvent) {
@@ -1325,6 +1386,8 @@ export function HomePage() {
               {campMark && <b className="mr-1">{campMark}</b>}
               <Link
                 to={`/island/${island.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className={island.absent > 0 ? "name-absent" : "name"}
               >
                 {locale.format.islandName(island.name)}
@@ -1590,7 +1653,12 @@ export function HomePage() {
                   return (
                     <td key={colKey}>
                       {ownerLink ? (
-                        <Link to={ownerLink.to} className="underline">
+                        <Link
+                          to={ownerLink.to}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline"
+                        >
                           {ownerLink.label}
                         </Link>
                       ) : (
@@ -1631,7 +1699,12 @@ export function HomePage() {
             >
               {ownerLink ? (
                 <>
-                  <Link to={ownerLink.to} className="comment-label underline">
+                  <Link
+                    to={ownerLink.to}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="comment-label underline"
+                  >
                     {ownerLink.label}
                   </Link>
                   {" : "}
@@ -1649,6 +1722,275 @@ export function HomePage() {
     });
   }
 
+  const isIslandFull = normalIslands.length >= summary.settings.maxIsland;
+
+  if (homeMode === "settings") {
+    return (
+      <div className="home">
+        {errorMsg && <p className="err">{errorMsg}</p>}
+
+        <div className="flex flex-wrap items-baseline gap-4 my-2">
+          <h1 className="m-0">{locale.ui.home.modeSettings}</h1>
+          <Link to="/">
+            {isJa ? "通常の一覧画面に戻る" : "Back to Island List"}
+          </Link>
+        </div>
+
+        <hr />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 items-start">
+          <section id="changeInfo">
+            <h1>{locale.ui.home.changeHeading}</h1>
+            <p>
+              {locale.ui.home.changeCostNotice(
+                locale.format.money(summary.settings.costChangeName),
+              )}
+            </p>
+            {changeMessage && (
+              <p className={changeError ? "err" : ""}>{changeMessage}</p>
+            )}
+            <form onSubmit={handleChangeInfoSubmit}>
+              <div>{locale.ui.home.changeIslandPrompt}</div>
+              <select
+                name="islandid"
+                value={changeIslandId}
+                onChange={(e) => setChangeIslandId(e.target.value)}
+                disabled={loginIslandSelectOptions.length === 0}
+              >
+                {loginIslandSelectOptions.length === 0 ? (
+                  <option value="">{locale.ui.home.noIslandsOption}</option>
+                ) : (
+                  loginIslandSelectOptions.map((opt) => (
+                    <option key={opt.id} value={String(opt.id)}>
+                      {opt.label}
+                    </option>
+                  ))
+                )}
+              </select>
+              <div>{locale.ui.home.changeNamePrompt}</div>
+              <input
+                type="text"
+                name="islandname"
+                value={changeName}
+                onChange={(e) => setChangeName(e.target.value)}
+              />
+              {locale.ui.home.changeNameSuffix}
+              <div>
+                {isJa
+                  ? "どんなオーナー名に変えますか？(変更する場合のみ)"
+                  : "New Owner Name (optional)"}
+              </div>
+              <input
+                type="text"
+                name="ownername"
+                maxLength={40}
+                value={changeOwnerName}
+                onChange={(e) => setChangeOwnerName(e.target.value)}
+              />
+              <div>{locale.ui.home.changeOldPasswordPrompt}</div>
+              <input
+                type="password"
+                name="oldpass"
+                value={changeOldPassword}
+                onChange={(e) => setChangeOldPassword(e.target.value)}
+              />
+              <div>{locale.ui.home.changeNewPasswordPrompt}</div>
+              <input
+                type="password"
+                name="password"
+                value={changePassword}
+                onChange={(e) => setChangePassword(e.target.value)}
+              />
+              <div>{locale.ui.home.changeNewPasswordConfirmPrompt}</div>
+              <input
+                type="password"
+                name="password2"
+                value={changePassword2}
+                onChange={(e) => setChangePassword2(e.target.value)}
+              />
+              <br />
+              <input
+                type="submit"
+                value={
+                  submittingChange
+                    ? locale.ui.home.changeSubmitting
+                    : locale.ui.home.changeSubmit
+                }
+                name="ChangeInfoButton"
+                disabled={!changeIslandId || submittingChange}
+              />
+            </form>
+          </section>
+
+          <section id="newIsland">
+            <h1>{locale.ui.home.newIslandHeading}</h1>
+            {adminOnlyCreate ? (
+              <p>
+                {isJa
+                  ? "当箱庭では不適当な島名などの事前チェックを行っています。参加希望の方は、管理人まで島名とパスワードをご連絡ください。"
+                  : "New island creation is currently restricted to the administrator."}
+              </p>
+            ) : tournamentCreateBlocked ? (
+              <p>
+                {summary.tournament?.phase === "finished"
+                  ? isJa
+                    ? "トーナメント終了のため、新規参入は停止中です。"
+                    : "New island registration is closed because the tournament has ended."
+                  : isJa
+                    ? "トーナメント本戦期間中のため、新規参入は停止中です。"
+                    : "New island registration is closed during tournament main phases."}
+              </p>
+            ) : !isIslandFull ? (
+              <form onSubmit={handleNewIslandSubmit}>
+                <div>{locale.ui.home.newIslandNamePrompt}</div>
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+                {locale.ui.home.newIslandSuffix}
+                <div>
+                  {isJa ? "オーナー名(省略可)" : "Owner Name (optional)"}
+                </div>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={newOwnerName}
+                  onChange={(e) => setNewOwnerName(e.target.value)}
+                />
+                {isMonsterTournament && (
+                  <>
+                    <div>{locale.ui.home.newIslandTournamentMonsterPrompt}</div>
+                    <select
+                      name="TOURNAMENTMONS"
+                      value={newTournamentMonsterId}
+                      onChange={(e) =>
+                        setNewTournamentMonsterId(e.target.value)
+                      }
+                    >
+                      {tournamentMonsterOptions.map((opt) => (
+                        <option key={opt.id} value={String(opt.id)}>
+                          {opt.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+                <div>{locale.ui.home.newIslandPasswordPrompt}</div>
+                <input
+                  type="password"
+                  name="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <div>{locale.ui.home.newIslandPasswordConfirmPrompt}</div>
+                <input
+                  type="password"
+                  name="password2"
+                  value={newPassword2}
+                  onChange={(e) => setNewPassword2(e.target.value)}
+                />
+                <br />
+                <input
+                  type="submit"
+                  value={locale.ui.home.newIslandSubmit}
+                  disabled={submittingNew}
+                />
+              </form>
+            ) : (
+              <p>{locale.ui.home.newIslandFull}</p>
+            )}
+          </section>
+        </div>
+
+        <hr />
+
+        <section id="myShipImgMode">
+          <form onSubmit={handleTransparentShipSubmit}>
+            <h1>
+              {isJa
+                ? "自島の船の画像の周囲を透過させて区別しやすくするかどうかの設定"
+                : "Own Ship Transparency Setting"}
+            </h1>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <label>
+                <input
+                  type="radio"
+                  name="RMYSHIP"
+                  value="0"
+                  checked={transparentOwnShips}
+                  onChange={() => {
+                    setTransparentOwnShips(true);
+                    setShipPrefSaved(false);
+                  }}
+                />{" "}
+                {isJa ? "透過させる" : "Transparent"}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="RMYSHIP"
+                  value="1"
+                  checked={!transparentOwnShips}
+                  onChange={() => {
+                    setTransparentOwnShips(false);
+                    setShipPrefSaved(false);
+                  }}
+                />{" "}
+                {isJa ? "透過させない" : "Opaque"}
+              </label>
+              <input
+                type="submit"
+                value={isJa ? "変更する" : "Save"}
+                name="MyShipImgMode"
+              />
+              {shipPrefSaved && (
+                <span className="text-xs">
+                  {isJa ? "設定を保存しました" : "Saved"}
+                </span>
+              )}
+            </div>
+          </form>
+        </section>
+
+        <hr />
+
+        <section id="hakoSkin">
+          <h1>{isJa ? "スタイルシートの設定" : "Stylesheet Setting"}</h1>
+          <div className="mb-1 text-sm">
+            {isJa ? "現在の設定" : "Current"} <b>[</b>{" "}
+            {locale.ui.layout.skins[selectedSkin]} <b>]</b>
+          </div>
+          <form
+            onSubmit={handleSkinSubmit}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <select
+              name="SKIN"
+              value={selectedSkin}
+              onChange={(e) => {
+                setSelectedSkin(e.target.value as SkinKey);
+                setSkinSaved(false);
+              }}
+            >
+              {SKIN_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {locale.ui.layout.skins[key]}
+                </option>
+              ))}
+            </select>
+            <input type="submit" value={isJa ? "設定" : "Apply"} />
+            {skinSaved && (
+              <span className="text-xs">
+                {isJa ? "設定を保存しました" : "Saved"}
+              </span>
+            )}
+          </form>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="home">
       {errorMsg && <p className="err">{errorMsg}</p>}
@@ -1658,6 +2000,36 @@ export function HomePage() {
           {locale.ui.home.gameEndedBanner(summary.gameWinnerName ?? "")}
         </div>
       )}
+
+      {summary.settings.debug > 0 && (
+        <div className="mb-2">
+          <button
+            type="button"
+            className="classic-btn"
+            onClick={handleAdvanceTurn}
+            disabled={advancingTurn}
+          >
+            {advancingTurn
+              ? locale.ui.home.advancingTurn
+              : locale.ui.home.advanceTurn}
+          </button>
+        </div>
+      )}
+
+      <div id="Turn">
+        <h1>
+          {locale.format.turn(summary.islandTurn)}
+          {summary.settings.lastTurn > 0 &&
+            summary.islandTurn < summary.settings.lastTurn && (
+              <span>／{summary.settings.lastTurn}</span>
+            )}
+          {summary.settings.ruleset === "qhako" && (
+            <span className="ml-2 text-sm font-normal">
+              ({formatHomeMonthName(summary.islandTurn, isJa)})
+            </span>
+          )}
+        </h1>
+      </div>
 
       {tournamentBanner && (
         <div
@@ -1671,61 +2043,18 @@ export function HomePage() {
             <span> {tournamentBanner.detailText}</span>
           )}{" "}
           [
-          <Link to={tournamentBanner.fightLogPath}>
+          <Link
+            to={tournamentBanner.fightLogPath}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {tournamentBanner.fightLogLabel}
           </Link>
           ]
         </div>
       )}
 
-      <div className="flex gap-2 mb-2">
-        {(["simple", "detail", "settings"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            className="classic-btn"
-            style={
-              homeMode === m
-                ? { fontWeight: "bold", textDecoration: "underline" }
-                : undefined
-            }
-            onClick={() => setHomeMode(m)}
-          >
-            {m === "simple"
-              ? locale.ui.home.modeSimple
-              : m === "detail"
-                ? locale.ui.home.modeDetail
-                : locale.ui.home.modeSettings}
-          </button>
-        ))}
-      </div>
-
-      {summary.settings.debug > 0 && (
-        <button
-          type="button"
-          className="classic-btn"
-          onClick={handleAdvanceTurn}
-          disabled={advancingTurn}
-        >
-          {advancingTurn
-            ? locale.ui.home.advancingTurn
-            : locale.ui.home.advanceTurn}
-        </button>
-      )}
-
-      <h1>
-        {locale.format.turn(summary.islandTurn)}
-        {summary.settings.lastTurn > 0 &&
-          summary.islandTurn < summary.settings.lastTurn && (
-            <span>／{summary.settings.lastTurn}</span>
-          )}
-        {summary.settings.ruleset === "qhako" && (
-          <span className="ml-2 text-sm font-normal">
-            ({formatHomeMonthName(summary.islandTurn, isJa)})
-          </span>
-        )}
-      </h1>
-      <div className="nexttime">
+      <div id="nexttime" className="nexttime">
         <span>
           {locale.ui.home.nextUpdatePrefix}
           {summary.gameEnded
@@ -1735,24 +2064,6 @@ export function HomePage() {
             : nextTime.toLocaleString(locale.dateLocale)}
         </span>{" "}
         {!summary.gameEnded && <span id="remainingtime">{remainingText}</span>}
-        {summary.settings.ruleset === "qhako" && (
-          <span className="ml-3 text-xs space-x-2">
-            <span className="px-1.5 py-0.5 border border-[var(--border-color)]">
-              {summary.solarWind.active
-                ? isJa
-                  ? "太陽風発生中"
-                  : "Solar Wind Active"
-                : isJa
-                  ? `太陽風予報: T${summary.solarWind.nextTurn}〜`
-                  : `Solar Wind: T${summary.solarWind.nextTurn}+`}
-            </span>
-            {showDisasterHalfLife && (
-              <span className="px-1.5 py-0.5 border border-emerald-600 text-emerald-800 bg-emerald-50">
-                {isJa ? "災害率半減中" : "Disaster Half-Life"}
-              </span>
-            )}
-          </span>
-        )}
         {flexSchedule.length > 0 && (
           <div className="text-xs mt-1">
             {isJa
@@ -1770,552 +2081,495 @@ export function HomePage() {
 
       <hr />
 
-      <h1>{locale.ui.home.loginHeading}</h1>
-      <form onSubmit={handleOwnerSubmit}>
-        <div>{locale.ui.home.loginIslandPrompt}</div>
-        <select
-          value={selectedIslandId}
-          onChange={(e) => setSelectedIslandId(e.target.value)}
-          disabled={loginIslandSelectOptions.length === 0}
-        >
-          {loginIslandSelectOptions.length === 0 ? (
-            <option value="">{locale.ui.home.noIslandsOption}</option>
-          ) : (
-            <>
-              <option value="">
-                {isJa ? "-島を選択して下さい-" : "-Select Island-"}
-              </option>
-              {loginIslandSelectOptions.map((opt) => (
-                <option key={opt.id} value={String(opt.id)}>
-                  {opt.label}
-                </option>
-              ))}
-            </>
-          )}
-        </select>
-        <div>
-          {isJa
-            ? "あなたの島の名前は？（観光モード用）"
-            : "Your Island (for Sightseeing Mode)"}
-        </div>
-        <select
-          name="PISLANDID"
-          value={viewerIslandId}
-          onChange={(e) => setViewerIslandId(e.target.value)}
-          disabled={loginIslandSelectOptions.length === 0}
-        >
-          {loginIslandSelectOptions.length === 0 ? (
-            <option value="">{locale.ui.home.noIslandsOption}</option>
-          ) : (
-            loginIslandSelectOptions.map((opt) => (
-              <option key={`viewer-${opt.id}`} value={String(opt.id)}>
-                {opt.label}
-              </option>
-            ))
-          )}
-        </select>
-        <div>{locale.ui.home.loginPasswordPrompt}</div>
-        <input
-          type="password"
-          value={loginPassword}
-          onChange={(e) => setLoginPassword(e.target.value)}
-        />
-        <div className="my-1 space-x-3 text-sm">
-          <label>
+      <div className="flex flex-wrap gap-10 items-start">
+        <section id="myIsland">
+          <h1>{locale.ui.home.loginHeading}</h1>
+          <form onSubmit={handleOwnerSubmit}>
+            <div>{locale.ui.home.loginIslandPrompt}</div>
+            <select
+              value={selectedIslandId}
+              onChange={(e) => setSelectedIslandId(e.target.value)}
+              disabled={loginIslandSelectOptions.length === 0}
+            >
+              {loginIslandSelectOptions.length === 0 ? (
+                <option value="">{locale.ui.home.noIslandsOption}</option>
+              ) : (
+                <>
+                  <option value="">
+                    {isJa ? "-島を選択して下さい-" : "-Select Island-"}
+                  </option>
+                  {loginIslandSelectOptions.map((opt) => (
+                    <option key={opt.id} value={String(opt.id)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+            <div>
+              {isJa
+                ? "あなたの島の名前は？"
+                : "Your Island (for Sightseeing Mode)"}
+            </div>
+            <select
+              name="PISLANDID"
+              value={viewerIslandId}
+              onChange={(e) => setViewerIslandId(e.target.value)}
+              disabled={loginIslandSelectOptions.length === 0}
+            >
+              {loginIslandSelectOptions.length === 0 ? (
+                <option value="">{locale.ui.home.noIslandsOption}</option>
+              ) : (
+                loginIslandSelectOptions.map((opt) => (
+                  <option key={`viewer-${opt.id}`} value={String(opt.id)}>
+                    {opt.label}
+                  </option>
+                ))
+              )}
+            </select>
+            <div>{locale.ui.home.loginPasswordPrompt}</div>
             <input
-              type="radio"
-              name="DEVELOPEMODE"
-              value="DEVELOPE"
-              checked={loginMode === "develop"}
-              onChange={() => setLoginMode("develop")}
-            />{" "}
-            {isJa ? "開発モード" : "Develop Mode"}
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="DEVELOPEMODE"
-              value="SIGHT"
-              checked={loginMode === "sight"}
-              onChange={() => setLoginMode("sight")}
-            />{" "}
-            {isJa ? "観光モード" : "Sightseeing Mode"}
-          </label>
-        </div>
-        <input
-          type="submit"
-          value={locale.ui.home.loginSubmit}
-          disabled={!selectedIslandId}
-        />{" "}
-        <button
-          type="button"
-          onClick={handleOwnerOpenNewWindow}
-          disabled={!selectedIslandId}
-        >
-          {locale.ui.home.loginSubmitNewWindow}
-        </button>
-      </form>
+              type="password"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+            />
+            <div className="my-1 space-x-3 text-sm">
+              <label>
+                <input
+                  type="radio"
+                  name="DEVELOPEMODE"
+                  value="DEVELOPE"
+                  checked={loginMode === "develop"}
+                  onChange={() => setLoginMode("develop")}
+                />{" "}
+                {isJa ? "開発モード" : "Develop Mode"}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="DEVELOPEMODE"
+                  value="SIGHT"
+                  checked={loginMode === "sight"}
+                  onChange={() => setLoginMode("sight")}
+                />{" "}
+                {isJa ? "観光モード" : "Sightseeing Mode"}
+              </label>
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                type="submit"
+                value={locale.ui.home.loginSubmit}
+                disabled={!selectedIslandId}
+              />
+              <button
+                type="button"
+                className="classic-btn"
+                onClick={handleOwnerOpenNewWindow}
+                disabled={!selectedIslandId}
+              >
+                {locale.ui.home.loginSubmitNewWindow}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section id="topInfoLinks" className="space-y-2.5 text-sm">
+          <h1>
+            {isJa ? "設定変更や各種情報を表示" : "Settings & Information"}
+          </h1>
+          <div>
+            [<Link to="/?mode=settings">{locale.ui.home.modeSettings}</Link>
+            {isIslandFull && (isJa ? "（満杯）" : " (Full)")}]
+          </div>
+          <div>
+            [
+            <Link to="/history" target="_blank" rel="noopener noreferrer">
+              {isJa ? "過去の出来事のログ" : "Event Logs"}
+            </Link>
+            {" ／ "}
+            <Link to="/history" target="_blank" rel="noopener noreferrer">
+              {isJa ? "過去の天気" : "Weather History"}
+            </Link>
+            {" ／ "}
+            <Link to="/history" target="_blank" rel="noopener noreferrer">
+              {isJa ? "統計" : "Statistics"}
+            </Link>
+            ]
+          </div>
+          <div>
+            [
+            <Link to="/profiles" target="_blank" rel="noopener noreferrer">
+              {isJa ? "プロファイル(島主の情報)" : "Profiles (Owners)"}
+            </Link>
+            {" ／ "}
+            <Link to="/exchange" target="_blank" rel="noopener noreferrer">
+              {isJa ? "資源取引所" : "Resource Exchange"}
+            </Link>
+            ]
+          </div>
+          <div>
+            [
+            <Link to="/ranking" target="_blank" rel="noopener noreferrer">
+              {isJa ? "倒した怪獣数などのランキング" : "Monster Kill Rankings"}
+            </Link>
+            {" ／ "}
+            <Link to="/ranking" target="_blank" rel="noopener noreferrer">
+              {isJa ? "歴代最多人口のランキング表示" : "All-Time Pop Rankings"}
+            </Link>
+            ]
+          </div>
+          <div>
+            [
+            <Link to="/rules" target="_blank" rel="noopener noreferrer">
+              {isJa ? "設定一覧" : "Game Rules & Settings"}
+            </Link>
+            ]
+          </div>
+        </section>
+      </div>
 
       <hr />
 
-      {homeMode !== "settings" && (
-        <>
-          {summary.settings.ruleset === "qhako" &&
-            allyEnabled &&
-            filteredCampSummary.length > 0 && (
-              <div className="mb-3">
-                <h2>{isJa ? "各陣営の状況" : "Camp Summary"}</h2>
-                <table className="text-xs">
-                  <thead>
-                    <tr>
-                      <th>{isJa ? "順位" : "Rank"}</th>
-                      <th>{isJa ? "グループ" : "Camp"}</th>
-                      <th>{isJa ? "島数" : "Islands"}</th>
-                      <th>{isJa ? "総人口" : "Total Pop"}</th>
-                      <th>{isJa ? "占有率" : "Share"}</th>
-                      <th>{isJa ? "総領土" : "Total Area"}</th>
-                      <th>{isJa ? "総経済力" : "Economy"}</th>
-                      <th>{isJa ? "総軍事力" : "Military"}</th>
-                      <th>{isJa ? "一覧" : "List"}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredCampSummary.map((c, idx) => {
-                      const camp = getCampDisplay(c.ally, isJa);
-                      const cExt = c as typeof c & { prevTotalPop?: number };
-                      const prevPop =
-                        cExt.prevTotalPop ?? campPrevPopMap.get(c.ally);
-                      const trend = getCampPopTrend(
-                        prevPop,
-                        c.totalPop,
-                        summary.islandTurn,
-                        (
-                          settingsExt as typeof settingsExt & {
-                            turnPrizeVarious?: number;
-                          }
-                        ).turnPrizeVarious ?? 20,
-                      );
-                      return (
-                        <tr key={`camp-sum-${c.ally}`}>
-                          <td className="center">{idx + 1}</td>
-                          <td>
-                            {camp.mark && <b className="mr-1">{camp.mark}</b>}
-                            {camp.name}
-                          </td>
-                          <td className="center">{c.islandCount}</td>
-                          <td>
-                            {locale.format.popWithUnit(c.totalPop)}{" "}
-                            {trend && <b>{trend}</b>}
-                          </td>
-                          <td className="center">{c.sharePercent}%</td>
-                          <td>{locale.format.area(c.totalArea)}</td>
-                          <td>{locale.format.money(c.totalMoney)}</td>
-                          <td className="center">{c.totalMilitary}P</td>
-                          <td className="center">
-                            <button
-                              type="button"
-                              className="classic-btn text-xs"
-                              onClick={() => {
-                                setAlistAlly((prev) =>
-                                  prev === c.ally ? null : c.ally,
-                                );
-                                setAlistCopied(false);
-                              }}
-                            >
-                              alist
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <div className="mt-1 text-xs space-x-2">
-                  <span>
-                    [
-                    <Link to="/history">
-                      {isJa ? "過去のデータ" : "Past Data"}
-                    </Link>
-                    ]
-                  </span>
-                  {allyDispEnabled && (
-                    <span>
-                      [
-                      <Link to="/camps">
-                        {isJa ? "陣営作戦本部" : "Camp HQ"}
-                      </Link>
-                      ]
-                    </span>
-                  )}
-                </div>
-                {alistAlly !== null && (
-                  <div className="mt-2 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs">
-                    <div className="flex items-center justify-between mb-1">
-                      <strong>
-                        {(() => {
-                          const camp = getCampDisplay(
-                            alistAlly,
-                            locale.code === "ja",
-                          );
-                          return `${camp.mark ? `${camp.mark} ` : ""}${camp.name} ${locale.code === "ja" ? "所属一覧 (TSV)" : "Members (TSV)"}`;
-                        })()}
-                      </strong>
-                      <div className="space-x-1">
+      {summary.settings.ruleset === "qhako" &&
+        allyEnabled &&
+        filteredCampSummary.length > 0 && (
+          <div id="campInfo" className="mb-3">
+            <h1>{isJa ? "各陣営の状況" : "Camp Summary"}</h1>
+            <table className="text-xs">
+              <thead>
+                <tr>
+                  <th>{isJa ? "順位" : "Rank"}</th>
+                  <th>{isJa ? "グループ" : "Camp"}</th>
+                  <th>{isJa ? "島数" : "Islands"}</th>
+                  <th>{isJa ? "総人口" : "Total Pop"}</th>
+                  <th>{isJa ? "占有率" : "Share"}</th>
+                  <th>{isJa ? "総領土" : "Total Area"}</th>
+                  <th>{isJa ? "総経済力" : "Economy"}</th>
+                  <th>{isJa ? "総軍事力" : "Military"}</th>
+                  <th>{isJa ? "一覧" : "List"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredCampSummary.map((c, idx) => {
+                  const camp = getCampDisplay(c.ally, isJa);
+                  const cExt = c as typeof c & { prevTotalPop?: number };
+                  const prevPop =
+                    cExt.prevTotalPop ?? campPrevPopMap.get(c.ally);
+                  const trend = getCampPopTrend(
+                    prevPop,
+                    c.totalPop,
+                    summary.islandTurn,
+                    (
+                      settingsExt as typeof settingsExt & {
+                        turnPrizeVarious?: number;
+                      }
+                    ).turnPrizeVarious ?? 20,
+                  );
+                  return (
+                    <tr key={`camp-sum-${c.ally}`}>
+                      <td className="center">{idx + 1}</td>
+                      <td>
+                        {camp.mark && <b className="mr-1">{camp.mark}</b>}
+                        {camp.name}
+                      </td>
+                      <td className="center">{c.islandCount}</td>
+                      <td>
+                        {locale.format.popWithUnit(c.totalPop)}{" "}
+                        {trend && <b>{trend}</b>}
+                      </td>
+                      <td className="center">{c.sharePercent}%</td>
+                      <td>{locale.format.area(c.totalArea)}</td>
+                      <td>{locale.format.money(c.totalMoney)}</td>
+                      <td className="center">{c.totalMilitary}P</td>
+                      <td className="center">
                         <button
                           type="button"
-                          className="classic-btn"
+                          className="classic-btn text-xs"
                           onClick={() => {
-                            const tsv = formatCampAlistTsv(
-                              alistAlly,
-                              summary.islands,
-                              locale,
+                            setAlistAlly((prev) =>
+                              prev === c.ally ? null : c.ally,
                             );
-                            void navigator.clipboard
-                              ?.writeText(tsv)
-                              .then(() => setAlistCopied(true))
-                              .catch(() => {});
+                            setAlistCopied(false);
                           }}
                         >
-                          {alistCopied
-                            ? locale.code === "ja"
-                              ? "コピー済み"
-                              : "Copied"
-                            : locale.code === "ja"
-                              ? "クリップボードにコピー"
-                              : "Copy TSV"}
+                          alist
                         </button>
-                        <button
-                          type="button"
-                          className="classic-btn"
-                          onClick={() => setAlistAlly(null)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-                    <textarea
-                      readOnly
-                      rows={5}
-                      className="w-full font-mono text-xs"
-                      value={formatCampAlistTsv(
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="mt-1 text-xs space-x-2">
+              <span>
+                [
+                <Link to="/history" target="_blank" rel="noopener noreferrer">
+                  {isJa ? "過去のデータ" : "Past Data"}
+                </Link>
+                ]
+              </span>
+              {allyDispEnabled && (
+                <span>
+                  [<Link to="/camp">{isJa ? "陣営作戦本部" : "Camp HQ"}</Link>]
+                </span>
+              )}
+            </div>
+            {alistAlly !== null && (
+              <div className="mt-2 p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs">
+                <div className="flex items-center justify-between mb-1">
+                  <strong>
+                    {(() => {
+                      const camp = getCampDisplay(
                         alistAlly,
-                        summary.islands,
-                        locale,
-                      )}
-                    />
+                        locale.code === "ja",
+                      );
+                      return `${camp.mark ? `${camp.mark} ` : ""}${camp.name} ${locale.code === "ja" ? "所属一覧 (TSV)" : "Members (TSV)"}`;
+                    })()}
+                  </strong>
+                  <div className="space-x-1">
+                    <button
+                      type="button"
+                      className="classic-btn"
+                      onClick={() => {
+                        const tsv = formatCampAlistTsv(
+                          alistAlly,
+                          summary.islands,
+                          locale,
+                        );
+                        void navigator.clipboard
+                          ?.writeText(tsv)
+                          .then(() => setAlistCopied(true))
+                          .catch(() => {});
+                      }}
+                    >
+                      {alistCopied
+                        ? locale.code === "ja"
+                          ? "コピー済み"
+                          : "Copied"
+                        : locale.code === "ja"
+                          ? "クリップボードにコピー"
+                          : "Copy TSV"}
+                    </button>
+                    <button
+                      type="button"
+                      className="classic-btn"
+                      onClick={() => setAlistAlly(null)}
+                    >
+                      ×
+                    </button>
                   </div>
-                )}
+                </div>
+                <textarea
+                  readOnly
+                  rows={5}
+                  className="w-full font-mono text-xs"
+                  value={formatCampAlistTsv(alistAlly, summary.islands, locale)}
+                />
               </div>
             )}
-
-          <h1>{locale.ui.home.islandsHeading}</h1>
-          <p>
-            {locale.ui.home.islandsHintBefore}
-            <b>{locale.ui.home.islandsHintBold}</b>
-            {locale.ui.home.islandsHintAfter}
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>{locale.ui.home.colRank}</th>
-                <th>{locale.ui.home.colIsland}</th>
-                {tableColumns.map((colKey) => {
-                  switch (colKey) {
-                    case "opponent":
-                      return <th key={colKey}>{locale.ui.home.colOpponent}</th>;
-                    case "ocean":
-                      return (
-                        <th key={colKey}>
-                          {locale.code === "ja" ? "海域" : "Ocean"}
-                        </th>
-                      );
-                    case "weather":
-                      return <th key={colKey}>{locale.ui.home.colWeather}</th>;
-                    case "pop":
-                      return <th key={colKey}>{locale.ui.home.colPop}</th>;
-                    case "area":
-                      return <th key={colKey}>{locale.ui.home.colArea}</th>;
-                    case "money":
-                      return <th key={colKey}>{locale.ui.home.colMoney}</th>;
-                    case "food":
-                      return <th key={colKey}>{locale.ui.home.colFood}</th>;
-                    case "warExp":
-                      return <th key={colKey}>{locale.ui.home.colWarExp}</th>;
-                    case "protection":
-                      return (
-                        <th key={colKey}>{locale.ui.home.colProtection}</th>
-                      );
-                    case "monsters":
-                      return <th key={colKey}>{locale.ui.home.colMonsters}</th>;
-                    case "farm":
-                      return <th key={colKey}>{locale.ui.home.colFarm}</th>;
-                    case "factory":
-                      return <th key={colKey}>{locale.ui.home.colFactory}</th>;
-                    case "comm":
-                      return (
-                        <th key={colKey}>
-                          {locale.code === "ja" ? "商業" : "Comm"}
-                        </th>
-                      );
-                    case "mountain":
-                      return <th key={colKey}>{locale.ui.home.colMountain}</th>;
-                    case "vprizes":
-                      return (
-                        <th key={colKey}>{isJa ? "部門賞" : "Dept. Prizes"}</th>
-                      );
-                    case "presents":
-                      return (
-                        <th key={colKey}>{isJa ? "プレゼント" : "Presents"}</th>
-                      );
-                    case "owner":
-                      return <th key={colKey}>{locale.ui.home.colOwner}</th>;
-                    case "wlPoints":
-                      return (
-                        <th key={colKey}>
-                          {locale.code === "ja" ? "勝P/負P" : "W/L P"}
-                        </th>
-                      );
-                    case "possess":
-                      return (
-                        <th key={colKey}>
-                          {locale.code === "ja" ? "占有数" : "Occ"}
-                        </th>
-                      );
-                    default:
-                      return null;
-                  }
-                })}
-              </tr>
-            </thead>
-            <tbody>{renderIslandRows(normalIslands)}</tbody>
-          </table>
-
-          {bfIslands.length > 0 && (
-            <div id="islandViewBf" className="mt-3">
-              <h2>{isJa ? "Battle Fieldの状況" : locale.ui.home.bfHeading}</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>{locale.ui.home.colRank}</th>
-                    <th>ID</th>
-                    <th>{locale.ui.home.colIsland}</th>
-                    <th>{isJa ? "座標" : "Coords"}</th>
-                    <th>{isJa ? "コメント" : "Comment"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bfIslands.map((bf) => {
-                    const bfOwnerLink = buildOwnerProfileLink(
-                      bf.id,
-                      bf.ownerName,
-                    );
-                    return (
-                      <tr key={`bf-${bf.id}`}>
-                        <td className="rank center">★</td>
-                        <td className="center">{bf.id}</td>
-                        <td>
-                          <Link to={`/island/${bf.id}`} className="name">
-                            {locale.format.islandName(bf.name)}
-                          </Link>
-                        </td>
-                        <td className="center">
-                          {oceanCoords.get(bf.id) ?? "-"}
-                        </td>
-                        <td>
-                          {bfOwnerLink && (
-                            <>
-                              <Link to={bfOwnerLink.to} className="underline">
-                                {bfOwnerLink.label}
-                              </Link>
-                              {" : "}
-                            </>
-                          )}
-                          {bf.comment || locale.ui.home.commentUnregistered}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <hr />
-        </>
-      )}
-
-      <h1>{locale.ui.home.newIslandHeading}</h1>
-      {adminOnlyCreate ? (
-        <p>
-          {isJa
-            ? "当箱庭では不適当な島名などの事前チェックを行っています。参加希望の方は、管理人まで島名とパスワードをご連絡ください。"
-            : "New island creation is currently restricted to the administrator."}
-        </p>
-      ) : tournamentCreateBlocked ? (
-        <p>
-          {summary.tournament?.phase === "finished"
-            ? isJa
-              ? "トーナメント終了のため、新規参入は停止中です。"
-              : "New island registration is closed because the tournament has ended."
-            : isJa
-              ? "トーナメント本戦期間中のため、新規参入は停止中です。"
-              : "New island registration is closed during tournament main phases."}
-        </p>
-      ) : normalIslands.length < summary.settings.maxIsland ? (
-        <form onSubmit={handleNewIslandSubmit}>
-          <div>{locale.ui.home.newIslandNamePrompt}</div>
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-          />
-          {locale.ui.home.newIslandSuffix}
-          <div>
-            {locale.code === "ja"
-              ? "オーナー名（省略可）"
-              : "Owner Name (optional)"}
+            <hr />
           </div>
-          <input
-            type="text"
-            maxLength={40}
-            value={newOwnerName}
-            onChange={(e) => setNewOwnerName(e.target.value)}
-          />
-          {isMonsterTournament && (
+        )}
+
+      <div id="islandView">
+        <h1>
+          {locale.ui.home.islandsHeading}
+          {summary.settings.ruleset === "qhako" && showDisasterHalfLife && (
+            <span className="ml-3 text-base font-normal">
+              {isJa ? "災害率半減中" : "(Disaster Half-Life)"}
+            </span>
+          )}
+        </h1>
+        <p className="mb-1">
+          {locale.ui.home.islandsHintBefore}
+          <b>{locale.ui.home.islandsHintBold}</b>
+          {locale.ui.home.islandsHintAfter} [
+          <Link to={isDetail ? "/" : "/?mode=detail"}>
+            {isDetail ? locale.ui.home.modeSimple : locale.ui.home.modeDetail}
+          </Link>
+          ]{" "}
+          {summary.settings.ruleset === "qhako" && (
             <>
-              <div>{locale.ui.home.newIslandTournamentMonsterPrompt}</div>
-              <select
-                name="TOURNAMENTMONS"
-                value={newTournamentMonsterId}
-                onChange={(e) => setNewTournamentMonsterId(e.target.value)}
-              >
-                {tournamentMonsterOptions.map((opt) => (
-                  <option key={opt.id} value={String(opt.id)}>
-                    {opt.name}
-                  </option>
-                ))}
-              </select>
+              [
+              <Link to="/monsters">
+                {isJa
+                  ? "怪獣バトル　所持怪獣一覧"
+                  : "Monster Battle - Owned Monsters"}
+              </Link>
+              ]
             </>
           )}
-          <div>{locale.ui.home.newIslandPasswordPrompt}</div>
-          <input
-            type="password"
-            name="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-          />
-          <div>{locale.ui.home.newIslandPasswordConfirmPrompt}</div>
-          <input
-            type="password"
-            name="password2"
-            value={newPassword2}
-            onChange={(e) => setNewPassword2(e.target.value)}
-          />
-          <br />
-          <input
-            type="submit"
-            value={locale.ui.home.newIslandSubmit}
-            disabled={submittingNew}
-          />
-        </form>
-      ) : (
-        <p>{locale.ui.home.newIslandFull}</p>
-      )}
-
-      <hr />
-
-      <h1>{locale.ui.home.changeHeading}</h1>
-      <p>
-        {locale.ui.home.changeCostNotice(
-          locale.format.money(summary.settings.costChangeName),
+        </p>
+        {summary.settings.ruleset === "qhako" && (
+          <div className="mb-1 space-x-2">
+            <span>
+              [
+              <Link to="/ocean">
+                {isJa ? "諸島周辺の海域" : "Surrounding Ocean"}
+              </Link>
+              ]
+            </span>
+            <span>
+              [<Link to="/space">{isJa ? "宇宙へ" : "To Space"}</Link>
+              {summary.solarWind.active && (
+                <span>
+                  (<b>{isJa ? "太陽風発生中" : "Solar Wind Active"}</b>)
+                </span>
+              )}
+              ]
+            </span>
+          </div>
         )}
-      </p>
-      {changeMessage && (
-        <p className={changeError ? "err" : ""}>{changeMessage}</p>
-      )}
-      <form onSubmit={handleChangeInfoSubmit}>
-        <div>{locale.ui.home.changeIslandPrompt}</div>
-        <select
-          name="islandid"
-          value={changeIslandId}
-          onChange={(e) => setChangeIslandId(e.target.value)}
-          disabled={loginIslandSelectOptions.length === 0}
-        >
-          {loginIslandSelectOptions.length === 0 ? (
-            <option value="">{locale.ui.home.noIslandsOption}</option>
-          ) : (
-            loginIslandSelectOptions.map((opt) => (
-              <option key={opt.id} value={String(opt.id)}>
-                {opt.label}
-              </option>
-            ))
-          )}
-        </select>
-        <div>{locale.ui.home.changeNamePrompt}</div>
-        <input
-          type="text"
-          name="islandname"
-          value={changeName}
-          onChange={(e) => setChangeName(e.target.value)}
-        />
-        {locale.ui.home.changeNameSuffix}
-        <div>
-          {locale.code === "ja"
-            ? "オーナー名を変更する場合のみ入力"
-            : "New Owner Name (optional)"}
-        </div>
-        <input
-          type="text"
-          name="ownername"
-          maxLength={40}
-          value={changeOwnerName}
-          onChange={(e) => setChangeOwnerName(e.target.value)}
-        />
-        <div>{locale.ui.home.changeOldPasswordPrompt}</div>
-        <input
-          type="password"
-          name="oldpass"
-          value={changeOldPassword}
-          onChange={(e) => setChangeOldPassword(e.target.value)}
-        />
-        <div>{locale.ui.home.changeNewPasswordPrompt}</div>
-        <input
-          type="password"
-          name="password"
-          value={changePassword}
-          onChange={(e) => setChangePassword(e.target.value)}
-        />
-        <div>{locale.ui.home.changeNewPasswordConfirmPrompt}</div>
-        <input
-          type="password"
-          name="password2"
-          value={changePassword2}
-          onChange={(e) => setChangePassword2(e.target.value)}
-        />
-        <br />
-        <input
-          type="submit"
-          value={
-            submittingChange
-              ? locale.ui.home.changeSubmitting
-              : locale.ui.home.changeSubmit
-          }
-          name="ChangeInfoButton"
-          disabled={!changeIslandId || submittingChange}
-        />
-      </form>
+        <table>
+          <thead>
+            <tr>
+              <th>{locale.ui.home.colRank}</th>
+              <th>{locale.ui.home.colIsland}</th>
+              {tableColumns.map((colKey) => {
+                switch (colKey) {
+                  case "opponent":
+                    return <th key={colKey}>{locale.ui.home.colOpponent}</th>;
+                  case "ocean":
+                    return (
+                      <th key={colKey}>
+                        {locale.code === "ja" ? "海域" : "Ocean"}
+                      </th>
+                    );
+                  case "weather":
+                    return <th key={colKey}>{locale.ui.home.colWeather}</th>;
+                  case "pop":
+                    return <th key={colKey}>{locale.ui.home.colPop}</th>;
+                  case "area":
+                    return <th key={colKey}>{locale.ui.home.colArea}</th>;
+                  case "money":
+                    return <th key={colKey}>{locale.ui.home.colMoney}</th>;
+                  case "food":
+                    return <th key={colKey}>{locale.ui.home.colFood}</th>;
+                  case "warExp":
+                    return <th key={colKey}>{locale.ui.home.colWarExp}</th>;
+                  case "protection":
+                    return <th key={colKey}>{locale.ui.home.colProtection}</th>;
+                  case "monsters":
+                    return <th key={colKey}>{locale.ui.home.colMonsters}</th>;
+                  case "farm":
+                    return <th key={colKey}>{locale.ui.home.colFarm}</th>;
+                  case "factory":
+                    return <th key={colKey}>{locale.ui.home.colFactory}</th>;
+                  case "comm":
+                    return (
+                      <th key={colKey}>
+                        {locale.code === "ja" ? "商業" : "Comm"}
+                      </th>
+                    );
+                  case "mountain":
+                    return <th key={colKey}>{locale.ui.home.colMountain}</th>;
+                  case "vprizes":
+                    return (
+                      <th key={colKey}>{isJa ? "部門賞" : "Dept. Prizes"}</th>
+                    );
+                  case "presents":
+                    return (
+                      <th key={colKey}>{isJa ? "プレゼント" : "Presents"}</th>
+                    );
+                  case "owner":
+                    return <th key={colKey}>{locale.ui.home.colOwner}</th>;
+                  case "wlPoints":
+                    return (
+                      <th key={colKey}>
+                        {locale.code === "ja" ? "勝P/負P" : "W/L P"}
+                      </th>
+                    );
+                  case "possess":
+                    return (
+                      <th key={colKey}>
+                        {locale.code === "ja" ? "占有数" : "Occ"}
+                      </th>
+                    );
+                  default:
+                    return null;
+                }
+              })}
+            </tr>
+          </thead>
+          <tbody>{renderIslandRows(normalIslands)}</tbody>
+        </table>
+
+        {bfIslands.length > 0 && (
+          <div id="islandViewBf" className="mt-3">
+            <h2>{isJa ? "Battle Fieldの状況" : locale.ui.home.bfHeading}</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>{locale.ui.home.colRank}</th>
+                  <th>ID</th>
+                  <th>{locale.ui.home.colIsland}</th>
+                  <th>{isJa ? "座標" : "Coords"}</th>
+                  <th>{isJa ? "コメント" : "Comment"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bfIslands.map((bf) => {
+                  const bfOwnerLink = buildOwnerProfileLink(
+                    bf.id,
+                    bf.ownerName,
+                  );
+                  return (
+                    <tr key={`bf-${bf.id}`}>
+                      <td className="rank center">★</td>
+                      <td className="center">{bf.id}</td>
+                      <td>
+                        <Link
+                          to={`/island/${bf.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="name"
+                        >
+                          {locale.format.islandName(bf.name)}
+                        </Link>
+                      </td>
+                      <td className="center">
+                        {oceanCoords.get(bf.id) ?? "-"}
+                      </td>
+                      <td>
+                        {bfOwnerLink && (
+                          <>
+                            <Link
+                              to={bfOwnerLink.to}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline"
+                            >
+                              {bfOwnerLink.label}
+                            </Link>
+                            {" : "}
+                          </>
+                        )}
+                        {bf.comment || locale.ui.home.commentUnregistered}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <hr />
 
-      <h1>{locale.ui.home.recentLogsHeading}</h1>
-      <div className="mb-2 text-sm">
-        [
-        <Link to="/history">
-          {isJa ? "過去の出来事のログを表示" : "View Past Event Logs"}
-        </Link>
-        ]
+      <div id="RecentlyLog">
+        <h1>{locale.ui.home.recentLogsHeading}</h1>
+        <div className="mb-2 text-sm">
+          [
+          <Link to="/history" target="_blank" rel="noopener noreferrer">
+            {isJa
+              ? `過去${summary.settings.topLogTurn}ターン分のログを表示`
+              : `View Past ${summary.settings.topLogTurn} Turns Logs`}
+          </Link>
+          ]
+        </div>
+        <LogList logs={logs} />
       </div>
-      <LogList logs={logs} />
 
       <hr />
 

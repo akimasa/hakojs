@@ -1,62 +1,86 @@
-import { type ReactNode, useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
+import {
+  readSkin,
+  SKIN_CHANGE_EVENT,
+  SKIN_KEYS,
+  type SkinKey,
+  writeSkin,
+} from "../lib/skinPrefs";
 
 interface LayoutProps {
   children: ReactNode;
 }
 
-const SKIN_KEYS = [
-  "standard",
-  "khako",
-  "khako2",
-  "ra",
-  "space",
-  "ocean",
-] as const;
-type SkinKey = (typeof SKIN_KEYS)[number];
-const STORAGE_SKIN = "hakojs_skin";
+export function resolveEffectiveSkin(
+  pathname: string,
+  userSkin: SkinKey,
+): SkinKey {
+  if (pathname === "/space") return "space";
+  if (pathname === "/ocean") return "ocean";
+  return userSkin;
+}
 
 export function Layout({ children }: LayoutProps) {
+  const { pathname } = useLocation();
   const { locale, localeCode, setLocaleCode, availableLocales } = useI18n();
-  const [skin, setSkin] = useState<SkinKey>(() => {
-    const saved = localStorage.getItem(STORAGE_SKIN);
-    return SKIN_KEYS.includes(saved as SkinKey)
-      ? (saved as SkinKey)
-      : "standard";
-  });
+  const [skin, setSkin] = useState<SkinKey>(() => readSkin());
+  const effectiveSkin = resolveEffectiveSkin(pathname, skin);
 
   useEffect(() => {
-    document.documentElement.dataset.skin = skin;
-    localStorage.setItem(STORAGE_SKIN, skin);
-  }, [skin]);
+    document.documentElement.dataset.skin = effectiveSkin;
+  }, [effectiveSkin]);
+
+  useEffect(() => {
+    const handleSkinChange = (e: Event) => {
+      const next = (e as CustomEvent<SkinKey>).detail;
+      if (next && SKIN_KEYS.includes(next)) {
+        setSkin(next);
+      }
+    };
+    window.addEventListener(SKIN_CHANGE_EVENT, handleSkinChange);
+    return () =>
+      window.removeEventListener(SKIN_CHANGE_EVENT, handleSkinChange);
+  }, []);
+
+  const navItems = [
+    { to: "/", label: locale.ui.layout.backToTop },
+    { to: "/history", label: locale.ui.layout.history },
+    { to: "/ranking", label: locale.ui.layout.ranking },
+    { to: "/profiles", label: locale.ui.layout.profiles },
+    { to: "/help", label: locale.ui.layout.help },
+    { to: "/lbbs", label: locale.ui.layout.lbbs },
+    { to: "/camp", label: locale.ui.layout.camp },
+    { to: "/analyzer", label: locale.ui.layout.analyzer },
+    { to: "/maintenance", label: locale.ui.layout.maintenance },
+  ];
 
   return (
-    <div>
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="space-x-3 flex flex-wrap">
-          <Link to="/">{locale.ui.layout.backToTop}</Link>
-          <Link to="/ocean">{locale.ui.layout.oceanMap}</Link>
-          <Link to="/space">{locale.ui.layout.spaceMap}</Link>
-          <Link to="/monsters">{locale.ui.layout.monsterList}</Link>
-          <Link to="/exchange">{locale.ui.layout.exchange}</Link>
-          <Link to="/camp">{locale.ui.layout.camp}</Link>
-          <Link to="/ranking">{locale.ui.layout.ranking}</Link>
-          <Link to="/history">{locale.ui.layout.history}</Link>
-          <Link to="/profiles">{locale.ui.layout.profiles}</Link>
-          <Link to="/lbbs">{locale.ui.layout.lbbs}</Link>
-          <Link to="/analyzer">{locale.ui.layout.analyzer}</Link>
-          <Link to="/help">{locale.ui.layout.help}</Link>
-          <Link to="/rules">{locale.ui.layout.rules}</Link>
-          <Link to="/maintenance">{locale.ui.layout.maintenance}</Link>
-        </div>
+    <div id="BodySpecial">
+      <div
+        id="LinkHead"
+        className="flex items-center justify-between gap-4 flex-wrap text-sm"
+      >
+        <nav className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          {navItems.map((item, idx) => (
+            <Fragment key={item.to}>
+              {idx > 0 && <span aria-hidden="true">/</span>}
+              <Link to={item.to}>{item.label}</Link>
+            </Fragment>
+          ))}
+        </nav>
         <div className="flex items-center gap-3 text-sm">
           <label>
             <span className="mr-1">{locale.ui.layout.skinLabel}:</span>
             <select
               aria-label="Skin"
               value={skin}
-              onChange={(e) => setSkin(e.target.value as SkinKey)}
+              onChange={(e) => {
+                const next = e.target.value as SkinKey;
+                setSkin(next);
+                writeSkin(next);
+              }}
             >
               {SKIN_KEYS.map((key) => (
                 <option key={key} value={key}>
@@ -81,6 +105,7 @@ export function Layout({ children }: LayoutProps) {
           </label>
         </div>
       </div>
+      <hr />
       {children}
     </div>
   );
