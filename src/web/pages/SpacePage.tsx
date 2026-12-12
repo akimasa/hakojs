@@ -449,7 +449,7 @@ export function SpacePage() {
   };
 
   return (
-    <div className="p-2 space-y-3">
+    <div className="submap-page p-2 space-y-3">
       <h1>
         {locale.ui.layout.spaceMap} (Turn {data.turn})
       </h1>
@@ -518,8 +518,8 @@ export function SpacePage() {
                       type="button"
                       className={`underline bg-transparent border-0 p-0 cursor-pointer text-xs ${
                         highlightedIslandId === entry.id
-                          ? "font-bold text-[#b45309]"
-                          : "text-[#1d4ed8]"
+                          ? "font-bold text-[var(--comment-label-color)]"
+                          : "text-[var(--link-color)]"
                       }`}
                       onClick={() => toggleHighlight(entry.id)}
                     >
@@ -651,7 +651,7 @@ export function SpacePage() {
       )}
 
       {recentLogs.length > 0 && (
-        <section className="my-3">
+        <section className="submap-recent my-3">
           <h2>{isJa ? "宇宙の近況" : "Recent Space Logs"}</h2>
           <LogList logs={recentLogs} />
         </section>

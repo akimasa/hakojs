@@ -863,3 +863,28 @@ html[data-skin="ocean"] {
   overflow: auto;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
 }
+
+.submap-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.submap-page table {
+  margin-inline: auto;
+}
+
+.submap-page form {
+  justify-content: center;
+}
+
+.submap-page hr {
+  width: 100%;
+}
+
+.submap-page .submap-recent {
+  align-self: stretch;
+  text-align: left;
+  margin-left: 1.5rem;
+}

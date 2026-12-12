@@ -251,7 +251,7 @@ export function OceanPage() {
   const size = data.oceanMap.size;
 
   return (
-    <div className="p-2 space-y-3">
+    <div className="submap-page p-2 space-y-3">
       <h1>
         {locale.ui.layout.oceanMap} (Turn {data.turn})
       </h1>
@@ -330,7 +330,7 @@ export function OceanPage() {
       )}
 
       {recentLogs.length > 0 && (
-        <section className="my-3">
+        <section className="submap-recent my-3">
           <h2>{isJa ? "海域の近況" : "Recent Ocean Logs"}</h2>
           <LogList logs={recentLogs} />
         </section>
