@@ -26,6 +26,7 @@ import { getIsland, getSummary } from "../../src/core/queries";
 import settings, {
   applyRuleset,
   applySettingsOverrides,
+  buildDefaultSettings,
   defaultSettings,
   getRuleset,
   isQhakoRuleset,
@@ -269,6 +270,26 @@ describe("Phase 0: settings, ruleset presets, and secret password hashing", () =
     const customSummary = getSummary(hako);
     expect(customSummary.settings.lbbsAuth).toBe(1);
     expect(customSummary.settings.lbbsAnon).toBe(1);
+  });
+
+  it("lets settings.json values override ruleset presets and preserves them when env RULESET matches", () => {
+    const merged = buildDefaultSettings({
+      ruleset: "qhako",
+      maxIsland: 10,
+      unitTime: 10800,
+    });
+    expect(merged.ruleset).toBe("qhako");
+    expect(merged.maxIsland).toBe(10);
+    expect(merged.unitTime).toBe(10800);
+    expect(merged.islandSize).toBe(16);
+
+    applyRuleset("qhako", { maxIsland: 10 });
+    expect(settings.maxIsland).toBe(10);
+    applySettingsOverrides({ ruleset: "qhako", debug: 1 });
+    expect(settings.maxIsland).toBe(10);
+    expect(settings.debug).toBe(1);
+    applySettingsOverrides({ ruleset: "classic" });
+    expect(settings.maxIsland).toBe(30);
   });
 });
 

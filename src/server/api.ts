@@ -417,6 +417,7 @@ const adminGameSettingsSchema = z.object({
   unitTime: z.number().int().min(1).max(864000).optional(),
   lastTurn: z.number().int().min(0).max(100000).optional(),
   repeatTurn: z.number().int().min(1).max(100).optional(),
+  maxIsland: z.number().int().min(1).max(100).optional(),
   gameMode: z
     .enum(["normal", "war", "survival", "tournament", "tournament_monster"])
     .optional(),
@@ -2084,6 +2085,7 @@ export function createApiRoutes(
                 unitTime: settings.unitTime,
                 lastTurn: settings.lastTurn,
                 repeatTurn: settings.repeatTurn,
+                maxIsland: settings.maxIsland,
                 gameMode: settings.gameMode,
                 possessThreshold: settings.possessThreshold,
                 debug: settings.debug,
@@ -3839,6 +3841,10 @@ export function createApiRoutes(
             settings.repeatTurn = body.repeatTurn;
             overrides.repeatTurn = body.repeatTurn;
           }
+          if (body.maxIsland !== undefined) {
+            settings.maxIsland = body.maxIsland;
+            overrides.maxIsland = body.maxIsland;
+          }
           if (body.gameMode !== undefined) {
             settings.gameMode = body.gameMode;
             overrides.gameMode = body.gameMode;
@@ -3868,6 +3874,7 @@ export function createApiRoutes(
                 unitTime: settings.unitTime,
                 lastTurn: settings.lastTurn,
                 repeatTurn: settings.repeatTurn,
+                maxIsland: settings.maxIsland,
                 gameMode: settings.gameMode,
                 possessThreshold: settings.possessThreshold,
                 debug: settings.debug,

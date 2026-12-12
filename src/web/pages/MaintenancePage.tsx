@@ -582,6 +582,7 @@ export function MaintenancePage() {
   const [cfgUnitTime, setCfgUnitTime] = useState("21600");
   const [cfgLastTurn, setCfgLastTurn] = useState("0");
   const [cfgRepeatTurn, setCfgRepeatTurn] = useState("1");
+  const [cfgMaxIsland, setCfgMaxIsland] = useState("20");
   const [cfgGameMode, setCfgGameMode] = useState<
     "normal" | "war" | "survival" | "tournament" | "tournament_monster"
   >("normal");
@@ -662,6 +663,9 @@ export function MaintenancePage() {
       setCfgUnitTime(String(body.gameSettings.unitTime));
       setCfgLastTurn(String(body.gameSettings.lastTurn));
       setCfgRepeatTurn(String(body.gameSettings.repeatTurn));
+      if (body.gameSettings.maxIsland !== undefined) {
+        setCfgMaxIsland(String(body.gameSettings.maxIsland));
+      }
       setCfgGameMode(body.gameSettings.gameMode);
       setCfgPossess(String(body.gameSettings.possessThreshold));
       setCfgDebug(String(body.gameSettings.debug));
@@ -1957,6 +1961,17 @@ export function MaintenancePage() {
                   />
                 </label>
                 <label>
+                  {isJa ? "最大島数" : "Max islands"}{" "}
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={cfgMaxIsland}
+                    onChange={(e) => setCfgMaxIsland(e.target.value)}
+                    className="w-16"
+                  />
+                </label>
+                <label>
                   {isJa ? "モード" : "Mode"}{" "}
                   <select
                     value={cfgGameMode}
@@ -2032,6 +2047,7 @@ export function MaintenancePage() {
                         unitTime: Number(cfgUnitTime),
                         lastTurn: Number(cfgLastTurn),
                         repeatTurn: Number(cfgRepeatTurn),
+                        maxIsland: Number(cfgMaxIsland),
                         gameMode: cfgGameMode,
                         possessThreshold: Number(cfgPossess),
                         debug: Number(cfgDebug),

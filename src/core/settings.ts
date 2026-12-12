@@ -583,21 +583,24 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
 };
 
 const rawPartial = rawSettings as Partial<Settings>;
-const initialRuleset: Ruleset = isValidRuleset(rawPartial.ruleset)
-  ? rawPartial.ruleset
-  : "classic";
-export const defaultSettings: Settings = {
-  logOmit2: 1,
-  topAxes: 1,
-  bigCityMFlg: 1,
-  axesMax: 500,
-  refererHide: true,
-  turnPrizeVarious: 20,
-  weatherMax: 400,
-  ...structuredClone(rawPartial),
-  ...structuredClone(RULESET_PRESETS[initialRuleset]),
-  ruleset: initialRuleset,
-} as Settings;
+export function buildDefaultSettings(partial: Partial<Settings>): Settings {
+  const initialRuleset: Ruleset = isValidRuleset(partial.ruleset)
+    ? partial.ruleset
+    : "classic";
+  return {
+    logOmit2: 1,
+    topAxes: 1,
+    bigCityMFlg: 1,
+    axesMax: 500,
+    refererHide: true,
+    turnPrizeVarious: 20,
+    weatherMax: 400,
+    ...structuredClone(RULESET_PRESETS[initialRuleset]),
+    ...structuredClone(partial),
+    ruleset: initialRuleset,
+  } as Settings;
+}
+export const defaultSettings: Settings = buildDefaultSettings(rawPartial);
 const settings: Settings = structuredClone(defaultSettings);
 
 export function isValidRuleset(value: unknown): value is Ruleset {
@@ -724,7 +727,10 @@ export function applyRuleset(
 }
 
 export function applySettingsOverrides(overrides: Partial<Settings>): void {
-  if (isValidRuleset(overrides.ruleset)) {
+  if (
+    isValidRuleset(overrides.ruleset) &&
+    overrides.ruleset !== settings.ruleset
+  ) {
     Object.assign(
       settings,
       structuredClone(RULESET_PRESETS[overrides.ruleset]),

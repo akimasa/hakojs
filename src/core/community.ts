@@ -93,6 +93,7 @@ export interface PersistedGameSettings {
   unitTime?: number;
   lastTurn?: number;
   repeatTurn?: number;
+  maxIsland?: number;
   gameMode?:
     | "normal"
     | "war"
@@ -476,6 +477,8 @@ export function applyPersistedGameSettings(hako: Hakojima): void {
   if (overrides.lastTurn !== undefined) settings.lastTurn = overrides.lastTurn;
   if (overrides.repeatTurn !== undefined)
     settings.repeatTurn = overrides.repeatTurn;
+  if (overrides.maxIsland !== undefined)
+    settings.maxIsland = overrides.maxIsland;
   if (overrides.gameMode !== undefined) settings.gameMode = overrides.gameMode;
   if (overrides.gameModeFlags !== undefined) {
     (settings as unknown as { gameModeFlags?: GameModeFlags }).gameModeFlags = {
