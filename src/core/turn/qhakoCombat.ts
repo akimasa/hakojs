@@ -1,5 +1,9 @@
 import coms from "../coms";
-import { getEffectivePossessThreshold, isSurvivalMode } from "../gameMode";
+import {
+  getEffectivePossessThreshold,
+  isIslandFrozenForTurn,
+  isSurvivalMode,
+} from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   countAround,
@@ -991,6 +995,14 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
   const totalPoints = settings.islandSize * settings.islandSize;
 
   for (const defender of hako.islands) {
+    // Perl hako-turn.cgi:124, 5777-5810: Battle Field (id > 90) および凍結島は占有勝敗対象外
+    if (
+      defender.isBattleField ||
+      defender.id > 90 ||
+      isIslandFrozenForTurn(hako, defender)
+    ) {
+      continue;
+    }
     let unoccupied = 0;
     const ownerCounts = new Map<number, number>();
 

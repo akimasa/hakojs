@@ -252,6 +252,7 @@ describe("Agent-05: Chapter 5 (qhakoMonsters & KInora) Perl parity", () => {
     const id = await mustCreateIsland(hako, "MonParity");
     const isl = mustGetIsland(hako, id);
     isl.turnsu = 100;
+    isl.evil = 10;
     isl.money = 1000;
     isl.food = 100000;
 
@@ -312,6 +313,7 @@ describe("Agent-05: Chapter 5 (qhakoMonsters & KInora) Perl parity", () => {
     const id2 = await mustCreateIsland(hako2, "TrapTest");
     const isl2 = mustGetIsland(hako2, id2);
     isl2.turnsu = 100;
+    isl2.evil = 10;
     for (let x = 2; x <= 10; x++) {
       for (let y = 2; y <= 10; y++) {
         isl2.lands[x][y] = { kind: LandKind.Plains, value: 0 };
@@ -356,6 +358,7 @@ describe("Agent-05: Chapter 5 (qhakoMonsters & KInora) Perl parity", () => {
     const id = await mustCreateIsland(hako, "KInoraIsl");
     const isl = mustGetIsland(hako, id);
     isl.turnsu = 100;
+    isl.evil = 10;
     isl.money = 1000;
 
     // 中心(6,6)=陸、周囲に海(0)・浅瀬(1)・陸(2)を混在させる
@@ -5494,25 +5497,17 @@ describe("qhako 5.54 parity (warpShipToTarget failure emits warpMonsterMiss L48)
       );
     };
 
-    // 1) 相手島不在
+    // 1) 相手島不在: Perl warp() は 0 を返し、転移装置を復元しつつ warpMonsterMiss は出力しない
     const missingLogs = runCase(9999);
-    expect(missingLogs).toHaveLength(1);
-    expect(missingLogs[0]).toMatchObject({
-      island: islA.name,
-      point: [warpPt.sx, warpPt.sy],
-    });
+    expect(missingLogs).toHaveLength(0);
 
-    // 2) 相手島が国連保護中
+    // 2) 相手島が国連保護中: Perl warp() は 0 を返し、warpMonsterMiss は出力しない
     islB.turnsu = 10;
     islB.evil = 5;
     const unProtectedLogs = runCase(idB);
-    expect(unProtectedLogs).toHaveLength(1);
-    expect(unProtectedLogs[0]).toMatchObject({
-      island: islA.name,
-      point: [warpPt.sx, warpPt.sy],
-    });
+    expect(unProtectedLogs).toHaveLength(0);
 
-    // 3) 相手島の転移装置周囲に海マスなし
+    // 3) 相手島の転移装置周囲に海マスなし: Perl warp() === 1 で warpMonsterMiss 出力
     islB.turnsu = 100;
     islB.evil = 10;
     for (let x = 0; x < size; x++) {

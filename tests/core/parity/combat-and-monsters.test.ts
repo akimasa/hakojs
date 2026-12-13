@@ -5473,27 +5473,21 @@ describe("qhako 5.54 parity (怪獣転移失敗時の warpMonsterMiss ログ出�
       );
     };
 
-    // 1) 相手島不在
+    // 1) 相手島不在: Perl warp() は 0 を返し、転移装置を復元しつつ warpMonsterMiss は出力しない
     resetBoards();
     const missingLogs = runCase(9999, 30);
-    expect(missingLogs).toHaveLength(1);
-    expect(missingLogs[0]).toMatchObject({
-      island: islA.name,
-      point: [warpPt.sx, warpPt.sy],
-    });
+    expect(missingLogs).toHaveLength(0);
+    expect(islA.lands[warpPt.sx][warpPt.sy].kind).toBe(LandKind.Warp);
 
-    // 2) 相手島が国連保護中 (turnsu + evil < unProtectionTurns)
+    // 2) 相手島が国連保護中 (turnsu + evil < unProtectionTurns): warp() は 0 を返し、warpMonsterMiss なし
     resetBoards();
     islB.turnsu = 10;
     islB.evil = 5;
     const unProtectedLogs = runCase(idB, 31);
-    expect(unProtectedLogs).toHaveLength(1);
-    expect(unProtectedLogs[0]).toMatchObject({
-      island: islA.name,
-      point: [warpPt.sx, warpPt.sy],
-    });
+    expect(unProtectedLogs).toHaveLength(0);
+    expect(islA.lands[warpPt.sx][warpPt.sy].kind).toBe(LandKind.Warp);
 
-    // 3) 転移先装置の周囲に空きマスなし（周囲すべて Mountain）
+    // 3) 転移先装置の周囲に空きマスなし（周囲すべて Mountain）: warp() === 1 で warpMonsterMiss 出力 & 怪獣残留
     resetBoards();
     islB.turnsu = 100;
     islB.evil = 10;
@@ -5504,6 +5498,7 @@ describe("qhako 5.54 parity (怪獣転移失敗時の warpMonsterMiss ログ出�
       island: islA.name,
       point: [warpPt.sx, warpPt.sy],
     });
+    expect(islA.lands[warpPt.sx][warpPt.sy].kind).toBe(LandKind.Monster);
   });
 
   it("checks Amusement earthquake suppression using epicenter x as chkAround range (Perl hako-turn.cgi:5832)", async () => {

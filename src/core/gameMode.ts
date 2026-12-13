@@ -317,6 +317,18 @@ export function isIslandFrozenForTurn(
 }
 
 /**
+ * Perl hako-turn.cgi:10819 準拠:
+ * 途上国・国連保護判定（evil === 0 は unProtectionTurns === 0 でも独立して有効）。
+ */
+export function isUnderUnProtection(island: Island.Island): boolean {
+  return (
+    (settings.unProtectionTurns > 0 &&
+      island.turnsu + island.evil < settings.unProtectionTurns) ||
+    island.evil === 0
+  );
+}
+
+/**
  * Perl hako-turn.cgi:779-788: トーナメント中のコマンド目標島を強制置換する。
  * 対戦相手不在時は自島、対戦相手存在時は自島以外へのターゲットを対戦相手に強制置換。
  */

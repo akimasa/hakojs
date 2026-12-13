@@ -76,6 +76,7 @@ export interface PreHexQhakoEventState {
   unemployment: number;
   crimeDenom: number;
   handledInGrowth?: boolean;
+  rainForestGrowthLogged?: boolean;
   hadOnsen?: boolean;
 }
 
@@ -281,6 +282,281 @@ export function evaluatePreHexQhakoEvents(
   return state;
 }
 
+function setLandKindValuePreservingNation(
+  lands: Island.Land[][],
+  x: number,
+  y: number,
+  kind: Island.lands,
+  value: number,
+): void {
+  const prev = lands[x][y];
+  const next: Island.Land = { kind, value };
+  if (prev?.nation !== undefined) {
+    next.nation = prev.nation;
+  }
+  lands[x][y] = next;
+}
+
+/**
+ * Perl hako-turn.cgi:5244-5256 準拠: 単ヘクス銀行の公的資金注入・倒産判定・収入加算。
+ */
+export function processHexBank(
+  ctx: TurnContext,
+  island: Island.Island,
+  px: number,
+  py: number,
+): void {
+  const lands = island.lands;
+  const cell = lands[px][py];
+  if (cell.kind !== Island.lands.Bank) return;
+  if (cell.value >= 30 && ctx.random(1000) === 0) {
+    // 規模30以上は公的資金注入により規模半減で倒産回避（このターンは銀行収入なし）
+    // Perl hako-turn.cgi:5246-5249: 公開ログは座標秘匿 (?, ?)、機密ログのみ実座標 (x, y)
+    cell.value = Math.trunc(cell.value / 2);
+    logQhakoEvent(ctx, island, "bankBailout", cell.value, "hidden");
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "bankBailout",
+        island: island.name,
+        amount: cell.value,
+        point: [px, py],
+      },
+      island.id,
+      0,
+      "secret",
+    );
+  } else if (cell.value < 30 && ctx.random(1000) === 0) {
+    // 規模30未満は倒産して荒地化（このターンは銀行収入なし）
+    setLandKindValuePreservingNation(lands, px, py, Island.lands.Waste, 0);
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "bankruptcy", 0, [px, py]);
+  } else {
+    // 公的資金投入・倒産に該当しない場合のみ銀行収入 lv * (random(3) + 1) を加算
+    island.money += cell.value * (ctx.random(3) + 1);
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:5563-5601 準拠: 単ヘクス汚染拡散および精製場 1% 汚染。
+ */
+export function processHexPollutionSpreadAndSeisei(
+  ctx: TurnContext,
+  island: Island.Island,
+  px: number,
+  py: number,
+): void {
+  const lands = island.lands;
+  const cell = lands[px][py];
+  if (
+    (cell.kind === Island.lands.Waste ||
+      cell.kind === Island.lands.Plains ||
+      cell.kind === Island.lands.Farm ||
+      cell.kind === Island.lands.Osen) &&
+    ctx.random(5) === 0 &&
+    chkAround(lands, px, py, Island.lands.Osen, HEX_RANGE_1)
+  ) {
+    if (cell.kind === Island.lands.Osen) {
+      if (cell.value < 10) {
+        cell.value++;
+      }
+    } else {
+      if (
+        cell.kind === Island.lands.Farm ||
+        (cell.kind === Island.lands.Waste && cell.value >= 10)
+      ) {
+        logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+      }
+      setLandKindValuePreservingNation(lands, px, py, Island.lands.Osen, 1);
+    }
+    return;
+  }
+  const latest = lands[px][py];
+  if (
+    getSeaCheckType(latest.kind) === 0 &&
+    latest.kind !== Island.lands.Mountain &&
+    latest.kind !== Island.lands.Monument &&
+    latest.kind !== Island.lands.Osen &&
+    latest.kind !== Island.lands.Myhome &&
+    latest.kind !== Island.lands.Fuji &&
+    latest.kind !== Island.lands.KInora &&
+    latest.kind !== Island.lands.Monster &&
+    ctx.random(100) === 0 &&
+    chkAround(lands, px, py, Island.lands.Seisei, HEX_RANGE_1)
+  ) {
+    setLandKindValuePreservingNation(
+      lands,
+      px,
+      py,
+      Island.lands.Osen,
+      ctx.random(3) + 1,
+    );
+    island.disasterCount++;
+    logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:5603-5610 準拠: 雨天時の平地森増殖。
+ */
+export function processHexRainForestGrowth(
+  ctx: TurnContext,
+  island: Island.Island,
+  px: number,
+  py: number,
+): void {
+  const lands = island.lands;
+  const cell = lands[px][py];
+  if (
+    cell.kind === Island.lands.Plains &&
+    ctx.random(2) === 0 &&
+    chkAround(lands, px, py, Island.lands.Forest, HEX_RANGE_1)
+  ) {
+    setLandKindValuePreservingNation(lands, px, py, Island.lands.Forest, 1);
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:5612-5625 準拠: 単ヘクス温泉による周囲2hex地盤沈下判定。
+ */
+export function processHexOnsenSubsidence(
+  ctx: TurnContext,
+  island: Island.Island,
+  px: number,
+  py: number,
+): void {
+  const lands = island.lands;
+  const cell = lands[px][py];
+  if (
+    getSeaCheckType(cell.kind) === 0 &&
+    cell.kind !== Island.lands.Mountain &&
+    cell.kind !== Island.lands.Monument &&
+    cell.kind !== Island.lands.Myhome &&
+    cell.kind !== Island.lands.Fuji &&
+    cell.kind !== Island.lands.KInora &&
+    cell.kind !== Island.lands.Monster
+  ) {
+    const nearbyOnsen = countAroundEX(
+      lands,
+      px,
+      py,
+      Island.lands.Waste,
+      10,
+      HEX_RANGE_2,
+    );
+    if (
+      nearbyOnsen > 0 &&
+      ctx.random(10000) < nearbyOnsen * settings.disTinka
+    ) {
+      setLandKindValuePreservingNation(lands, px, py, Island.lands.Sea, 1);
+      island.disasterCount++;
+      logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+    }
+  }
+}
+
+/**
+ * Perl hako-turn.cgi:5636-5663 準拠: 単ヘクス海底過剰シーいのら・埋立いのら・海風船自然出現。
+ */
+export function processHexSeaInoraAndBalloon(
+  ctx: TurnContext,
+  island: Island.Island,
+  px: number,
+  py: number,
+  kaiteiRate: number,
+): void {
+  const lands = island.lands;
+  const cell = lands[px][py];
+  const isUnderseaFacility = isUnderseaCityOrFarm(cell);
+  if (
+    kaiteiRate > settings.disKLimit &&
+    (cell.kind === Island.lands.Oil ||
+      cell.kind === Island.lands.Sbase ||
+      cell.kind === Island.lands.SMonument ||
+      isUnderseaFacility)
+  ) {
+    const ks = Math.min(30, kaiteiRate - settings.disKLimit);
+    if (ctx.random(1000) < ks) {
+      const logLand = isUnderseaFacility
+        ? resolveUnderseaLogLand(cell)
+        : { landKind: cell.kind, landValue: cell.value };
+      setLandKindValuePreservingNation(
+        lands,
+        px,
+        py,
+        Island.lands.Monster,
+        encodeMonsterValue(9, 5),
+      );
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.monsterAppear",
+          island: island.name,
+          point: [px, py],
+          landKind: logLand.landKind,
+          landValue: logLand.landValue,
+          monsterKind: 9,
+        },
+        island.id,
+      );
+    }
+  }
+  const latest = lands[px][py];
+  const latestUndersea = isUnderseaCityOrFarm(latest);
+  if (
+    latest.kind === Island.lands.Sea &&
+    latest.value <= 1 &&
+    !latestUndersea &&
+    island.pop >= settings.disMonsBorder1
+  ) {
+    if (settings.disMonsterU <= 0) return;
+    const r = ctx.random(settings.disMonsterU);
+    if (r === 0 && !(isSurvivalMode(ctx.hako) && settings.disMonster === 0)) {
+      const bhp = settings.monsterBHP[16] ?? 3;
+      const dhp = settings.monsterDHP[16] ?? 2;
+      setLandKindValuePreservingNation(
+        lands,
+        px,
+        py,
+        Island.lands.Monster,
+        encodeMonsterValue(16, bhp + (dhp > 0 ? ctx.random(dhp) : 0)),
+      );
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "disaster.monsterAppear",
+          island: island.name,
+          point: [px, py],
+          landKind: latest.kind,
+          landValue: latest.value,
+          monsterKind: 16,
+        },
+        island.id,
+      );
+    } else if (r > 0 && r < 5) {
+      lands[px][py] = {
+        kind: Island.lands.BalloonS,
+        value: encodeShipValue(1, ctx.random(6) + 1, 0),
+        kind2: latest.kind,
+        value2: latest.value,
+        ...(latest.nation !== undefined ? { nation: latest.nation } : {}),
+      };
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: island.name,
+          eventKey: "appear",
+          shipKind: Island.lands.BalloonS,
+          point: [px, py],
+        },
+        island.id,
+      );
+    }
+  }
+}
+
 /**
  * qhako 拡張災害・農業/環境イベント・防災軽減・機密収支/意見ログ。
  */
@@ -299,20 +575,18 @@ export function processQhakoDisastersAndEvents(
   const wFlags = consumeWeatherTurnFlags(island);
   processedWeatherTodayStore.set(island, wFlags?.prevToday ?? weather.today);
 
+  const preHexState = consumePreHexQhakoEventState(island);
+  const handledInGrowth = Boolean(preHexState?.handledInGrowth);
+
   // 0. 雨による森潤いログ・平地森増殖 (Perl hako-turn.cgi:4624-4627, 5603-5610)
   // ※既存森の雨天+5成長は growth.ts 側で単独実行するため重複加算しない
   if (wFlags?.rainForestGrowth) {
-    logQhakoEvent(ctx, island, "rainForestGrowth");
-    for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      const cell = lands[px][py];
-      if (
-        cell.kind === Island.lands.Plains &&
-        ctx.random(2) === 0 &&
-        chkAround(lands, px, py, Island.lands.Forest, HEX_RANGE_1)
-      ) {
-        lands[px][py] = { kind: Island.lands.Forest, value: 1 };
+    if (!preHexState?.rainForestGrowthLogged) {
+      logQhakoEvent(ctx, island, "rainForestGrowth");
+    }
+    if (!handledInGrowth) {
+      for (let i = 0; i < totalPoints; i++) {
+        processHexRainForestGrowth(ctx, island, rpx[i], rpy[i]);
       }
     }
   }
@@ -330,10 +604,6 @@ export function processQhakoDisastersAndEvents(
 
   // 災害半減期 ($Hdishangen) の係数 (Perl hako-turn.cgi:45-62)
   const disHalf = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
-
-  const preHexState = consumePreHexQhakoEventState(island);
-
-  const handledInGrowth = Boolean(preHexState?.handledInGrowth);
 
   // 3. 公害（Perl hako-turn.cgi:4770-4778, 4906-4917: growth.ts 経由時は単一ループ内で処理済み）
   const polRate = Math.min(
@@ -380,49 +650,10 @@ export function processQhakoDisastersAndEvents(
   }
 
   // 汚染拡散 (Perl hako-turn.cgi:5563-5582) & 精製場1%汚染 (5584-5601)
-  // ※汚染土壌の自然浄化 (1/3で lv--) は growth.ts 側で単独実行するため二重実行しない
-  for (let i = 0; i < totalPoints; i++) {
-    const px = rpx[i];
-    const py = rpy[i];
-    const cell = lands[px][py];
-    if (
-      (cell.kind === Island.lands.Waste ||
-        cell.kind === Island.lands.Plains ||
-        cell.kind === Island.lands.Farm ||
-        cell.kind === Island.lands.Osen) &&
-      ctx.random(5) === 0 &&
-      chkAround(lands, px, py, Island.lands.Osen, HEX_RANGE_1)
-    ) {
-      if (cell.kind === Island.lands.Osen) {
-        if (cell.value < 10) {
-          cell.value++;
-        }
-      } else {
-        if (
-          cell.kind === Island.lands.Farm ||
-          (cell.kind === Island.lands.Waste && cell.value >= 10)
-        ) {
-          logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
-        }
-        lands[px][py] = { kind: Island.lands.Osen, value: 1 };
-      }
-      continue;
-    }
-    if (
-      getSeaCheckType(cell.kind) === 0 &&
-      cell.kind !== Island.lands.Mountain &&
-      cell.kind !== Island.lands.Monument &&
-      cell.kind !== Island.lands.Osen &&
-      cell.kind !== Island.lands.Myhome &&
-      cell.kind !== Island.lands.Fuji &&
-      cell.kind !== Island.lands.KInora &&
-      cell.kind !== Island.lands.Monster &&
-      ctx.random(100) === 0 &&
-      chkAround(lands, px, py, Island.lands.Seisei, HEX_RANGE_1)
-    ) {
-      lands[px][py] = { kind: Island.lands.Osen, value: ctx.random(3) + 1 };
-      island.disasterCount++;
-      logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+  // ※growth.ts 経由時は単一ループ内で処理済み
+  if (!handledInGrowth) {
+    for (let i = 0; i < totalPoints; i++) {
+      processHexPollutionSpreadAndSeisei(ctx, island, rpx[i], rpy[i]);
     }
   }
 
@@ -481,39 +712,10 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 5. 銀行倒産・公的資金注入・銀行収入（Perl hako-turn.cgi:5244-5256）
-  for (let i = 0; i < totalPoints; i++) {
-    const px = rpx[i];
-    const py = rpy[i];
-    const cell = lands[px][py];
-    if (cell.kind === Island.lands.Bank) {
-      if (cell.value >= 30 && ctx.random(1000) === 0) {
-        // 規模30以上は公的資金注入により規模半減で倒産回避（このターンは銀行収入なし）
-        // Perl hako-turn.cgi:5246-5249: 公開ログは座標秘匿 (?, ?)、機密ログのみ実座標 (x, y)
-        cell.value = Math.trunc(cell.value / 2);
-        logQhakoEvent(ctx, island, "bankBailout", cell.value, "hidden");
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "bankBailout",
-            island: island.name,
-            amount: cell.value,
-            point: [px, py],
-          },
-          island.id,
-          0,
-          "secret",
-        );
-      } else if (cell.value < 30 && ctx.random(1000) === 0) {
-        // 規模30未満は倒産して荒地化（このターンは銀行収入なし）
-        lands[px][py] = { kind: Island.lands.Waste, value: 0 };
-        island.disasterCount++;
-        logQhakoEvent(ctx, island, "bankruptcy", 0, [px, py]);
-      } else {
-        // 公的資金投入・倒産に該当しない場合のみ銀行収入 lv * (random(3) + 1) を加算
-        island.money += cell.value * (ctx.random(3) + 1);
-      }
+  // 5. 銀行倒産・公的資金注入・銀行収入（Perl hako-turn.cgi:5244-5256: growth.ts 経由時は単一ループ内で処理済み）
+  if (!handledInGrowth) {
+    for (let i = 0; i < totalPoints; i++) {
+      processHexBank(ctx, island, rpx[i], rpy[i]);
     }
   }
 
@@ -594,37 +796,9 @@ export function processQhakoDisastersAndEvents(
       }
     }
   }
-  if (hasOnsen) {
+  if (!handledInGrowth && hasOnsen) {
     for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      const cell = lands[px][py];
-      if (
-        getSeaCheckType(cell.kind) === 0 &&
-        cell.kind !== Island.lands.Mountain &&
-        cell.kind !== Island.lands.Monument &&
-        cell.kind !== Island.lands.Myhome &&
-        cell.kind !== Island.lands.Fuji &&
-        cell.kind !== Island.lands.KInora &&
-        cell.kind !== Island.lands.Monster
-      ) {
-        const nearbyOnsen = countAroundEX(
-          lands,
-          px,
-          py,
-          Island.lands.Waste,
-          10,
-          HEX_RANGE_2,
-        );
-        if (
-          nearbyOnsen > 0 &&
-          ctx.random(10000) < nearbyOnsen * settings.disTinka
-        ) {
-          lands[px][py] = { kind: Island.lands.Sea, value: 1 };
-          island.disasterCount++;
-          logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
-        }
-      }
+      processHexOnsenSubsidence(ctx, island, rpx[i], rpy[i]);
     }
   }
 
@@ -676,89 +850,12 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 9. 海底過剰シーいのら・埋立いのら・海風船自然出現 (Perl hako-turn.cgi:5636-5663)
-  const metrics = computeIslandMetrics(island);
-  const kaiteiRate = metrics.seaRate;
-  for (let i = 0; i < totalPoints; i++) {
-    const px = rpx[i];
-    const py = rpy[i];
-    const cell = lands[px][py];
-    const isUnderseaFacility = isUnderseaCityOrFarm(cell);
-    if (
-      kaiteiRate > settings.disKLimit &&
-      (cell.kind === Island.lands.Oil ||
-        cell.kind === Island.lands.Sbase ||
-        cell.kind === Island.lands.SMonument ||
-        isUnderseaFacility)
-    ) {
-      const ks = Math.min(30, kaiteiRate - settings.disKLimit);
-      if (ctx.random(1000) < ks) {
-        const logLand = isUnderseaFacility
-          ? resolveUnderseaLogLand(cell)
-          : { landKind: cell.kind, landValue: cell.value };
-        lands[px][py] = {
-          kind: Island.lands.Monster,
-          value: encodeMonsterValue(9, 5),
-        };
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "disaster.monsterAppear",
-            island: island.name,
-            point: [px, py],
-            landKind: logLand.landKind,
-            landValue: logLand.landValue,
-            monsterKind: 9,
-          },
-          island.id,
-        );
-      }
-    } else if (
-      cell.kind === Island.lands.Sea &&
-      cell.value <= 1 &&
-      !isUnderseaFacility &&
-      island.pop >= settings.disMonsBorder1
-    ) {
-      if (settings.disMonsterU <= 0) continue;
-      const r = ctx.random(settings.disMonsterU);
-      if (r === 0 && !(isSurvivalMode(ctx.hako) && settings.disMonster === 0)) {
-        const bhp = settings.monsterBHP[16] ?? 3;
-        const dhp = settings.monsterDHP[16] ?? 2;
-        lands[px][py] = {
-          kind: Island.lands.Monster,
-          value: encodeMonsterValue(16, bhp + (dhp > 0 ? ctx.random(dhp) : 0)),
-        };
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "disaster.monsterAppear",
-            island: island.name,
-            point: [px, py],
-            landKind: cell.kind,
-            landValue: cell.value,
-            monsterKind: 16,
-          },
-          island.id,
-        );
-      } else if (r > 0 && r < 5) {
-        lands[px][py] = {
-          kind: Island.lands.BalloonS,
-          value: encodeShipValue(1, ctx.random(6) + 1, 0),
-          kind2: cell.kind,
-          value2: cell.value,
-        };
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.shipEvent",
-            island: island.name,
-            eventKey: "appear",
-            shipKind: Island.lands.BalloonS,
-            point: [px, py],
-          },
-          island.id,
-        );
-      }
+  // 9. 海底過剰シーいのら・埋立いのら・海風船自然出現 (Perl hako-turn.cgi:5636-5663: growth.ts 経由時は単一ループ内で処理済み)
+  if (!handledInGrowth) {
+    const metrics = computeIslandMetrics(island);
+    const kaiteiRate = metrics.seaRate;
+    for (let i = 0; i < totalPoints; i++) {
+      processHexSeaInoraAndBalloon(ctx, island, rpx[i], rpy[i], kaiteiRate);
     }
   }
 

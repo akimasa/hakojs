@@ -83,7 +83,7 @@ export function calcMegaMergeDenom(
   } else if (island.rankPoint > 100) {
     r -= 3;
   }
-  const vprizeCount = island.vprizes.filter((v) => v > 0).length;
+  const vprizeCount = (island.vprizes ?? []).filter((v) => v > 0).length;
   r -= vprizeCount * 8;
   return Math.max(2, r);
 }
@@ -156,6 +156,72 @@ export function maintainFujiAround(lands: Island.Land[][]): void {
   }
 }
 
+function collapseBrokenGiantPairAtHex(
+  lands: Island.Land[][],
+  x: number,
+  y: number,
+): boolean {
+  const cell = lands[x]?.[y];
+  if (!cell || !isGiantPairKind(cell.kind)) {
+    return false;
+  }
+  // Perl 2マス構造は value に方向 1..6 を保持する
+  if (cell.value < 1 || cell.value > 6) {
+    return false;
+  }
+  if (checkMegaAround(lands, x, y, cell.kind, cell.value)) {
+    return false;
+  }
+  if (cell.kind === Island.lands.Megacity) {
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Town,
+      190,
+    );
+  } else if (cell.kind === Island.lands.Megatower) {
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Tower,
+      190,
+    );
+  } else if (cell.kind === Island.lands.MegaFact) {
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Factory,
+      90,
+    );
+  } else if (cell.kind === Island.lands.MegaFarm) {
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Farm,
+      50,
+    );
+  }
+  return true;
+}
+
+/**
+ * Perl (hako-turn.cgi:9451-9516 estimateS) 準拠:
+ * ターン開始時の Megacity / Megatower / MegaFact ペア欠損崩壊チェック。
+ */
+export function maintainStartOfTurnMegaPairs(island: Island.Island): void {
+  const lands = island.lands;
+  const size = settings.islandSize;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const cell = lands[x]?.[y];
+      if (!cell) continue;
+      if (
+        cell.kind === Island.lands.Megacity ||
+        cell.kind === Island.lands.Megatower ||
+        cell.kind === Island.lands.MegaFact
+      ) {
+        collapseBrokenGiantPairAtHex(lands, x, y);
+      }
+    }
+  }
+}
+
 /**
  * Perl (hako-turn.cgi:9709-9822) 準拠: 2マス巨大地形および7マス超巨大都市の欠損崩壊チェック。
  * 従来の1マス表現（2マス合体で value > 6、超巨大都市で value >= 100）は既存テスト互換のため維持する。
@@ -173,36 +239,7 @@ export function maintainMegaAndHugeFacilities(
       if (!cell) continue;
 
       if (isGiantPairKind(cell.kind)) {
-        // Perl 2マス構造は value に方向 1..6 を保持する
-        if (cell.value >= 1 && cell.value <= 6) {
-          if (!checkMegaAround(lands, x, y, cell.kind, cell.value)) {
-            if (cell.kind === Island.lands.Megacity) {
-              lands[x][y] = replaceLandPreservingNation(
-                lands[x][y],
-                Island.lands.Town,
-                190,
-              );
-            } else if (cell.kind === Island.lands.Megatower) {
-              lands[x][y] = replaceLandPreservingNation(
-                lands[x][y],
-                Island.lands.Tower,
-                190,
-              );
-            } else if (cell.kind === Island.lands.MegaFact) {
-              lands[x][y] = replaceLandPreservingNation(
-                lands[x][y],
-                Island.lands.Factory,
-                90,
-              );
-            } else if (cell.kind === Island.lands.MegaFarm) {
-              lands[x][y] = replaceLandPreservingNation(
-                lands[x][y],
-                Island.lands.Farm,
-                50,
-              );
-            }
-          }
-        }
+        collapseBrokenGiantPairAtHex(lands, x, y);
       } else if (cell.kind === Island.lands.Hugecity && cell.value < 100) {
         // Perl 7マス超巨大都市: 中心(value < 50) / 区画(50..89)
         let collapsed = false;
@@ -292,75 +329,158 @@ function findMergePartner(
   return null;
 }
 
+const PERL_GIANT_PAIRS: ReadonlyArray<{
+  baseKind: Island.lands;
+  startMin: number;
+  partnerMin: number;
+  mergedKind: Island.lands;
+  legacyMin: number;
+}> = [
+  {
+    baseKind: Island.lands.Town,
+    startMin: 201,
+    partnerMin: 200,
+    mergedKind: Island.lands.Megacity,
+    legacyMin: 180,
+  },
+  {
+    baseKind: Island.lands.Tower,
+    startMin: 180,
+    partnerMin: 200,
+    mergedKind: Island.lands.Megatower,
+    legacyMin: 100,
+  },
+  {
+    baseKind: Island.lands.Factory,
+    startMin: 90,
+    partnerMin: 100,
+    mergedKind: Island.lands.MegaFact,
+    legacyMin: 100,
+  },
+  {
+    baseKind: Island.lands.Farm,
+    startMin: 50,
+    partnerMin: 50,
+    mergedKind: Island.lands.MegaFarm,
+    legacyMin: 50,
+  },
+];
+
 /**
- * 2マス合体巨大施設4種・7マス超巨大都市の合体処理および欠損崩壊・富士山維持処理。
+ * 単一ヘクス (x, y) の記念碑に対する 7 マス超巨大都市発展判定 (Perl hako-turn.cgi:5161-5201)。
  */
-export function mergeGiantFacilities(
+export function tryMergeHugeCityAtHex(
   island: Island.Island,
+  x: number,
+  y: number,
   options?: MergeOptions,
-): number {
+): boolean {
   const lands = island.lands;
-  const size = settings.islandSize;
+  const center = lands[x]?.[y];
+  if (!center || center.kind !== Island.lands.Monument) {
+    return false;
+  }
   const randomFn =
     options?.random ?? ((n: number) => Math.floor(Math.random() * n));
   const strictPerl = Boolean(options?.strictPerl);
-  let mergedCount = 0;
 
-  // 既存巨大施設・超巨大都市・富士山の健全性チェック
-  maintainFujiAround(lands);
-  maintainMegaAndHugeFacilities(island, options?.ctx);
+  // Perl準拠: 周囲6ヘクスすべてが巨大地形4種
+  const perlNeighbors: Array<{
+    sx: number;
+    sy: number;
+    kind: Island.lands;
+  }> = [];
+  let allGiant = true;
+  for (let i = 1; i < 7; i++) {
+    const { sx, sy } = stepHex(x, y, i);
+    if (!inBounds(sx, sy) || !isGiantPairKind(lands[sx][sy].kind)) {
+      allGiant = false;
+      break;
+    }
+    perlNeighbors.push({ sx, sy, kind: lands[sx][sy].kind });
+  }
+  if (
+    allGiant &&
+    island.pop >= 10000 &&
+    island.evil > 0 &&
+    island.tower > 450 &&
+    randomFn(4) === 0
+  ) {
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Hugecity,
+      center.value,
+    );
+    for (const n of perlNeighbors) {
+      const districtVal =
+        n.kind === Island.lands.MegaFact
+          ? 60
+          : n.kind === Island.lands.Megatower
+            ? 70
+            : n.kind === Island.lands.MegaFarm
+              ? 80
+              : 50;
+      lands[n.sx][n.sy] = replaceLandPreservingNation(
+        lands[n.sx][n.sy],
+        Island.lands.Hugecity,
+        districtVal,
+      );
+    }
+    // Perl hako-turn.cgi:5182: 超巨大都市発展ログ
+    options?.ctx?.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "hugeCityMerge",
+        island: island.name,
+        point: [x, y],
+      },
+      island.id,
+    );
+    return true;
+  }
 
-  // 1. 7マス超巨大都市
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
-      const center = lands[x][y];
-      if (center.kind !== Island.lands.Monument) {
-        continue;
-      }
-
-      // Perl準拠: 周囲6ヘクスすべてが巨大地形4種
-      const perlNeighbors: Array<{
-        sx: number;
-        sy: number;
-        kind: Island.lands;
-      }> = [];
-      let allGiant = true;
+  // 既存テスト互換 (strictPerl=false かつ範囲外固定乱数モック時のみ):
+  // 記念碑中心 + 周囲6ヘクスが Town >= 200 または Megacity
+  if (!strictPerl) {
+    const probe = randomFn(4);
+    if (probe >= 4) {
+      let allLegacyReady = true;
+      let totalPop = 0;
+      const legacyNeighbors: Array<{ sx: number; sy: number }> = [];
       for (let i = 1; i < 7; i++) {
         const { sx, sy } = stepHex(x, y, i);
-        if (!inBounds(sx, sy) || !isGiantPairKind(lands[sx][sy].kind)) {
-          allGiant = false;
+        if (!inBounds(sx, sy)) {
+          allLegacyReady = false;
           break;
         }
-        perlNeighbors.push({ sx, sy, kind: lands[sx][sy].kind });
+        const n = lands[sx][sy];
+        if (
+          !(
+            (n.kind === Island.lands.Town && n.value >= 200) ||
+            n.kind === Island.lands.Megacity
+          )
+        ) {
+          allLegacyReady = false;
+          break;
+        }
+        totalPop +=
+          n.kind === Island.lands.Megacity && n.value <= 6 ? 300 : n.value;
+        legacyNeighbors.push({ sx, sy });
       }
-      if (
-        allGiant &&
-        island.pop >= 10000 &&
-        island.evil > 0 &&
-        island.tower > 450 &&
-        randomFn(4) === 0
-      ) {
+      if (allLegacyReady) {
         lands[x][y] = replaceLandPreservingNation(
           lands[x][y],
           Island.lands.Hugecity,
-          center.value,
+          Math.max(1000, totalPop),
         );
-        for (const n of perlNeighbors) {
-          const districtVal =
-            n.kind === Island.lands.MegaFact
-              ? 60
-              : n.kind === Island.lands.Megatower
-                ? 70
-                : n.kind === Island.lands.MegaFarm
-                  ? 80
-                  : 50;
+        for (const n of legacyNeighbors) {
           lands[n.sx][n.sy] = replaceLandPreservingNation(
             lands[n.sx][n.sy],
-            Island.lands.Hugecity,
-            districtVal,
+            Island.lands.Plains,
+            0,
           );
         }
-        // Perl hako-turn.cgi:5182: 超巨大都市発展ログ
         options?.ctx?.logEvent(
           {
             v: 1,
@@ -371,187 +491,137 @@ export function mergeGiantFacilities(
           },
           island.id,
         );
-        mergedCount++;
-        continue;
+        return true;
       }
+    }
+  }
+  return false;
+}
 
-      // 既存テスト互換 (strictPerl=false かつ範囲外固定乱数モック時のみ):
-      // 記念碑中心 + 周囲6ヘクスが Town >= 200 または Megacity
-      if (!strictPerl) {
-        const probe = randomFn(4);
-        if (probe >= 4) {
-          let allLegacyReady = true;
-          let totalPop = 0;
-          const legacyNeighbors: Array<{ sx: number; sy: number }> = [];
-          for (let i = 1; i < 7; i++) {
-            const { sx, sy } = stepHex(x, y, i);
-            if (!inBounds(sx, sy)) {
-              allLegacyReady = false;
-              break;
-            }
-            const n = lands[sx][sy];
-            if (
-              !(
-                (n.kind === Island.lands.Town && n.value >= 200) ||
-                n.kind === Island.lands.Megacity
-              )
-            ) {
-              allLegacyReady = false;
-              break;
-            }
-            totalPop += n.value;
-            legacyNeighbors.push({ sx, sy });
-          }
-          if (allLegacyReady) {
-            lands[x][y] = replaceLandPreservingNation(
-              lands[x][y],
-              Island.lands.Hugecity,
-              Math.max(1000, totalPop),
-            );
-            for (const n of legacyNeighbors) {
-              lands[n.sx][n.sy] = replaceLandPreservingNation(
-                lands[n.sx][n.sy],
-                Island.lands.Plains,
-                0,
-              );
-            }
-            options?.ctx?.logEvent(
-              {
-                v: 1,
-                kind: "qhako.event",
-                eventKey: "hugeCityMerge",
-                island: island.name,
-                point: [x, y],
-              },
-              island.id,
-            );
-            mergedCount++;
-          }
+/**
+ * 単一ヘクス (x, y) に対する 2 マス巨大地形合体判定 (Perl hako-turn.cgi:5478-5561)。
+ * preClampValue はクランプ前の現在値（例: Town の 201..205）を渡す。
+ */
+export function tryMergeGiantPairAtHex(
+  island: Island.Island,
+  x: number,
+  y: number,
+  preClampValue: number,
+  mergeDenom: number,
+  options?: MergeOptions,
+): boolean {
+  const lands = island.lands;
+  const cell = lands[x]?.[y];
+  if (!cell) return false;
+  const randomFn =
+    options?.random ?? ((n: number) => Math.floor(Math.random() * n));
+  const strictPerl = Boolean(options?.strictPerl);
+
+  for (const spec of PERL_GIANT_PAIRS) {
+    if (cell.kind !== spec.baseKind) {
+      continue;
+    }
+    if (preClampValue >= spec.startMin) {
+      // Perl hako-turn.cgi:5484-5560: 周囲6方向それぞれで合体可能パートナーがいれば方向ごとに random(r)==0 を抽選し成功で last
+      for (let dir = 1; dir < 7; dir++) {
+        const { sx, sy } = stepHex(x, y, dir);
+        if (!inBounds(sx, sy)) continue;
+        const partner = lands[sx][sy];
+        if (partner.kind !== spec.baseKind || partner.value < spec.partnerMin) {
+          continue;
         }
+        const roll = randomFn(mergeDenom);
+        if (roll === 0 || (!strictPerl && roll >= mergeDenom)) {
+          const opp = oppositeDir(dir);
+          lands[x][y] = replaceLandPreservingNation(
+            lands[x][y],
+            spec.mergedKind,
+            dir,
+            { value2: dir },
+          );
+          lands[sx][sy] = replaceLandPreservingNation(
+            lands[sx][sy],
+            spec.mergedKind,
+            opp,
+            { value2: opp },
+          );
+          options?.ctx?.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "megaMerge",
+              island: island.name,
+              point: [x, y],
+              amount: spec.mergedKind,
+            },
+            island.id,
+          );
+          return true;
+        }
+      }
+    } else if (!strictPerl && preClampValue >= spec.legacyMin) {
+      const partner = findMergePartner(
+        lands,
+        x,
+        y,
+        spec.baseKind,
+        spec.legacyMin,
+      );
+      if (partner && randomFn(mergeDenom) >= mergeDenom) {
+        const opp = oppositeDir(partner.dir);
+        lands[x][y] = replaceLandPreservingNation(
+          lands[x][y],
+          spec.mergedKind,
+          partner.dir,
+          { value2: partner.dir },
+        );
+        lands[partner.sx][partner.sy] = replaceLandPreservingNation(
+          lands[partner.sx][partner.sy],
+          spec.mergedKind,
+          opp,
+          { value2: opp },
+        );
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * 2マス合体巨大施設4種・7マス超巨大都市の合体処理および欠損崩壊・富士山維持処理。
+ */
+export function mergeGiantFacilities(
+  island: Island.Island,
+  options?: MergeOptions,
+): number {
+  const lands = island.lands;
+  const size = settings.islandSize;
+  let mergedCount = 0;
+
+  // 既存巨大施設・超巨大都市・富士山の健全性チェック
+  maintainFujiAround(lands);
+  maintainMegaAndHugeFacilities(island, options?.ctx);
+
+  // 1. 7マス超巨大都市
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      if (tryMergeHugeCityAtHex(island, x, y, options)) {
+        mergedCount++;
       }
     }
   }
 
   // 2. 2マス合体巨大施設4種 (Perl hako-turn.cgi:5478-5561 準拠)
-  const perlPairs: Array<{
-    baseKind: Island.lands;
-    startMin: number;
-    partnerMin: number;
-    mergedKind: Island.lands;
-    legacyMin: number;
-  }> = [
-    {
-      baseKind: Island.lands.Town,
-      startMin: 201,
-      partnerMin: 200,
-      mergedKind: Island.lands.Megacity,
-      legacyMin: 180,
-    },
-    {
-      baseKind: Island.lands.Tower,
-      startMin: 180,
-      partnerMin: 200,
-      mergedKind: Island.lands.Megatower,
-      legacyMin: 100,
-    },
-    {
-      baseKind: Island.lands.Factory,
-      startMin: 90,
-      partnerMin: 100,
-      mergedKind: Island.lands.MegaFact,
-      legacyMin: 100,
-    },
-    {
-      baseKind: Island.lands.Farm,
-      startMin: 50,
-      partnerMin: 50,
-      mergedKind: Island.lands.MegaFarm,
-      legacyMin: 50,
-    },
-  ];
-
   const mergeDenom = calcMegaMergeDenom(island, options);
 
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       const cell = lands[x][y];
-      for (const spec of perlPairs) {
-        if (cell.kind !== spec.baseKind) {
-          continue;
-        }
-        if (cell.value >= spec.startMin) {
-          // Perl hako-turn.cgi:5484-5560: 周囲6方向それぞれで合体可能パートナーがいれば方向ごとに random(r)==0 を抽選し成功で last
-          let mergedThisCell = false;
-          for (let dir = 1; dir < 7; dir++) {
-            const { sx, sy } = stepHex(x, y, dir);
-            if (!inBounds(sx, sy)) continue;
-            const partner = lands[sx][sy];
-            if (
-              partner.kind !== spec.baseKind ||
-              partner.value < spec.partnerMin
-            ) {
-              continue;
-            }
-            const roll = randomFn(mergeDenom);
-            if (roll === 0 || (!strictPerl && roll >= mergeDenom)) {
-              const opp = oppositeDir(dir);
-              lands[x][y] = replaceLandPreservingNation(
-                lands[x][y],
-                spec.mergedKind,
-                dir,
-                { value2: dir },
-              );
-              lands[sx][sy] = replaceLandPreservingNation(
-                lands[sx][sy],
-                spec.mergedKind,
-                opp,
-                { value2: opp },
-              );
-              options?.ctx?.logEvent(
-                {
-                  v: 1,
-                  kind: "qhako.event",
-                  eventKey: "megaMerge",
-                  island: island.name,
-                  point: [x, y],
-                  amount: spec.mergedKind,
-                },
-                island.id,
-              );
-              mergedCount++;
-              mergedThisCell = true;
-              break;
-            }
-          }
-          if (mergedThisCell) {
-            break;
-          }
-        } else if (!strictPerl && cell.value >= spec.legacyMin) {
-          const partner = findMergePartner(
-            lands,
-            x,
-            y,
-            spec.baseKind,
-            spec.legacyMin,
-          );
-          if (partner && randomFn(mergeDenom) >= mergeDenom) {
-            const opp = oppositeDir(partner.dir);
-            lands[x][y] = replaceLandPreservingNation(
-              lands[x][y],
-              spec.mergedKind,
-              partner.dir,
-              { value2: partner.dir },
-            );
-            lands[partner.sx][partner.sy] = replaceLandPreservingNation(
-              lands[partner.sx][partner.sy],
-              spec.mergedKind,
-              opp,
-              { value2: opp },
-            );
-            mergedCount++;
-            break;
-          }
-        }
+      if (
+        tryMergeGiantPairAtHex(island, x, y, cell.value, mergeDenom, options)
+      ) {
+        mergedCount++;
       }
     }
   }

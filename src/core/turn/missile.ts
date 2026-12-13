@@ -4,6 +4,7 @@ import {
   getWeaponCostMultiplier,
   isAntiNukeDisabled,
   isSurvivalMode,
+  isUnderUnProtection,
   isWarMode,
 } from "../gameMode";
 import {
@@ -607,11 +608,7 @@ export function resolveWarpProjectileTarget(
   const destIsland = ctx.getIsland(warpTargetId);
   if (!destIsland) return null;
   // Perl L10819: 相手が途上国・国連保護（evil==0 は unProtectionTurns===0 でも独立して有効）なら中止
-  if (
-    (settings.unProtectionTurns > 0 &&
-      destIsland.turnsu + destIsland.evil < settings.unProtectionTurns) ||
-    destIsland.evil === 0
-  ) {
+  if (isUnderUnProtection(destIsland)) {
     return null;
   }
 

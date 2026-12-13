@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyAdminPunish,
   createExchangeOffer,
@@ -1164,16 +1164,36 @@ describe("qhako 5.54 parity (agent-01 Group 2: economy, growth, events, merge, d
     expect(meta2.displus).toBe(150);
     expect(isl.rankPoint).toBe(0);
 
-    // bigcityFood=1 なら大都市追加食料消費(400)が0になる
+    // bigcityFood=1 なら processEachHex 内の大都市追加食料消費(400)が0になる (Perl hako-turn.cgi:5336-5338)
+    const rpxBig: number[] = [];
+    const rpyBig: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpxBig.push(x);
+        rpyBig.push(y);
+      }
+    }
+    const bigCtx: TurnContext = {
+      hako,
+      turn: 10,
+      logData: hako.logData,
+      islandMemo: { [isl.id]: createIslandMemo() },
+      getIsland: (id: number) => getIsland(hako, id),
+      random: (n) => (n > 0 ? n - 1 : 0),
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
     isl.food = 5000;
     isl.farm = 0;
     isl.pop = 0;
     settings.bigcityFood = 0;
-    applyQhakoIncome(isl, () => 500);
+    processEachHex(bigCtx, isl, rpxBig, rpyBig);
     const foodWithExtra = isl.food;
     isl.food = 5000;
     settings.bigcityFood = 1;
-    applyQhakoIncome(isl, () => 500);
+    processEachHex(bigCtx, isl, rpxBig, rpyBig);
     expect(isl.food - foodWithExtra).toBe(400);
   });
 
@@ -2787,7 +2807,7 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(isl.lands[3][3].kind).toBe(lands.Town);
   });
 
-  it("tallies winP/loseP (excluding self-id) and clears cell.nation on turnPrizeUnit turns only", async () => {
+  it("tallies winP (including self-id) and loseP (excluding self-id) and clears cell.nation on turnPrizeUnit turns only", async () => {
     applyRuleset("qhako", {
       turnPrizeUnit: 100,
       possessThreshold: 0,
@@ -2841,12 +2861,12 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(islB.lands[0][1].nation).toBe(islA.id);
     expect(islB.lands[0][2].nation).toBe(islB.id);
 
-    // 2) ターン杯ターン (99 -> 100): 他島占有2マスが winP/loseP に加算され、全占有マスの nation が 0 にクリアされる
+    // 2) ターン杯ターン (99 -> 100): 他島占有2マスが islA.winP / islB.loseP に加算、自島ID1マスは islB.winP のみ加算、全占有マスの nation が 0 にクリアされる
     turnMain(hako, { random: (n) => n - 1 });
     expect(hako.islandTurn).toBe(100);
     expect(islA.winP).toBe(2);
     expect(islB.loseP).toBe(2);
-    expect(islB.winP).toBe(0);
+    expect(islB.winP).toBe(1);
     expect(islA.loseP).toBe(0);
     expect(islB.lands[0][0].nation).toBe(0);
     expect(islB.lands[0][1].nation).toBe(0);
@@ -2860,7 +2880,7 @@ describe("qhako 5.54 parity (Wave 5: flood food timing, oil/fishship no pre-clam
     expect(hako.islandTurn).toBe(200);
     expect(islA.winP).toBe(3);
     expect(islB.loseP).toBe(3);
-    expect(islB.winP).toBe(1);
+    expect(islB.winP).toBe(2);
     expect(islA.loseP).toBe(1);
     expect(islB.lands[1][0].nation).toBe(0);
     expect(islA.lands[1][0].nation).toBe(0);
@@ -4437,14 +4457,14 @@ describe("qhako 5.54 parity (H09: doIslandProcess2 phase order after qhako disas
         isl.lands[x][y] = { kind: lands.Sea, value: 0 };
       }
     }
-    // 温泉 (Waste lv>=10) を (5,5) と (6,5) に配置し、周囲1hex圏へ満員町(200) x 5 (= 1000人) + 離れた安全地帯に満員町(200) x 2 (= 400人)
-    isl.lands[5][5] = { kind: lands.Waste, value: 15 };
+    // 温泉 (Waste lv>=10) を (6,5) と (5,6) に配置し、周囲1hex圏へ満員町(200) x 5 (= 1000人) + 離れた安全地帯に満員町(200) x 2 (= 400人)
     isl.lands[6][5] = { kind: lands.Waste, value: 15 };
+    isl.lands[5][6] = { kind: lands.Waste, value: 15 };
     const sinkTargets: Array<[number, number]> = [
-      [4, 5],
       [5, 4],
       [6, 4],
-      [5, 6],
+      [4, 5],
+      [5, 5],
       [6, 6],
     ];
     for (const [tx, ty] of sinkTargets) {
@@ -4462,9 +4482,15 @@ describe("qhako 5.54 parity (H09: doIslandProcess2 phase order after qhako disas
     };
 
     // 温泉地盤沈下 (random(10000) < nearbyOnsen * disTinka) のみ発火させ他イベントを抑止
-    turnMain(hako, {
-      random: (n) => (n === 10000 ? 0 : n > 0 ? n - 1 : 0),
-    });
+    // randomPointArray のシャッフルを無回転に固定し、温泉自身より先に周囲町が確実に判定されるようにする
+    const mathRandomSpy = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    try {
+      turnMain(hako, {
+        random: (n) => (n === 10000 ? 0 : n > 0 ? n - 1 : 0),
+      });
+    } finally {
+      mathRandomSpy.mockRestore();
+    }
 
     // 初期人口1400から温泉地盤沈下で少なくとも600人以上減少している
     const popLoss = 1400 - isl.pop;

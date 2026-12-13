@@ -28,7 +28,7 @@ import type { LogMode } from "../Log";
 import { formatPrize, parsePrize } from "../prize";
 import { getIsland, pushHistoryEvent } from "../queries";
 import settings, { isQhakoRuleset } from "../settings";
-import { advanceWeather, getWeatherTurnFlags } from "../weather";
+import { advanceWeather } from "../weather";
 import {
   executeCommand,
   executeSingleCommand,
@@ -45,14 +45,17 @@ import {
 import { processIslandDisastersAndPrizes } from "./disasters";
 import { applyQhakoIncome } from "./economy";
 import { processEachHex } from "./growth";
-import { mergeGiantFacilities } from "./merge";
+import {
+  maintainFujiAround,
+  maintainMegaAndHugeFacilities,
+  maintainStartOfTurnMegaPairs,
+} from "./merge";
 import { clearTrumpCancelled } from "./missile";
 import { processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
   finalizeQhakoIslandTurn,
-  getPreHexQhakoEventState,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
 } from "./qhakoEvents";
@@ -394,8 +397,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (island.startTurn === 0) {
         island.startTurn = Math.max(1, hako.islandTurn - island.turnsu * 3);
       }
-      // Perl estimateS (hako-turn.cgi:9550-9556, 9573): ターン開始時は地下合成石油工場を factory に合算しない
+      // Perl estimateS (hako-turn.cgi:9451-9516, 9550-9556, 9573):
+      // ターン開始時の 2マス巨大施設ペア崩壊チェック後に集計し、地下合成石油工場は factory に合算しない
       // （凍結島はターン終了時の estimateE がスキップされるため表示用の合算状態を維持）
+      if (qhakoMode && !isIslandFrozenForTurn(hako, island)) {
+        maintainStartOfTurnMegaPairs(island);
+      }
       estimateIsland(island, {
         includeUgOilInFactory:
           !qhakoMode || isIslandFrozenForTurn(hako, island),
@@ -506,18 +513,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           skipOverloadSpawn: true,
         });
         if (!isBf) {
-          const preHexEvents = getPreHexQhakoEventState(island);
-          const wFlags = getWeatherTurnFlags(island);
-          mergeGiantFacilities(island, {
-            ctx,
-            random: randomFn,
-            propaganda: islandMemo[island.id]?.propaganda === 1,
-            eventBonus: Boolean(preHexEvents?.event),
-            crime: Boolean(preHexEvents?.crime),
-            pollution: Boolean(preHexEvents?.pollution),
-            flood: Boolean(wFlags?.floodTriggered),
-            drought: Boolean(wFlags?.droughtTriggered),
-          });
+          // 合体判定自体は processEachHex 単一ループ内で実行済み（火災判定より前）。
+          // ここでは艦船・怪獣移動後の崩壊整合のみ維持する。
+          maintainFujiAround(island.lands);
+          maintainMegaAndHugeFacilities(island, ctx);
         }
       }
     }
@@ -754,9 +753,6 @@ export function settleTurnPrizeOccupation(hako: Hakojima): void {
     islandById.set(island.id, island);
   }
   for (const island of hako.islands) {
-    if (isIslandFrozenForTurn(hako, island)) {
-      continue;
-    }
     for (let x = 0; x < settings.islandSize; x++) {
       const col = island.lands[x];
       if (!col) continue;
@@ -764,12 +760,14 @@ export function settleTurnPrizeOccupation(hako: Hakojima): void {
         const cell = col[y];
         if (!cell) continue;
         const nation = cell.nation ?? 0;
-        if (nation > 0 && nation !== island.id) {
+        if (nation > 0) {
           const attacker = islandById.get(nation);
           if (attacker) {
             attacker.winP++;
           }
-          island.loseP++;
+          if (nation !== island.id) {
+            island.loseP++;
+          }
         }
         if (cell.nation !== undefined && cell.nation !== 0) {
           cell.nation = 0;

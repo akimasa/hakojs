@@ -1,4 +1,5 @@
 import { recordMonsterKill } from "../community";
+import { isUnderUnProtection } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   bigMonsterSpec,
@@ -75,14 +76,6 @@ type QhakoIslandExt = Island.Island & {
   lastKInoraDamageId?: number;
   priorityMonstersMovedTurn?: number;
 };
-
-function isUnderUnProtection(island: Island.Island): boolean {
-  return (
-    settings.unProtectionTurns > 0 &&
-    (island.turnsu + island.evil < settings.unProtectionTurns ||
-      island.evil === 0)
-  );
-}
 
 function rollMonsterHp(kind: number, random: (n: number) => number): number {
   const bhp = settings.monsterBHP[kind] ?? 2;
@@ -261,11 +254,11 @@ function warpMonsterToTarget(
   mHp: number,
   rpx: number[],
   rpy: number[],
-): boolean {
+): "warped" | "aborted" | "no_space" {
   const targetIsland = ctx.getIsland(destVal);
-  if (!targetIsland) return false;
+  if (!targetIsland) return "aborted";
   // Perl hako-turn.cgi:10819: 相手島が途上国・国連保護（evil == 0 含む）のため中止
-  if (isUnderUnProtection(targetIsland)) return false;
+  if (isUnderUnProtection(targetIsland)) return "aborted";
 
   const size = settings.islandSize;
   const totalPoints = size * size;
@@ -295,7 +288,7 @@ function warpMonsterToTarget(
       }
       // Perl hako-turn.cgi:10844-10845, 10869: 最初の装置周囲に適合マスが無ければ即転送失敗
       if (wx < 0) {
-        return false;
+        return "no_space";
       }
       break;
     }
@@ -322,7 +315,7 @@ function warpMonsterToTarget(
     island.id,
     targetIsland.id,
   );
-  return true;
+  return "warped";
 }
 
 function moveMonsterStep(
@@ -582,7 +575,7 @@ function moveMonsterStep(
     }
   } else if (destKind === Island.lands.Warp) {
     // 転移装置（Perl hako-turn.cgi:10389-10396）
-    const warped = warpMonsterToTarget(
+    const warpResult = warpMonsterToTarget(
       ctx,
       island,
       destLv,
@@ -591,7 +584,7 @@ function moveMonsterStep(
       rpx,
       rpy,
     );
-    if (warped) {
+    if (warpResult !== "no_space") {
       lands[sx][sy] = { kind: Island.lands.Warp, value: destLv };
       return null;
     }

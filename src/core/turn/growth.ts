@@ -1,6 +1,7 @@
 import coms from "../coms";
 import {
   chkAround,
+  computeIslandMetrics,
   countAround,
   countAroundEX,
   countGrow,
@@ -24,7 +25,19 @@ import {
   ORDER_FLAG_FIRE_AUTO_RECOVER,
   ORDER_FLAG_OIL_MONEY,
 } from "./economy";
-import { evaluatePreHexQhakoEvents } from "./qhakoEvents";
+import {
+  calcMegaMergeDenom,
+  tryMergeGiantPairAtHex,
+  tryMergeHugeCityAtHex,
+} from "./merge";
+import {
+  evaluatePreHexQhakoEvents,
+  processHexBank,
+  processHexOnsenSubsidence,
+  processHexPollutionSpreadAndSeisei,
+  processHexRainForestGrowth,
+  processHexSeaInoraAndBalloon,
+} from "./qhakoEvents";
 import { getShipMeta, isShipKind } from "./qhakoShips";
 
 function countAroundWithMinValue(
@@ -520,6 +533,8 @@ export function processEachHex(
   let preHexEvents: ReturnType<typeof evaluatePreHexQhakoEvents> | undefined;
   let ecoMeta: ReturnType<typeof getQhakoEconomyMeta>;
   let pollutionActive = false;
+  let kaiteiRate = 0;
+  let mergeDenom = 30;
 
   if (qhakoMode) {
     const isBattleField = Boolean(island.isBattleField) || island.id > 90;
@@ -530,8 +545,30 @@ export function processEachHex(
     if (preHexEvents) {
       preHexEvents.handledInGrowth = true;
       pollutionActive = preHexEvents.pollution;
+      if (wFlags?.rainForestGrowth) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.event",
+            eventKey: "rainForestGrowth",
+            island: name,
+          },
+          id,
+        );
+        preHexEvents.rainForestGrowthLogged = true;
+      }
     }
     ecoMeta = getQhakoEconomyMeta(island);
+    kaiteiRate = computeIslandMetrics(island).seaRate;
+    mergeDenom = calcMegaMergeDenom(island, {
+      ctx,
+      propaganda: ctx.islandMemo[id]?.propaganda === 1,
+      eventBonus: Boolean(preHexEvents?.event),
+      crime: Boolean(preHexEvents?.crime),
+      pollution: Boolean(preHexEvents?.pollution),
+      flood: Boolean(wFlags?.floodTriggered),
+      drought: Boolean(wFlags?.droughtTriggered),
+    });
     // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
     // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
     if (wFlags?.floodTriggered) {
@@ -959,31 +996,37 @@ export function processEachHex(
         );
       }
     } else if (qhakoMode && landKind === Island.lands.Monument) {
-      // 記念碑: 1/10000 でゴールドゴースト化、純金の碑(lv=9)は300億収入 (Perl hako-turn.cgi:5202-5210)
-      if (ctx.random(10000) === 0) {
-        const bhp = settings.monsterBHP[31] ?? 1;
-        const dhp = settings.monsterDHP[31] ?? 3;
-        const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
-        island.lands[x][y] = replaceLandPreservingNation(
-          island.lands[x][y],
-          Island.lands.Monster,
-          3100 + hp,
-        );
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "disaster.monsterAppear",
-            island: name,
-            point: [x, y],
-            landKind,
-            landValue: lv,
-            monsterKind: 31,
-          },
-          id,
-        );
-      } else if (lv === 9) {
-        island.money += 300;
-        goldMonumentCount++;
+      // 記念碑: 超巨大都市発展(7マス) + 1/10000 でゴールドゴースト化、純金の碑(lv=9)は300億収入 (Perl hako-turn.cgi:5161-5210)
+      tryMergeHugeCityAtHex(island, x, y, {
+        ctx,
+        random: ctx.random,
+      });
+      if (island.lands[x][y].kind === Island.lands.Monument) {
+        if (ctx.random(10000) === 0) {
+          const bhp = settings.monsterBHP[31] ?? 1;
+          const dhp = settings.monsterDHP[31] ?? 3;
+          const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Monster,
+            3100 + hp,
+          );
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "disaster.monsterAppear",
+              island: name,
+              point: [x, y],
+              landKind,
+              landValue: lv,
+              monsterKind: 31,
+            },
+            id,
+          );
+        } else if (lv === 9) {
+          island.money += 300;
+          goldMonumentCount++;
+        }
       }
     } else if (landKind === Island.lands.Defence) {
       if (lv === 1) {
@@ -1057,6 +1100,9 @@ export function processEachHex(
           id,
         );
       }
+    } else if (qhakoMode && landKind === Island.lands.Bank) {
+      // 銀行倒産判定・公的資金注入・収入 (Perl hako-turn.cgi:5244-5256)
+      processHexBank(ctx, island, x, y);
     } else if (qhakoMode && landKind === Island.lands.Waste && lv >= 10) {
       // 温泉収入・湧出変動・枯渇 (Perl hako-turn.cgi:5298-5318)
       // 単一ヘクスループ内で加算するため、後続ヘクスの維持費支払いに即座に使用可能
@@ -1459,8 +1505,29 @@ export function processEachHex(
             );
           }
         }
+      } else if (
+        landKind === Island.lands.Expo ||
+        landKind === Island.lands.Stadium ||
+        landKind === Island.lands.Dome ||
+        landKind === Island.lands.Amusement ||
+        landKind === Island.lands.Airport ||
+        landKind === Island.lands.Zoo
+      ) {
+        // 博覧会・スタジアム・ドーム・遊園地・空港・動物園 (+40億, Perl hako-turn.cgi:5328-5331)
+        island.money += 40;
+      } else if (landKind === Island.lands.Casino) {
+        // カジノ (random(150) - 50, Perl hako-turn.cgi:5332-5335)
+        island.money += ctx.random(150) - 50;
+      } else if (landKind === Island.lands.Bigcity) {
+        // 大都市の食料追加消費 (-400, Perl hako-turn.cgi:5336-5338)
+        if (!settings.bigcityFood) {
+          island.food -= 400;
+        }
       }
     }
+
+    // クランプ前の地形値を保持 (Perl hako-turn.cgi:5475-5481: Town >= 201 の 2マス合体判定用)
+    const preClampValue = island.lands[x][y].value;
 
     // Perl hako-turn.cgi:5436-5472: 汎用地形・地形値の上下限サニタイズクランプ
     if (qhakoMode) {
@@ -1473,8 +1540,12 @@ export function processEachHex(
         if (curCell.value < 0) {
           curCell.value = 0;
         }
-        if (curKind > 100 || curKind === Island.lands.KInora) {
-          // 船系・究想いのらはエンコード値を持つため上限クランプ対象外
+        if (
+          curKind > 100 ||
+          curKind === Island.lands.KInora ||
+          (curKind === Island.lands.Hugecity && curCell.value >= 1000)
+        ) {
+          // 船系・究想いのら・レガシー1マス超巨大都市表現は上限クランプ対象外
         } else if (
           curKind === Island.lands.Monster ||
           curKind === Island.lands.Haribote
@@ -1490,17 +1561,25 @@ export function processEachHex(
             curCell.value = 250;
           }
         } else if (curKind !== Island.lands.Warp) {
-          // Town の 201..205 は直後の mergeGiantFacilities で Megacity 合体判定後に 200 へクランプされる
-          const maxVal = curKind === Island.lands.Town ? 205 : 200;
-          if (curCell.value > maxVal) {
+          if (curCell.value > 200) {
             curCell.value = 200;
           }
         }
       }
     }
 
-    // 温泉隣接山による再噴火判定 (Perl hako-turn.cgi:5626-5634)
+    // Perl hako-turn.cgi:5478-5663: 2マス巨大合体 -> 汚染拡散/精製場汚染 -> 雨森増殖 -> 温泉地盤沈下 -> 再噴火 -> シーいのら -> 埋立いのら/海風船
     if (qhakoMode) {
+      tryMergeGiantPairAtHex(island, x, y, preClampValue, mergeDenom, {
+        ctx,
+        random: ctx.random,
+      });
+      processHexPollutionSpreadAndSeisei(ctx, island, x, y);
+      if (wFlags?.rainForestGrowth) {
+        processHexRainForestGrowth(ctx, island, x, y);
+      }
+      processHexOnsenSubsidence(ctx, island, x, y);
+
       const curCell = island.lands[x][y];
       if (curCell.kind === Island.lands.Mountain && curCell.value >= 1) {
         const adjOnsen = countAroundEX(
@@ -1524,6 +1603,8 @@ export function processEachHex(
           ext.AEruptionY = y;
         }
       }
+
+      processHexSeaInoraAndBalloon(ctx, island, x, y, kaiteiRate);
     }
 
     // 最新の地形状態を再取得して火災判定 (Perl hako-turn.cgi:5664-5747)

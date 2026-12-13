@@ -511,8 +511,9 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(amounts).toEqual([100, 1000, 3000]);
 
       // random(1000)=0 < oilRatio(40) で収入後に枯渇 (Waste 化 + growth.oilDry)
+      // ※隣接精製場からの 1% 汚染 (random(100)===0) とは分離して枯渇を検証
       hako.logData.beginTurn();
-      const ctxDry = makeMockCtx(hako, isl, () => 0);
+      const ctxDry = makeMockCtx(hako, isl, (n) => (n === 100 ? 1 : 0));
       processEachHex(ctxDry, isl, rpx, rpy);
       hako.logData.flushTurn();
 
@@ -1526,8 +1527,9 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     expect(islY.ore).toBe(7);
   });
 
-  it("pays uniform +40 money for Expo/Stadium/Dome/Amusement/Airport/Zoo without double-counting Expo (hako-turn.cgi:5328-5331)", async () => {
+  it("pays uniform +40 money for Expo/Stadium/Dome/Amusement/Airport/Zoo in processEachHex without double-counting (hako-turn.cgi:5328-5331)", async () => {
     const hako = new Hakojima();
+    const { rpx, rpy } = makeAllPointArrays();
     const facilityKinds = [
       LandKind.Expo,
       LandKind.Stadium,
@@ -1543,7 +1545,11 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
       estimateIsland(isl);
       isl.money = 100;
       isl.food = 1000;
+      // applyQhakoIncome (sub income) では固定 +40 しない
       applyQhakoIncome(isl, () => 999);
+      expect(isl.money).toBe(100);
+      const ctx = makeMockCtx(hako, isl, (n) => (n > 0 ? n - 1 : 0));
+      processEachHex(ctx, isl, rpx, rpy);
       expect(isl.money).toBe(140);
     }
 
@@ -1557,10 +1563,11 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     islExpo.money = 100;
     islExpo.food = 1000;
     applyQhakoIncome(islExpo, () => 999);
-    expect(islExpo.money).toBe(140);
+    expect(islExpo.money).toBe(100);
 
-    const { rpx, rpy } = makeAllPointArrays();
-    const ctx = makeMockCtx(hako, islExpo, () => 999);
+    const ctx = makeMockCtx(hako, islExpo, (n) => (n > 0 ? n - 1 : 0));
+    processEachHex(ctx, islExpo, rpx, rpy);
+    expect(islExpo.money).toBe(140);
     processQhakoDisastersAndEvents(ctx, islExpo, rpx, rpy);
     expect(islExpo.money).toBe(140);
   });
@@ -1684,16 +1691,18 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     // Overflowing ore is NOT capped/converted during applyQhakoIncome
     expect(isl.ore).toBe(settings.maxOre + 50);
 
-    // Casino uses random(150) - 50 (not 151) and negative money is NOT clamped inside applyQhakoIncome
+    // Casino uses random(150) - 50 inside processEachHex (not applyQhakoIncome) and negative money is NOT clamped inside processEachHex
+    const { rpx, rpy } = makeAllPointArrays();
     const islCasino = await createCleanIsland(hako, "CasinoRandIsl");
     islCasino.lands[2][2] = { kind: LandKind.Casino, value: 0 };
     estimateIsland(islCasino);
     islCasino.money = 10;
     const seenArgs: number[] = [];
-    applyQhakoIncome(islCasino, (n) => {
+    const ctxCasino = makeMockCtx(hako, islCasino, (n) => {
       seenArgs.push(n);
-      return n === 150 ? 0 : 999; // Casino rolls 0 => -50
+      return n === 150 ? 0 : n > 0 ? n - 1 : 0; // Casino rolls 0 => -50
     });
+    processEachHex(ctxCasino, islCasino, rpx, rpy);
     expect(seenArgs).toContain(150);
     expect(seenArgs).not.toContain(151);
     expect(islCasino.money).toBe(-40);
@@ -2003,32 +2012,35 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
     expect(formatLogText(goldEntries[0].log, en)).toContain("$600M");
   });
 
-  it("computes Casino income using randomFn(150) - 50 at bounds 0 (-50) and 149 (+99) (Perl hako-turn.cgi:5332-5335)", async () => {
+  it("computes Casino income using random(150) - 50 at bounds 0 (-50) and 149 (+99) in processEachHex (Perl hako-turn.cgi:5332-5335)", async () => {
     const hako = new Hakojima();
+    const { rpx, rpy } = makeAllPointArrays();
 
-    // randomFn(150) === 0 => -50
+    // random(150) === 0 => -50
     const islMin = await createCleanIsland(hako, "CasinoMinIsl");
     islMin.lands[2][2] = { kind: LandKind.Casino, value: 0 };
     estimateIsland(islMin);
     islMin.money = 100;
     const minArgs: number[] = [];
-    applyQhakoIncome(islMin, (n) => {
+    const ctxMin = makeMockCtx(hako, islMin, (n) => {
       minArgs.push(n);
-      return n === 150 ? 0 : 999;
+      return n === 150 ? 0 : n > 0 ? n - 1 : 0;
     });
+    processEachHex(ctxMin, islMin, rpx, rpy);
     expect(minArgs).toContain(150);
     expect(islMin.money).toBe(50);
 
-    // randomFn(150) === 149 => +99
+    // random(150) === 149 => +99
     const islMax = await createCleanIsland(hako, "CasinoMaxIsl");
     islMax.lands[2][2] = { kind: LandKind.Casino, value: 0 };
     estimateIsland(islMax);
     islMax.money = 100;
     const maxArgs: number[] = [];
-    applyQhakoIncome(islMax, (n) => {
+    const ctxMax = makeMockCtx(hako, islMax, (n) => {
       maxArgs.push(n);
-      return n === 150 ? 149 : 999;
+      return n === 150 ? 149 : n > 0 ? n - 1 : 0;
     });
+    processEachHex(ctxMax, islMax, rpx, rpy);
     expect(maxArgs).toContain(150);
     expect(islMax.money).toBe(199);
   });
@@ -2212,7 +2224,7 @@ describe("qhako 5.54 parity (w3_02 giant terrain degeneration preserves nation)"
     isl.lands[3][2] = { kind: LandKind.Tower, value: 205 };
     isl.lands[3][3] = { kind: LandKind.Farm, value: -10 };
 
-    // 5. Town: 異常値 (> 205) -> 200、成長合体待ち (201..205) は保持
+    // 5. Town: 異常値 (> 200) は 2マス合体判定用 preClampValue を保持した上で 200 へクランプされる
     isl.lands[4][0] = { kind: LandKind.Town, value: 250 };
     isl.lands[4][1] = { kind: LandKind.Town, value: 202 };
 
@@ -2243,7 +2255,7 @@ describe("qhako 5.54 parity (w3_02 giant terrain degeneration preserves nation)"
     expect(isl.lands[3][3]).toEqual({ kind: LandKind.Farm, value: 0 });
 
     expect(isl.lands[4][0]).toEqual({ kind: LandKind.Town, value: 200 });
-    expect(isl.lands[4][1]).toEqual({ kind: LandKind.Town, value: 202 });
+    expect(isl.lands[4][1]).toEqual({ kind: LandKind.Town, value: 200 });
 
     expect(isl.lands[5][0]).toEqual({ kind: LandKind.Warp, value: 1234 });
     expect(isl.lands[5][1]).toEqual({ kind: LandKind.Pirate, value: 11005 });

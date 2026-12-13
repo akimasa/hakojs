@@ -1,4 +1,5 @@
 import coms from "../coms";
+import { isUnderUnProtection } from "../gameMode";
 import {
   countAround,
   encodeMonsterValue,
@@ -272,14 +273,6 @@ function isFishingShip(kind: Island.lands): boolean {
 function isSeaMonsterKind(mKind: number): boolean {
   return (
     mKind === 9 || mKind === 21 || mKind === 25 || (mKind >= 32 && mKind <= 35)
-  );
-}
-
-function isUnderUnProtection(island: Island.Island): boolean {
-  return (
-    settings.unProtectionTurns > 0 &&
-    (island.turnsu + island.evil < settings.unProtectionTurns ||
-      island.evil === 0)
   );
 }
 
@@ -710,11 +703,11 @@ function warpShipToTarget(
   shipVal: number,
   rpx: number[],
   rpy: number[],
-): boolean {
+): "warped" | "aborted" | "no_space" {
   const targetIsland = ctx.getIsland(destVal);
-  if (!targetIsland) return false;
+  if (!targetIsland) return "aborted";
   // Perl hako-turn.cgi:10819: 相手島が途上国・国連保護（evil == 0 含む）のため中止
-  if (isUnderUnProtection(targetIsland)) return false;
+  if (isUnderUnProtection(targetIsland)) return "aborted";
 
   const size = settings.islandSize;
   const totalPoints = size * size;
@@ -744,7 +737,7 @@ function warpShipToTarget(
       }
       // Perl hako-turn.cgi:10844-10845, 10869: 最初の装置周囲に適合マスが無ければ即転送失敗
       if (wx < 0) {
-        return false;
+        return "no_space";
       }
       break;
     }
@@ -777,7 +770,7 @@ function warpShipToTarget(
     island.id,
     targetIsland.id,
   );
-  return true;
+  return "warped";
 }
 
 export function executeShipCommand(
@@ -1302,7 +1295,7 @@ function runShipActionStep(
 
   // 8. 移動先転移装置 (Perl hako-turn.cgi:10704-10720)
   if (destKind === Island.lands.Warp) {
-    const warped = warpShipToTarget(
+    const warpResult = warpShipToTarget(
       ctx,
       island,
       destVal,
@@ -1311,7 +1304,7 @@ function runShipActionStep(
       rpx,
       rpy,
     );
-    if (!warped) {
+    if (warpResult === "no_space") {
       ctx.logEvent(
         {
           v: 1,
