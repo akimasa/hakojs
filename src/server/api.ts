@@ -514,22 +514,22 @@ type ExtendedAccessLogStats = AccessLogStats & {
 
 const EXCHANGE_RATE = 10;
 const OUT_OF_RANGE_MONSTER_POINTS = 20;
+// Perl ranking.cgi:87-92, 643-652 / init-game.cgi:622-625 準拠:
+// 予備枠2つを除外した14要素とし SHIP_RANKING_POINTS (0..13) と1対1で一致させる
 const SHIP_RANKING_NAMES: readonly string[] = [
   "海賊船",
   "海獣掃討艇",
   "イージス艦",
   "海底探査船",
-  "予備1",
-  "予備2",
   "幽霊船",
   "宝船",
-  "漁船(小)",
-  "漁船(中)",
-  "漁船(大)",
-  "海竜",
+  "小型漁船",
+  "中型漁船",
+  "大型漁船",
+  "翼竜",
   "流氷",
-  "貨物船",
-  "客船",
+  "夫婦岩",
+  "豪華客船",
   "海風船",
 ];
 const LBBS_ORDER_BITS: readonly number[] = [4, 5, 7, 11, 3, 8, 6, 9, 10];

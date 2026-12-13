@@ -160,9 +160,9 @@ export const SHIP_NAMES_JA = [
   "小型漁船",
   "中型漁船",
   "大型漁船",
-  "海竜",
+  "翼竜",
   "流氷",
-  "工作船",
+  "夫婦岩",
   "豪華客船",
   "海風船",
 ] as const;
@@ -177,9 +177,9 @@ export const SHIP_NAMES_EN = [
   "Sm Fish",
   "Md Fish",
   "Lg Fish",
-  "Sea Dragon",
+  "Wing Dragon",
   "Drift Ice",
-  "Craft",
+  "Couple Rock",
   "Cruise",
   "Balloon",
 ] as const;

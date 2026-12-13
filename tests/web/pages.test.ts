@@ -197,9 +197,13 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(SHIP_NAMES_JA).toHaveLength(14);
       expect(SHIP_NAMES_JA[4]).toBe("幽霊船");
       expect(SHIP_NAMES_JA[5]).toBe("宝船");
+      expect(SHIP_NAMES_JA[9]).toBe("翼竜");
+      expect(SHIP_NAMES_JA[11]).toBe("夫婦岩");
       expect(SHIP_NAMES_JA[13]).toBe("海風船");
       expect(SHIP_NAMES_EN[4]).toBe("Ghost");
       expect(SHIP_NAMES_EN[5]).toBe("Treasure");
+      expect(SHIP_NAMES_EN[9]).toBe("Wing Dragon");
+      expect(SHIP_NAMES_EN[11]).toBe("Couple Rock");
       expect(SHIP_NAMES_EN[13]).toBe("Balloon");
 
       const byShip = Array(SHIP_RANKING_POINTS.length).fill(0);

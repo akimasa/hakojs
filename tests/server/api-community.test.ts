@@ -88,7 +88,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     }
     hako.community.rankings.monsterKillDetails[idA].own[99] = 1; // +20pt => 23pt total, count=2
 
-    // Ship sink: 1 pirate by ship (6pt) + 1 ghost ship by missile (5.5pt) => count=2, points=11.5
+    // Ship sink: 1 pirate by ship (6pt) + 1 small fishing boat by missile (2 * 0.5 = 1pt) => count=2, points=7
     recordShipSink(hako, idA, 0, false);
     recordShipSink(hako, idA, 6, true);
     recordPrizeMoney(hako, idA, "monster", 400);
@@ -144,7 +144,7 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(body.shipSinkDetails[0]?.count).toBe(2);
     expect(body.shipSinkDetails[0]?.points).toBe(7);
     expect(body.shipSinkDetails[0]?.breakdown.海賊船).toBe(1);
-    expect(body.shipSinkDetails[0]?.breakdown.幽霊船).toBe(1);
+    expect(body.shipSinkDetails[0]?.breakdown.小型漁船).toBe(1);
 
     expect(
       body.shipSinkDetails.some((r) => r.id === idB && r.points === 0),
@@ -2957,6 +2957,101 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       "Ocean",
     ]);
     expect(body.submaps.map((s) => s.source)).toEqual(["Space", "Ocean"]);
+
+    repo.close();
+  });
+
+  it("H12 & M35: /api/ranking shipSinkRanking breakdown maps all 14 ship indices without 2-slot offset using Perl @HshipName labels", async () => {
+    applyRuleset("qhako");
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    const app = createApp(hako, repo);
+    const idA = await mustCreateIsland(hako, "ShipRankIsl", "pwA");
+    hako.islandTurn = 10;
+
+    const expectedLabels = [
+      "海賊船",
+      "海獣掃討艇",
+      "イージス艦",
+      "海底探査船",
+      "幽霊船",
+      "宝船",
+      "小型漁船",
+      "中型漁船",
+      "大型漁船",
+      "翼竜",
+      "流氷",
+      "夫婦岩",
+      "豪華客船",
+      "海風船",
+    ];
+    for (let s = 0; s < expectedLabels.length; s++) {
+      recordShipSink(hako, idA, s, false);
+    }
+
+    const res = await app.request("/api/ranking");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      shipSinkRanking: Array<{
+        id: number;
+        count: number;
+        breakdown: Record<string, number>;
+      }>;
+    };
+    const row = body.shipSinkRanking.find((r) => r.id === idA);
+    expect(row?.count).toBe(14);
+    expect(Object.keys(row?.breakdown ?? {})).toEqual(expectedLabels);
+    for (const label of expectedLabels) {
+      expect(row?.breakdown[label]).toBe(1);
+    }
+
+    repo.close();
+  });
+
+  it("M30: GET /api/island/:id (hideMoneyMode=1) and POST /api/island/:id/login count SS Defence (value===3) in missileK", async () => {
+    applyRuleset("qhako", { hideMoneyMode: 1 });
+    const hako = new Hakojima();
+    const repo = openNodeRepository(":memory:");
+    const app = createApp(hako, repo);
+    const idA = await mustCreateIsland(hako, "SsDefIsl", "pwA");
+    const islA = getIsland(hako, idA);
+    if (!islA) return;
+
+    // 初期基地をクリアして Lv1 Base (1発) + SS防衛施設2基 (各1発) = 計3発 に設定
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        if (
+          islA.lands[x][y].kind === LandKind.Base ||
+          islA.lands[x][y].kind === LandKind.Sbase ||
+          islA.lands[x][y].kind === LandKind.Defence
+        ) {
+          islA.lands[x][y] = { kind: LandKind.Plains, value: 0 };
+        }
+      }
+    }
+    islA.lands[3][3] = { kind: LandKind.Base, value: 0 }; // 1
+    islA.lands[4][4] = { kind: LandKind.Defence, value: 3 }; // +1 (SS防衛施設)
+    islA.lands[5][5] = { kind: LandKind.Defence, value: 3 }; // +1 (SS防衛施設)
+    islA.lands[6][6] = { kind: LandKind.Defence, value: 2 }; // S防衛施設は発射数対象外
+    repo.saveAll(hako);
+
+    const sightRes = await app.request(`/api/island/${idA}`);
+    expect(sightRes.status).toBe(200);
+    const sightBody = (await sightRes.json()) as {
+      island: { missileK?: number };
+    };
+    expect(sightBody.island.missileK).toBe(3);
+
+    const ownerRes = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(ownerRes.status).toBe(200);
+    const ownerBody = (await ownerRes.json()) as {
+      island: { missileK?: number };
+    };
+    expect(ownerBody.island.missileK).toBe(3);
 
     repo.close();
   });
