@@ -92,7 +92,10 @@ import {
 } from "../core/queries";
 import settings, { getEffectiveBaseLevelUp } from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
-import { capAndConvertResources } from "../core/turn/economy";
+import {
+  capAndConvertResources,
+  ORDER_FLAGS_PERSIST_MASK,
+} from "../core/turn/economy";
 import { checkAndAdvanceTurn, debugAdvanceTurn } from "../core/turn/engine";
 import {
   POSSESS_WIN_FOOD,
@@ -4016,7 +4019,8 @@ export function createApiRoutes(
             return c.json(apiErr("PASSWORD_INVALID"), 401);
           }
           if (body.orderFlags !== undefined) {
-            island.orderFlags = body.orderFlags;
+            // Perl hako-main.cgi:1572-1583, hako-map.cgi:2675-2681: bit 0..2 の一時フラグをマスクして代入
+            island.orderFlags = body.orderFlags & ORDER_FLAGS_PERSIST_MASK;
           }
           if (body.ownerName !== undefined) {
             island.ownerName = cutColumnEuc(

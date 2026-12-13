@@ -1127,4 +1127,53 @@ describe("GameRepository (SQLite with lands_json)", () => {
     );
     expect(resetRows.map((r) => r.log)).toEqual(["reset-only"]);
   });
+
+  it("M09: clears orphaned underground slot exits to (-1, -1) on save when Dokan is missing on both land and land2", async () => {
+    applyRuleset("qhako");
+    const repo = openMemoryRepo();
+    const hako = new Hakojima();
+    const res = await createNewIsland(hako, {
+      name: "UgSaveIsl",
+      password: "pw",
+      password2: "pw",
+    });
+    if (!res.ok) throw new Error("failed");
+    const isl = getIsland(hako, res.id);
+    if (!isl) return;
+
+    const grid = [
+      [
+        { kind: 0, value: 0 },
+        { kind: 3, value: 0 },
+        { kind: 3, value: 0 },
+      ],
+      [
+        { kind: 1, value: 0 },
+        { kind: 2, value: 0 },
+        { kind: 2, value: 0 },
+      ],
+      [
+        { kind: 0, value: 0 },
+        { kind: 3, value: 0 },
+        { kind: 3, value: 0 },
+      ],
+    ];
+    isl.lands[2][2] = { kind: LandKind.Dokan, value: 0 };
+    isl.lands[3][3] = { kind: LandKind.Plains, value: 0 };
+    isl.underground.push(
+      { x: 2, y: 2, grid },
+      { x: 3, y: 3, grid }, // 地上にも裏地形にも土管がない孤立スロット
+    );
+
+    repo.saveAll(hako);
+
+    const restored = new Hakojima();
+    expect(repo.loadInto(restored)).toBe(true);
+    const restoredIsl = getIsland(restored, res.id);
+    expect(restoredIsl?.underground).toHaveLength(2);
+    expect(restoredIsl?.underground[0]?.x).toBe(2);
+    expect(restoredIsl?.underground[0]?.y).toBe(2);
+    expect(restoredIsl?.underground[1]?.x).toBe(-1);
+    expect(restoredIsl?.underground[1]?.y).toBe(-1);
+  });
 });

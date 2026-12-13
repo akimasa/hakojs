@@ -23,6 +23,7 @@ import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
 import { loadSnapshot, serializeSnapshot } from "../../core/snapshot";
 import { ORDER_FLAGS_PERSIST_MASK } from "../../core/turn/economy";
+import { hasActiveDokanAt } from "../../core/turn/underground";
 import type { SyncSqlDriver } from "./driver";
 import { SCHEMA_STATEMENTS, SCHEMA_VERSION_TABLE_SQL } from "./schema";
 
@@ -583,7 +584,14 @@ function serializeIslandMeta(island: Island): string {
   if (island.foilTurns) meta.foilTurns = island.foilTurns;
   if (island.antiNuke) meta.antiNuke = island.antiNuke;
   if (island.isBattleField) meta.isBattleField = island.isBattleField;
-  if (island.underground.length > 0) meta.underground = island.underground;
+  if (island.underground.length > 0) {
+    // Perl hako-main.cgi:1280-1288 (writeIsland): 地上出口(land/land2)に土管がないスロットの座標は (-1, -1) で永続化
+    meta.underground = island.underground.map((slot) =>
+      (slot.x >= 0 || slot.y >= 0) && !hasActiveDokanAt(island, slot.x, slot.y)
+        ? { ...slot, x: -1, y: -1 }
+        : slot,
+    );
+  }
   if (island.satellites.some((v) => v !== 0))
     meta.satellites = island.satellites;
   if (island.spaceDissatisfaction)

@@ -739,14 +739,20 @@ describe("Hono API routes", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         password: "pw-set",
-        orderFlags: 5,
+        // bit 0..2 (5) は一時フラグのためマスクされ、永続ビット (24 = 0x18) のみ反映される (M10)
+        orderFlags: 24 | 5,
         ownerName: "Tester",
         commentLabels: ["VIP", "Test"],
       }),
     });
     expect(setRes.status).toBe(200);
+    const setJson = (await setRes.json()) as {
+      ok: boolean;
+      orderFlags: number;
+    };
+    expect(setJson.orderFlags).toBe(24);
     const isl = getIsland(hako, id);
-    expect(isl?.orderFlags).toBe(5);
+    expect(isl?.orderFlags).toBe(24);
     expect(isl?.ownerName).toBe("Tester");
     expect(isl?.commentLabels).toEqual(["VIP", "Test"]);
   });
