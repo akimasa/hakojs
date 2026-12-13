@@ -1097,7 +1097,7 @@ export function makeNewLand(random: (i: number) => number): Island.Land[][] {
     }
 
     let initialArea = settings.initialArea;
-    let initialBase = settings.initialBase > 0 ? settings.initialBase : 1;
+    let initialBase = Math.max(0, Math.trunc(settings.initialBase ?? 3));
     const initialBaseEx =
       (settings as { initialBaseEx?: number }).initialBaseEx ?? 0;
 

@@ -6,6 +6,7 @@ import {
   AY,
   encodeMonsterValue,
   HEX_RANGE_4,
+  makeNewLand,
   monsterSpec,
   seaAround,
 } from "../../src/core/hex";
@@ -528,5 +529,32 @@ describe("Phase 1: 5-layer cells, 4-hex geometry, big prizes, ID reuse, delayed 
     turnMain(hako, { random: () => 999 });
     expect(islA.lands[3][3].kind).toBe(LandKind.Plains);
     expect(hako.delayedCommands).toHaveLength(0);
+  });
+
+  it("allows settings.initialBase = 0 in qhako makeNewLand without clamping to 1 (M03)", () => {
+    const createSeededRandom = (seed: number) => {
+      let s = seed >>> 0;
+      return (max: number) => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return max > 0 ? (s >>> 16) % max : 0;
+      };
+    };
+    const countBases = (lands: ReturnType<typeof makeNewLand>) => {
+      let count = 0;
+      for (const row of lands) {
+        for (const cell of row) {
+          if (cell.kind === LandKind.Base) count++;
+        }
+      }
+      return count;
+    };
+
+    applyRuleset("qhako", { initialBase: 0 });
+    const landsNoBase = makeNewLand(createSeededRandom(12345));
+    expect(countBases(landsNoBase)).toBe(0);
+
+    applyRuleset("qhako", { initialBase: 3 });
+    const landsThreeBases = makeNewLand(createSeededRandom(12345));
+    expect(countBases(landsThreeBases)).toBe(3);
   });
 });
