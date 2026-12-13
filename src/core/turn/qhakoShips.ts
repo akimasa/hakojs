@@ -4,6 +4,7 @@ import {
   encodeMonsterValue,
   encodeShipValue,
   inBounds,
+  isUnderseaCityOrFarm,
   monsterSpec,
   SEA_CHECK_TABLE,
   shipSpec,
@@ -591,12 +592,14 @@ export function shipComeBack(
   if (!home) return false;
   const { sx, sy } = shipAppear(home.lands, ctx.random(4));
   const dst = home.lands[sx][sy];
+  const under = extractShipUnderTerrain(dst);
   const spec = shipSpec(lv);
   home.lands[sx][sy] = {
     kind: shipKind,
     value: encodeShipValue(2, spec.hp, spec.ownerId),
-    kind2: dst.kind,
-    value2: dst.value,
+    kind2: under.kind2,
+    value2: under.value2,
+    ...(dst.nation ? { nation: dst.nation } : {}),
   };
   ctx.logEvent(
     {
@@ -612,16 +615,50 @@ export function shipComeBack(
   return true;
 }
 
-function restoreUnderTerrain(
+/**
+ * 艦船が移動・出現・帰還・転移する先 (dst) から、艦船セルの裏地形スロット (kind2/value2) に保存すべき地形を取り出す。
+ * 海底都市・海底農場 (Sea + kind2=Town/Farm) は裏地形の Town/Farm と規模をそのまま保持する。
+ */
+export function extractShipUnderTerrain(dst: Island.Land): {
+  kind2: Island.lands;
+  value2: number;
+} {
+  if (isUnderseaCityOrFarm(dst) && dst.kind2 !== undefined) {
+    return {
+      kind2: dst.kind2,
+      value2: dst.value2 ?? 0,
+    };
+  }
+  return {
+    kind2: dst.kind,
+    value2: dst.value,
+  };
+}
+
+export function restoreUnderTerrain(
   lands: Island.Land[][],
   x: number,
   y: number,
 ): void {
   const cell = lands[x][y];
-  lands[x][y] = {
-    kind: cell.kind2 ?? Island.lands.Sea,
-    value: cell.value2 ?? 0,
-  };
+  const k2 = cell.kind2 ?? Island.lands.Sea;
+  const v2 = cell.value2 ?? 0;
+  const restored: Island.Land =
+    k2 === Island.lands.Town || k2 === Island.lands.Farm
+      ? {
+          kind: Island.lands.Sea,
+          value: 0,
+          kind2: k2,
+          value2: v2,
+        }
+      : {
+          kind: k2,
+          value: v2,
+        };
+  if (cell.nation) {
+    restored.nation = cell.nation;
+  }
+  lands[x][y] = restored;
 }
 
 /**
@@ -722,11 +759,13 @@ function warpShipToTarget(
   }
 
   const wCell = targetIsland.lands[wx][wy];
+  const under = extractShipUnderTerrain(wCell);
   targetIsland.lands[wx][wy] = {
     kind: shipKind,
     value: shipVal,
-    kind2: wCell.kind,
-    value2: wCell.value,
+    kind2: under.kind2,
+    value2: under.value2,
+    ...(wCell.nation ? { nation: wCell.nation } : {}),
   };
   ctx.logEvent(
     {
@@ -1237,8 +1276,10 @@ function runShipActionStep(
   }
 
   const dest = lands[sx][sy];
-  let destKind = dest.kind;
-  let destVal = dest.value;
+  const destKind = dest.kind;
+  const destVal = dest.value;
+  let { kind2: nextUnderKind, value2: nextUnderVal } =
+    extractShipUnderTerrain(dest);
 
   // 7. 移動先デストラップ消滅 (Perl hako-turn.cgi:10692-10703)
   if (
@@ -1347,9 +1388,9 @@ function runShipActionStep(
           ownerId > 0 ? ownerId : undefined,
         );
         // 養殖場は浅瀬(1)、海底都市・海底農場は海(0)に戻す
-        destVal =
+        nextUnderVal =
           isAquaculture && !isHakoUnderseaFarm && !isHakoUnderseaCity ? 1 : 0;
-        destKind = Island.lands.Sea;
+        nextUnderKind = Island.lands.Sea;
       }
     } else if (shipKind === Island.lands.ProbeShip) {
       // 海底探査船 (Perl hako-turn.cgi:10746-10770): 油田発見 / シーいのら / シーゴースト / 噴火
@@ -1419,18 +1460,15 @@ function runShipActionStep(
   }
 
   // 10. 移動実行（元地形復元＆移動先地形保存）
-  const origKind2 = cell.kind2 ?? Island.lands.Sea;
-  const origVal2 = cell.value2 ?? 0;
+  const destNation = dest.nation;
   lands[sx][sy] = {
     kind: shipKind,
     value: cell.value,
-    kind2: destKind,
-    value2: destVal,
+    kind2: nextUnderKind,
+    value2: nextUnderVal,
+    ...(destNation ? { nation: destNation } : {}),
   };
-  lands[x][y] = {
-    kind: origKind2,
-    value: origVal2,
-  };
+  restoreUnderTerrain(lands, x, y);
 
   return { nx: sx, ny: sy };
 }
@@ -1592,12 +1630,14 @@ export function processQhakoShips(
       if (ctx.random(1000) < settings.disTreasureS + titanicCount * 0.4) {
         const { sx, sy } = shipAppear(lands, ctx.random(4));
         const dst = lands[sx][sy];
+        const under = extractShipUnderTerrain(dst);
         const tHp = getShipMeta(Island.lands.TreasureS)?.hp ?? 1;
         lands[sx][sy] = {
           kind: Island.lands.TreasureS,
           value: encodeShipValue(1, tHp, 0),
-          kind2: dst.kind,
-          value2: dst.value,
+          kind2: under.kind2,
+          value2: under.value2,
+          ...(dst.nation ? { nation: dst.nation } : {}),
         };
         treasureCount++;
         ctx.logEvent(
@@ -1662,11 +1702,13 @@ export function processQhakoShips(
         }
 
         const hp = getShipMeta(spawnKind)?.hp ?? 1;
+        const under = extractShipUnderTerrain(dst);
         lands[sx][sy] = {
           kind: spawnKind,
           value: encodeShipValue(initOrder, hp, spawnOwner),
-          kind2: dst.kind,
-          value2: dst.value,
+          kind2: under.kind2,
+          value2: under.value2,
+          ...(dst.nation ? { nation: dst.nation } : {}),
         };
         ctx.logEvent(
           {

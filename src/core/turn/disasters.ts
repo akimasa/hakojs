@@ -33,7 +33,7 @@ import {
   spawnKInoraMultiHex,
   spawnMissileOverloadMonster,
 } from "./qhakoMonsters";
-import { createGhostShipCell } from "./qhakoShips";
+import { createGhostShipCell, restoreUnderTerrain } from "./qhakoShips";
 import { getEarthAttackCount } from "./submaps";
 
 // Perl init-game.cgi:305-337: 5段階怪獣出現ホワイトリスト
@@ -1044,15 +1044,16 @@ export function processIslandDisastersAndPrizes(
               id,
             );
             if (ctx.random(20) === 0) {
-              lands[x][y] = createGhostShipCell(
-                lands[x][y].kind2 ?? Island.lands.Sea,
-                lands[x][y].value2 ?? 0,
-              );
-            } else {
+              const prevNation = lands[x][y].nation;
               lands[x][y] = {
-                kind: lands[x][y].kind2 ?? Island.lands.Sea,
-                value: lands[x][y].value2 ?? 0,
+                ...createGhostShipCell(
+                  lands[x][y].kind2 ?? Island.lands.Sea,
+                  lands[x][y].value2 ?? 0,
+                ),
+                ...(prevNation ? { nation: prevNation } : {}),
               };
+            } else {
+              restoreUnderTerrain(lands, x, y);
             }
           }
         }

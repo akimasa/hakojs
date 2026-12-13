@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { lands as Lands } from "../../core/lands";
 import { useI18n } from "../i18n/I18nContext";
 import type {
   CommandDefMap,
@@ -161,17 +162,24 @@ export function IslandMap({
                 viewerIslandId,
                 islandNameMap,
               });
+              const underCell =
+                cell.kind2 === Lands.Town || cell.kind2 === Lands.Farm
+                  ? {
+                      kind: Lands.Sea,
+                      value: 0,
+                      kind2: cell.kind2,
+                      value2: cell.value2 ?? 0,
+                    }
+                  : cell.kind2 !== undefined
+                    ? { kind: cell.kind2, value: cell.value2 ?? 0 }
+                    : null;
               const underMeta =
-                transparentOwnShips &&
-                meta.isOwnShip &&
-                cell.kind2 !== undefined
-                  ? getLandMeta(
-                      { kind: cell.kind2, value: cell.value2 ?? 0 },
-                      settings,
-                      locale,
-                      turn,
-                      { myhomeImage, viewerIslandId, islandNameMap },
-                    )
+                transparentOwnShips && meta.isOwnShip && underCell !== null
+                  ? getLandMeta(underCell, settings, locale, turn, {
+                      myhomeImage,
+                      viewerIslandId,
+                      islandNameMap,
+                    })
                   : null;
               const cmdHint = commandHints.get(`${x},${y}`) ?? "";
               const landText = `(${x}, ${y}) ${meta.alt}`;

@@ -60,8 +60,11 @@ import {
   executeShipCommand,
   getShipMeta,
   processQhakoShips,
+  type QhakoShipIslandExt,
+  restoreUnderTerrain,
   SHIP_SPECS,
   shipAppear,
+  shipComeBack,
   shipEvacuation,
 } from "../../../src/core/turn/qhakoShips";
 import {
@@ -6071,5 +6074,201 @@ describe("qhako 5.54 parity (H06: TreasureS/GoldenAge displus propagation to spa
     // spaceEstimate(1) 末尾で displus は 0 リセットされている
     expect(resTreasure.displusAfter).toBe(0);
     expect(resGolden.displusAfter).toBe(0);
+  });
+});
+
+describe("H11: ships preserve undersea city/farm (Sea + kind2=Town/Farm) across move, spawn, return, and warp", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("preserves undersea city and undersea farm when friendly ships traverse, return, spawn, or warp onto them", async () => {
+    applyRuleset("qhako", {
+      unProtectionTurns: 30,
+      disPirate: 0,
+      disTreasureS: 0,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "UnderseaShipA");
+    const idB = await mustCreateIsland(hako, "UnderseaShipB");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.turnsu = 100;
+    islA.evil = 10;
+    islB.turnsu = 100;
+    islB.evil = 10;
+
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        islA.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+        islB.lands[x][y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+
+    // 1. 味方船の通常移動: (4,4) の小型漁船が dir=1 の海底都市 (pop=42) へ移動し、次ステップで海底農場 (scale=20) へ移動
+    const posCity = stepHex(4, 4, 1);
+    const posFarm = stepHex(posCity.sx, posCity.sy, 1);
+    islA.lands[4][4] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 1,
+    };
+    islA.lands[posCity.sx][posCity.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 42,
+    };
+    islA.lands[posFarm.sx][posFarm.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 20,
+    };
+
+    const rpx: number[] = [];
+    const rpy: number[] = [];
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        rpx.push(x);
+        rpy.push(y);
+      }
+    }
+
+    // 船全体移動指令 dir=1 を設定して確実に dir=1 へ1歩ずつ移動させる
+    const extA = islA as QhakoShipIslandExt;
+    extA.shipMoveM = 1;
+    extA.shipMoveMt = idA;
+    extA.shipMoveMid = idA;
+    const ctx = makeSubmapCtx(hako, () => 0);
+
+    // 1ターン目: (4,4) -> posCity へ移動。(4,4) は浅瀬 Sea(1) に戻り、posCity の船が海底都市を保持
+    processQhakoShips(ctx, islA, rpx, rpy);
+    expect(islA.lands[4][4]).toEqual({ kind: LandKind.Sea, value: 1 });
+    expect(islA.lands[posCity.sx][posCity.sy]).toMatchObject({
+      kind: LandKind.FishSShip,
+      kind2: LandKind.Town,
+      value2: 42,
+    });
+
+    // 2ターン目: posCity -> posFarm へ移動。posCity に海底都市 (pop=42) が完全復元され、posFarm の船が海底農場を保持
+    extA.shipMoveM = 1;
+    extA.shipMoveMt = idA;
+    extA.shipMoveMid = idA;
+    processQhakoShips(ctx, islA, rpx, rpy);
+    expect(islA.lands[posCity.sx][posCity.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 42,
+    });
+    expect(islA.lands[posFarm.sx][posFarm.sy]).toMatchObject({
+      kind: LandKind.FishSShip,
+      kind2: LandKind.Farm,
+      value2: 20,
+    });
+
+    // 売却で船を取り除くと posFarm の海底農場 (scale=20) も完全復元される
+    executeShipCommand(
+      ctx,
+      islA,
+      {
+        kind: coms.coms.shipSell.id,
+        target: idA,
+        x: posFarm.sx,
+        y: posFarm.sy,
+        arg: 0,
+      },
+      0,
+    );
+    expect(islA.lands[posFarm.sx][posFarm.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 20,
+    });
+
+    // 2. shipComeBack (帰還) と自然出現キュー (wingdragon): 外周 (max, 0) の海底都市上に帰還・出現しても裏地形を保持
+    const max = settings.islandSize - 1;
+    islB.lands[max][0] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 55,
+    };
+    expect(
+      shipComeBack(ctx, idB, LandKind.AegisShip, encodeShipValue(1, 4, idB)),
+    ).toBe(true);
+    expect(islB.lands[max][0]).toMatchObject({
+      kind: LandKind.AegisShip,
+      kind2: LandKind.Town,
+      value2: 55,
+    });
+    restoreUnderTerrain(islB.lands, max, 0);
+    expect(islB.lands[max][0]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 55,
+    });
+
+    // 派遣キュー出現 (direction=0 -> (max, 0))
+    const extB = islB as QhakoShipIslandExt;
+    extB.wingdragon = 1;
+    processQhakoShips(ctx, islB, rpx, rpy);
+    expect(islB.lands[max][0]).toMatchObject({
+      kind: LandKind.WingDragon,
+      kind2: LandKind.Town,
+      value2: 55,
+    });
+    restoreUnderTerrain(islB.lands, max, 0);
+    expect(islB.lands[max][0]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 55,
+    });
+
+    // 3. ワープ転移 (Warp -> WarpR 隣接の海底農場): 転移先でも海底農場を裏地形に保持
+    islA.lands[6][6] = {
+      kind: LandKind.ProbeShip,
+      value: encodeShipValue(1, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const warpGate = stepHex(6, 6, 1);
+    islA.lands[warpGate.sx][warpGate.sy] = {
+      kind: LandKind.Warp,
+      value: idB,
+    };
+    islB.lands[5][5] = {
+      kind: LandKind.WarpR,
+      value: 1,
+    };
+    const warpDest = stepHex(5, 5, 1);
+    islB.lands[warpDest.sx][warpDest.sy] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 25,
+    };
+
+    extA.shipMoveM = 1;
+    extA.shipMoveMt = idA;
+    extA.shipMoveMid = idA;
+    processQhakoShips(ctx, islA, rpx, rpy);
+    expect(islB.lands[warpDest.sx][warpDest.sy]).toMatchObject({
+      kind: LandKind.ProbeShip,
+      kind2: LandKind.Farm,
+      value2: 25,
+    });
+    restoreUnderTerrain(islB.lands, warpDest.sx, warpDest.sy);
+    expect(islB.lands[warpDest.sx][warpDest.sy]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Farm,
+      value2: 25,
+    });
   });
 });

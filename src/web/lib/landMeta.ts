@@ -757,10 +757,18 @@ export function getLandMeta(
       ownerId === options?.viewerIslandId;
     const orderLabel =
       (isJa ? SHIP_ORDERS_JA : SHIP_ORDERS_EN)[order] ?? String(order);
-    const underHint =
-      isOwnShip && data.kind2 !== undefined
-        ? ` / ${locale.lands.name(data.kind2, data.value2 ?? 0)}`
-        : "";
+    const underName =
+      data.kind2 === Lands.Town
+        ? locale.lands.name(Lands.Oil, Math.max(35, data.value2 ?? 35))
+        : data.kind2 === Lands.Farm
+          ? locale.lands.name(
+              Lands.Oil,
+              Math.min(34, Math.max(10, data.value2 ?? 10)),
+            )
+          : data.kind2 !== undefined
+            ? locale.lands.name(data.kind2, data.value2 ?? 0)
+            : "";
+    const underHint = isOwnShip && underName ? ` / ${underName}` : "";
 
     if (kind === Lands.GhostShip) {
       return {

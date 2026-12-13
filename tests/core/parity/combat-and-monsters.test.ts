@@ -2706,7 +2706,12 @@ describe("Agent-04 (v2): Diff Group 2 - monsterBattle, Monster Cup & Monster Tou
       n === 100 ? 1 : 0,
     );
     processQhakoShips(ctxProt, islA, rpx, rpy);
-    expect(islA.lands[5][5]).toEqual({ kind: LandKind.Town, value: 30 });
+    expect(islA.lands[5][5]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 30,
+    });
     expect(
       evProt.some(
         (e) => e.kind === "qhako.shipEvent" && e.eventKey === "probeOilFound",
