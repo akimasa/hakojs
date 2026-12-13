@@ -125,7 +125,7 @@ export function resolveBbsSecretLabelKind(
     options.viewerIslandId !== undefined &&
     parsed.speakerIslandId > 0 &&
     options.viewerIslandId === parsed.speakerIslandId;
-  const allyBbsEnabled = options.allyBbs !== 0;
+  const allyBbsEnabled = (options.allyBbs ?? 0) !== 0;
 
   if (
     !isOwnerView &&
@@ -195,7 +195,7 @@ export function LocalBbs({
   const lbbsAuth = settings.lbbsAuth ?? 1;
   const lbbsAnon = settings.lbbsAnon ?? 0;
   const allyFlg = settings.allyFlg ?? 0;
-  const allyBbs = (settings as { allyBbs?: number }).allyBbs;
+  const allyBbs = settings.allyBbs;
   const isTouristAuth = mode === "tourist" && lbbsAuth !== 0;
 
   useEffect(() => {

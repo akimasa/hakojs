@@ -3669,6 +3669,7 @@ describe("qhako parity w1_01: disable allyFlg/allyDisp/allyBbs in tournament mod
     // 通常モードでは allyFlg/allyDisp が有効で、同陣営認証観光者も極秘通信を閲覧可能
     const normalSummary = getSummary(hako);
     expect(normalSummary.settings.allyFlg).toBe(1);
+    expect(normalSummary.settings.allyBbs).toBe(1);
     expect(normalSummary.settings.allyDisp).toBe(1);
     expect(
       canViewBbsEntry(
@@ -3691,6 +3692,7 @@ describe("qhako parity w1_01: disable allyFlg/allyDisp/allyBbs in tournament mod
     hako.community.settingsOverrides = { gameModeFlags: { tournament: 1 } };
     const tmSummary = getSummary(hako);
     expect(tmSummary.settings.allyFlg).toBe(0);
+    expect(tmSummary.settings.allyBbs).toBe(0);
     expect(tmSummary.settings.allyDisp).toBe(0);
     expect(
       canViewBbsEntry(

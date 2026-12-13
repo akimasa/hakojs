@@ -111,6 +111,7 @@ const baseSettings: SummarySettings = {
   lbbsAnon: 0,
   lbbsSpeaker: 1,
   allyFlg: 0,
+  allyBbs: 0,
   allyDisp: 0,
   topLogTurn: 12,
   disHangen: 0,
@@ -1282,6 +1283,14 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
         allyBbs: 0,
       }),
     ).toBe("secret");
+    // allyBbs 未指定 (undefined) でも安全側 (secret) へ倒れる
+    expect(
+      resolveBbsSecretLabelKind(secretEntry, {
+        mode: "tourist",
+        islandId: 1,
+        viewerIslandId: 3,
+      }),
+    ).toBe("secret");
 
     const bbs = ["1<投稿島,2<0>12：投稿者>同盟連絡です"];
     const islandNames = [
@@ -1289,10 +1298,26 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
       { id: 2, name: "投稿島" },
       { id: 3, name: "同盟島" },
     ];
-    const allySettings = {
+    const allySettings: SummarySettings = {
       ...baseSettings,
       allyBbs: 1,
-    } as SummarySettings;
+    };
+
+    // allyBbs=0 の環境では (陣) ではなく (秘) を表示
+    const disabledAllyBbsHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: baseSettings,
+        mode: "tourist",
+        viewerIslandId: 3,
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(disabledAllyBbsHtml).toContain("(秘)");
+    expect(disabledAllyBbsHtml).not.toContain("(陣)");
 
     // 同陣営閲覧者 (id=3) -> (陣)
     const allyViewerHtml = renderWithProviders(
