@@ -12,12 +12,15 @@ import {
 import Hakojima from "../../src/core/Hakojima";
 import { lands as LandKind } from "../../src/core/Island";
 import {
+  checkPassLocalBbs,
   createBattleField,
   createNewIsland,
 } from "../../src/core/islandActions";
+import { encodeSecretPassword } from "../../src/core/lib";
 import { getIsland } from "../../src/core/queries";
 import settings, {
   applyRuleset,
+  buildDefaultSettings,
   resetSettingsToDefaults,
 } from "../../src/core/settings";
 import { formatHistoryText, getLocale } from "../../src/i18n";
@@ -1478,6 +1481,48 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(authBody.tournamentAlist).toContain(
       "ターン\t島数\t進行状態\t更新時間",
     );
+
+    // M02: トーナメント時は possessThreshold / allyBbs を 0 化し、
+    // 独立フラグ gameModeFlags.tournament = 2 を tournamentMode: 2 として返却する
+    settings.possessThreshold = 50;
+    settings.allyFlg = 1;
+    settings.allyBbs = 1;
+    settings.allyDisp = 1;
+    settings.gameMode = "normal";
+    hako.community.settingsOverrides = {
+      gameModeFlags: { tournament: 2 },
+    };
+    const tm2Res = await app.request("/api/rules");
+    expect(tm2Res.status).toBe(200);
+    const tm2Body = (await tm2Res.json()) as {
+      possessThreshold: number;
+      allyFlg: number;
+      allyBbs: number;
+      allyDisp: number;
+      tournamentMode: number;
+    };
+    expect(tm2Body.possessThreshold).toBe(0);
+    expect(tm2Body.allyFlg).toBe(0);
+    expect(tm2Body.allyBbs).toBe(0);
+    expect(tm2Body.allyDisp).toBe(0);
+    expect(tm2Body.tournamentMode).toBe(2);
+
+    // 通常モードへ戻すと設定値がそのまま返る
+    hako.community.settingsOverrides = undefined;
+    const normalRulesRes = await app.request("/api/rules");
+    expect(normalRulesRes.status).toBe(200);
+    const normalRulesBody = (await normalRulesRes.json()) as {
+      possessThreshold: number;
+      allyFlg: number;
+      allyBbs: number;
+      allyDisp: number;
+      tournamentMode: number;
+    };
+    expect(normalRulesBody.possessThreshold).toBe(50);
+    expect(normalRulesBody.allyFlg).toBe(1);
+    expect(normalRulesBody.allyBbs).toBe(1);
+    expect(normalRulesBody.allyDisp).toBe(1);
+    expect(normalRulesBody.tournamentMode).toBe(0);
   });
 
   it("5. enforces Hlinkcheck, checkID, and checkImg security guards when enabled", async () => {
@@ -1573,23 +1618,47 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(validLogin.status).toBe(200);
 
-    // freePassIds exempts matching island from checkImg
+    // freePassIds: Perl hako-main.cgi:178-186 ($free == 2 のみ免除)
+    // 単一島 [idA] の自島ログイン ($defaultID == $HcurrentID == idA) は $free == 1 のため checkImg 免除されない
     extCommunity.securityChecks = {
       checkID: true,
       checkImg: true,
       freePassIds: [idA],
     };
-    const freePassLogin = await app.request(`/api/island/${idA}/login`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        cookie: `OWNISLANDID=(${idA})`,
+    const singleFreePassSelfLogin = await app.request(
+      `/api/island/${idA}/login`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `OWNISLANDID=(${idA})`,
+        },
+        body: JSON.stringify({ password: "pwA" }),
       },
-      body: JSON.stringify({ password: "pwA" }),
-    });
-    expect(freePassLogin.status).toBe(200);
+    );
+    expect(singleFreePassSelfLogin.status).toBe(403);
 
-    const nonFreePassMissingImg = await app.request(
+    // 2島 [idA, idB] が @freepass に含まれ、異なる2島間 ($defaultID=idB, $HcurrentID=idA) の切替のみ $free == 2 で免除
+    extCommunity.securityChecks = {
+      checkID: true,
+      checkImg: true,
+      freePassIds: [idA, idB],
+    };
+    const pairFreePassSwitchLogin = await app.request(
+      `/api/island/${idA}/login`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `OWNISLANDID=(${idB})`,
+        },
+        body: JSON.stringify({ password: "pwA" }),
+      },
+    );
+    expect(pairFreePassSwitchLogin.status).toBe(200);
+
+    // 2島 [idA, idB] 指定でも自島ログイン ($defaultID == $HcurrentID == idB) は $free == 1 のため checkImg 適用
+    const pairFreePassSelfMissingImg = await app.request(
       `/api/island/${idB}/login`,
       {
         method: "POST",
@@ -1600,7 +1669,134 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         body: JSON.stringify({ password: "pwB" }),
       },
     );
-    expect(nonFreePassMissingImg.status).toBe(403);
+    expect(pairFreePassSelfMissingImg.status).toBe(403);
+  });
+
+  it("5b. enforces default checkID with Set-Cookie issuance & unparenthesized Cookie parsing (M04), pbkdf2/bbsPass guestPassword (M05), and middleware ordering before axeslog (M07)", async () => {
+    const { app, hako, repo } = setupServer();
+    const idA = await mustCreateIsland(hako, "DefaultSecA", "pwA");
+    const idB = await mustCreateIsland(hako, "DefaultSecB", "pwB");
+    repo.saveAll(hako);
+
+    // M04: qhako では securityChecks 未設定でも checkID が既定有効、ログイン成功時に Set-Cookie を発行
+    const loginA = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(loginA.status).toBe(200);
+    const setCookie = loginA.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain(`OWNISLANDID=(${idA})`);
+    expect(setCookie).toContain("Path=/");
+    expect(setCookie).toContain("SameSite=Lax");
+
+    // 発行された Cookie (括弧あり) で別島ログインすると既定の checkID で 403 拒否
+    const blockedWithParens = await app.request(`/api/island/${idB}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: setCookie.split(";")[0] ?? `OWNISLANDID=(${idA})`,
+      },
+      body: JSON.stringify({ password: "pwB" }),
+    });
+    expect(blockedWithParens.status).toBe(403);
+
+    // 括弧なし OWNISLANDID=<id> 形式でも同様に 403 拒否
+    const blockedNoParens = await app.request(`/api/island/${idB}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `OWNISLANDID=${idA}`,
+      },
+      body: JSON.stringify({ password: "pwB" }),
+    });
+    expect(blockedNoParens.status).toBe(403);
+
+    // マスターパスワードなら別島 Cookie があってもバイパス可能
+    const masterBypass = await app.request(`/api/island/${idB}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `OWNISLANDID=${idA}`,
+      },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(masterBypass.status).toBe(200);
+
+    // M05: qhako 既定 guestPassword は "bbsPass"、buildDefaultSettings は明示指定を優先、pbkdf2 ハッシュ検証対応
+    expect(settings.guestPassword).toBe("bbsPass");
+    expect(
+      buildDefaultSettings({
+        ruleset: "qhako",
+        guestPassword: "custom-guest-pw",
+      }).guestPassword,
+    ).toBe("custom-guest-pw");
+    expect(await checkPassLocalBbs(hako, idA, "bbsPass")).toBe(2);
+
+    const hashedGuest = await encodeSecretPassword("secret-guest-pw");
+    settings.guestPassword = hashedGuest;
+    expect(await checkPassLocalBbs(hako, idA, "secret-guest-pw")).toBe(2);
+    expect(await checkPassLocalBbs(hako, idA, "wrong-guest-pw")).toBe(0);
+    expect(await checkPassLocalBbs(hako, idA, hashedGuest)).toBe(0);
+
+    const guestBbsRes = await app.request(`/api/island/${idA}/bbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "foreigner",
+        postType: "public",
+        name: "HashedGuest",
+        message: "Hello with pbkdf2",
+        password: "secret-guest-pw",
+      }),
+    });
+    expect(guestBbsRes.status).toBe(200);
+
+    // M07: linkCheck (403) / maintenanceLock (503) で拒否されたリクエストは accessStats に記録されない
+    const extCommunity = hako.community as Hakojima["community"] & {
+      securityChecks?: {
+        linkCheck?: boolean;
+        allowedReferers?: string[];
+      };
+    };
+    settings.topAxes = 2;
+    extCommunity.securityChecks = {
+      linkCheck: true,
+      allowedReferers: ["https://allowed.example.com/"],
+    };
+    const totalBeforeLinkReject = hako.community.accessStats.total;
+    const linkRejectRes = await app.request("/api/islands", {
+      headers: { referer: "https://evil.example.com/" },
+    });
+    expect(linkRejectRes.status).toBe(403);
+    expect(hako.community.accessStats.total).toBe(totalBeforeLinkReject);
+
+    const linkAllowRes = await app.request("/api/islands", {
+      headers: { referer: "https://allowed.example.com/top" },
+    });
+    expect(linkAllowRes.status).toBe(200);
+    expect(hako.community.accessStats.total).toBe(totalBeforeLinkReject + 1);
+
+    extCommunity.securityChecks = undefined;
+    settings.topAxes = 1;
+    hako.community.maintenanceLock = true;
+    const totalBeforeMaintReject = hako.community.accessStats.total;
+    const maintRejectRes = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pwA" }),
+    });
+    expect(maintRejectRes.status).toBe(503);
+    expect(hako.community.accessStats.total).toBe(totalBeforeMaintReject);
+
+    // マスターバイパス時は通過してアクセスログに記録される
+    const maintMasterRes = await app.request(`/api/island/${idA}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: settings.masterPassword }),
+    });
+    expect(maintMasterRes.status).toBe(200);
+    expect(hako.community.accessStats.total).toBe(totalBeforeMaintReject + 1);
   });
 
   it("7. /api/lbbs/post for ocean/space enforces auth, lbbsAuth/lbbsAnon, sanitization, and masks secret posts; submap delete supports foreignerId and legacy islandId", async () => {

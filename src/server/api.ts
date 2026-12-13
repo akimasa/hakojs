@@ -29,7 +29,9 @@ import {
 } from "../core/community";
 import coms, { type CommandDef } from "../core/coms";
 import {
+  getEffectivePossessThreshold,
   getEffectiveUnitTime,
+  getTournamentMode,
   isSurvivalMode,
   isTournamentEntryClosed,
   isTournamentMode,
@@ -444,18 +446,25 @@ function extractClientIp(c: {
   );
 }
 
+export function parseOwnerIslandCookie(
+  cookieHeader: string | undefined,
+): number | undefined {
+  if (!cookieHeader) return undefined;
+  const match = cookieHeader.match(/OWNISLANDID=\(?(\d+)\)?/);
+  if (!match) return undefined;
+  const parsed = Number.parseInt(match[1], 10);
+  return !Number.isNaN(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 function extractCookieDefaultId(c: {
   req: {
     header: (name: string) => string | undefined;
     query: (name: string) => string | undefined;
   };
 }): number {
-  const cookieHeader = c.req.header("cookie") ?? "";
-  const cookieMatch =
-    cookieHeader.match(/OWNISLANDID=\((\d+)\)/) ??
-    cookieHeader.match(/OWNISLANDID=(\d+)/);
+  const cookieId = parseOwnerIslandCookie(c.req.header("cookie"));
+  if (cookieId !== undefined) return cookieId;
   const raw =
-    cookieMatch?.[1] ??
     c.req.header("x-owner-island-id") ??
     c.req.header("x-default-island-id") ??
     c.req.query("defaultId");
@@ -717,6 +726,51 @@ export function checkHotlink(
   return false;
 }
 
+function resolveSecurityChecks(hako: Hakojima): {
+  checkID: boolean;
+  checkImg: boolean;
+  linkCheck: boolean;
+  allowedReferers: readonly string[];
+  defaultImageDir: string;
+  freePassIds: readonly number[];
+} {
+  const secChecks = (hako.community as CommunityWithSecurityChecks)
+    .securityChecks;
+  return {
+    checkID: secChecks?.checkID ?? Boolean(settings.checkID),
+    checkImg: secChecks?.checkImg ?? Boolean(settings.checkImg),
+    linkCheck: secChecks?.linkCheck ?? Boolean(settings.linkCheck),
+    allowedReferers:
+      secChecks?.allowedReferers ?? settings.allowedReferers ?? [],
+    defaultImageDir:
+      secChecks?.defaultImageDir ?? settings.defaultImageDir ?? "/img",
+    freePassIds: secChecks?.freePassIds ?? settings.freePassIds ?? [],
+  };
+}
+
+/**
+ * Perl hako-main.cgi:178-186:
+ * `@freepass` の各要素が `$defaultID` または `$HcurrentID` に一致した回数を数え、
+ * `$free == 2` のときのみ Cookie チェック（`$checkID` / `$checkImg`）を免除する。
+ */
+export function isFreePassExempt(
+  targetIslandId: number | undefined,
+  cookieIslandId: number | undefined,
+  freePassIds: readonly number[] = [],
+): boolean {
+  if (targetIslandId === undefined || freePassIds.length === 0) {
+    return false;
+  }
+  const hasCookieId = cookieIslandId !== undefined && cookieIslandId > 0;
+  let free = 0;
+  for (const fid of freePassIds) {
+    if (fid === targetIslandId || (hasCookieId && fid === cookieIslandId)) {
+      free += 1;
+    }
+  }
+  return free === 2;
+}
+
 export function checkOwnerIdGuard(
   targetIslandId: number,
   cookieIslandId: number | undefined,
@@ -726,10 +780,7 @@ export function checkOwnerIdGuard(
   if (isMaster) return true;
   if (!cookieIslandId || cookieIslandId <= 0) return true;
   if (targetIslandId === cookieIslandId) return true;
-  if (
-    freePassIds.includes(targetIslandId) &&
-    freePassIds.includes(cookieIslandId)
-  ) {
+  if (isFreePassExempt(targetIslandId, cookieIslandId, freePassIds)) {
     return true;
   }
   return false;
@@ -740,8 +791,9 @@ export function checkLocalImageGuard(
   defaultImageDir = "/img",
   islandId?: number,
   freePassIds: readonly number[] = [],
+  cookieIslandId?: number,
 ): boolean {
-  if (islandId !== undefined && freePassIds.includes(islandId)) {
+  if (isFreePassExempt(islandId, cookieIslandId, freePassIds)) {
     return true;
   }
   const trimmed = (imgLine ?? "").trim();
@@ -1298,9 +1350,33 @@ export function createApiRoutes(
       .basePath("/api")
       .use("*", async (c, next) => {
         const reqPath = c.req.path;
+        const referer = c.req.header("referer") ?? undefined;
+        const secChecks = resolveSecurityChecks(hako);
+
+        // Perl hako-main.cgi:128-148: linkCheck / maintenanceLock 拒否時は axeslog() を実行せず即終了
+        if (
+          secChecks.linkCheck &&
+          !isHotlinkExemptPath(reqPath) &&
+          !checkHotlink(
+            referer,
+            secChecks.allowedReferers,
+            getRequestSelfOrigin(c),
+          )
+        ) {
+          return c.json(apiErr("FORBIDDEN"), 403);
+        }
+
+        if (
+          hako.community.maintenanceLock &&
+          !reqPath.startsWith("/api/maintenance")
+        ) {
+          if (!(await hasMasterBypassOnMaintenance(c))) {
+            return c.json(apiErr("FORBIDDEN"), 503);
+          }
+        }
+
         const { clientIp: ip, clientHost } = extractClientNetworkInfo(c);
         const userAgent = c.req.header("user-agent") ?? undefined;
-        const referer = c.req.header("referer") ?? undefined;
         // Perl hako-io.cgi:191-196 (axeslog): クライアント側ホスト名（REMOTE_HOST）を優先し、
         // 空の場合はクライアントIP（直接接続時はソケット REMOTE_ADDR）にフォールバック。
         // サーバー自身の HTTP Host / X-Forwarded-Host は使用しない。
@@ -1332,29 +1408,6 @@ export function createApiRoutes(
             extStats.recent[0].ua = extStats.recent[0].userAgent;
           }
           repo.saveCommunity(hako);
-        }
-
-        const secChecks = (hako.community as CommunityWithSecurityChecks)
-          .securityChecks;
-        if (
-          secChecks?.linkCheck &&
-          !isHotlinkExemptPath(reqPath) &&
-          !checkHotlink(
-            referer,
-            secChecks.allowedReferers ?? [],
-            getRequestSelfOrigin(c),
-          )
-        ) {
-          return c.json(apiErr("FORBIDDEN"), 403);
-        }
-
-        if (
-          hako.community.maintenanceLock &&
-          !reqPath.startsWith("/api/maintenance")
-        ) {
-          if (!(await hasMasterBypassOnMaintenance(c))) {
-            return c.json(apiErr("FORBIDDEN"), 503);
-          }
         }
         if (
           !hako.community.maintenanceLock &&
@@ -1741,42 +1794,43 @@ export function createApiRoutes(
           const { password } = c.req.valid("json");
           try {
             await authIsland(hako, id, password);
-            const secChecks = (hako.community as CommunityWithSecurityChecks)
-              .securityChecks;
+            const secChecks = resolveSecurityChecks(hako);
             const isMaster = await verifyMasterPassword(password);
-            if (secChecks?.checkID) {
-              const cookieHeader = c.req.header("cookie") ?? "";
-              const cookieMatch = cookieHeader.match(/OWNISLANDID=\((\d+)\)/);
-              const headerIdRaw = c.req.header("x-owner-island-id");
-              const ownId = cookieMatch
-                ? Number.parseInt(cookieMatch[1], 10)
-                : headerIdRaw
-                  ? Number.parseInt(headerIdRaw, 10)
-                  : undefined;
-              if (
-                !checkOwnerIdGuard(
-                  id,
-                  ownId,
-                  isMaster,
-                  secChecks.freePassIds ?? [],
-                )
-              ) {
-                return c.json(apiErr("FORBIDDEN"), 403);
-              }
+            const cookieId = parseOwnerIslandCookie(c.req.header("cookie"));
+            const headerIdRaw = c.req.header("x-owner-island-id");
+            const parsedHeaderId = headerIdRaw
+              ? Number.parseInt(headerIdRaw, 10)
+              : Number.NaN;
+            const ownId =
+              cookieId ??
+              (!Number.isNaN(parsedHeaderId) && parsedHeaderId > 0
+                ? parsedHeaderId
+                : undefined);
+            if (
+              secChecks.checkID &&
+              !checkOwnerIdGuard(id, ownId, isMaster, secChecks.freePassIds)
+            ) {
+              return c.json(apiErr("FORBIDDEN"), 403);
             }
-            if (secChecks?.checkImg && !isMaster) {
+            if (secChecks.checkImg && !isMaster) {
               const imgLine = c.req.header("x-local-image-dir");
               if (
                 !checkLocalImageGuard(
                   imgLine,
-                  secChecks.defaultImageDir ?? "/img",
+                  secChecks.defaultImageDir,
                   id,
-                  secChecks.freePassIds ?? [],
+                  secChecks.freePassIds,
+                  ownId,
                 )
               ) {
                 return c.json(apiErr("FORBIDDEN"), 403);
               }
             }
+            // Perl hako-main.cgi:1927 (cookieOutput): オーナーログイン成功時に OWNISLANDID Cookie を発行
+            c.header(
+              "Set-Cookie",
+              `OWNISLANDID=(${id}); Max-Age=2592000; Path=/; SameSite=Lax`,
+            );
             const minTurn = hako.islandTurn - settings.logMax + 1;
             const logs = hako.logData.getIslandLogs(id, true, minTurn);
             return c.json(
@@ -4068,7 +4122,7 @@ export function createApiRoutes(
             maxOil: settings.maxOil,
             maxWeapon: settings.maxWeapon,
             unProtectionTurns: settings.unProtectionTurns,
-            possessThreshold: settings.possessThreshold,
+            possessThreshold: getEffectivePossessThreshold(hako),
             survivalInterval: settings.survivalInterval,
             survivalPrize: settings.survivalPrize,
             aidMinPop: settings.aidMinPop,
@@ -4079,7 +4133,7 @@ export function createApiRoutes(
             oilMoney: settings.oilMoney,
             oilRatio: settings.oilRatio,
             allyFlg: isTournamentMode(hako) ? 0 : settings.allyFlg,
-            allyBbs: settings.allyBbs,
+            allyBbs: isTournamentMode(hako) ? 0 : settings.allyBbs,
             allyDisp: isTournamentMode(hako) ? 0 : settings.allyDisp,
             disHangen: settings.disHangen,
             dBaseAuto: settings.dBaseAuto,
@@ -4091,11 +4145,7 @@ export function createApiRoutes(
             sendMonsterDelayTurns: settings.sendMonsterDelayTurns,
             warFlg: isWarMode(hako) ? 1 : 0,
             survFlg: isSurvivalMode(hako) ? 1 : 0,
-            tournamentMode: isTournamentMode(hako)
-              ? settings.gameMode === "tournament_monster"
-                ? 2
-                : 1
-              : 0,
+            tournamentMode: getTournamentMode(hako),
             bigcityFood: settings.bigcityFood ?? 0,
             bigCityMFlg: settings.bigCityMFlg,
             disableBuyCommand: Boolean(settings.disableBuyCommand),

@@ -31,6 +31,9 @@ function loadNodeSettingsOverrides(): void {
   if (process.env.SPECIAL_PASSWORD) {
     overrides.specialPassword = process.env.SPECIAL_PASSWORD;
   }
+  if (process.env.GUEST_PASSWORD) {
+    overrides.guestPassword = process.env.GUEST_PASSWORD;
+  }
   if (process.env.DEBUG !== undefined) {
     const debugVal = Number.parseInt(process.env.DEBUG, 10);
     if (!Number.isNaN(debugVal)) {

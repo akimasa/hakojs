@@ -22,6 +22,7 @@ export interface Env {
   ASSETS: Fetcher;
   MASTER_PASSWORD?: string;
   SPECIAL_PASSWORD?: string;
+  GUEST_PASSWORD?: string;
   DEBUG?: string;
   RULESET?: string;
 }
@@ -33,6 +34,9 @@ function applyEnvSettings(env: Env): void {
   }
   if (env.SPECIAL_PASSWORD) {
     overrides.specialPassword = env.SPECIAL_PASSWORD;
+  }
+  if (env.GUEST_PASSWORD) {
+    overrides.guestPassword = env.GUEST_PASSWORD;
   }
   if (env.DEBUG !== undefined) {
     const debugVal = Number.parseInt(env.DEBUG, 10);

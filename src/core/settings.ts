@@ -99,6 +99,14 @@ export interface Settings {
   axesMax: number; // 生アクセスログ最大保持件数 ($HaxesMax, 既定500)
   refererHide: boolean; // リファラ非表示フラグ ($referer_hide, 既定true)
 
+  // セキュリティ検証設定 (Perl init-game.cgi:52-59 / hako-main.cgi:128-202)
+  checkID?: number; // Cookie による重複管理防止 (0:しない, 1:する) ($checkID)
+  checkImg?: number; // ローカル画像設定必須チェック (0:しない, 1:する) ($checkImg)
+  freePassIds?: number[]; // Cookie チェック免除島ID一覧 (@freepass)
+  linkCheck?: number; // 直リンク禁止 (0:しない, 1:する) ($Hlinkcheck)
+  allowedReferers?: string[]; // 許可リファラURL接頭辞 (@HokURL)
+  defaultImageDir?: string; // 既定画像ディレクトリ ($HimageDir)
+
   // 基地の経験値
   maxExpPoint: number; // 経験値の最大値（ただし、最大でも255まで）
   baseLevelUp: number[]; // ミサイル基地（経験値がいくつでレベルアップか）
@@ -264,6 +272,12 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     bigcityFood: 0,
     bigCityMFlg: 1,
     guestPassword: "guest",
+    checkID: 0,
+    checkImg: 0,
+    freePassIds: [],
+    linkCheck: 0,
+    allowedReferers: [],
+    defaultImageDir: "/img",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
     disMonsBorder3: 4000,
@@ -373,7 +387,13 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
     disSeaMonster: 8000,
     bigcityFood: 0,
     bigCityMFlg: 1,
-    guestPassword: "guest",
+    guestPassword: "bbsPass",
+    checkID: 1,
+    checkImg: 0,
+    freePassIds: [],
+    linkCheck: 0,
+    allowedReferers: [],
+    defaultImageDir: "/img",
     disMonsBorder1: 1000,
     disMonsBorder2: 2500,
     disMonsBorder3: 4000,

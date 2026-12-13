@@ -116,6 +116,10 @@ export function verifySpecialPassword(input: string): Promise<boolean> {
   return verifyConfiguredPassword(settings.specialPassword, input);
 }
 
+export function verifyGuestPassword(input: string): Promise<boolean> {
+  return verifyConfiguredPassword(settings.guestPassword ?? "", input);
+}
+
 // パスワードチェック
 export async function checkPassword(
   saved: string,

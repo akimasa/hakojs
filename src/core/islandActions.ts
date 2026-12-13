@@ -745,7 +745,7 @@ export async function checkPassLocalBbs(
   if (await lib.verifyMasterPassword(inputPassword)) {
     return 3;
   }
-  if (settings.guestPassword && inputPassword === settings.guestPassword) {
+  if (await lib.verifyGuestPassword(inputPassword)) {
     return 2;
   }
   if (islandId !== undefined && islandId > 0) {
