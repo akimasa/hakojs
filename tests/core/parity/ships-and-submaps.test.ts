@@ -4356,7 +4356,8 @@ describe("qhako parity w2_09: space missile inner loop resource check uses stric
       },
       unitCost,
     );
-    expect(resExact).toBe(0);
+    // 1) money === unitCost: 外側ループ (>=) で基地到達し $flag=1 となるが、内側ループ (>) を満たさず0発でターン消費 (M17: Perl L3605,3615,3620,3820)
+    expect(resExact).toBe(1);
     expect(islA.money).toBe(unitCost);
     expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.SpaceUnit);
 
@@ -4442,7 +4443,8 @@ describe("qhako parity w2_09: space missile inner loop resource check uses stric
       },
       rawCost,
     );
-    expect(resExact).toBe(0);
+    // weapon === unitCost: 外側ループ (>=) で $flag=1、内側ループ (>) で0発発射・ターン消費 (M17: Perl L3605,3620,3820)
+    expect(resExact).toBe(1);
     expect(islA.weapon).toBe(unitCost);
     expect(hako.spaceMap.grid[4][4].kind).toBe(LandKind.SpaceUnit);
 
@@ -4820,7 +4822,7 @@ describe("qhako parity w2_10: ocean missile strict cost boundary (>) and indepen
 
     const unitCost = 50;
 
-    // 1) money === unitCost (ちょうど同額) は > 判定を満たさず不発
+    // 1) money === unitCost (ちょうど同額) は外側ループ (>=) で $flag=1 となるが内側 (>) を満たさず0発・ターン消費 (M18: Perl L4051,4067,4170)
     islA.money = unitCost;
     const resExact = executeOceanCommand(
       makeSubmapCtx(hako, () => 0),
@@ -4828,7 +4830,7 @@ describe("qhako parity w2_10: ocean missile strict cost boundary (>) and indepen
       { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 2 },
       unitCost,
     );
-    expect(resExact).toBe(0);
+    expect(resExact).toBe(1);
     expect(islA.money).toBe(unitCost);
     expect(hako.oceanMap.grid[3][3].value2).toBe(5);
 
@@ -4867,7 +4869,8 @@ describe("qhako parity w2_10: ocean missile strict cost boundary (>) and indepen
       { kind: coms.coms.oceanMissilePP.id, target: idB, x: 3, y: 3, arg: 1 },
       unitCost,
     );
-    expect(resWarExact).toBe(0);
+    // 戦争モード weapon === warUnitCost も外側 (>=) で $flag=1、内側 (>) で0発・ターン消費 (M18: Perl L4051,4067,4170)
+    expect(resWarExact).toBe(1);
     expect(islA.weapon).toBe(warUnitCost);
     expect(hako.oceanMap.grid[3][3].value2).toBe(3);
 

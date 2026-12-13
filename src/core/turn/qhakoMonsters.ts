@@ -1166,14 +1166,13 @@ export function processQhakoMonsters(
     spawnMissileOverloadMonster(ctx, island, r, rpx, rpy);
   }
 
-  // 1b. BF究想いのら出現条件（Perl hako-turn.cgi:98-101, 4689-4696: 250T以降 100T周期確定）
+  // 1b. BF究想いのら出現条件（Perl hako-turn.cgi:98-101, 4689-4696: 250T以降 100T周期・全BF共有フラグ消費＋出現ログ出力）
   const cupUnit = settings.turnPrizeUnit || 100;
-  if (
-    !hasKInora &&
-    (island.isBattleField || island.id > 90) &&
-    ctx.turn > 250 &&
-    ctx.turn % cupUnit === 0
-  ) {
+  const kinoraAllowed =
+    ctx.kinoraFlg !== undefined
+      ? ctx.kinoraFlg
+      : ctx.turn > 250 && ctx.turn % cupUnit === 0;
+  if (!hasKInora && (island.isBattleField || island.id > 90) && kinoraAllowed) {
     for (let i = 0; i < totalPoints; i++) {
       const px = rpx[i];
       const py = rpy[i];
@@ -1182,7 +1181,22 @@ export function processQhakoMonsters(
         cell.kind === Island.lands.Sea &&
         countAround(lands, px, py, Island.lands.KInora, 7) === 0
       ) {
+        const prevKind = cell.kind;
+        const prevValue = cell.value;
+        ctx.kinoraFlg = false;
         spawnKInoraMultiHex(island, px, py, 5, 40 + ctx.random(60));
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: island.name,
+            point: [px, py],
+            landKind: prevKind,
+            landValue: prevValue,
+            monsterKind: 36,
+          },
+          island.id,
+        );
         break;
       }
     }

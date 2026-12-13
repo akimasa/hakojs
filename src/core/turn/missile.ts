@@ -660,7 +660,7 @@ function distributeRefugees(
   qhakoMode: boolean,
 ): void {
   const totalPoints = settings.islandSize * settings.islandSize;
-  const warMode = Boolean(ctx.warMode) || isWarMode();
+  const warMode = Boolean(ctx.warMode) || isWarMode(ctx.hako);
   let boat = qhakoMode && warMode ? rawBoat : Math.floor(rawBoat / 2);
   if (boat <= 0) return;
 
@@ -902,7 +902,7 @@ export function executeQhakoMissileUnified(
   let rouryoku = 0;
   let ncmFired = false;
   if (kind === Commands.missileNCM.id) {
-    if (id !== target && !isAntiNukeDisabled()) {
+    if (id !== target && !isAntiNukeDisabled(ctx.hako)) {
       const targetMissileK = calcMissileCapacity(tIsland);
       if (targetMissileK < 30) {
         ctx.logEvent(
@@ -939,7 +939,7 @@ export function executeQhakoMissileUnified(
     baseCost: number,
   ): { payWithWeapon: boolean; unitCost: number } => {
     if (
-      (Boolean(ctx.warMode) || isWarMode()) &&
+      (Boolean(ctx.warMode) || isWarMode(ctx.hako)) &&
       id !== curTarget &&
       baseCost < 500
     ) {
@@ -1167,7 +1167,7 @@ export function executeQhakoMissileUnified(
         x = nextCmd.x;
         y = nextCmd.y;
         arg = nextCmd.arg === 0 ? 10000 : nextCmd.arg;
-        if (!isSurvivalMode() && id !== target && arg > 5) {
+        if (!isSurvivalMode(ctx.hako) && id !== target && arg > 5) {
           arg = 5;
         }
         err = getMissileErrorRange(kind);
@@ -1236,7 +1236,7 @@ export function executeQhakoMissileUnified(
             peekAfter.kind === Commands.missileNM.id)
             ? 1
             : 0;
-        rouryoku = isSurvivalMode() ? 0 : 2;
+        rouryoku = isSurvivalMode(ctx.hako) ? 0 : 2;
         continue;
       }
 
@@ -2586,7 +2586,7 @@ export function executeMissileCommand(
     let level = expToLevel(island.lands[bx][by], ctx.warMode);
     const effectiveCost = Math.max(
       1,
-      Math.floor(cost * getWeaponCostMultiplier()),
+      Math.floor(cost * getWeaponCostMultiplier(ctx.hako)),
     );
 
     while (level > 0 && arg > 0 && island.money > effectiveCost) {

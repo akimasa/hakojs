@@ -34,15 +34,13 @@ function isQhakoMissileId(kind: number): boolean {
   return kind >= 50 && kind <= 59;
 }
 
+// Perl hako-turn.cgi:9469-9471 (estimateS): 強制怪獣誘導弾の対象は通常怪獣 ($HlandMonster) のみ（究想いのら除外）
 function findMonsterOnIsland(
   lands: Island.Land[][],
 ): { mx: number; my: number } | null {
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
-      if (
-        lands[x][y].kind === Island.lands.Monster ||
-        lands[x][y].kind === Island.lands.KInora
-      ) {
+      if (lands[x][y].kind === Island.lands.Monster) {
         return { mx: x, my: y };
       }
     }
@@ -677,6 +675,18 @@ export function executeQhakoCombatCommand(
       island.money -= cost;
       island.weapon -= 200;
       island.evil += 200;
+      // Perl hako-turn.cgi:2153 (logEventT): スペースコロニー降下開始の公開ログを出力
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "colonyLaunch",
+          island: name,
+          target: tIsland.name,
+        },
+        id,
+        target,
+      );
       // Perl hako-turn.cgi:2150, 2157: $arg = 0 にリセットし $HcomcolonyTurn 遅延で登録
       ctx.enqueueDelayedCommand({
         executeTurn: turn + settings.colonyDelayTurns,
@@ -931,7 +941,19 @@ export function runAutoMonsterMissile(
   if (!monsterPos) return false;
   const def = coms.coms.missileMGM;
   const mgmCost = coms.getEffectiveCommandCost(def, ctx.warMode);
-  if (island.money < mgmCost) return false;
+  // Perl hako-turn.cgi:844-850, 945-950: 通常コマンドのコストチェックへ合流するため資金不足ログを出力して return 0
+  if (island.money < mgmCost) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "command.cancel.noMoney",
+        island: island.name,
+        comId: def.id,
+      },
+      island.id,
+    );
+    return false;
+  }
 
   const prevAfMissile = memo?.afMissile ?? 0;
   const prevMissileA = island.missileA;

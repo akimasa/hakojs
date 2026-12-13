@@ -706,7 +706,9 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
         },
         100,
       );
-      expect(resDokan0).toBe(0);
+      // Perl hako-turn.cgi:4056-4067,4169-4170 (M18): Dokan(Lv0) は基地として検出され $flag=1 となるが、
+      // level===0 のため0発発射・資金非消費のままサマリーログ出力＆ターン消費(return 1)となる
+      expect(resDokan0).toBe(1);
       expect(isl.money).toBe(moneyBeforeDokan0);
       expect(hako.oceanMap.grid[5][5].kind).toBe(Island.lands.OceanMonster);
 

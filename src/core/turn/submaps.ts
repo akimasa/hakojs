@@ -659,11 +659,23 @@ export function executeOceanCommand(
           : 1;
 
   // Perl hako-turn.cgi:4045-4049: 戦争モードではコスト500未満のミサイルは資金の代わりに兵器消費
-  const useWeapon = (Boolean(ctx.warMode) || isWarMode()) && cost < 500;
+  const useWeapon = (Boolean(ctx.warMode) || isWarMode(ctx.hako)) && cost < 500;
   const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
 
+  let flag = false;
   let fired = 0;
+  let mslogCtM = 0;
+  const mslogCtW = 0;
+  let mslogCtD = 0;
   for (const base of bases) {
+    // Perl hako-turn.cgi:4051, 4063: 外側ループは >= $cost で判定し基地到達時に $flag = 1
+    if (
+      remaining <= 0 ||
+      !(useWeapon ? island.weapon >= unitCost : island.money >= unitCost)
+    ) {
+      break;
+    }
+    flag = true;
     let shots = base.level;
     // Perl hako-turn.cgi:4067: while(($level > 0) && ($island->{$mcost} > $cost))
     while (
@@ -686,6 +698,7 @@ export function executeOceanCommand(
       }
       const pt = stepHex(x, y, r);
       if (!inSubmapBounds(ocean.size, pt.sx, pt.sy)) {
+        mslogCtM++;
         continue;
       }
       const tx = pt.sx;
@@ -695,7 +708,10 @@ export function executeOceanCommand(
       if (cell.kind === Island.lands.OceanPlayer) {
         // Perl hako-turn.cgi:4099-4113: 他島攻撃（国連保護チェック→シールド減算→巨大隕石/隕石）
         const targetIsl = ctx.getIsland(cell.value);
-        if (!targetIsl) continue;
+        if (!targetIsl) {
+          mslogCtM++;
+          continue;
+        }
         // Perl hako-turn.cgi:4100: ($tIsland->{'turnsu'} + $tIsland->{'evil'} < $HdisUN) || ($tIsland->{'evil'} == 0)
         // evil === 0 は unProtectionTurns === 0 でも独立して国連保護対象
         const underUN =
@@ -703,6 +719,7 @@ export function executeOceanCommand(
             targetIsl.turnsu + targetIsl.evil < settings.unProtectionTurns) ||
           targetIsl.evil === 0;
         if (underUN) {
+          mslogCtD++;
           ctx.logEvent(
             {
               v: 1,
@@ -716,6 +733,7 @@ export function executeOceanCommand(
           );
         } else if ((cell.value2 ?? 0) > 0) {
           cell.value2 = (cell.value2 ?? 0) - 1;
+          mslogCtD++;
           ctx.logEvent(
             {
               v: 1,
@@ -750,6 +768,7 @@ export function executeOceanCommand(
         }
       } else if (cell.kind === Island.lands.OceanIsland) {
         // Perl hako-turn.cgi:4114-4115: 無人島($HlandOcean)は空中爆破（消去しない）
+        mslogCtD++;
         ctx.logEvent(
           {
             v: 1,
@@ -830,6 +849,7 @@ export function executeOceanCommand(
         }
       } else {
         // Perl hako-turn.cgi:4156-4161: その他地形（艦船等）を海(Sea)へ消去
+        mslogCtM++;
         ocean.grid[tx][ty] = {
           kind: Island.lands.Sea,
           value: 0,
@@ -851,7 +871,38 @@ export function executeOceanCommand(
     }
   }
 
-  return fired > 0 ? 1 : 0;
+  // Perl hako-turn.cgi:4165-4170: $flag == 0 なら logMsMiss + return 0、到達時は logMissileSpace + return 1
+  if (!flag) {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "missile.noBase",
+        island: island.name,
+        comId: kind,
+      },
+      island.id,
+    );
+    return 0;
+  }
+
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "qhako.missileSummary",
+      island: island.name,
+      target: "海域",
+      point: [x, y],
+      comId: kind,
+      fired,
+      hits: Math.max(0, fired - mslogCtM - mslogCtW - mslogCtD),
+      harmless: mslogCtM,
+      weather: mslogCtW,
+      intercepted: mslogCtD,
+    },
+    island.id,
+    OCEAN_LOG_ID,
+  );
+  return 1;
 }
 
 export function processOceanTurn(
@@ -1235,11 +1286,20 @@ export function executeSpaceCommand(
           : 1;
 
     // Perl hako-turn.cgi:3598-3602: 戦争モードではコスト500未満の宇宙ミサイルは兵器消費
-    const useWeapon = (Boolean(ctx.warMode) || isWarMode()) && cost < 500;
+    const useWeapon =
+      (Boolean(ctx.warMode) || isWarMode(ctx.hako)) && cost < 500;
     const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
 
-    let fired = 0;
+    let flag = false;
     for (const base of bases) {
+      // Perl hako-turn.cgi:3605, 3615: 外側ループは >= $cost で判定し基地到達時に $flag = 1
+      if (
+        remaining <= 0 ||
+        !(useWeapon ? island.weapon >= unitCost : island.money >= unitCost)
+      ) {
+        break;
+      }
+      flag = true;
       let shots = base.level;
       // Perl hako-turn.cgi:3620: 基地内ループの残高判定は >= ではなく > ($island->{$mcost} > $cost)
       while (
@@ -1249,7 +1309,6 @@ export function executeSpaceCommand(
       ) {
         shots--;
         remaining--;
-        fired++;
 
         let aimX = x;
         let aimY = y;
@@ -1479,6 +1538,22 @@ export function executeSpaceCommand(
       }
     }
 
+    // Perl hako-turn.cgi:3815-3820: $flag == 0 (基地不在または戦争時兵器不足等) は logMsMiss + return 0、
+    // 外側ループ到達時は 0 発終了 (残高 === unitCost) でもサマリーログ出力 + return 1
+    if (!flag) {
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "missile.noBase",
+          island: island.name,
+          comId: kind,
+        },
+        island.id,
+        SPACE_LOG_ID,
+      );
+      return 0;
+    }
+
     ctx.logEvent(
       {
         v: 1,
@@ -1490,7 +1565,7 @@ export function executeSpaceCommand(
       island.id,
       SPACE_LOG_ID,
     );
-    return fired > 0 ? 1 : 0;
+    return 1;
   }
 
   // 宇宙食料打上げ (123) (Perl hako-turn.cgi:3565-3574, 4002)

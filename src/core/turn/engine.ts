@@ -69,7 +69,10 @@ import {
   spaceHex,
   syncOceanMap,
 } from "./submaps";
-import { processUndergroundEconomy } from "./underground";
+import {
+  cleanupOrphanedUndergroundSlots,
+  processUndergroundEconomy,
+} from "./underground";
 
 export interface TurnOptions {
   random?: (i: number) => number;
@@ -123,6 +126,7 @@ function createTurnContext(
     });
   };
 
+  const cupUnit = settings.turnPrizeUnit || 100;
   return {
     hako,
     get turn() {
@@ -131,6 +135,8 @@ function createTurnContext(
     get warMode() {
       return isWarMode(hako);
     },
+    // Perl hako-turn.cgi:98-101: 250T以降、ターン杯ターンに全BF共有で1体のみ究想いのら出現フラグを立てる
+    kinoraFlg: hako.islandTurn > 250 && hako.islandTurn % cupUnit === 0,
     get logData() {
       return hako.logData;
     },
@@ -199,9 +205,11 @@ function processDelayedCommands(
   }
   hako.delayedCommands = pending;
 
+  // Perl hako-turn.cgi:4546-4562 (doCommandLate):
+  // 発信元島が凍結中 (predelete / トーナメント不戦勝) でも発信元・標的が存在していれば発動する
   for (const item of due) {
     const island = getIsland(hako, item.islandId);
-    if (!island || (isQhakoRuleset() && isIslandFrozenForTurn(hako, island))) {
+    if (!island) {
       continue;
     }
     if (item.target > 0 && !getIsland(hako, item.target)) {
@@ -579,6 +587,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
       const isBf = qhakoMode && isBattleFieldIsland(island);
       if (qhakoMode && !isBf) {
+        // Perl hako-main.cgi:1280-1288 (writeIsland): 災害等で土管を失った地下スロットの出口座標をクリア
+        cleanupOrphanedUndergroundSlots(island);
         estimateIsland(island);
       }
 
@@ -709,6 +719,16 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 8-7. 陣営統計履歴記録 (Perl hako-turn.cgi:480-: 削除された島を除外して集計)
     if (qhakoMode) {
       recordCampShareHistory(hako);
+    }
+
+    // 8-8. ターン終了時のコマンドキュー長正規化・孤立地下スロット整理 (Perl hako-main.cgi:1282-1312 writeIsland)
+    for (const island of hako.islands) {
+      if (island.commands.length > settings.commandMax) {
+        island.commands.length = settings.commandMax;
+      }
+      if (qhakoMode && island.underground.length > 0) {
+        cleanupOrphanedUndergroundSlots(island);
+      }
     }
 
     // ログ書き出し・保持ターン超過分を削除

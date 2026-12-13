@@ -2273,6 +2273,9 @@ function computeIslandMissileKForCamp(
       if (!cell) continue;
       if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
         total += expToLevel(cell, hako);
+      } else if (cell.kind === Island.lands.Defence && cell.value === 3) {
+        // Perl hako-turn.cgi:9689-9693 (estimateE): SS防衛施設 (Defence value===3) も発射可能数 +1
+        total += 1;
       }
     }
   }
@@ -2304,7 +2307,9 @@ function computeIslandMissileKForCamp(
  * 総軍事力(MissileK*200 + weapon + (prize&512 ? 3000 : 0))・占有率小数2桁丸め。
  */
 export function computeCampInfoList(hako: Hakojima): CampInfoEntry[] {
-  const nonBf = hako.islands.filter((isl) => !isl.isBattleField);
+  const nonBf = hako.islands.filter(
+    (isl) => !isl.isBattleField && isl.id <= 90,
+  );
   const totalPop = nonBf.reduce((acc, isl) => acc + Math.max(0, isl.pop), 0);
   const map = new Map<
     number,

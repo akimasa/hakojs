@@ -1313,6 +1313,7 @@ export const ja = {
         tcityUpgrade: "商業都市へ発展",
         tcityDowngrade: "商業ビルへレベルダウン",
         colonyDrop: "コロニー落し",
+        colonyLaunch: "スペースコロニー降下開始",
         colonySssDefend: "SSS防衛によるコロニー迎撃",
         spyAgent: "工作員活動",
         deathtrapKill: "デストラップ怪獣撃破",
@@ -1402,6 +1403,16 @@ export const ja = {
         trumpPairMegaCity: "トランプペア大都市建設予定",
         trumpJoker: "トランプジョーカー発動",
       };
+      if (e.eventKey === "colonyLaunch" && e.target) {
+        return [
+          pName(fmtIsland(e.island)),
+          "が",
+          pBold("スペースコロニー"),
+          "を",
+          pName(fmtIsland(e.target)),
+          "に向けて降下させました。",
+        ];
+      }
       if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
         return [
           pName(fmtIsland(e.island)),
@@ -1687,16 +1698,22 @@ export const ja = {
         `${resLabel} ${amountUnit}を${actionLabel}しました。`,
       ];
     },
-    "qhako.missileSummary": (e) => [
-      missileActor(e.island),
-      "が",
-      pName(`${fmtIsland(e.target)}${fmtPoint(e.point)}`),
-      "地点に向けて",
-      pBold(`${e.fired}発`),
-      "の",
-      pCmd(getCmdName(e.comId)),
-      `を行いました。(命中${e.hits}、無害${e.harmless}、天候${e.weather}、防衛${e.intercepted})`,
-    ],
+    "qhako.missileSummary": (e) => {
+      const targetLabel =
+        e.target === "海域" || e.target === "宇宙"
+          ? e.target
+          : fmtIsland(e.target);
+      return [
+        missileActor(e.island),
+        "が",
+        pName(`${targetLabel}${fmtPoint(e.point)}`),
+        "地点に向けて",
+        pBold(`${e.fired}発`),
+        "の",
+        pCmd(getCmdName(e.comId)),
+        `を行いました。(命中${e.hits}、無害${e.harmless}、天候${e.weather}、防衛${e.intercepted})`,
+      ];
+    },
     "qhako.shipEvent": (e) => {
       const pointText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
       const shipName = getLandName(e.shipKind, 0);

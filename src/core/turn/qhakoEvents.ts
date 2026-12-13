@@ -30,6 +30,7 @@ import type { TurnContext } from "./context";
 import { evaluateIslandProsperityAndDisasterPrizes } from "./disasters";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
 import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
+import { getShipMeta } from "./qhakoShips";
 import { isSolarWindActive } from "./submaps";
 
 const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
@@ -226,9 +227,11 @@ export function evaluatePreHexQhakoEvents(
           lands[px][py].kind === Island.lands.Sea &&
           lands[px][py].value === 0
         ) {
+          // Perl hako-turn.cgi:6292-6309, init-game.cgi:603: 10000 + @HshipHP * 1000 (order=1, 翼竜4/流氷1/夫婦岩2)
+          const hp = getShipMeta(shipKind)?.hp ?? 3;
           lands[px][py] = {
             kind: shipKind,
-            value: encodeShipValue(0, 3, 0),
+            value: encodeShipValue(1, hp, 0),
             kind2: Island.lands.Sea,
             value2: 0,
           };

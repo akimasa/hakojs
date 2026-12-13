@@ -39,9 +39,6 @@ export function slideBackRepeatCommand(
     insertAt++;
   }
   island.commands.splice(insertAt, 0, cmd);
-  if (island.commands.length > settings.commandMax) {
-    island.commands.length = settings.commandMax;
-  }
 }
 
 export function slideBackWeatherAborted(
@@ -76,9 +73,6 @@ export function slideBackWeatherAborted(
     insertAt++;
   }
   island.commands.splice(insertAt, 0, restored);
-  if (island.commands.length > settings.commandMax) {
-    island.commands.length = settings.commandMax;
-  }
   return true;
 }
 

@@ -1336,6 +1336,7 @@ export const en = {
         tcityUpgrade: "Commercial City Developed",
         tcityDowngrade: "Commercial City Downgraded",
         colonyDrop: "Colony Drop",
+        colonyLaunch: "Space Colony Descent Started",
         colonySssDefend: "SSS Colony Defense",
         spyAgent: "Spy Operation",
         deathtrapKill: "Deathtrap Monster Kill",
@@ -1425,6 +1426,16 @@ export const en = {
         trumpPairMegaCity: "Trump Pair Metropolis Scheduled",
         trumpJoker: "Trump Joker Activated",
       };
+      if (e.eventKey === "colonyLaunch" && e.target) {
+        return [
+          pName(fmtIsland(e.island)),
+          " initiated a ",
+          pBold("Space Colony"),
+          " descent toward ",
+          pName(fmtIsland(e.target)),
+          ".",
+        ];
+      }
       if (e.eventKey === "goldMonumentIncome" && e.amount !== undefined) {
         return [
           pBold(fmtMoney(e.amount)),
@@ -1683,16 +1694,24 @@ export const en = {
         ".",
       ];
     },
-    "qhako.missileSummary": (e) => [
-      missileActor(e.island),
-      " fired ",
-      pBold(`${e.fired}`),
-      " ",
-      pCmd(getCmdName(e.comId)),
-      " toward ",
-      pName(`${fmtIsland(e.target)} ${fmtPoint(e.point)}`),
-      ` (hit ${e.hits}, harmless ${e.harmless}, weather ${e.weather}, intercepted ${e.intercepted}).`,
-    ],
+    "qhako.missileSummary": (e) => {
+      const targetLabel =
+        e.target === "海域"
+          ? "Ocean"
+          : e.target === "宇宙"
+            ? "Space"
+            : fmtIsland(e.target);
+      return [
+        missileActor(e.island),
+        " fired ",
+        pBold(`${e.fired}`),
+        " ",
+        pCmd(getCmdName(e.comId)),
+        " toward ",
+        pName(`${targetLabel} ${fmtPoint(e.point)}`),
+        ` (hit ${e.hits}, harmless ${e.harmless}, weather ${e.weather}, intercepted ${e.intercepted}).`,
+      ];
+    },
     "qhako.shipEvent": (e) => {
       const shipActions: Record<string, string> = {
         built: "built",

@@ -46,7 +46,7 @@ function isStandardPerlLayout(slot: Island.UndergroundSlot): boolean {
   return slot.grid[1]?.[0]?.kind === 1;
 }
 
-function hasActiveDokanAt(
+export function hasActiveDokanAt(
   island: Island.Island,
   x: number,
   y: number,
@@ -55,6 +55,22 @@ function hasActiveDokanAt(
   const cell = island.lands[x]?.[y];
   if (!cell) return false;
   return cell.kind === Island.lands.Dokan || cell.kind2 === Island.lands.Dokan;
+}
+
+/**
+ * Perl hako-main.cgi:1280-1288 (writeIsland) 準拠:
+ * 地上 land / 裏地形 land2 のいずれにも土管 (Dokan) が存在しない地下スロットの出口座標を (-1, -1) にクリアする。
+ */
+export function cleanupOrphanedUndergroundSlots(island: Island.Island): void {
+  for (const slot of island.underground) {
+    if (
+      (slot.x >= 0 || slot.y >= 0) &&
+      !hasActiveDokanAt(island, slot.x, slot.y)
+    ) {
+      slot.x = -1;
+      slot.y = -1;
+    }
+  }
 }
 
 export { restoreSeaBackingTerrain };
@@ -110,7 +126,7 @@ export function executeUndergroundCommand(
     let reuseIdx = -1;
     for (let i = 0; i < island.underground.length; i++) {
       const s = island.underground[i];
-      if (s.x === x && s.y === y) {
+      if (s.x === x && s.y === y && hasActiveDokanAt(island, s.x, s.y)) {
         return 0;
       }
       if (!hasActiveDokanAt(island, s.x, s.y)) {

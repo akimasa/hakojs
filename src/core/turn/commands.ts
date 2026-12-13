@@ -219,8 +219,9 @@ export function expandPrepare2AllWaste(
         }
       }
       if (expanded.length > 0) {
+        // Perl hako-main.cgi:454-474 (slideBack) / hako-turn.cgi:754 準拠:
+        // 展開時は即時 commandMax 切り詰めせず、ターン終了時の正規化で切り詰める
         island.commands.splice(cNo, 0, ...expanded);
-        island.commands.length = settings.commandMax;
       } else {
         island.commands.push({
           kind: Commands.donothing.id,
@@ -502,17 +503,10 @@ export function executeSingleCommand(
 
   island.absent = 0;
 
-  // qhako モードの動的コスト調整（地上消防署半額）
-  // 廉価記念碑 (monument arg=3) は Perl hako-turn.cgi:945-950, 1497-1499 準拠で
-  // 事前コストチェックは 9999 ($HcomCost[$HcomMonument]) のまま行い、建造時のみ cost=2500 を消費する
-  let checkCost = cost;
-  if (
-    isQhakoRuleset() &&
-    kind === Commands.fireStation.id &&
-    landKind !== Island.lands.Sea
-  ) {
-    checkCost = Math.floor(cost / 2);
-  }
+  // Perl hako-turn.cgi:945-950, 1416-1427, 1497-1499 準拠:
+  // 地上消防署 (cost=600, 消費=300) および廉価記念碑 (cost=9999, 消費=2500) とも
+  // 事前コストチェックはコマンド基本コスト (cost) のまま行い、建造実行時のみ減額消費する
+  const checkCost = cost;
 
   // コストチェック（遅延実行時は登録時に控除済み）
   if (!isDelayed && checkCost > 0) {
@@ -1744,8 +1738,9 @@ export function executeSingleCommand(
       }
     }
 
-    // 発見後攻撃制限（追加ミサイル・特殊攻撃も含む）
+    // 発見後攻撃制限（追加ミサイル・特殊攻撃も含む。遅延到着実行は登録時に検証済みのためスキップ）
     if (
+      !isDelayed &&
       settings.attackRestrictTurn > 0 &&
       target !== id &&
       turn - island.startTurn <= settings.attackRestrictTurn &&

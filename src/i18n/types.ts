@@ -666,6 +666,7 @@ export type LogEvent =
       kind: "qhako.event";
       eventKey: string;
       island: string;
+      target?: string;
       amount?: number;
       point?: Point | "hidden";
     }

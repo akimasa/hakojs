@@ -49,6 +49,8 @@ export interface TurnContext {
   readonly islandMemo: Record<number, IslandMemo>;
   readonly oceanMap?: Island.SubmapState;
   readonly spaceMap?: Island.SubmapState;
+  /** Perl hako-turn.cgi:98-101, 4689-4696: BF用究想いのら出現フラグ（1体出現で消費し全BFで共有） */
+  kinoraFlg?: boolean;
   getAllIslands?(): Island.Island[];
   getIsland(id: number): Island.Island | undefined;
   random(i: number): number;

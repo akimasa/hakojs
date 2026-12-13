@@ -328,8 +328,9 @@ export function enqueueSpecialSppCommands(island: Island.Island): number {
   const size = settings.islandSize;
   let monsship = 0;
   let inserted = 0;
-  const maxCmds = settings.commandMax;
 
+  // Perl hako-main.cgi:454-474 (slideBack): ターン処理中の自動挿入では commandMax 切り詰めを行わず、
+  // ターン終了時の正規化/保存時のみ切り詰める（ターン非消費命令で後続ユーザー命令を消失させない）
   const slideBackFront = (x: number, y: number): void => {
     island.commands.unshift({
       kind: COM_SPECIAL_SPP,
@@ -338,9 +339,6 @@ export function enqueueSpecialSppCommands(island: Island.Island): number {
       y,
       arg: 5,
     });
-    if (island.commands.length > maxCmds) {
-      island.commands.length = maxCmds;
-    }
     inserted++;
   };
 
