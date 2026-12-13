@@ -5,6 +5,7 @@ import {
   encodeMonsterValue,
   encodeShipValue,
   estimateIsland,
+  monsterSpec,
   stepHex,
 } from "../../../src/core/hex";
 import { lands as LandKind } from "../../../src/core/Island";
@@ -462,6 +463,170 @@ describe("qhako 5.54 parity: Medium M21-M23, M25-M28", () => {
       mathSpy2.mockRestore();
     }
     expect(islEq.lands[adjFactory.sx][adjFactory.sy].kind).toBe(LandKind.Waste);
+
+    // 4) processEachHex 内で新規出現したシーいのら・埋立いのら・ゴールドゴースト・海風船は
+    //    出現ターン中には移動も国連成敗 (unMonsterKill) も受けず、次ターンから行動/成敗される
+    applyRuleset("qhako", {
+      giveupTurn: 999,
+      disKLimit: 0, // 海底施設があれば確実にシーいのら判定対象
+      disMonsterU: 777, // 浅瀬/海で埋立いのら(r=0) / 海風船(1<=r<5) 判定（他乱数と非衝突）
+      disMonsBorder1: 100,
+      unProtectionTurns: 50,
+      disEarthquake: 0,
+      disTsunami: 0,
+      disTyphoon: 0,
+      disMeteo: 0,
+      disHugeMeteo: 0,
+      disEruption: 0,
+      disFire: 0,
+      disMonster: 1,
+      disFalldown: 0,
+      disPollution: 0,
+      disCrime: 0,
+      disAkasio: 0,
+      disTinka: 0,
+      disPirate: 0,
+      disTreasureS: 0,
+      disVGHarvest: 0,
+      disGHarvest: 0,
+      disBHarvest: 0,
+      disSpaceMonster1: 0,
+      disSpaceMonster2: 0,
+      disSeaMonster: 0,
+    });
+    const hakoSpawn = new Hakojima();
+    const idProt = await mustCreateIsland(hakoSpawn, "UnProtSpawn");
+    const idAct = await mustCreateIsland(hakoSpawn, "ActiveSpawn");
+    const islProt = mustGetIsland(hakoSpawn, idProt);
+    const islAct = mustGetIsland(hakoSpawn, idAct);
+
+    // 国連保護中の島 (evil=0): 記念碑(2,2) -> ゴールドゴースト(31), 海底防衛(4,4) -> シーいのら(9)
+    // 全平地ベース + Sbase 4マスにすることで seaRate = int(4 * 100 / (257 - 252)) = 80 > 0 かつ Sea マス無し
+    islProt.lands = makePlainsLands();
+    islProt.lands[8][8] = { kind: LandKind.Bigcity, value: 0 };
+    islProt.lands[2][2] = { kind: LandKind.Monument, value: 0 };
+    islProt.lands[4][4] = { kind: LandKind.Sbase, value: 1 };
+    islProt.lands[4][5] = { kind: LandKind.Sbase, value: 1 };
+    islProt.lands[4][6] = { kind: LandKind.Sbase, value: 1 };
+    islProt.lands[4][7] = { kind: LandKind.Sbase, value: 1 };
+    islProt.evil = 0;
+    islProt.turnsu = 10;
+    islProt.food = 50000;
+    islProt.money = 1000;
+    islProt.weather = 1114;
+    islProt.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: islProt.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    // 非保護島 (evil=20, turnsu=100): 全平地ベースで (3,3)=浅瀬 & 方向1=海、(7,7)=海 & 方向1=海 のみ配置
+    islAct.lands = makePlainsLands();
+    islAct.lands[10][10] = { kind: LandKind.Bigcity, value: 0 };
+    const monDest = stepHex(3, 3, 1);
+    islAct.lands[3][3] = { kind: LandKind.Sea, value: 1 };
+    islAct.lands[monDest.sx][monDest.sy] = { kind: LandKind.Sea, value: 0 };
+    const shipDest = stepHex(7, 7, 1);
+    islAct.lands[7][7] = { kind: LandKind.Sea, value: 0 };
+    islAct.lands[shipDest.sx][shipDest.sy] = { kind: LandKind.Sea, value: 0 };
+    islAct.evil = 20;
+    islAct.turnsu = 100;
+    islAct.food = 50000;
+    islAct.money = 1000;
+    islAct.weather = 1114;
+    islAct.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: islAct.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+
+    let monsterURolls = 0;
+    const mathSpy3 = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    try {
+      turnMain(hakoSpawn, {
+        random: (n) => {
+          if (n === 10000) {
+            // Monument の 1/10000 ゴールドゴーストのみ 0 を返し、通常怪獣出現は抑止
+            return islProt.lands[2][2].kind === LandKind.Monument ? 0 : 9999;
+          }
+          if (n === 1000) {
+            // 海底過剰シーいのら (4,4)
+            return islProt.lands[4][4].kind === LandKind.Sbase ? 0 : 999;
+          }
+          if (n === 777) {
+            // disMonsterU=777 (走査順 y外側・x内側):
+            // 1回目: monDest(y=2) -> 9(不発), 2回目: (3,3)(y=3) -> 0(埋立いのら),
+            // 3回目: shipDest(y=6) -> 9(不発), 4回目: (7,7)(y=7) -> 1(海風船)
+            monsterURolls++;
+            if (monsterURolls === 2) return 0; // (3,3)
+            if (monsterURolls === 4) return 1; // (7,7)
+            return 9;
+          }
+          if (n === 6) return 0; // 移動方向 1 を強制
+          return safeRandom(n);
+        },
+      });
+    } finally {
+      mathSpy3.mockRestore();
+    }
+
+    // 国連保護島でも、出現したそのターン中は unMonsterKill されず盤面に怪獣として残る
+    expect(islProt.lands[2][2].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(islProt.lands[2][2].value).kind).toBe(31);
+    expect(islProt.lands[4][4].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(islProt.lands[4][4].value).kind).toBe(9);
+
+    // 非保護島でも、出現したそのターン中は埋立いのらが (3,3) から移動せず、海風船も出現座標に留まる
+    expect(islAct.lands[3][3].kind).toBe(LandKind.Monster);
+    expect(monsterSpec(islAct.lands[3][3].value).kind).toBe(16);
+    let balloonPos: [number, number] | null = null;
+    for (let x = 0; x < settings.islandSize; x++) {
+      for (let y = 0; y < settings.islandSize; y++) {
+        if (islAct.lands[x][y].kind === LandKind.BalloonS) {
+          balloonPos = [x, y];
+        }
+      }
+    }
+    expect(balloonPos).not.toBeNull();
+
+    // 次ターンを実行すると、国連保護島の怪獣は成敗され、非保護島の埋立いのら・海風船は移動する
+    islProt.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: islProt.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    islAct.commands[0] = {
+      kind: coms.coms.donothing.id,
+      target: islAct.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    const mathSpy4 = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    try {
+      turnMain(hakoSpawn, {
+        random: (n) => {
+          if (n === 6) return 0; // 方向 1 へ移動
+          return safeRandom(n);
+        },
+      });
+    } finally {
+      mathSpy4.mockRestore();
+    }
+    expect(islProt.lands[2][2].kind).toBe(LandKind.Waste);
+    expect(islProt.lands[4][4].kind).toBe(LandKind.Waste);
+    expect(islAct.lands[3][3].kind).not.toBe(LandKind.Monster);
+    if (balloonPos) {
+      expect(islAct.lands[balloonPos[0]][balloonPos[1]].kind).toBe(
+        LandKind.Sea,
+      );
+    }
   });
 
   it("M25: collapses broken Megacity/Megatower/MegaFact pairs at turn start (estimateS) before income calculation", async () => {
@@ -505,26 +670,47 @@ describe("qhako 5.54 parity: Medium M21-M23, M25-M28", () => {
     expect(isl.lands[6][6].kind).toBe(LandKind.Factory);
   });
 
-  it("M26: tallies self-id nation into winP only (not loseP) and clears nation on frozen islands during turnPrizeUnit turns", async () => {
+  it("M26: tallies self-id nation into winP only (not loseP) on active islands while skipping Battle Field and frozen islands", async () => {
     applyRuleset("qhako", { turnPrizeUnit: 100 });
     const hako = new Hakojima();
-    const idA = await mustCreateIsland(hako, "OccSrc");
-    const idB = await mustCreateIsland(hako, "OccFrozen");
+    const idA = await mustCreateIsland(hako, "OccActiveA");
+    const idB = await mustCreateIsland(hako, "OccActiveB");
+    const idFrozen = await mustCreateIsland(hako, "OccFrozen");
     const islA = mustGetIsland(hako, idA);
     const islB = mustGetIsland(hako, idB);
+    const islFrozen = mustGetIsland(hako, idFrozen);
+    const bfRes = createBattleField(hako, "OccBF91");
+    expect(bfRes.ok).toBe(true);
+    const bfIsl = hako.islands.find((i) => i.id > 90);
+    expect(bfIsl).toBeDefined();
+    if (!bfIsl) return;
 
-    islB.predelete = true; // 凍結島
+    islFrozen.predelete = true; // 凍結島 (Perl hako-turn.cgi:124 で estimateE スキップ)
+
+    // 通常島 B 上の占有: 他島 A、自島 B、凍結島 Frozen
     islB.lands[0][0].nation = idA;
-    islB.lands[0][1].nation = idB; // 自島 ID
-    hako.islandTurn = 100;
+    islB.lands[0][1].nation = idB; // 自島 ID -> winP のみ加算、loseP は加算しない
+    islB.lands[0][2].nation = idFrozen; // 凍結島が保持する他島上の占有マス -> 凍結島の winP へ加算
 
+    // 凍結島・Battle Field 上の占有マスは estimateE を通らないため清算・クリアされない
+    islFrozen.lands[0][0].nation = idA;
+    bfIsl.lands[0][0].nation = idA;
+
+    hako.islandTurn = 100;
     settleTurnPrizeOccupation(hako);
 
     expect(islA.winP).toBe(1);
     expect(islB.winP).toBe(1);
-    expect(islB.loseP).toBe(1);
+    expect(islFrozen.winP).toBe(1);
+    expect(islB.loseP).toBe(2); // idA と idFrozen の 2 マス分のみ
+    expect(islFrozen.loseP).toBe(0);
+    expect(bfIsl.loseP).toBe(0);
+
     expect(islB.lands[0][0].nation).toBe(0);
     expect(islB.lands[0][1].nation).toBe(0);
+    expect(islB.lands[0][2].nation).toBe(0);
+    expect(islFrozen.lands[0][0].nation).toBe(idA);
+    expect(bfIsl.lands[0][0].nation).toBe(idA);
   });
 
   it("M27: excludes Battle Field (id > 90) and frozen islands from checkPossessVictory", async () => {

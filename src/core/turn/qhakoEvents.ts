@@ -26,7 +26,11 @@ import {
   isWinterMonth,
   parseWeather,
 } from "../weather";
-import type { TurnContext } from "./context";
+import {
+  markGrowthMonsterSpawned,
+  markGrowthShipSpawned,
+  type TurnContext,
+} from "./context";
 import { evaluateIslandProsperityAndDisasterPrizes } from "./disasters";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
 import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
@@ -465,6 +469,7 @@ export function processHexSeaInoraAndBalloon(
   px: number,
   py: number,
   kaiteiRate: number,
+  markSpawnInGrowth = false,
 ): void {
   const lands = island.lands;
   const cell = lands[px][py];
@@ -488,6 +493,9 @@ export function processHexSeaInoraAndBalloon(
         Island.lands.Monster,
         encodeMonsterValue(9, 5),
       );
+      if (markSpawnInGrowth) {
+        markGrowthMonsterSpawned(ctx, island.id, px, py);
+      }
       ctx.logEvent(
         {
           v: 1,
@@ -522,6 +530,9 @@ export function processHexSeaInoraAndBalloon(
         Island.lands.Monster,
         encodeMonsterValue(16, bhp + (dhp > 0 ? ctx.random(dhp) : 0)),
       );
+      if (markSpawnInGrowth) {
+        markGrowthMonsterSpawned(ctx, island.id, px, py);
+      }
       ctx.logEvent(
         {
           v: 1,
@@ -542,6 +553,9 @@ export function processHexSeaInoraAndBalloon(
         value2: latest.value,
         ...(latest.nation !== undefined ? { nation: latest.nation } : {}),
       };
+      if (markSpawnInGrowth) {
+        markGrowthShipSpawned(ctx, island.id, px, py);
+      }
       ctx.logEvent(
         {
           v: 1,

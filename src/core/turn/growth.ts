@@ -19,7 +19,7 @@ import {
 import * as Island from "../Island";
 import settings, { isDisasterHalvingTurn, isQhakoRuleset } from "../settings";
 import { getWeatherTurnFlags, parseWeather } from "../weather";
-import type { TurnContext } from "./context";
+import { markGrowthMonsterSpawned, type TurnContext } from "./context";
 import {
   getQhakoEconomyMeta,
   ORDER_FLAG_FIRE_AUTO_RECOVER,
@@ -537,6 +537,8 @@ export function processEachHex(
   let mergeDenom = 30;
 
   if (qhakoMode) {
+    ctx.islandMemo[id]?.spawnedMonstersInGrowth?.clear();
+    ctx.islandMemo[id]?.spawnedShipsInGrowth?.clear();
     const isBattleField = Boolean(island.isBattleField) || island.id > 90;
     // ヘックス成長ループ前に犯罪多発 (Crime)・公害 (Pollution)・良性イベント (event) を判定 (Perl hako-turn.cgi:4770-4829)
     preHexEvents = isBattleField
@@ -1011,6 +1013,7 @@ export function processEachHex(
             Island.lands.Monster,
             3100 + hp,
           );
+          markGrowthMonsterSpawned(ctx, id, x, y);
           ctx.logEvent(
             {
               v: 1,
@@ -1604,7 +1607,7 @@ export function processEachHex(
         }
       }
 
-      processHexSeaInoraAndBalloon(ctx, island, x, y, kaiteiRate);
+      processHexSeaInoraAndBalloon(ctx, island, x, y, kaiteiRate, true);
     }
 
     // 最新の地形状態を再取得して火災判定 (Perl hako-turn.cgi:5664-5747)

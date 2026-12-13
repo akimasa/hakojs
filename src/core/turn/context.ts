@@ -39,6 +39,8 @@ export interface IslandMemo {
   afEmigra: number;
   foilHexes: Set<string>;
   pendingPunish?: ForcedPunish;
+  spawnedMonstersInGrowth?: Set<string>;
+  spawnedShipsInGrowth?: Set<string>;
 }
 
 export interface TurnContext {
@@ -107,7 +109,37 @@ export function createIslandMemo(): IslandMemo {
     weatherAbortRemaining: 10,
     afEmigra: 0,
     foilHexes: new Set<string>(),
+    spawnedMonstersInGrowth: new Set<string>(),
+    spawnedShipsInGrowth: new Set<string>(),
   };
+}
+
+export function markGrowthMonsterSpawned(
+  ctx: TurnContext,
+  islandId: number,
+  x: number,
+  y: number,
+): void {
+  const memo = ctx.islandMemo[islandId];
+  if (!memo) return;
+  if (!memo.spawnedMonstersInGrowth) {
+    memo.spawnedMonstersInGrowth = new Set<string>();
+  }
+  memo.spawnedMonstersInGrowth.add(`${x},${y}`);
+}
+
+export function markGrowthShipSpawned(
+  ctx: TurnContext,
+  islandId: number,
+  x: number,
+  y: number,
+): void {
+  const memo = ctx.islandMemo[islandId];
+  if (!memo) return;
+  if (!memo.spawnedShipsInGrowth) {
+    memo.spawnedShipsInGrowth = new Set<string>();
+  }
+  memo.spawnedShipsInGrowth.add(`${x},${y}`);
 }
 
 /**

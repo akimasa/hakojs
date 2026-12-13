@@ -753,6 +753,11 @@ export function settleTurnPrizeOccupation(hako: Hakojima): void {
     islandById.set(island.id, island);
   }
   for (const island of hako.islands) {
+    // Perl hako-turn.cgi:124, 5777-5810, 6896 (doIslandProcess -> estimateE):
+    // Battle Field (id > 90) および凍結島 (predelete / トーナメント不戦勝) は estimateE を通らないため対象外
+    if (isBattleFieldIsland(island) || isIslandFrozenForTurn(hako, island)) {
+      continue;
+    }
     for (let x = 0; x < settings.islandSize; x++) {
       const col = island.lands[x];
       if (!col) continue;

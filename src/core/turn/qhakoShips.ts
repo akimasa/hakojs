@@ -1482,6 +1482,19 @@ export function processQhakoShips(
   const shipMove: number[][] = Array.from({ length: size }, () =>
     Array<number>(size).fill(0),
   );
+  // Perl hako-turn.cgi:5056, 5658-5662: doEachHex 後半で同ターン新規出現した海風船は当ターン行動しない
+  const spawnedShips = ctx.islandMemo[island.id]?.spawnedShipsInGrowth;
+  if (spawnedShips && spawnedShips.size > 0) {
+    for (const key of spawnedShips) {
+      const [sxStr, syStr] = key.split(",");
+      const sx = Number(sxStr);
+      const sy = Number(syStr);
+      if (inBounds(sx, sy) && isShipKind(lands[sx][sy].kind)) {
+        shipMove[sx][sy] = 2;
+      }
+    }
+    spawnedShips.clear();
+  }
   const ext = island as QhakoShipIslandExt;
   const underUnProtection = isUnderUnProtection(island);
 

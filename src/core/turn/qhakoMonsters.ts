@@ -1222,6 +1222,19 @@ export function processQhakoMonsters(
   const monsterMove: number[][] = Array.from({ length: size }, () =>
     Array<number>(size).fill(0),
   );
+  // Perl hako-turn.cgi:5202, 5384, 5636-5657: doEachHex 内で同ターン新規出現した怪獣は当ターン移動・国連成敗しない
+  const spawnedMonsters = ctx.islandMemo[island.id]?.spawnedMonstersInGrowth;
+  if (spawnedMonsters && spawnedMonsters.size > 0) {
+    for (const key of spawnedMonsters) {
+      const [mxStr, myStr] = key.split(",");
+      const mx = Number(mxStr);
+      const my = Number(myStr);
+      if (inBounds(mx, my) && lands[mx][my].kind === Island.lands.Monster) {
+        monsterMove[mx][my] = 2;
+      }
+    }
+    spawnedMonsters.clear();
+  }
   const runMonsterCell = (
     x: number,
     y: number,
