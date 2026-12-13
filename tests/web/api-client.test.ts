@@ -16,6 +16,10 @@ import {
   DEFAULT_ISLAND_ID_STORAGE_KEY,
   getDefaultIslandHeaders,
   getDefaultIslandId,
+  getOwnerIslandId,
+  OWNER_ISLAND_ID_HEADER,
+  OWNER_ISLAND_ID_STORAGE_KEY,
+  setOwnerIslandId,
 } from "../../src/web/lib/api";
 
 function createMemoryStorage(): Storage {
@@ -185,5 +189,66 @@ describe("Web API client default island header (Perl hako-io.cgi:209-215 axeslog
     });
     expect(resOwn.status).toBe(200);
     expect(hako.community.accessStats.recent[0]?.islandId).toBe(islA.id);
+  });
+
+  it("stores owner_island_id in localStorage, sends x-owner-island-id, and enforces server checkID without cookies (M04)", async () => {
+    applyRuleset("qhako");
+    const repo = openNodeRepository(":memory:");
+    repos.push(repo);
+    const hako = new Hakojima();
+    const islA = await createNewIsland(hako, {
+      name: "OwnA",
+      password: "pwA",
+      password2: "pwA",
+      ownerName: "",
+    });
+    const islB = await createNewIsland(hako, {
+      name: "OwnB",
+      password: "pwB",
+      password2: "pwB",
+      ownerName: "",
+    });
+    expect(islA.ok && islB.ok).toBe(true);
+    if (!islA.ok || !islB.ok) return;
+    repo.saveAll(hako);
+
+    const app = createApp(hako, repo);
+    const client = createApiClient("http://localhost", {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        app.fetch(new Request(input, init)),
+    });
+
+    expect(getOwnerIslandId()).toBeUndefined();
+    const loginA = await client.api.island[":id"].login.$post({
+      param: { id: String(islA.id) },
+      json: { password: "pwA" },
+    });
+    expect(loginA.status).toBe(200);
+    expect(loginA.headers.get("set-cookie")).toBeNull();
+
+    // ログイン成功後に localStorage へ owner_island_id を保存
+    setOwnerIslandId(islA.id);
+    expect(localStorage.getItem(OWNER_ISLAND_ID_STORAGE_KEY)).toBe(
+      String(islA.id),
+    );
+    expect(getOwnerIslandId()).toBe(String(islA.id));
+    expect(getDefaultIslandHeaders()).toEqual({
+      [OWNER_ISLAND_ID_HEADER]: String(islA.id),
+    });
+
+    // 別島を選択して islandid が上書きされても owner_island_id により重複ログインが 403 拒否される
+    localStorage.setItem(DEFAULT_ISLAND_ID_STORAGE_KEY, String(islB.id));
+    const blockedB = await client.api.island[":id"].login.$post({
+      param: { id: String(islB.id) },
+      json: { password: "pwB" },
+    });
+    expect(blockedB.status).toBe(403);
+
+    // 自島への再ログインは許可される
+    const allowedA = await client.api.island[":id"].login.$post({
+      param: { id: String(islA.id) },
+      json: { password: "pwA" },
+    });
+    expect(allowedA.status).toBe(200);
   });
 });

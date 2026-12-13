@@ -35,6 +35,7 @@ import {
   type LogEntryDto,
   type OwnerLoginResponse,
   type SummarySettings,
+  setOwnerIslandId,
 } from "../lib/api";
 import {
   applyAutoCutCommand,
@@ -467,6 +468,7 @@ export function LoginPage() {
         const payload = await loginRes.json();
         localStorage.setItem("islandid", idToLoad);
         localStorage.setItem("password", pwToUse);
+        setOwnerIslandId(idToLoad);
         setIslandData(payload.island);
         setCommentInput(payload.island.comment);
         const islAny = payload.island as unknown as {

@@ -446,31 +446,34 @@ function extractClientIp(c: {
   );
 }
 
-export function parseOwnerIslandCookie(
-  cookieHeader: string | undefined,
-): number | undefined {
-  if (!cookieHeader) return undefined;
-  const match = cookieHeader.match(/OWNISLANDID=\(?(\d+)\)?/);
-  if (!match) return undefined;
-  const parsed = Number.parseInt(match[1], 10);
+function parsePositiveIslandId(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
   return !Number.isNaN(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-function extractCookieDefaultId(c: {
+function extractOwnerIslandIdHeader(c: {
+  req: {
+    header: (name: string) => string | undefined;
+  };
+}): number | undefined {
+  return parsePositiveIslandId(c.req.header("x-owner-island-id"));
+}
+
+function extractDefaultIslandId(c: {
   req: {
     header: (name: string) => string | undefined;
     query: (name: string) => string | undefined;
   };
 }): number {
-  const cookieId = parseOwnerIslandCookie(c.req.header("cookie"));
-  if (cookieId !== undefined) return cookieId;
-  const raw =
-    c.req.header("x-owner-island-id") ??
-    c.req.header("x-default-island-id") ??
-    c.req.query("defaultId");
-  if (!raw) return 0;
-  const parsed = Number.parseInt(raw, 10);
-  return !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
+  return (
+    parsePositiveIslandId(c.req.header("x-owner-island-id")) ??
+    parsePositiveIslandId(c.req.header("x-default-island-id")) ??
+    parsePositiveIslandId(c.req.query("defaultId")) ??
+    0
+  );
 }
 
 function toOwnerIsland(
@@ -750,21 +753,21 @@ function resolveSecurityChecks(hako: Hakojima): {
 
 /**
  * Perl hako-main.cgi:178-186:
- * `@freepass` の各要素が `$defaultID` または `$HcurrentID` に一致した回数を数え、
- * `$free == 2` のときのみ Cookie チェック（`$checkID` / `$checkImg`）を免除する。
+ * `@freepass` の各要素がクライアント保持ID (`$defaultID`) または `$HcurrentID` に一致した回数を数え、
+ * `$free == 2` のときのみ重複管理・ローカル画像チェック（`$checkID` / `$checkImg`）を免除する。
  */
 export function isFreePassExempt(
   targetIslandId: number | undefined,
-  cookieIslandId: number | undefined,
+  ownerIslandId: number | undefined,
   freePassIds: readonly number[] = [],
 ): boolean {
   if (targetIslandId === undefined || freePassIds.length === 0) {
     return false;
   }
-  const hasCookieId = cookieIslandId !== undefined && cookieIslandId > 0;
+  const hasOwnerId = ownerIslandId !== undefined && ownerIslandId > 0;
   let free = 0;
   for (const fid of freePassIds) {
-    if (fid === targetIslandId || (hasCookieId && fid === cookieIslandId)) {
+    if (fid === targetIslandId || (hasOwnerId && fid === ownerIslandId)) {
       free += 1;
     }
   }
@@ -773,14 +776,14 @@ export function isFreePassExempt(
 
 export function checkOwnerIdGuard(
   targetIslandId: number,
-  cookieIslandId: number | undefined,
+  ownerIslandId: number | undefined,
   isMaster: boolean,
   freePassIds: readonly number[] = [],
 ): boolean {
   if (isMaster) return true;
-  if (!cookieIslandId || cookieIslandId <= 0) return true;
-  if (targetIslandId === cookieIslandId) return true;
-  if (isFreePassExempt(targetIslandId, cookieIslandId, freePassIds)) {
+  if (!ownerIslandId || ownerIslandId <= 0) return true;
+  if (targetIslandId === ownerIslandId) return true;
+  if (isFreePassExempt(targetIslandId, ownerIslandId, freePassIds)) {
     return true;
   }
   return false;
@@ -791,9 +794,9 @@ export function checkLocalImageGuard(
   defaultImageDir = "/img",
   islandId?: number,
   freePassIds: readonly number[] = [],
-  cookieIslandId?: number,
+  ownerIslandId?: number,
 ): boolean {
-  if (isFreePassExempt(islandId, cookieIslandId, freePassIds)) {
+  if (isFreePassExempt(islandId, ownerIslandId, freePassIds)) {
     return true;
   }
   const trimmed = (imgLine ?? "").trim();
@@ -1796,16 +1799,7 @@ export function createApiRoutes(
             await authIsland(hako, id, password);
             const secChecks = resolveSecurityChecks(hako);
             const isMaster = await verifyMasterPassword(password);
-            const cookieId = parseOwnerIslandCookie(c.req.header("cookie"));
-            const headerIdRaw = c.req.header("x-owner-island-id");
-            const parsedHeaderId = headerIdRaw
-              ? Number.parseInt(headerIdRaw, 10)
-              : Number.NaN;
-            const ownId =
-              cookieId ??
-              (!Number.isNaN(parsedHeaderId) && parsedHeaderId > 0
-                ? parsedHeaderId
-                : undefined);
+            const ownId = extractOwnerIslandIdHeader(c);
             if (
               secChecks.checkID &&
               !checkOwnerIdGuard(id, ownId, isMaster, secChecks.freePassIds)
@@ -1826,11 +1820,6 @@ export function createApiRoutes(
                 return c.json(apiErr("FORBIDDEN"), 403);
               }
             }
-            // Perl hako-main.cgi:1927 (cookieOutput): オーナーログイン成功時に OWNISLANDID Cookie を発行
-            c.header(
-              "Set-Cookie",
-              `OWNISLANDID=(${id}); Max-Age=2592000; Path=/; SameSite=Lax`,
-            );
             const minTurn = hako.islandTurn - settings.logMax + 1;
             const logs = hako.logData.getIslandLogs(id, true, minTurn);
             return c.json(
@@ -1907,7 +1896,7 @@ export function createApiRoutes(
             island.commands = normalized;
             island.cmdTurn = hako.islandTurn;
             island.cmdIp = extractClientIp(c);
-            island.cmdId = extractCookieDefaultId(c);
+            island.cmdId = extractDefaultIslandId(c);
             island.cmdtime = Math.floor(Date.now() / 1000);
             repo.saveCommands(id, normalized, island);
             return c.json(

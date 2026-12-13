@@ -100,9 +100,9 @@ export interface Settings {
   refererHide: boolean; // リファラ非表示フラグ ($referer_hide, 既定true)
 
   // セキュリティ検証設定 (Perl init-game.cgi:52-59 / hako-main.cgi:128-202)
-  checkID?: number; // Cookie による重複管理防止 (0:しない, 1:する) ($checkID)
+  checkID?: number; // クライアント保持ID (localStorage / x-owner-island-id) による重複管理防止 (0:しない, 1:する) ($checkID)
   checkImg?: number; // ローカル画像設定必須チェック (0:しない, 1:する) ($checkImg)
-  freePassIds?: number[]; // Cookie チェック免除島ID一覧 (@freepass)
+  freePassIds?: number[]; // 重複管理・ローカル画像チェック免除島ID一覧 (@freepass)
   linkCheck?: number; // 直リンク禁止 (0:しない, 1:する) ($Hlinkcheck)
   allowedReferers?: string[]; // 許可リファラURL接頭辞 (@HokURL)
   defaultImageDir?: string; // 既定画像ディレクトリ ($HimageDir)

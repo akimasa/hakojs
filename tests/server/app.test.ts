@@ -1256,7 +1256,7 @@ describe("Hono API routes", () => {
       headers: {
         "Content-Type": "application/json",
         "x-forwarded-for": "203.0.113.7, 10.0.0.1",
-        cookie: `hako-main.cgiOWNISLANDID=(${id})`,
+        "x-owner-island-id": String(id),
       },
       body: JSON.stringify({
         password: "secret",

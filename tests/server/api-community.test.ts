@@ -1581,27 +1581,27 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(exemptLogin.status).toBe(200);
 
-    // checkID & checkImg on owner login
+    // checkID & checkImg on owner login (via x-owner-island-id header from localStorage)
     extCommunity.securityChecks = {
       checkID: true,
       checkImg: true,
     };
-    const wrongIdCookie = await app.request(`/api/island/${idA}/login`, {
+    const wrongOwnerId = await app.request(`/api/island/${idA}/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        cookie: `OWNISLANDID=(${idB})`,
+        "x-owner-island-id": String(idB),
         "x-local-image-dir": "file:///C:/hako/img",
       },
       body: JSON.stringify({ password: "pwA" }),
     });
-    expect(wrongIdCookie.status).toBe(403);
+    expect(wrongOwnerId.status).toBe(403);
 
     const missingImgDir = await app.request(`/api/island/${idA}/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        cookie: `OWNISLANDID=(${idA})`,
+        "x-owner-island-id": String(idA),
       },
       body: JSON.stringify({ password: "pwA" }),
     });
@@ -1611,7 +1611,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        cookie: `OWNISLANDID=(${idA})`,
+        "x-owner-island-id": String(idA),
         "x-local-image-dir": "file:///C:/hako/img",
       },
       body: JSON.stringify({ password: "pwA" }),
@@ -1631,7 +1631,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          cookie: `OWNISLANDID=(${idA})`,
+          "x-owner-island-id": String(idA),
         },
         body: JSON.stringify({ password: "pwA" }),
       },
@@ -1650,7 +1650,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          cookie: `OWNISLANDID=(${idB})`,
+          "x-owner-island-id": String(idB),
         },
         body: JSON.stringify({ password: "pwA" }),
       },
@@ -1664,7 +1664,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          cookie: `OWNISLANDID=(${idB})`,
+          "x-owner-island-id": String(idB),
         },
         body: JSON.stringify({ password: "pwB" }),
       },
@@ -1672,52 +1672,49 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(pairFreePassSelfMissingImg.status).toBe(403);
   });
 
-  it("5b. enforces default checkID with Set-Cookie issuance & unparenthesized Cookie parsing (M04), pbkdf2/bbsPass guestPassword (M05), and middleware ordering before axeslog (M07)", async () => {
+  it("5b. enforces default checkID via x-owner-island-id without cookies (M04), pbkdf2/bbsPass guestPassword (M05), and middleware ordering before axeslog (M07)", async () => {
     const { app, hako, repo } = setupServer();
     const idA = await mustCreateIsland(hako, "DefaultSecA", "pwA");
     const idB = await mustCreateIsland(hako, "DefaultSecB", "pwB");
     repo.saveAll(hako);
 
-    // M04: qhako では securityChecks 未設定でも checkID が既定有効、ログイン成功時に Set-Cookie を発行
+    // M04: qhako では securityChecks 未設定でも checkID が既定有効、Cookie は発行・参照しない
     const loginA = await app.request(`/api/island/${idA}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: "pwA" }),
     });
     expect(loginA.status).toBe(200);
-    const setCookie = loginA.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain(`OWNISLANDID=(${idA})`);
-    expect(setCookie).toContain("Path=/");
-    expect(setCookie).toContain("SameSite=Lax");
+    expect(loginA.headers.get("set-cookie")).toBeNull();
 
-    // 発行された Cookie (括弧あり) で別島ログインすると既定の checkID で 403 拒否
-    const blockedWithParens = await app.request(`/api/island/${idB}/login`, {
+    // x-owner-island-id ヘッダで別島ログインすると既定の checkID で 403 拒否
+    const blockedByHeader = await app.request(`/api/island/${idB}/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        cookie: setCookie.split(";")[0] ?? `OWNISLANDID=(${idA})`,
+        "x-owner-island-id": String(idA),
       },
       body: JSON.stringify({ password: "pwB" }),
     });
-    expect(blockedWithParens.status).toBe(403);
+    expect(blockedByHeader.status).toBe(403);
 
-    // 括弧なし OWNISLANDID=<id> 形式でも同様に 403 拒否
-    const blockedNoParens = await app.request(`/api/island/${idB}/login`, {
+    // 自島へのログインは x-owner-island-id が一致するため許可
+    const allowedSameIsland = await app.request(`/api/island/${idA}/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        cookie: `OWNISLANDID=${idA}`,
+        "x-owner-island-id": String(idA),
       },
-      body: JSON.stringify({ password: "pwB" }),
+      body: JSON.stringify({ password: "pwA" }),
     });
-    expect(blockedNoParens.status).toBe(403);
+    expect(allowedSameIsland.status).toBe(200);
 
-    // マスターパスワードなら別島 Cookie があってもバイパス可能
+    // マスターパスワードなら別島 x-owner-island-id があってもバイパス可能
     const masterBypass = await app.request(`/api/island/${idB}/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        cookie: `OWNISLANDID=${idA}`,
+        "x-owner-island-id": String(idA),
       },
       body: JSON.stringify({ password: settings.masterPassword }),
     });

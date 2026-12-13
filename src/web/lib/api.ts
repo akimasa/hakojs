@@ -9,11 +9,13 @@ import type { AppType } from "../../server/api";
 
 export const DEFAULT_ISLAND_ID_STORAGE_KEY = "islandid";
 export const DEFAULT_ISLAND_ID_HEADER = "x-default-island-id";
+export const OWNER_ISLAND_ID_STORAGE_KEY = "owner_island_id";
+export const OWNER_ISLAND_ID_HEADER = "x-owner-island-id";
 
-export function getDefaultIslandId(): string | undefined {
+function readPositiveStorageId(key: string): string | undefined {
   if (typeof localStorage === "undefined") return undefined;
   try {
-    const raw = localStorage.getItem(DEFAULT_ISLAND_ID_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return undefined;
     const trimmed = raw.trim();
     return /^[1-9]\d*$/.test(trimmed) ? trimmed : undefined;
@@ -22,9 +24,36 @@ export function getDefaultIslandId(): string | undefined {
   }
 }
 
+export function getDefaultIslandId(): string | undefined {
+  return readPositiveStorageId(DEFAULT_ISLAND_ID_STORAGE_KEY);
+}
+
+export function getOwnerIslandId(): string | undefined {
+  return readPositiveStorageId(OWNER_ISLAND_ID_STORAGE_KEY);
+}
+
+export function setOwnerIslandId(id: string | number): void {
+  if (typeof localStorage === "undefined") return;
+  const trimmed = String(id).trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return;
+  try {
+    localStorage.setItem(OWNER_ISLAND_ID_STORAGE_KEY, trimmed);
+  } catch {
+    // ignore storage quota / unavailable errors
+  }
+}
+
 export function getDefaultIslandHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
   const defaultIslandId = getDefaultIslandId();
-  return defaultIslandId ? { [DEFAULT_ISLAND_ID_HEADER]: defaultIslandId } : {};
+  if (defaultIslandId) {
+    headers[DEFAULT_ISLAND_ID_HEADER] = defaultIslandId;
+  }
+  const ownerIslandId = getOwnerIslandId();
+  if (ownerIslandId) {
+    headers[OWNER_ISLAND_ID_HEADER] = ownerIslandId;
+  }
+  return headers;
 }
 
 export function createApiClient(baseUrl = "/", options?: ClientRequestOptions) {
@@ -51,6 +80,10 @@ export function apiFetch(
   const defaultIslandId = getDefaultIslandId();
   if (defaultIslandId && !headers.has(DEFAULT_ISLAND_ID_HEADER)) {
     headers.set(DEFAULT_ISLAND_ID_HEADER, defaultIslandId);
+  }
+  const ownerIslandId = getOwnerIslandId();
+  if (ownerIslandId && !headers.has(OWNER_ISLAND_ID_HEADER)) {
+    headers.set(OWNER_ISLAND_ID_HEADER, ownerIslandId);
   }
   return fetch(input, { ...init, headers });
 }
