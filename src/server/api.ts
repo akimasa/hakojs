@@ -62,8 +62,8 @@ import {
   createBattleField,
   createNewIsland,
   deleteIslandBbs,
-  maskAnonSpeakerLine,
   maskBbsForViewer,
+  maskBbsSpeakerLine,
   parseBbsEntry,
   postIslandBbs,
   resolveBbsClientAddr,
@@ -298,9 +298,9 @@ const historyLogsFilterSchema = z.object({
 const profileUpdateSchema = z.object({
   password: z.string(),
   bio: z.string(),
-  myhomeImage: z.string(),
-  customBg: z.string(),
-  customCss: z.string(),
+  myhomeImage: z.string().optional(),
+  customBg: z.string().optional(),
+  customCss: z.string().optional(),
   hideProfile: z.boolean(),
   address: z.string().max(80).optional(),
   age: z
@@ -500,8 +500,20 @@ function toOwnerIsland(
   const metrics = computeIslandMetrics(island, hako.spaceMap);
   const missileK = computeMissileK(island, hako);
   const yousyoku = countYousyoku(island);
+  const visibleBbs = maskBbsForViewer(
+    island.bbs,
+    island,
+    {
+      isOwner: true,
+      isAdmin,
+      viewerIslandId: island.id,
+      viewerAlly: island.ally,
+    },
+    hako,
+  );
   return {
     ...safeIsland,
+    bbs: visibleBbs,
     lands,
     fogActive,
     solarWindActive,
@@ -994,7 +1006,7 @@ function maskSubmapBbs(
     const parsed = parseBbsEntry(line);
     if (!parsed) return line;
     if (canViewBbsEntry(parsed, 0, viewer)) {
-      return maskAnonSpeakerLine(line, parsed, viewer?.isAdmin);
+      return maskBbsSpeakerLine(line, parsed, viewer?.isAdmin);
     }
     const code = parsed.postType === "ally_secret" ? 2 : 1;
     return `${code}<<0>->- 極秘 -`;
@@ -1387,18 +1399,14 @@ export function createApiRoutes(
         // 空の場合はクライアントIP（直接接続時はソケット REMOTE_ADDR）にフォールバック。
         // サーバー自身の HTTP Host / X-Forwarded-Host は使用しない。
         const rawHost = clientHost || ip || undefined;
-        const rawDefaultId =
-          c.req.header("x-default-island-id") ??
-          c.req.header("x-viewer-island-id") ??
-          c.req.query("defaultId") ??
-          c.req.query("viewerIslandId");
-        const parsedDefaultId = rawDefaultId
-          ? Number.parseInt(rawDefaultId, 10)
-          : Number.NaN;
+        // Perl hako-main.cgi:1855-1857 / hako-io.cgi:209-215 (axeslog):
+        // OWNISLANDID 相当の x-owner-island-id を最優先し、未設定時は選択島ID/クエリへフォールバック
         const defaultIslandId =
-          !Number.isNaN(parsedDefaultId) && parsedDefaultId > 0
-            ? parsedDefaultId
-            : undefined;
+          parsePositiveIslandId(c.req.header("x-owner-island-id")) ??
+          parsePositiveIslandId(c.req.header("x-default-island-id")) ??
+          parsePositiveIslandId(c.req.header("x-viewer-island-id")) ??
+          parsePositiveIslandId(c.req.query("defaultId")) ??
+          parsePositiveIslandId(c.req.query("viewerIslandId"));
         const prevTotal = hako.community.accessStats.total;
         recordAccessStat(hako, reqPath, {
           method: c.req.method,
@@ -1728,7 +1736,9 @@ export function createApiRoutes(
               await authIsland(hako, viewerIslandId, password);
               verifiedViewerId = viewerIslandId;
             } catch {
-              return c.json(apiErr("FORBIDDEN"), 403);
+              // Perl hako-map.cgi:178-190: 閲覧者の島が消滅済み・パスワード不一致時は
+              // 403 にせず $HprintID = 0; $HprintAlly = 0; として通常観光へフォールバックする
+              verifiedViewerId = undefined;
             }
           }
           const island = getCamouflagedIsland(hako, id, {
@@ -1739,7 +1749,15 @@ export function createApiRoutes(
           }
           const minTurn = hako.islandTurn - settings.logMax + 1;
           const logs = hako.logData.getIslandLogs(id, false, minTurn);
-          return c.json({ island, turn: hako.islandTurn, logs }, 200);
+          return c.json(
+            {
+              island,
+              turn: hako.islandTurn,
+              logs,
+              authVerified: verifiedViewerId !== undefined,
+            },
+            200,
+          );
         },
       )
       // 島の新規作成モード
@@ -3287,9 +3305,13 @@ export function createApiRoutes(
           const updated: ExtendedOwnerProfile = {
             islandId: id,
             bio: cutColumnEuc(sanitizeMultilineControlText(body.bio), 250),
-            myhomeImage: sanitizeSafeUrl(sanitizeControlText(body.myhomeImage)),
-            customBg: sanitizeSafeUrl(sanitizeControlText(body.customBg)),
-            customCss: sanitizeProfileCss(sanitizeControlText(body.customCss)),
+            myhomeImage: sanitizeSafeUrl(
+              sanitizeControlText(body.myhomeImage ?? ""),
+            ),
+            customBg: sanitizeSafeUrl(sanitizeControlText(body.customBg ?? "")),
+            customCss: sanitizeProfileCss(
+              sanitizeControlText(body.customCss ?? ""),
+            ),
             hideProfile: body.hideProfile,
             lastModify: Date.now(),
             address: sanitizeControlText(body.address ?? "")
@@ -3390,11 +3412,16 @@ export function createApiRoutes(
               });
               continue;
             }
-            const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
-            const visibleSpeakerName =
-              parsed.postType === "anon" && !isMaster
+            const maskedLine = maskBbsSpeakerLine(line, parsed, isMaster);
+            const hideSpeaker = settings.lbbsSpeaker === 0 && !isMaster;
+            const visibleSpeakerName = hideSpeaker
+              ? ""
+              : parsed.postType === "anon" && !isMaster
                 ? "匿名"
                 : parsed.speakerName;
+            const visibleSpeakerIslandId = hideSpeaker
+              ? 0
+              : parsed.speakerIslandId;
             entries.push({
               source: isl.name,
               sourceIslandId: isl.id,
@@ -3404,7 +3431,7 @@ export function createApiRoutes(
               masked: false,
               postType: parsed.postType,
               speakerName: visibleSpeakerName,
-              speakerIslandId: parsed.speakerIslandId,
+              speakerIslandId: visibleSpeakerIslandId,
               raw: maskedLine,
             });
           }
@@ -3431,11 +3458,16 @@ export function createApiRoutes(
             });
             continue;
           }
-          const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
-          const visibleSpeakerName =
-            parsed.postType === "anon" && !isMaster
+          const maskedLine = maskBbsSpeakerLine(line, parsed, isMaster);
+          const hideSpeaker = settings.lbbsSpeaker === 0 && !isMaster;
+          const visibleSpeakerName = hideSpeaker
+            ? undefined
+            : parsed.postType === "anon" && !isMaster
               ? "匿名"
               : parsed.speakerName || undefined;
+          const visibleSpeakerIslandId = hideSpeaker
+            ? undefined
+            : parsed.speakerIslandId || undefined;
           entries.push({
             source: "Space",
             turn: parsed.turn,
@@ -3444,7 +3476,7 @@ export function createApiRoutes(
             masked: false,
             postType: parsed.postType,
             speakerName: visibleSpeakerName,
-            speakerIslandId: parsed.speakerIslandId || undefined,
+            speakerIslandId: visibleSpeakerIslandId,
             raw: maskedLine,
           });
         }
@@ -3470,11 +3502,16 @@ export function createApiRoutes(
             });
             continue;
           }
-          const maskedLine = maskAnonSpeakerLine(line, parsed, isMaster);
-          const visibleSpeakerName =
-            parsed.postType === "anon" && !isMaster
+          const maskedLine = maskBbsSpeakerLine(line, parsed, isMaster);
+          const hideSpeaker = settings.lbbsSpeaker === 0 && !isMaster;
+          const visibleSpeakerName = hideSpeaker
+            ? undefined
+            : parsed.postType === "anon" && !isMaster
               ? "匿名"
               : parsed.speakerName || undefined;
+          const visibleSpeakerIslandId = hideSpeaker
+            ? undefined
+            : parsed.speakerIslandId || undefined;
           entries.push({
             source: "Ocean",
             turn: parsed.turn,
@@ -3483,7 +3520,7 @@ export function createApiRoutes(
             masked: false,
             postType: parsed.postType,
             speakerName: visibleSpeakerName,
-            speakerIslandId: parsed.speakerIslandId || undefined,
+            speakerIslandId: visibleSpeakerIslandId,
             raw: maskedLine,
           });
         }
@@ -4054,9 +4091,11 @@ export function createApiRoutes(
           "";
         const isAdminAuthenticated =
           adminCandidate !== "" && (await verifyAdminPassword(adminCandidate));
+        // Perl hako-make.cgi:1720-1799: トーナメント開催中 ($Htournament) の簡易更新時間早見表 (ALIST) は
+        // 一般参加者向けにも返却する。非トーナメント時のプレビュー要求のみ管理人認証必須とする。
         const includeSchedule =
-          isAdminAuthenticated &&
-          (isTournamentMode(hako) ||
+          isTournamentMode(hako) ||
+          (isAdminAuthenticated &&
             c.req.query("includeTournamentSchedule") === "1");
         const tournamentSchedule = includeSchedule
           ? _buildTournamentSchedule(hako)

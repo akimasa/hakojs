@@ -1409,7 +1409,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(body.disasters.spaceHugeMeteo).toBe(25);
     expect((body as { adminSettings?: unknown }).adminSettings).toBeUndefined();
 
-    // 不正パスワードでは adminSettings およびトーナメント早見表を返却しない
+    // 不正パスワードでは adminSettings は返却しないが、トーナメント開催中の早見表は一般参加者向けに返却する (Perl hako-make.cgi:1720-1799, M32)
     const badAuthRes = await app.request("/api/rules", {
       headers: { "x-admin-password": "wrong-password" },
     });
@@ -1420,8 +1420,10 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       tournamentAlist: string;
     };
     expect(badBody.adminSettings).toBeUndefined();
-    expect(badBody.tournamentSchedule).toEqual([]);
-    expect(badBody.tournamentAlist).toBe("");
+    expect(badBody.tournamentSchedule.length).toBeGreaterThan(0);
+    expect(badBody.tournamentAlist).toContain(
+      "ターン\t島数\t進行状態\t更新時間",
+    );
 
     // 管理人パスワード認証時は運用設定 (debug, logMax, topLogTurn, backupTurn, backupTimes, historyMax, weatherMax, lipdisp, lbbsAuth, lbbsAnon, lbbsSpeaker) およびトーナメント早見表を返却
     const authRes = await app.request("/api/rules", {
@@ -1475,8 +1477,9 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect((body as { winFood?: number }).winFood).toBe(99999);
     expect((body as { winWeapon?: number }).winWeapon).toBe(9999);
     expect((body as { tournamentMode?: number }).tournamentMode).toBe(1);
-    expect(body.tournamentSchedule).toEqual([]);
-    expect(body.tournamentAlist).toBe("");
+    // M32: トーナメント開催中は一般参加者にも更新時間早見表を返却
+    expect(body.tournamentSchedule.length).toBeGreaterThan(0);
+    expect(body.tournamentAlist).toContain("ターン\t島数\t進行状態\t更新時間");
     expect(authBody.tournamentSchedule.length).toBeGreaterThan(0);
     expect(authBody.tournamentAlist).toContain(
       "ターン\t島数\t進行状態\t更新時間",
@@ -1507,9 +1510,11 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(tm2Body.allyDisp).toBe(0);
     expect(tm2Body.tournamentMode).toBe(2);
 
-    // 通常モードへ戻すと設定値がそのまま返る
+    // 通常モードへ戻すと設定値がそのまま返り、非トーナメント時の未認証 includeTournamentSchedule=1 は空になる (M32)
     hako.community.settingsOverrides = undefined;
-    const normalRulesRes = await app.request("/api/rules");
+    const normalRulesRes = await app.request(
+      "/api/rules?includeTournamentSchedule=1",
+    );
     expect(normalRulesRes.status).toBe(200);
     const normalRulesBody = (await normalRulesRes.json()) as {
       possessThreshold: number;
@@ -1517,12 +1522,16 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       allyBbs: number;
       allyDisp: number;
       tournamentMode: number;
+      tournamentSchedule: unknown[];
+      tournamentAlist: string;
     };
     expect(normalRulesBody.possessThreshold).toBe(50);
     expect(normalRulesBody.allyFlg).toBe(1);
     expect(normalRulesBody.allyBbs).toBe(1);
     expect(normalRulesBody.allyDisp).toBe(1);
     expect(normalRulesBody.tournamentMode).toBe(0);
+    expect(normalRulesBody.tournamentSchedule).toEqual([]);
+    expect(normalRulesBody.tournamentAlist).toBe("");
   });
 
   it("5. enforces Hlinkcheck, checkID, and checkImg security guards when enabled", async () => {
@@ -1933,17 +1942,19 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     hako.community.tournament.phase = "develop";
     hako.community.tournament.turnCount = 1; // tmTime2[1] = 0h
 
-    // 未認証時はトーナメント早見表を返却しない (Perl hako-mente.cgi:473 passCheck() 準拠)
-    const unauthRes = await app.request(
-      "/api/rules?includeTournamentSchedule=1",
-    );
+    // M32: トーナメント開催中 (hako.community.settingsOverrides.gameModeFlags.tournament) は未認証の一般参加者にも早見表を返却する (Perl hako-make.cgi:1720-1799 準拠)
+    const unauthRes = await app.request("/api/rules");
     expect(unauthRes.status).toBe(200);
     const unauthBody = (await unauthRes.json()) as {
+      adminSettings?: unknown;
       tournamentSchedule: unknown[];
       tournamentAlist: string;
     };
-    expect(unauthBody.tournamentSchedule).toEqual([]);
-    expect(unauthBody.tournamentAlist).toBe("");
+    expect(unauthBody.adminSettings).toBeUndefined();
+    expect(unauthBody.tournamentSchedule.length).toBeGreaterThan(0);
+    expect(unauthBody.tournamentAlist).toContain(
+      "ターン\t島数\t進行状態\t更新時間",
+    );
 
     // settings.gameMode が normal のままでも hako.community.settingsOverrides.gameModeFlags.tournament で判定されること
     const res = await app.request("/api/rules", {
