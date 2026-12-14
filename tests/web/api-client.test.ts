@@ -21,6 +21,7 @@ import {
   OWNER_ISLAND_ID_STORAGE_KEY,
   setOwnerIslandId,
 } from "../../src/web/lib/api";
+import { persistCreatedIslandSession } from "../../src/web/pages/HomePage";
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -236,13 +237,17 @@ describe("Web API client default island header (Perl hako-io.cgi:209-215 axeslog
       [OWNER_ISLAND_ID_HEADER]: String(islA.id),
     });
 
-    // 別島を選択して islandid が上書きされても owner_island_id により重複ログインが 403 拒否される
+    // 別島を選択して islandid が上書きされても owner_island_id により重複ログインが 403 拒否され、
+    // かつ axeslog には x-owner-island-id 優先で "A=>B" が記録される (M04 + M37)
     localStorage.setItem(DEFAULT_ISLAND_ID_STORAGE_KEY, String(islB.id));
     const blockedB = await client.api.island[":id"].login.$post({
       param: { id: String(islB.id) },
       json: { password: "pwB" },
     });
     expect(blockedB.status).toBe(403);
+    expect(
+      hako.community.accessStats.byIsland?.[`${islA.id}=>${islB.id}`],
+    ).toBe(1);
 
     // 自島への再ログインは許可される
     const allowedA = await client.api.island[":id"].login.$post({
@@ -250,5 +255,25 @@ describe("Web API client default island header (Perl hako-io.cgi:209-215 axeslog
       json: { password: "pwA" },
     });
     expect(allowedA.status).toBe(200);
+
+    // M36: 新規島を作成して persistCreatedIslandSession を呼ぶと owner_island_id も新島IDへ更新され、
+    // 旧島ID残存による 403 に阻まれず新島へログインできる
+    const islC = await createNewIsland(hako, {
+      name: "ReEntryC",
+      password: "pwC",
+      password2: "pwC",
+      ownerName: "",
+    });
+    expect(islC.ok).toBe(true);
+    if (!islC.ok) return;
+    repo.saveAll(hako);
+
+    persistCreatedIslandSession(islC.id, "pwC");
+    expect(getOwnerIslandId()).toBe(String(islC.id));
+    const loginNewC = await client.api.island[":id"].login.$post({
+      param: { id: String(islC.id) },
+      json: { password: "pwC" },
+    });
+    expect(loginNewC.status).toBe(200);
   });
 });

@@ -11,6 +11,7 @@ export interface SubmapBbsSettings {
   useLbbs: number;
   lbbsAuth: number;
   lbbsAnon: number;
+  lbbsSpeaker?: number;
   allyFlg?: number;
   gameMode?: string;
 }
@@ -21,11 +22,12 @@ export interface SubmapBbsVisibility {
   showAnonOption: boolean;
   showPostTypeSelect: boolean;
   showDeleteControls: boolean;
+  showSpeaker: boolean;
 }
 
 /**
  * Perl hako-map.cgi:2836-2925 (sub tempLocalbbs mode 3/4 -> sub tempLbbsInput):
- * 宇宙マップ・海域マップの観光者通信の表示制御を useLbbs / lbbsAuth / lbbsAnon から算出する。
+ * 宇宙マップ・海域マップの観光者通信の表示制御を useLbbs / lbbsAuth / lbbsAnon / lbbsSpeaker から算出する。
  */
 export function resolveSubmapBbsVisibility(
   settings?: Partial<SubmapBbsSettings> | null,
@@ -33,6 +35,7 @@ export function resolveSubmapBbsVisibility(
   const useLbbs = settings?.useLbbs ?? 1;
   const lbbsAuth = settings?.lbbsAuth ?? 1;
   const lbbsAnon = settings?.lbbsAnon ?? 0;
+  const lbbsSpeaker = settings?.lbbsSpeaker ?? 1;
   const showBbsSection = useLbbs > 0;
   const showAuthFields = showBbsSection && lbbsAuth !== 0;
   const showAnonOption = showAuthFields && lbbsAnon !== 0;
@@ -42,6 +45,7 @@ export function resolveSubmapBbsVisibility(
     showAnonOption,
     showPostTypeSelect: showAuthFields,
     showDeleteControls: showAuthFields,
+    showSpeaker: showBbsSection && lbbsSpeaker !== 0,
   };
 }
 
@@ -230,7 +234,7 @@ export function SubmapBbsSection({
                   </span>
                   {" > "}
                   <span>{parsed.message}</span>
-                  {parsed.speakerName && (
+                  {visibility.showSpeaker && parsed.speakerName && (
                     <span className="ml-1.5 text-xs text-[#666666]">
                       (
                       {parsed.speakerIslandId > 0 ? (

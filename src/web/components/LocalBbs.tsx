@@ -194,6 +194,7 @@ export function LocalBbs({
 
   const lbbsAuth = settings.lbbsAuth ?? 1;
   const lbbsAnon = settings.lbbsAnon ?? 0;
+  const showSpeaker = (settings.lbbsSpeaker ?? 1) !== 0;
   const allyFlg = settings.allyFlg ?? 0;
   const allyBbs = settings.allyBbs;
   const isTouristAuth = mode === "tourist" && lbbsAuth !== 0;
@@ -564,7 +565,7 @@ export function LocalBbs({
                             </span>
                           )}
                           {parsed.message}
-                          {parsed.speakerName && (
+                          {showSpeaker && parsed.speakerName && (
                             <span className="ml-1.5 text-xs text-[#666666] font-semibold">
                               (
                               {isSpeakerIslandAlive(

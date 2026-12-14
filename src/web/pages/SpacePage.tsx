@@ -153,6 +153,7 @@ export function SpacePage() {
       useLbbs: cached?.useLbbs ?? 1,
       lbbsAuth: cached?.lbbsAuth ?? 1,
       lbbsAnon: cached?.lbbsAnon ?? 0,
+      lbbsSpeaker: cached?.lbbsSpeaker ?? 1,
       allyFlg: (cached as { allyFlg?: number } | null)?.allyFlg ?? 0,
       gameMode: cached?.gameMode,
     };
@@ -182,6 +183,7 @@ export function SpacePage() {
         useLbbs: summary.settings.useLbbs,
         lbbsAuth: summary.settings.lbbsAuth,
         lbbsAnon: summary.settings.lbbsAnon,
+        lbbsSpeaker: summary.settings.lbbsSpeaker,
         allyFlg: (summary.settings as { allyFlg?: number }).allyFlg ?? 0,
         gameMode: summary.settings.gameMode,
       });

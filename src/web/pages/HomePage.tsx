@@ -19,6 +19,7 @@ import {
   type LogEntryDto,
   type SummaryResponse,
   saveCachedSettings,
+  setOwnerIslandId,
 } from "../lib/api";
 import {
   COMMENT_LABEL_OPTIONS,
@@ -44,6 +45,34 @@ import {
   writeSkin,
 } from "../lib/skinPrefs";
 import { WEATHER_ICON_URLS } from "../lib/weatherIcons";
+
+/**
+ * Perl hako-top.cgi:374, 550 準拠:
+ * 順位セルの括弧内には累計順位ポイント (rankPoint) ではなく前ターン順位 (prevRank / zyuni) を表示する (M34)。
+ */
+export function resolveHomeRankSubText(
+  ruleset: string | undefined,
+  island: { prevRank?: number; rankPoint?: number },
+): string | null {
+  if (ruleset === "qhako" && island.prevRank !== undefined) {
+    return `(${island.prevRank})`;
+  }
+  return null;
+}
+
+/**
+ * Perl hako-make.cgi:210-216 (newIslandMain -> cookieOutput) 準拠:
+ * 新規島作成成功時に islandid / owner_island_id / password を即時更新し、
+ * 旧島滅亡・放棄後の再参入時でも checkID 重複管理ガードに阻まれないようにする (M36)。
+ */
+export function persistCreatedIslandSession(
+  islandId: number,
+  password: string,
+): void {
+  localStorage.setItem("islandid", String(islandId));
+  setOwnerIslandId(islandId);
+  localStorage.setItem("password", password);
+}
 
 /**
  * Perl hako-top.cgi:70-80 準拠の次回更新時刻・残り秒数の計算と経過時補正。
@@ -1122,8 +1151,7 @@ export function HomePage() {
         | { id: number }
         | { errCode?: string; err?: string };
       if ("id" in data) {
-        localStorage.setItem("islandid", String(data.id));
-        localStorage.setItem("password", newPassword);
+        persistCreatedIslandSession(data.id, newPassword);
         navigate("/island/new", {
           state: {
             id: data.id,
@@ -1370,17 +1398,19 @@ export function HomePage() {
         locale.ui.header.weatherNames[weatherInfo.today] ?? "";
       const ownerLink = buildOwnerProfileLink(island.id, island.ownerName);
 
+      const rankSubText = resolveHomeRankSubText(
+        summary?.settings.ruleset,
+        islandExt,
+      );
+
       return (
         <Fragment key={`island-${island.id}`}>
           <tr>
             <td className="rank center" rowSpan={2}>
               {island.rank}
-              {summary?.settings.ruleset === "qhako" &&
-                island.rankPoint !== undefined && (
-                  <span className="text-xs font-normal">
-                    ({island.rankPoint})
-                  </span>
-                )}
+              {rankSubText && (
+                <span className="text-xs font-normal">{rankSubText}</span>
+              )}
             </td>
             <td rowSpan={2}>
               {campMark && <b className="mr-1">{campMark}</b>}

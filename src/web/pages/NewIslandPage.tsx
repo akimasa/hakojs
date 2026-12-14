@@ -9,6 +9,7 @@ import {
   ensureSettings,
   type OwnerLoginResponse,
   type SummarySettings,
+  setOwnerIslandId,
 } from "../lib/api";
 
 interface NewIslandLocationState {
@@ -34,7 +35,8 @@ export function NewIslandPage() {
   useEffect(() => {
     if (!state?.id || !state.password) return;
     let cancelled = false;
-    const targetId = String(state.id);
+    const targetIdNum = state.id;
+    const targetId = String(targetIdNum);
     const pw = state.password;
 
     async function load() {
@@ -48,6 +50,7 @@ export function NewIslandPage() {
       if (!cancelled) {
         setSettings(loadedSettings);
         if (res.ok) {
+          setOwnerIslandId(targetIdNum);
           const body = await res.json();
           setIslandData(body.island);
           setTurn(body.turn);
