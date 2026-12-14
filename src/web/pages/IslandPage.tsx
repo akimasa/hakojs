@@ -29,7 +29,6 @@ import {
   getPetGrowthLabel,
   resolvePetFeedLabel,
   resolvePetMonsterImageUrl,
-  resolveViewerCustomBg,
 } from "../lib/petMonster";
 
 export {
@@ -37,7 +36,6 @@ export {
   getPetGrowthLabel,
   resolvePetFeedLabel,
   resolvePetMonsterImageUrl,
-  resolveViewerCustomBg,
   sanitizePetImageUrl,
 };
 
@@ -72,11 +70,9 @@ export function IslandPage() {
   const [authVisit, setAuthVisit] = useState(
     () => searchParams.get("authVisit") === "1",
   );
+  const [authVerified, setAuthVerified] = useState(false);
   const [transparentOwnShips, setTransparentOwnShips] = useState<boolean>(() =>
     readTransparentOwnShips(),
-  );
-  const [viewerUseBgImage, setViewerUseBgImage] = useState<boolean | null>(
-    null,
   );
   const [allPetMonsters, setAllPetMonsters] = useState<
     Array<{ islandId: number; islandName: string; monster: ExtendedPetMonster }>
@@ -103,7 +99,7 @@ export function IslandPage() {
         const storedPw = localStorage.getItem("password") ?? "";
         const useAuthVisit =
           authVisit && !Number.isNaN(storedViewerId) && storedPw.length > 0;
-        const [loadedSettings, islandRes, namesRes, profilesRes, monstersRes] =
+        const [loadedSettings, initialIslandRes, namesRes, monstersRes] =
           await Promise.all([
             ensureSettings(),
             useAuthVisit
@@ -113,11 +109,21 @@ export function IslandPage() {
                 })
               : apiClient.api.island[":id"].$get({ param: { id: id ?? "" } }),
             apiClient.api.islands.names.$get(),
-            !Number.isNaN(storedViewerId) && storedViewerId > 0
-              ? fetch("/api/profiles").catch(() => null)
-              : Promise.resolve(null),
             apiClient.api.monsters.$get().catch(() => null),
           ]);
+        let islandRes = initialIslandRes;
+        let fellBackToPublic = false;
+        if (
+          !islandRes.ok &&
+          useAuthVisit &&
+          (islandRes.status as number) === 403
+        ) {
+          // 防御的フォールバック: 認証観光が 403 を返した場合も通常観光 GET で閲覧継続する (M29)
+          islandRes = await apiClient.api.island[":id"].$get({
+            param: { id: id ?? "" },
+          });
+          fellBackToPublic = true;
+        }
         if (!islandRes.ok) {
           const errJson = (await islandRes.json()) as {
             errCode?: string;
@@ -128,54 +134,17 @@ export function IslandPage() {
           }
           return;
         }
-        const islandData = await islandRes.json();
+        const islandData =
+          (await islandRes.json()) as CamouflagedIslandResponse & {
+            authVerified?: boolean;
+          };
+        const resolvedAuthVerified =
+          useAuthVisit &&
+          !fellBackToPublic &&
+          islandData.authVerified !== false;
         const namesData = namesRes.ok
           ? ((await namesRes.json()) as IslandNameItem[])
           : [];
-        let resolvedViewerUseBg: boolean | null = null;
-        if (!Number.isNaN(storedViewerId) && storedViewerId > 0) {
-          try {
-            const rawDraft = localStorage.getItem(
-              `hakojs_profile_draft_${storedViewerId}`,
-            );
-            if (rawDraft) {
-              const parsed = JSON.parse(rawDraft) as { useBgImage?: boolean };
-              if (typeof parsed.useBgImage === "boolean") {
-                resolvedViewerUseBg = parsed.useBgImage;
-              }
-            }
-          } catch {
-            // ignore draft parse error
-          }
-          if (profilesRes?.ok) {
-            const profJson = (await profilesRes.json()) as {
-              profiles?: Array<{
-                islandId?: number;
-                id?: number;
-                useBgImage?: boolean;
-                lastModify?: number;
-              }>;
-            };
-            const viewerProf = profJson.profiles?.find(
-              (pr) => (pr.islandId ?? pr.id) === storedViewerId,
-            );
-            if (viewerProf && typeof viewerProf.useBgImage === "boolean") {
-              if (
-                resolvedViewerUseBg === null ||
-                (viewerProf.lastModify ?? 0) > 0
-              ) {
-                resolvedViewerUseBg = viewerProf.useBgImage;
-              }
-            }
-          }
-          if (
-            resolvedViewerUseBg === null &&
-            storedViewerId === islandData.island.id &&
-            typeof islandData.island.profile?.useBgImage === "boolean"
-          ) {
-            resolvedViewerUseBg = islandData.island.profile.useBgImage;
-          }
-        }
         let monstersList: Array<{
           islandId: number;
           islandName: string;
@@ -194,8 +163,8 @@ export function IslandPage() {
         if (!cancelled) {
           setSettings(loadedSettings);
           setData(islandData);
+          setAuthVerified(resolvedAuthVerified);
           setIslandNames(namesData);
-          setViewerUseBgImage(resolvedViewerUseBg);
           setAllPetMonsters(monstersList);
         }
       } catch {
@@ -232,39 +201,19 @@ export function IslandPage() {
 
   const isJa = locale.code === "ja";
   const formattedIslandName = locale.format.islandName(data.island.name);
-  const profile =
-    data.island.profile && !data.island.profile.hideProfile
-      ? data.island.profile
-      : null;
-  const customBg = resolveViewerCustomBg(profile, viewerUseBgImage);
-  const customCss = profile?.customCss ?? "";
-  const myhomeImage = profile?.myhomeImage ?? "";
   const storedViewerId = Number.parseInt(
     localStorage.getItem("islandid") ?? "",
     10,
   );
   const storedViewerPw = localStorage.getItem("password") ?? "";
   const activeViewerId =
-    authVisit && !Number.isNaN(storedViewerId) && storedViewerId > 0
+    authVerified && !Number.isNaN(storedViewerId) && storedViewerId > 0
       ? storedViewerId
       : undefined;
   const pet = data.island.petMonster;
 
   return (
-    <div
-      className="island-custom-scope"
-      style={
-        customBg
-          ? {
-              backgroundImage: `url(${customBg})`,
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              padding: "8px",
-            }
-          : undefined
-      }
-    >
-      {customCss && <style>{customCss}</style>}
+    <div className="island-custom-scope">
       <div className="big center mb-2">
         {renderLogParts(
           buildIslandWelcomeTitleParts(
@@ -332,10 +281,9 @@ export function IslandPage() {
           settings={settings}
           turn={data.turn}
           showFloatingNavi={true}
-          myhomeImage={myhomeImage || undefined}
           viewerIslandId={activeViewerId}
           islandNameMap={islandNameMap}
-          transparentOwnShips={authVisit && transparentOwnShips}
+          transparentOwnShips={authVerified && transparentOwnShips}
         />
       </div>
 

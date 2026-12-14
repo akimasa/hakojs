@@ -78,7 +78,6 @@ import {
   getPetGrowthLabel,
   resolvePetFeedLabel,
   resolvePetMonsterImageUrl,
-  resolveViewerCustomBg,
 } from "../lib/petMonster";
 
 export { COMMENT_LABEL_OPTIONS, COMMENT_LABEL_SPARE };
@@ -1207,28 +1206,8 @@ export function LoginPage() {
     ownerCmdTime,
   );
 
-  const ownerProfile = islandData.profile;
-  const ownerCustomBg = resolveViewerCustomBg(
-    ownerProfile,
-    ownerProfile?.useBgImage,
-  );
-  const ownerCustomCss = ownerProfile?.customCss ?? "";
-
   return (
-    <div
-      className="login island-custom-scope"
-      style={
-        ownerCustomBg
-          ? {
-              backgroundImage: `url(${ownerCustomBg})`,
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              padding: "8px",
-            }
-          : undefined
-      }
-    >
-      {ownerCustomCss && <style>{ownerCustomCss}</style>}
+    <div className="login island-custom-scope">
       <div className="header">
         <span className="mr-2">
           {isJa
@@ -1722,7 +1701,6 @@ export function LoginPage() {
             lands={islandData.lands}
             settings={settings}
             turn={turn}
-            myhomeImage={islandData.profile?.myhomeImage || undefined}
             viewerIslandId={islandData.id}
             islandNameMap={islandNameMap}
             transparentOwnShips={transparentOwnShips}
@@ -1800,7 +1778,6 @@ export function LoginPage() {
           } else {
             const cell = islandData.lands[x]?.[y] ?? { kind: 0, value: 0 };
             popupTerrainLabel = getLandMeta(cell, settings, locale, turn, {
-              myhomeImage: islandData.profile?.myhomeImage || undefined,
               viewerIslandId: islandData.id,
               islandNameMap,
             }).alt;

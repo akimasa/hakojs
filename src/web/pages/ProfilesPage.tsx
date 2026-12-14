@@ -15,10 +15,6 @@ export interface ProfileDto {
   islandName: string;
   ownerName?: string;
   bio: string;
-  myhomeImage: string;
-  customBg: string;
-  customCss: string;
-  cssUrl?: string;
   icq?: string;
   address?: string;
   age?: string;
@@ -29,7 +25,6 @@ export interface ProfileDto {
   webAddress?: string;
   photo?: string;
   bestWebsites?: string[];
-  useBgImage?: boolean;
   hideProfile?: boolean;
   lastModify?: number | string;
 }
@@ -48,16 +43,10 @@ interface StoredProfileDraft {
   bestWeb1: string;
   bestWeb2: string;
   bestWeb3: string;
-  myhomeImage: string;
-  customBg: string;
-  useBgImage: boolean;
-  customCss: string;
-  cssUrl: string;
   hideProfile: boolean;
 }
 
 const DRAFT_KEY_PREFIX = "hakojs_profile_draft_";
-export const DEFAULT_USE_BG_IMAGE = true;
 
 function loadDraft(islandId: string): StoredProfileDraft | null {
   try {
@@ -89,46 +78,6 @@ function toModifyTimestamp(val?: number | string): number {
     if (!Number.isNaN(asNum)) return asNum;
   }
   return 0;
-}
-
-export interface ProfileMediaDisplay {
-  myhomeImageUrl: string | null;
-  customBgUrl: string | null;
-  useBgImage: boolean;
-  useBgImageLabel: string;
-}
-
-export function buildProfileMediaDisplay(
-  profile: Pick<ProfileDto, "myhomeImage" | "customBg" | "useBgImage">,
-  isJa = true,
-): ProfileMediaDisplay {
-  const myhomeTrimmed = profile.myhomeImage?.trim() ?? "";
-  const customBgTrimmed = profile.customBg?.trim() ?? "";
-  const myhomeImageUrl = /^https?:\/\/.+/i.test(myhomeTrimmed)
-    ? myhomeTrimmed
-    : null;
-  const customBgUrl = /^https?:\/\/.+/i.test(customBgTrimmed)
-    ? customBgTrimmed
-    : null;
-  const useBgImage = profile.useBgImage ?? DEFAULT_USE_BG_IMAGE;
-  const useBgImageLabel = useBgImage
-    ? isJa
-      ? "表示する"
-      : "Show"
-    : isJa
-      ? "表示しない"
-      : "Hide";
-  return {
-    myhomeImageUrl,
-    customBgUrl,
-    useBgImage,
-    useBgImageLabel,
-  };
-}
-
-export function isExternalCssUrl(val: string): boolean {
-  const trimmed = val.trim();
-  return /^https?:\/\/.+\.css(\?.*)?$/i.test(trimmed);
 }
 
 export function parseProfileTargetIslandId(
@@ -171,11 +120,6 @@ export function ProfilesPage() {
   const [bestWeb1, setBestWeb1] = useState("");
   const [bestWeb2, setBestWeb2] = useState("");
   const [bestWeb3, setBestWeb3] = useState("");
-  const [myhomeImage, setMyhomeImage] = useState("");
-  const [customBg, setCustomBg] = useState("");
-  const [useBgImage, setUseBgImage] = useState(DEFAULT_USE_BG_IMAGE);
-  const [customCss, setCustomCss] = useState("");
-  const [cssUrl, setCssUrl] = useState("");
   const [hideProfile, setHideProfile] = useState(false);
   const [restoredHiddenNote, setRestoredHiddenNote] = useState<string | null>(
     null,
@@ -196,11 +140,6 @@ export function ProfilesPage() {
     setBestWeb1(p.bestWebsites?.[0] ?? "");
     setBestWeb2(p.bestWebsites?.[1] ?? "");
     setBestWeb3(p.bestWebsites?.[2] ?? "");
-    setMyhomeImage(p.myhomeImage ?? "");
-    setCustomBg(p.customBg ?? "");
-    setUseBgImage(p.useBgImage ?? DEFAULT_USE_BG_IMAGE);
-    setCustomCss(p.customCss ?? "");
-    setCssUrl(p.cssUrl ?? "");
     setHideProfile(Boolean(p.hideProfile));
   }, []);
 
@@ -269,11 +208,6 @@ export function ProfilesPage() {
         setBestWeb1(draft.bestWeb1);
         setBestWeb2(draft.bestWeb2);
         setBestWeb3(draft.bestWeb3);
-        setMyhomeImage(draft.myhomeImage);
-        setCustomBg(draft.customBg);
-        setUseBgImage(draft.useBgImage ?? DEFAULT_USE_BG_IMAGE);
-        setCustomCss(draft.customCss);
-        setCssUrl(draft.cssUrl ?? "");
         setHideProfile(draft.hideProfile);
       } else {
         setRestoredHiddenNote(null);
@@ -290,11 +224,6 @@ export function ProfilesPage() {
         setBestWeb1("");
         setBestWeb2("");
         setBestWeb3("");
-        setMyhomeImage("");
-        setCustomBg("");
-        setUseBgImage(DEFAULT_USE_BG_IMAGE);
-        setCustomCss("");
-        setCssUrl("");
         setHideProfile(false);
       }
     },
@@ -380,25 +309,12 @@ export function ProfilesPage() {
     const bestWebsites = [bestWeb1, bestWeb2, bestWeb3]
       .map((u) => u.trim())
       .filter(Boolean);
-    const trimmedCssUrl = cssUrl.trim();
-    if (trimmedCssUrl && !isExternalCssUrl(trimmedCssUrl)) {
-      setStatusMsg(
-        isJa
-          ? "外部CSS URLは http:// または https:// で始まり .css で終わるURLを指定してください。"
-          : "External CSS URL must start with http(s):// and end with .css.",
-      );
-      return;
-    }
     const res = await fetch(`/api/profiles/${encodeURIComponent(islandId)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         password,
         bio,
-        myhomeImage,
-        customBg,
-        customCss,
-        cssUrl: trimmedCssUrl,
         hideProfile,
         address,
         age,
@@ -410,7 +326,6 @@ export function ProfilesPage() {
         webAddress,
         photo,
         bestWebsites,
-        useBgImage,
       }),
     });
     if (res.ok) {
@@ -428,11 +343,6 @@ export function ProfilesPage() {
         bestWeb1,
         bestWeb2,
         bestWeb3,
-        myhomeImage,
-        customBg,
-        useBgImage,
-        customCss,
-        cssUrl: trimmedCssUrl,
         hideProfile,
       });
       setStatusMsg(isJa ? "プロフィールを保存しました。" : "Profile saved.");
@@ -617,72 +527,14 @@ export function ProfilesPage() {
               </td>
             </tr>
             <tr>
-              <th>{isJa ? "画像設定" : "Images"}</th>
-              <td className="space-y-1">
-                <div>
-                  <input
-                    type="text"
-                    value={myhomeImage}
-                    onChange={(e) => setMyhomeImage(e.target.value)}
-                    placeholder={
-                      isJa
-                        ? "マイホーム画像 URL (/img/... または https://...)"
-                        : "Myhome Image URL (/img/... or https://...)"
-                    }
-                    size={44}
-                  />
-                </div>
-                <div>
-                  <input
-                    type="text"
-                    value={photo}
-                    onChange={(e) => setPhoto(e.target.value)}
-                    placeholder={isJa ? "プロフィール写真 URL" : "Photo URL"}
-                    size={44}
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={customBg}
-                    onChange={(e) => setCustomBg(e.target.value)}
-                    placeholder={isJa ? "背景画像 URL" : "Background Image URL"}
-                    size={36}
-                  />
-                  <label className="inline-flex items-center gap-1">
-                    <input
-                      type="checkbox"
-                      checked={useBgImage}
-                      onChange={(e) => setUseBgImage(e.target.checked)}
-                    />
-                    <span>{isJa ? "背景ON" : "Use BG"}</span>
-                  </label>
-                </div>
-              </td>
-            </tr>
-            <tr>
-              <th>
-                {isJa ? "外部 CSS URL (.css)" : "External CSS URL (.css)"}
-              </th>
+              <th>{isJa ? "プロフィール写真" : "Photo"}</th>
               <td>
                 <input
                   type="text"
-                  value={cssUrl}
-                  onChange={(e) => setCssUrl(e.target.value)}
-                  placeholder="https://example.com/custom.css"
-                  size={48}
-                />
-              </td>
-            </tr>
-            <tr>
-              <th>{isJa ? "島独自 CSS (観光画面に適用)" : "Custom CSS"}</th>
-              <td>
-                <textarea
-                  rows={3}
-                  cols={48}
-                  value={customCss}
-                  onChange={(e) => setCustomCss(e.target.value)}
-                  placeholder=".island-custom-scope { background-color: #f4fff4; }"
+                  value={photo}
+                  onChange={(e) => setPhoto(e.target.value)}
+                  placeholder={isJa ? "プロフィール写真 URL" : "Photo URL"}
+                  size={44}
                 />
               </td>
             </tr>
@@ -724,7 +576,6 @@ export function ProfilesPage() {
         {sortedProfiles.map((p) => {
           const modTs = toModifyTimestamp(p.lastModify);
           const isHighlighted = targetIslandId === p.islandId;
-          const media = buildProfileMediaDisplay(p, isJa);
           return (
             <div
               key={p.islandId}
@@ -753,13 +604,6 @@ export function ProfilesPage() {
                     </span>
                   )}
                 </div>
-                {p.myhomeImage && (
-                  <img
-                    src={p.myhomeImage}
-                    alt="myhome"
-                    className="w-8 h-8 border border-[#88aaaa]"
-                  />
-                )}
               </div>
               <div className="flex gap-2 items-start">
                 {p.photo && (
@@ -825,19 +669,6 @@ export function ProfilesPage() {
                     </a>
                   </div>
                 )}
-                {p.cssUrl && (
-                  <div>
-                    CSS:{" "}
-                    <a
-                      href={p.cssUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      {p.cssUrl}
-                    </a>
-                  </div>
-                )}
                 {p.photo && (
                   <div>
                     {isJa ? "写真" : "Photo"}:{" "}
@@ -851,40 +682,6 @@ export function ProfilesPage() {
                     </a>
                   </div>
                 )}
-                <div className="col-span-2">
-                  {isJa ? "マイホーム画像 URL" : "Myhome Image URL"}:{" "}
-                  {media.myhomeImageUrl ? (
-                    <a
-                      href={media.myhomeImageUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline break-all"
-                    >
-                      {media.myhomeImageUrl}
-                    </a>
-                  ) : (
-                    <span>{isJa ? "未設定" : "Not set"}</span>
-                  )}
-                </div>
-                <div className="col-span-2">
-                  {isJa ? "背景画像 URL" : "Custom BG URL"}:{" "}
-                  {media.customBgUrl ? (
-                    <a
-                      href={media.customBgUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline break-all"
-                    >
-                      {media.customBgUrl}
-                    </a>
-                  ) : (
-                    <span>{isJa ? "未設定" : "Not set"}</span>
-                  )}
-                </div>
-                <div className="col-span-2">
-                  {isJa ? "背景画像表示" : "Background Display"}:{" "}
-                  {media.useBgImageLabel}
-                </div>
               </div>
               {p.bestWebsites && p.bestWebsites.length > 0 && (
                 <div>

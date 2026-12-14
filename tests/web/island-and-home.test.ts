@@ -50,7 +50,9 @@ import {
   isTournamentCreateBlocked,
   OWNER_NEW_WINDOW_NAME,
   PRESENT_ICON_FILES,
+  persistCreatedIslandSession,
   resolveCommentLabelBadges,
+  resolveHomeRankSubText,
   resolveHomeViewMode,
   resolveIslandPossessCount,
   shouldShowDisasterHalfLife,
@@ -58,7 +60,6 @@ import {
 import {
   buildIslandWelcomeTitleParts,
   getPetGrowthLabel,
-  resolveViewerCustomBg,
   sanitizePetImageUrl,
 } from "../../src/web/pages/IslandPage";
 import {
@@ -429,28 +430,26 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     expect(authWithAnonHtml).toContain("観光客");
   });
 
-  it("evaluates useBgImage based on viewer preference rather than target owner", () => {
-    // Target owner has useBgImage: false, but viewer allows BG -> show BG
+  it("M36: persistCreatedIslandSession overwrites islandid, owner_island_id, and password for newly created island", () => {
+    memoryStorage.set("islandid", "1");
+    memoryStorage.set("owner_island_id", "1");
+    memoryStorage.set("password", "old-pw");
+
+    persistCreatedIslandSession(2, "new-pw");
+
+    expect(memoryStorage.get("islandid")).toBe("2");
+    expect(memoryStorage.get("owner_island_id")).toBe("2");
+    expect(memoryStorage.get("password")).toBe("new-pw");
+  });
+
+  it("M34: resolveHomeRankSubText renders prevRank rather than rankPoint in qhako ruleset", () => {
     expect(
-      resolveViewerCustomBg(
-        { customBg: "https://example.com/bg.png", useBgImage: false },
-        true,
-      ),
-    ).toBe("https://example.com/bg.png");
-    // Target owner has useBgImage: true, but viewer disabled BG -> hide BG
+      resolveHomeRankSubText("qhako", { prevRank: 4, rankPoint: 999 }),
+    ).toBe("(4)");
+    expect(resolveHomeRankSubText("qhako", { rankPoint: 999 })).toBeNull();
     expect(
-      resolveViewerCustomBg(
-        { customBg: "https://example.com/bg.png", useBgImage: true },
-        false,
-      ),
-    ).toBe("");
-    // No viewer preference -> show BG
-    expect(
-      resolveViewerCustomBg(
-        { customBg: "https://example.com/bg.png", useBgImage: false },
-        null,
-      ),
-    ).toBe("https://example.com/bg.png");
+      resolveHomeRankSubText("classic", { prevRank: 4, rankPoint: 999 }),
+    ).toBeNull();
   });
 
   it("computes pet growth stage labels and filters infoExchange2 by rtime <= cmdtime", () => {
@@ -1232,6 +1231,44 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
     expect(ownerHtml).toContain('href="/island/2"');
     expect(ownerHtml).not.toContain('href="/island/99"');
     expect(ownerHtml).toContain("(消滅島)");
+
+    // M31: settings.lbbsSpeaker === 0 のときは観光者・島主ともに発言者名とリンクを非表示
+    const hiddenSpeakerSettings: SummarySettings = {
+      ...baseSettings,
+      lbbsSpeaker: 0,
+    };
+    const hiddenTouristHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: hiddenSpeakerSettings,
+        mode: "tourist",
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(hiddenTouristHtml).not.toContain('href="/island/2"');
+    expect(hiddenTouristHtml).not.toContain(">生存島</a>");
+    expect(hiddenTouristHtml).not.toContain("(生存島)");
+    expect(hiddenTouristHtml).not.toContain("(消滅島)");
+    expect(hiddenTouristHtml).toContain("こんにちは");
+
+    const hiddenOwnerHtml = renderWithProviders(
+      createElement(LocalBbs, {
+        islandId: 1,
+        islandName: "自島",
+        bbs,
+        settings: hiddenSpeakerSettings,
+        mode: "owner",
+        islandNames,
+        onUpdateBbs: () => {},
+      }),
+    );
+    expect(hiddenOwnerHtml).not.toContain('href="/island/2"');
+    expect(hiddenOwnerHtml).not.toContain(">生存島</a>");
+    expect(hiddenOwnerHtml).not.toContain("(生存島)");
+    expect(hiddenOwnerHtml).not.toContain("(消滅島)");
   });
 
   it("displays (陣) label when an ally member views a secret post via allyBbs", () => {

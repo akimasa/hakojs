@@ -17,7 +17,6 @@ export interface LandMeta {
 }
 
 export interface LandMetaOptions {
-  myhomeImage?: string;
   viewerIslandId?: number;
   islandNameMap?: ReadonlyMap<number, string>;
 }
@@ -602,13 +601,13 @@ export function getLandMeta(
       alt = isJa ? "防波堤" : "Breakwater";
     } else if (kind === Lands.Myhome) {
       if (value > 10) {
-        image = options?.myhomeImage || "/img/land53.gif";
+        image = "/img/land53.gif";
         alt = isJa ? "マイホーム(豪邸)" : "My Home (Mansion)";
       } else if (value > 5) {
-        image = options?.myhomeImage || "/img/land52.gif";
+        image = "/img/land52.gif";
         alt = isJa ? "マイホーム(池付)" : "My Home (With Pond)";
       } else {
-        image = options?.myhomeImage || "/img/land51.gif";
+        image = "/img/land51.gif";
         alt = isJa ? "マイホーム(２階建)" : "My Home (2-Story)";
       }
     } else if (kind === Lands.Warp) {

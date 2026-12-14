@@ -82,11 +82,7 @@ import {
   resolvePetLosses,
   resolvePetSpecialName,
 } from "../../src/web/pages/MonstersPage";
-import {
-  buildProfileMediaDisplay,
-  DEFAULT_USE_BG_IMAGE,
-  isExternalCssUrl,
-} from "../../src/web/pages/ProfilesPage";
+import { ProfilesPage } from "../../src/web/pages/ProfilesPage";
 import {
   classifyFightLog,
   FightViewMatchGroups,
@@ -834,58 +830,40 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
   });
 
   describe("ProfilesPage", () => {
-    it("defaults useBgImage to true and validates external .css URLs", () => {
-      expect(DEFAULT_USE_BG_IMAGE).toBe(true);
-      expect(isExternalCssUrl("https://example.com/theme.css")).toBe(true);
-      expect(isExternalCssUrl("http://example.com/a.css?v=2")).toBe(true);
-      expect(isExternalCssUrl("javascript:alert(1).css")).toBe(false);
-      expect(isExternalCssUrl("https://example.com/page.html")).toBe(false);
-    });
-
-    it("builds myhomeImage, customBg URL links and useBgImage display labels (Perl profile.cgi:620-631)", () => {
-      const shown = buildProfileMediaDisplay(
-        {
-          myhomeImage: "https://example.com/home.gif",
-          customBg: "https://example.com/bg.png",
-          useBgImage: true,
+    it("M33: omits unsupported cssUrl/customCss/customBg/useBgImage/myhomeImage inputs while keeping photo URL input", () => {
+      const origLs = (globalThis as { localStorage?: Storage }).localStorage;
+      const store = new Map<string, string>();
+      (globalThis as { localStorage?: Partial<Storage> }).localStorage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
         },
-        true,
-      );
-      expect(shown).toEqual({
-        myhomeImageUrl: "https://example.com/home.gif",
-        customBgUrl: "https://example.com/bg.png",
-        useBgImage: true,
-        useBgImageLabel: "表示する",
-      });
-
-      const hidden = buildProfileMediaDisplay(
-        {
-          myhomeImage: "javascript:alert(1)",
-          customBg: "",
-          useBgImage: false,
+        removeItem: (k: string) => {
+          store.delete(k);
         },
-        true,
-      );
-      expect(hidden).toEqual({
-        myhomeImageUrl: null,
-        customBgUrl: null,
-        useBgImage: false,
-        useBgImageLabel: "表示しない",
-      });
-
-      const enDefault = buildProfileMediaDisplay(
-        {
-          myhomeImage: "",
-          customBg: "http://example.com/bg.jpg",
+        clear: () => {
+          store.clear();
         },
-        false,
-      );
-      expect(enDefault).toEqual({
-        myhomeImageUrl: null,
-        customBgUrl: "http://example.com/bg.jpg",
-        useBgImage: true,
-        useBgImageLabel: "Show",
-      });
+        key: () => null,
+        length: 0,
+      };
+      try {
+        const html = renderToStaticMarkup(
+          createElement(
+            I18nProvider,
+            null,
+            createElement(MemoryRouter, null, createElement(ProfilesPage)),
+          ),
+        );
+        expect(html).toContain("プロフィール写真");
+        expect(html).not.toContain("外部 CSS URL");
+        expect(html).not.toContain("島独自 CSS");
+        expect(html).not.toContain("マイホーム画像");
+        expect(html).not.toContain("背景画像 URL");
+        expect(html).not.toContain("背景ON");
+      } finally {
+        (globalThis as { localStorage?: Storage }).localStorage = origLs;
+      }
     });
   });
 
@@ -1856,7 +1834,12 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
 
     function renderSubmapBbs(
       variant: "ocean" | "space",
-      settings: { useLbbs: number; lbbsAuth: number; lbbsAnon: number },
+      settings: {
+        useLbbs: number;
+        lbbsAuth: number;
+        lbbsAnon: number;
+        lbbsSpeaker?: number;
+      },
     ): string {
       return renderToStaticMarkup(
         createElement(
@@ -1875,7 +1858,7 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       );
     }
 
-    it("resolves visibility flags accurately from useLbbs / lbbsAuth / lbbsAnon", () => {
+    it("resolves visibility flags accurately from useLbbs / lbbsAuth / lbbsAnon / lbbsSpeaker", () => {
       expect(
         resolveSubmapBbsVisibility({ useLbbs: 0, lbbsAuth: 1, lbbsAnon: 1 }),
       ).toEqual({
@@ -1884,6 +1867,7 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         showAnonOption: false,
         showPostTypeSelect: false,
         showDeleteControls: false,
+        showSpeaker: false,
       });
 
       expect(
@@ -1894,26 +1878,39 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         showAnonOption: false,
         showPostTypeSelect: false,
         showDeleteControls: false,
+        showSpeaker: true,
       });
 
       expect(
-        resolveSubmapBbsVisibility({ useLbbs: 1, lbbsAuth: 1, lbbsAnon: 0 }),
+        resolveSubmapBbsVisibility({
+          useLbbs: 1,
+          lbbsAuth: 1,
+          lbbsAnon: 0,
+          lbbsSpeaker: 0,
+        }),
       ).toEqual({
         showBbsSection: true,
         showAuthFields: true,
         showAnonOption: false,
         showPostTypeSelect: true,
         showDeleteControls: true,
+        showSpeaker: false,
       });
 
       expect(
-        resolveSubmapBbsVisibility({ useLbbs: 1, lbbsAuth: 1, lbbsAnon: 1 }),
+        resolveSubmapBbsVisibility({
+          useLbbs: 1,
+          lbbsAuth: 1,
+          lbbsAnon: 1,
+          lbbsSpeaker: 1,
+        }),
       ).toEqual({
         showBbsSection: true,
         showAuthFields: true,
         showAnonOption: true,
         showPostTypeSelect: true,
         showDeleteControls: true,
+        showSpeaker: true,
       });
     });
 
@@ -1959,10 +1956,59 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
           useLbbs: 1,
           lbbsAuth: 1,
           lbbsAnon: 1,
+          lbbsSpeaker: 1,
         });
         expect(authWithAnonHtml).toContain('type="password"');
         expect(authWithAnonHtml).toContain('aria-label="発言島"');
         expect(authWithAnonHtml).toContain('value="anon"');
+
+        // M31: lbbsSpeaker === 0 のときは発言者名・リンクを非表示、lbbsSpeaker === 1 で表示
+        const renderWithSpeaker = (lbbsSpeaker: number) =>
+          renderToStaticMarkup(
+            createElement(
+              I18nProvider,
+              null,
+              createElement(
+                MemoryRouter,
+                null,
+                createElement(SubmapBbsSection, {
+                  variant,
+                  bbs: ["0<発言島A,1<0>5：Tester>Hello submap"],
+                  islands: [{ id: 1, name: "発言島A" }],
+                  settings: {
+                    useLbbs: 1,
+                    lbbsAuth: 1,
+                    lbbsAnon: 0,
+                    lbbsSpeaker,
+                  },
+                  bbsName: "",
+                  bbsMessage: "",
+                  bbsPostType: "public",
+                  bbsIslandId: "",
+                  bbsPassword: "",
+                  deleteIdx: 0,
+                  bbsStatus: null,
+                  onChangeName: () => {},
+                  onChangeMessage: () => {},
+                  onChangePostType: () => {},
+                  onChangeIslandId: () => {},
+                  onChangePassword: () => {},
+                  onChangeDeleteIdx: () => {},
+                  onSubmit: () => {},
+                  onDelete: () => {},
+                }),
+              ),
+            ),
+          );
+        const speakerShownHtml = renderWithSpeaker(1);
+        expect(speakerShownHtml).toContain('href="/island/1"');
+        expect(speakerShownHtml).toContain("発言島A");
+
+        const speakerHiddenHtml = renderWithSpeaker(0);
+        expect(speakerHiddenHtml).not.toContain('href="/island/1"');
+        expect(speakerHiddenHtml).not.toContain(">発言島A</a>");
+        expect(speakerHiddenHtml).not.toContain("(発言島A)");
+        expect(speakerHiddenHtml).toContain("Hello submap");
       }
     });
   });

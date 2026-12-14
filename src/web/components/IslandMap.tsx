@@ -34,7 +34,6 @@ interface IslandMapProps {
   showFloatingNavi?: boolean;
   commands?: CommandItem[];
   commandsMap?: CommandDefMap | null;
-  myhomeImage?: string;
   viewerIslandId?: number;
   islandNameMap?: ReadonlyMap<number, string>;
   transparentOwnShips?: boolean;
@@ -52,7 +51,6 @@ export function IslandMap({
   showFloatingNavi = false,
   commands,
   commandsMap,
-  myhomeImage,
   viewerIslandId,
   islandNameMap,
   transparentOwnShips = false,
@@ -158,7 +156,6 @@ export function IslandMap({
             {Array.from({ length: size }, (_, x) => {
               const cell = lands[x]?.[y] ?? { kind: 0, value: 0 };
               const meta = getLandMeta(cell, settings, locale, turn, {
-                myhomeImage,
                 viewerIslandId,
                 islandNameMap,
               });
@@ -176,7 +173,6 @@ export function IslandMap({
               const underMeta =
                 transparentOwnShips && meta.isOwnShip && underCell !== null
                   ? getLandMeta(underCell, settings, locale, turn, {
-                      myhomeImage,
                       viewerIslandId,
                       islandNameMap,
                     })

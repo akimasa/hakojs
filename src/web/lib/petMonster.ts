@@ -28,15 +28,6 @@ export interface ExtendedPetMonster {
   opponent?: ExtendedPetMonster & { islandId?: number; islandName?: string };
 }
 
-export function resolveViewerCustomBg(
-  targetProfile: { customBg?: string; useBgImage?: boolean } | null | undefined,
-  viewerUseBgImage: boolean | null | undefined,
-): string {
-  if (!targetProfile?.customBg) return "";
-  if (viewerUseBgImage === false) return "";
-  return targetProfile.customBg;
-}
-
 export function getPetGrowthLabel(
   pet: Pick<ExtendedPetMonster, "atk" | "def" | "spd" | "skl" | "hit"> & {
     stage?: number;

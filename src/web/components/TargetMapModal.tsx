@@ -461,13 +461,6 @@ export function TargetMapModal({
                     lands={displayIsland.lands}
                     settings={settings}
                     turn={displayTurn}
-                    myhomeImage={
-                      (
-                        displayIsland as {
-                          profile?: { myhomeImage?: string };
-                        }
-                      ).profile?.myhomeImage || undefined
-                    }
                     viewerIslandId={ownIsland.id}
                     islandNameMap={mergedNameMap}
                     transparentOwnShips={readTransparentOwnShips()}
