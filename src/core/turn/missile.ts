@@ -708,7 +708,7 @@ function distributeRefugees(
   if (achive > 0) {
     if (qhakoMode) {
       const recordedAchive = warMode ? 0 : achive;
-      setIslandRefugeeAchive(island, recordedAchive);
+      setIslandRefugeeAchive(island, recordedAchive, ctx.hako);
       (island as Island.Island & { achive?: number }).achive = recordedAchive;
     }
     ctx.logEvent(

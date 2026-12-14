@@ -45,22 +45,26 @@ const refugeeAchiveStore = new WeakMap<Island.Island, number>();
 export function setIslandRefugeeAchive(
   island: Island.Island,
   achive: number,
+  hako?: Hakojima,
 ): void {
-  if (isWarMode() || achive <= 0) {
+  if (isWarMode(hako) || achive <= 0) {
     refugeeAchiveStore.delete(island);
     return;
   }
   refugeeAchiveStore.set(island, achive);
 }
 
-export function consumeIslandRefugeeAchive(island: Island.Island): number {
+export function consumeIslandRefugeeAchive(
+  island: Island.Island,
+  hako?: Hakojima,
+): number {
   const stored = refugeeAchiveStore.get(island) ?? 0;
   refugeeAchiveStore.delete(island);
   const prop = (island as Island.Island & { achive?: number }).achive ?? 0;
   if (prop > 0) {
     (island as Island.Island & { achive?: number }).achive = 0;
   }
-  if (isWarMode()) {
+  if (isWarMode(hako)) {
     return 0;
   }
   return Math.max(0, stored + prop);
@@ -178,7 +182,7 @@ export function evaluatePreHexQhakoEvents(
       island.tower +
       island.port) *
     13;
-  const achive = consumeIslandRefugeeAchive(island);
+  const achive = consumeIslandRefugeeAchive(island, ctx.hako);
   const unemployment = Math.max(0, island.pop - jobs + achive * 30);
   const crimeDenom = island.food < 0 ? 20000 : 100000;
   const disCrime = settings.disCrime ?? 10;
@@ -684,7 +688,7 @@ export function processQhakoDisastersAndEvents(
       13;
     const achive = preHexState
       ? preHexState.achive
-      : consumeIslandRefugeeAchive(island);
+      : consumeIslandRefugeeAchive(island, ctx.hako);
     const unemployment = Math.max(0, island.pop - jobs + achive * 30);
     const crimeDenom = island.food < 0 ? 20000 : 100000;
     const towerD = ecoMeta?.towerD ?? 0;

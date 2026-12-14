@@ -501,7 +501,11 @@ export function executeSingleCommand(
     return 1;
   }
 
-  island.absent = 0;
+  // Perl hako-turn.cgi:941 (doCommand) / 4544-4612 (doCommandLate):
+  // 遅延コマンド到着時は発信元島の放置ターンを変更しない
+  if (!isDelayed) {
+    island.absent = 0;
+  }
 
   // Perl hako-turn.cgi:945-950, 1416-1427, 1497-1499 準拠:
   // 地上消防署 (cost=600, 消費=300) および廉価記念碑 (cost=9999, 消費=2500) とも

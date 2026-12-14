@@ -212,6 +212,22 @@ export function maskAnonSpeakerLine(
   return `${qMatch[1]}<匿名<${qMatch[3]}>${qMatch[4]}>${qMatch[5]}`;
 }
 
+// Perl hako-map.cgi:2998-3030 ($HlbbsSpeaker) + 578-581 (匿名ホスト秘匿):
+// settings.lbbsSpeaker === 0 のときは一般閲覧者向けに発言者情報（島名・ID・匿名ラベル等）を空にする
+export function maskBbsSpeakerLine(
+  line: string,
+  parsed: ParsedBbsEntry,
+  isAdmin?: boolean,
+): string {
+  if (settings.lbbsSpeaker === 0 && !isAdmin) {
+    const qMatch = line.match(/^([0-9]+)<([^<]*)<([0-9]+)>([^>]*)>(.*)$/s);
+    if (qMatch) {
+      return `${qMatch[1]}<<${qMatch[3]}>${qMatch[4]}>${qMatch[5]}`;
+    }
+  }
+  return maskAnonSpeakerLine(line, parsed, isAdmin);
+}
+
 export function maskBbsForViewer(
   bbs: string[],
   targetIsland: Island.Island,
@@ -222,7 +238,7 @@ export function maskBbsForViewer(
     const parsed = parseBbsEntry(line);
     if (!parsed) return line;
     if (canViewBbsEntry(parsed, targetIsland.ally, viewer, hako)) {
-      return maskAnonSpeakerLine(line, parsed, viewer?.isAdmin);
+      return maskBbsSpeakerLine(line, parsed, viewer?.isAdmin);
     }
     const code = TYPE_TO_SECRET_CODE[parsed.postType];
     return `${code}<<0>->- 極秘 -`;

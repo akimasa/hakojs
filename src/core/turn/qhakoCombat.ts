@@ -750,7 +750,7 @@ export function executeQhakoCombatCommand(
       // 建造禁止怪獣チェック (Perl L3232-3237)
       const survivalStartTurn = Math.max(0, settings.survivalStartTurn ?? 100);
       const isSurvivalUnrestricted =
-        isSurvivalMode() && turn > survivalStartTurn;
+        isSurvivalMode(ctx.hako) && turn > survivalStartTurn;
       if (
         !isSurvivalUnrestricted &&
         (arg > 30 || (arg >= 12 && arg <= 17) || arg === 23 || arg === 24)
