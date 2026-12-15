@@ -560,6 +560,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      outcome?: "blown" | "damaged" | "destroyed" | "shipwrecked";
     }
   | {
       v: 1;
@@ -735,6 +736,11 @@ export type LogEvent =
       eventKey: string;
       shipKind: number;
       point: Point | "hidden";
+      target?: string;
+      order?: number;
+      landKind?: number;
+      landValue?: number;
+      monsterKind?: number;
     }
   | {
       v: 1;

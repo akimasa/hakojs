@@ -10,7 +10,6 @@ import type {
 
 const pName = (text: string): LogPart => ({ style: "name", text });
 const pCmd = (text: string): LogPart => ({ style: "command", text });
-const pPt = (text: string): LogPart => ({ style: "point", text });
 const pDis = (text: string): LogPart => ({ style: "disaster", text });
 const pBold = (text: string): LogPart => ({ style: "bold", text });
 
@@ -617,7 +616,7 @@ export const en = {
       " scheduled on ",
       pName(fmtIsland(e.island)),
       " was cancelled because ",
-      pPt(fmtPoint(e.point)),
+      pName(fmtPoint(e.point)),
       " was ",
       pBold(getLandName(e.landKind, e.landValue)),
       ".",
@@ -627,7 +626,7 @@ export const en = {
       " scheduled on ",
       pName(fmtIsland(e.island)),
       ` was cancelled because there was no ${e.requiredTerrain === "sea" ? "sea" : "land"} around `,
-      pPt(fmtPoint(e.point)),
+      pName(fmtPoint(e.point)),
       ".",
     ],
     "command.cancel.noTargetPeople": (e) => [
@@ -1162,15 +1161,25 @@ export const en = {
       pName(fmtIsland(e.island)),
       "!!",
     ],
-    "disaster.typhoonHit": (e) => [
-      "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
-      " at ",
-      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
-      " was blown away by the ",
-      pDis("typhoon"),
-      ".",
-    ],
+    "disaster.typhoonHit": (e) => {
+      const verb =
+        e.outcome === "destroyed"
+          ? " was destroyed by the "
+          : e.outcome === "damaged"
+            ? " was damaged by the "
+            : e.outcome === "shipwrecked"
+              ? " was shipwrecked by the "
+              : " was blown away by the ";
+      return [
+        "The ",
+        pBold(getLandName(e.landKind, e.landValue)),
+        " at ",
+        pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+        verb,
+        pDis("typhoon"),
+        ".",
+      ];
+    },
     "disaster.hugeMeteo": (e) => [
       "A ",
       pDis("giant meteor"),
@@ -1566,7 +1575,7 @@ export const en = {
           e.eventKey === "bankBailout" ||
           e.eventKey === "monsterMoveHidden") &&
         e.point !== undefined
-          ? [" at ", pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
+          ? [" at ", pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
           : [];
       return [
         pBold(label),
@@ -1713,13 +1722,38 @@ export const en = {
       ];
     },
     "qhako.shipEvent": (e) => {
+      const pointText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+      const islandPoint = pName(`${fmtIsland(e.island)} ${pointText}`);
+      const shipName = getLandName(e.shipKind, 0);
+      if (e.eventKey === "appear" || e.eventKey === "appeared") {
+        return [pBold(shipName), " appeared at ", islandPoint, "!!"];
+      }
+      if (e.eventKey === "left" || e.eventKey === "evacuated") {
+        return [pBold(shipName), " left the waters of ", islandPoint, "."];
+      }
+      if (e.eventKey === "returned") {
+        return [pBold(shipName), " returned to ", islandPoint, "!!"];
+      }
+      if (e.eventKey === "unShipKill") {
+        return [
+          pBold(shipName),
+          " at ",
+          islandPoint,
+          " was eliminated by UN forces.",
+        ];
+      }
+      if (e.eventKey === "shipWreck") {
+        return [
+          pBold(shipName),
+          " at ",
+          islandPoint,
+          " was wrecked because its home island no longer exists.",
+        ];
+      }
       const shipActions: Record<string, string> = {
         built: "built",
         sold: "sold",
         dispatched: "dispatched",
-        appear: "encountered",
-        appeared: "encountered",
-        returned: "recalled",
         warped: "warped",
         orderChanged: "updated orders for",
         deathtrapSunk: "lost to a deathtrap",
@@ -1731,14 +1765,13 @@ export const en = {
         pirateSink: "sunk by pirates:",
         icebergSink: "sunk by an iceberg:",
         captured: "captured",
-        evacuated: "evacuated",
       };
       return [
         pName(fmtIsland(e.island)),
         ` ${shipActions[e.eventKey] ?? e.eventKey} `,
-        pBold(getLandName(e.shipKind, 0)),
+        pBold(shipName),
         " at ",
-        pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)),
+        pName(pointText),
         ".",
       ];
     },
@@ -1753,7 +1786,7 @@ export const en = {
       " scouted ",
       pName(fmtIsland(e.target)),
       " around ",
-      pPt(fmtPoint(e.point)),
+      pName(fmtPoint(e.point)),
       ` (bases ${e.bases}, traps ${e.traps}).`,
     ],
     "qhako.oceanEvent": (e) => {
@@ -1769,8 +1802,9 @@ export const en = {
         monsterTrample: "ocean monster trampled a vessel/facility",
       };
       return [
-        pName(fmtIsland(e.island)),
-        ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
+        pName(
+          `${fmtIsland(e.island)}${e.point ? ` ${fmtPoint(e.point)}` : ""}`,
+        ),
         `: ${oceanLabels[e.eventKey] ?? `Ocean event (${e.eventKey})`}.`,
       ];
     },
@@ -1801,8 +1835,9 @@ export const en = {
         ? `executed ${getCmdName(Number(e.eventKey.slice(4)))}`
         : (spaceLabels[e.eventKey] ?? `Space event (${e.eventKey})`);
       return [
-        pName(fmtIsland(e.island)),
-        ...(e.point ? [` ${fmtPoint(e.point)}`] : []),
+        pName(
+          `${fmtIsland(e.island)}${e.point ? ` ${fmtPoint(e.point)}` : ""}`,
+        ),
         `: ${label}.`,
       ];
     },

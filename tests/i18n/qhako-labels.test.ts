@@ -446,6 +446,72 @@ describe("qhako parity i18n fixes (agent-07)", () => {
       );
       expect(formatLogText(collapsedRaw, en)).not.toContain("was damaged by");
     });
+
+    it("formats disaster.typhoonHit separately for damaged/destroyed/shipwrecked/blown in ja and en", () => {
+      const damagedRaw = encodeLogEvent({
+        v: 1,
+        kind: "disaster.typhoonHit",
+        island: "Alpha",
+        point: [2, 3],
+        landKind: lands.Farm,
+        landValue: 25,
+        outcome: "damaged",
+      });
+      expect(formatLogText(damagedRaw, ja)).toContain(
+        "農場は台風で被害を受けました。",
+      );
+      expect(formatLogText(damagedRaw, ja)).not.toContain("飛ばされました");
+      expect(formatLogText(damagedRaw, en)).toContain(
+        "was damaged by the typhoon.",
+      );
+
+      const destroyedRaw = encodeLogEvent({
+        v: 1,
+        kind: "disaster.typhoonHit",
+        island: "Alpha",
+        point: [2, 4],
+        landKind: lands.Breakwater,
+        landValue: 0,
+        outcome: "destroyed",
+      });
+      expect(formatLogText(destroyedRaw, ja)).toContain(
+        "防波堤は台風で破壊されました。",
+      );
+      expect(formatLogText(destroyedRaw, en)).toContain(
+        "was destroyed by the typhoon.",
+      );
+
+      const shipwreckedRaw = encodeLogEvent({
+        v: 1,
+        kind: "disaster.typhoonHit",
+        island: "Alpha",
+        point: [2, 5],
+        landKind: lands.FishSShip,
+        landValue: 1001,
+        outcome: "shipwrecked",
+      });
+      expect(formatLogText(shipwreckedRaw, ja)).toContain(
+        "小型漁船は台風で難破しました。",
+      );
+      expect(formatLogText(shipwreckedRaw, en)).toContain(
+        "was shipwrecked by the typhoon.",
+      );
+
+      const blownRaw = encodeLogEvent({
+        v: 1,
+        kind: "disaster.typhoonHit",
+        island: "Alpha",
+        point: [2, 6],
+        landKind: lands.Farm,
+        landValue: 10,
+      });
+      expect(formatLogText(blownRaw, ja)).toContain(
+        "農場は台風で飛ばされました。",
+      );
+      expect(formatLogText(blownRaw, en)).toContain(
+        "was blown away by the typhoon.",
+      );
+    });
   });
 
   describe("command names match Perl init-game.cgi @HcomName (w1_03)", () => {

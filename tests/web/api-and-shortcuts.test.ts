@@ -167,25 +167,68 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
     for (const shipKey of [
       "appear",
       "appeared",
+      "left",
+      "evacuated",
       "returned",
+      "unShipKill",
+      "shipWreck",
       "warped",
       "orderChanged",
       "deathtrapSunk",
+      "probeOilFound",
+      "pirateSink",
+      "pirateHijack",
+      "icebergSink",
+      "captured",
+      "sold",
+      "built",
+      "plundered",
+      "monsterHit",
+      "monsterKilled",
+      "dispatched",
     ]) {
-      const jaText = renderLogPartsText(
-        ja.logs["qhako.shipEvent"]({
-          v: 1,
-          kind: "qhako.shipEvent",
-          island: "テスト",
-          point: [1, 2],
-          shipKind: Lands.Pirate,
-          eventKey: shipKey,
-        }),
-      );
-      expect(jaText).not.toContain(shipKey);
+      const jaParts = ja.logs["qhako.shipEvent"]({
+        v: 1,
+        kind: "qhako.shipEvent",
+        island: "テスト",
+        point: [1, 2],
+        shipKind: Lands.Pirate,
+        eventKey: shipKey,
+      });
+      const enParts = en.logs["qhako.shipEvent"]({
+        v: 1,
+        kind: "qhako.shipEvent",
+        island: "Test",
+        point: [1, 2],
+        shipKind: Lands.Pirate,
+        eventKey: shipKey,
+      });
+      expect(renderLogPartsText(jaParts)).not.toContain(shipKey);
+      if (/[A-Z]/.test(shipKey)) {
+        expect(renderLogPartsText(enParts)).not.toContain(shipKey);
+      }
+      expect(
+        jaParts.some((p) => typeof p !== "string" && p.style === "point"),
+      ).toBe(false);
+      expect(
+        enParts.some((p) => typeof p !== "string" && p.style === "point"),
+      ).toBe(false);
     }
 
-    // Perl hako-turn.cgi:8172-8175 (logShipCome) 準拠の艦船出現文面
+    expect(
+      renderLogPartsText(
+        en.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "Test",
+          point: [0, 3],
+          shipKind: Lands.BalloonS,
+          eventKey: "left",
+        }),
+      ),
+    ).toBe("Sea Balloon left the waters of Test Island (0, 3).");
+
+    // Perl hako-turn.cgi:8172-8175 (logShipCome) 準拠の艦船出現文面・座標色(.name)
     for (const appearKey of ["appear", "appeared"]) {
       const balloonParts = ja.logs["qhako.shipEvent"]({
         v: 1,
@@ -198,7 +241,12 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
       expect(renderLogPartsText(balloonParts)).toBe(
         "ランゲルハンス島(7, 2)に海風船出現！！",
       );
-      expect(balloonParts).toContainEqual({ style: "bold", text: "海風船" });
+      expect(balloonParts).toEqual([
+        { style: "name", text: "ランゲルハンス島(7, 2)" },
+        "に",
+        { style: "bold", text: "海風船" },
+        "出現！！",
+      ]);
     }
     const ghostParts = ja.logs["qhako.shipEvent"]({
       v: 1,
@@ -211,6 +259,267 @@ describe("Agent 08 qhako 5.54 parity (Group 1: i18n, GhostShip image, shortcuts)
     expect(renderLogPartsText(ghostParts)).toBe(
       "ランゲルハンス島(?, ?)に幽霊船出現！！",
     );
+    expect(ghostParts[0]).toEqual({
+      style: "name",
+      text: "ランゲルハンス島(?, ?)",
+    });
+
+    // Perl hako-turn.cgi:8183-8186, 10629, 10674 (logShipDis) 準拠の領海離脱・撤退文面
+    for (const leaveKey of ["left", "evacuated"]) {
+      const leftParts = ja.logs["qhako.shipEvent"]({
+        v: 1,
+        kind: "qhako.shipEvent",
+        island: "ランゲルハンス",
+        point: [0, 3],
+        shipKind: Lands.BalloonS,
+        eventKey: leaveKey,
+      });
+      expect(renderLogPartsText(leftParts)).toBe(
+        "ランゲルハンス島(0, 3)の海風船が島の領海から離れていきました。",
+      );
+      expect(leftParts).toEqual([
+        { style: "name", text: "ランゲルハンス島(0, 3)" },
+        "の",
+        { style: "bold", text: "海風船" },
+        "が島の領海から離れていきました。",
+      ]);
+    }
+
+    // Perl 準拠のその他艦船ログ文面（生還・国連成敗・遭難・デストラップ・油田発見・乗っ取り・指令変更・略奪・転移・造船・売却・怪獣攻撃）
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [2, 4],
+          shipKind: Lands.AegisShip,
+          eventKey: "returned",
+        }),
+      ),
+    ).toBe("ランゲルハンス島(2, 4)にイージス艦が、帰ってきました！！");
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [1, 1],
+          shipKind: Lands.Pirate,
+          eventKey: "unShipKill",
+        }),
+      ),
+    ).toBe(
+      "ランゲルハンス島(1, 1)地点の海賊船は、国連軍によって成敗されました。",
+    );
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [1, 1],
+          shipKind: Lands.FishSShip,
+          eventKey: "shipWreck",
+        }),
+      ),
+    ).toBe(
+      "ランゲルハンス島(1, 1)地点の小型漁船は、保有島が存在しない為遭難しました。",
+    );
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [3, 5],
+          shipKind: Lands.Pirate,
+          eventKey: "deathtrapSunk",
+          landKind: Lands.Oil,
+          landValue: 6,
+        }),
+      ),
+    ).toBe(
+      "海賊船がランゲルハンス島(3, 5)の海底デストラップへ到達、海底デストラップが作動し海賊船は撃沈しました！！",
+    );
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [4, 6],
+          shipKind: Lands.ProbeShip,
+          eventKey: "probeOilFound",
+        }),
+      ),
+    ).toBe("ランゲルハンス島(4, 6)で油田が発見されたようです。");
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          target: "相手",
+          point: [2, 3],
+          shipKind: Lands.FishSShip,
+          eventKey: "pirateHijack",
+        }),
+      ),
+    ).toBe(
+      "ランゲルハンス島(2, 3)の小型漁船が海賊襲来により相手島に乗っ取られました。",
+    );
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [2, 3],
+          shipKind: Lands.AegisShip,
+          eventKey: "orderChanged",
+          order: 4,
+        }),
+      ),
+    ).toBe("ランゲルハンス島(2, 3)のイージス艦の指令を攻撃に変更しました。");
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [5, 5],
+          shipKind: Lands.Pirate,
+          eventKey: "plundered",
+          landKind: Lands.Oil,
+          landValue: 10,
+        }),
+      ),
+    ).toBe(
+      "ランゲルハンス島(5, 5)の海底農場付近に海賊船が移動しました。その際に略奪を行い海底農場は破壊されました。",
+    );
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "送り元",
+          target: "送り先",
+          point: [6, 7],
+          shipKind: Lands.Pirate,
+          eventKey: "warped",
+        }),
+      ),
+    ).toBe(
+      "送り先島(6, 7)地点の空間が歪み、突然海賊船が出現しました。どうやら送り元島産のようです。",
+    );
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [3, 3],
+          shipKind: Lands.MonsShip,
+          eventKey: "built",
+        }),
+      ),
+    ).toBe("ランゲルハンス島(3, 3)で海獣掃討艇造船が行われました。");
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [3, 3],
+          shipKind: Lands.FishSShip,
+          eventKey: "sold",
+        }),
+      ),
+    ).toBe("ランゲルハンス島(3, 3)の船が売却されました。");
+
+    expect(
+      renderLogPartsText(
+        ja.logs["qhako.shipEvent"]({
+          v: 1,
+          kind: "qhako.shipEvent",
+          island: "ランゲルハンス",
+          point: [4, 4],
+          shipKind: Lands.AegisShip,
+          eventKey: "monsterKilled",
+          monsterKind: 1,
+        }),
+      ),
+    ).toBe(
+      "ランゲルハンス島(4, 4)の怪獣いのらは、どこからかの攻撃により消滅したようです。",
+    );
+
+    // Perl 準拠: ログ中の座標は style="point" ではなく style="name" で描画されること
+    const coordLogSamples = [
+      ja.logs["command.cancel.landFail"]({
+        v: 1,
+        kind: "command.cancel.landFail",
+        island: "テスト",
+        comId: 1,
+        point: [2, 3],
+        landKind: Lands.Sea,
+        landValue: 0,
+      }),
+      ja.logs["command.cancel.noLandAround"]({
+        v: 1,
+        kind: "command.cancel.noLandAround",
+        island: "テスト",
+        comId: 3,
+        point: [2, 3],
+        requiredTerrain: "land",
+      }),
+      ja.logs["qhako.recon"]({
+        v: 1,
+        kind: "qhako.recon",
+        island: "自",
+        target: "相手",
+        point: [4, 5],
+        bases: 1,
+        traps: 2,
+      }),
+      ja.logs["qhako.oceanEvent"]({
+        v: 1,
+        kind: "qhako.oceanEvent",
+        island: "海域",
+        eventKey: "monsterCome",
+        point: [3, 4],
+        monsterKind: 9,
+      }),
+      ja.logs["qhako.spaceEvent"]({
+        v: 1,
+        kind: "qhako.spaceEvent",
+        island: "宇宙",
+        eventKey: "spaceMonsterCome",
+        point: [5, 6],
+        monsterKind: 1,
+      }),
+    ];
+    for (const parts of coordLogSamples) {
+      expect(
+        parts.some((p) => typeof p !== "string" && p.style === "point"),
+      ).toBe(false);
+      expect(
+        parts.some(
+          (p) =>
+            typeof p !== "string" && p.style === "name" && p.text.includes("("),
+        ),
+      ).toBe(true);
+    }
 
     // Perl hako-turn.cgi:4760, 4765 (logEvent2) 準拠の洪水・日照り文面
     const droughtParts = ja.logs["qhako.event"]({

@@ -10,7 +10,6 @@ import type {
 
 const pName = (text: string): LogPart => ({ style: "name", text });
 const pCmd = (text: string): LogPart => ({ style: "command", text });
-const pPt = (text: string): LogPart => ({ style: "point", text });
 const pDis = (text: string): LogPart => ({ style: "disaster", text });
 const pBold = (text: string): LogPart => ({ style: "bold", text });
 
@@ -620,7 +619,7 @@ export const ja = {
       "で予定されていた",
       pCmd(getCmdName(e.comId)),
       "は、予定地の",
-      pPt(fmtPoint(e.point)),
+      pName(fmtPoint(e.point)),
       "が",
       pBold(getLandName(e.landKind, e.landValue)),
       "だったため中止されました。",
@@ -630,7 +629,7 @@ export const ja = {
       "で予定されていた",
       pCmd(getCmdName(e.comId)),
       "は、予定地の",
-      pPt(fmtPoint(e.point)),
+      pName(fmtPoint(e.point)),
       `の周辺に${e.requiredTerrain === "sea" ? "海" : "陸地"}がなかったため中止されました。`,
     ],
     "command.cancel.noTargetPeople": (e) => [
@@ -1144,14 +1143,24 @@ export const ja = {
       pDis("台風"),
       "上陸！！",
     ],
-    "disaster.typhoonHit": (e) => [
-      pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
-      "の",
-      pBold(getLandName(e.landKind, e.landValue)),
-      "は",
-      pDis("台風"),
-      "で飛ばされました。",
-    ],
+    "disaster.typhoonHit": (e) => {
+      const suffix =
+        e.outcome === "destroyed"
+          ? "で破壊されました。"
+          : e.outcome === "damaged"
+            ? "で被害を受けました。"
+            : e.outcome === "shipwrecked"
+              ? "で難破しました。"
+              : "で飛ばされました。";
+      return [
+        pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
+        "の",
+        pBold(getLandName(e.landKind, e.landValue)),
+        "は",
+        pDis("台風"),
+        suffix,
+      ];
+    },
     "disaster.hugeMeteo": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "地点に",
@@ -1570,7 +1579,7 @@ export const ja = {
           e.eventKey === "bankBailout" ||
           e.eventKey === "monsterMoveHidden") &&
         e.point !== undefined
-          ? [pPt(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
+          ? [pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)), "の"]
           : [];
       return [
         pName(fmtIsland(e.island)),
@@ -1716,38 +1725,209 @@ export const ja = {
     },
     "qhako.shipEvent": (e) => {
       const pointText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+      const islandPoint = pName(`${fmtIsland(e.island)}${pointText}`);
       const shipName = getLandName(e.shipKind, 0);
       if (e.eventKey === "appear" || e.eventKey === "appeared") {
         // Perl hako-turn.cgi:8172-8175 (logShipCome)
+        return [islandPoint, "に", pBold(shipName), "出現！！"];
+      }
+      if (e.eventKey === "left" || e.eventKey === "evacuated") {
+        // Perl hako-turn.cgi:8183-8186, 10629, 10674 (logShipDis)
         return [
-          pName(fmtIsland(e.island)),
-          pPt(pointText),
-          "に",
+          islandPoint,
+          "の",
           pBold(shipName),
-          "出現！！",
+          "が島の領海から離れていきました。",
+        ];
+      }
+      if (e.eventKey === "returned") {
+        // Perl hako-turn.cgi:8177-8180, 10807 (logShipComeIs)
+        return [islandPoint, "に", pBold(shipName), "が、帰ってきました！！"];
+      }
+      if (e.eventKey === "unShipKill") {
+        // Perl hako-turn.cgi:8128-8131 (logUNShip)
+        return [
+          islandPoint,
+          "地点の",
+          pBold(shipName),
+          "は、国連軍によって成敗されました。",
+        ];
+      }
+      if (e.eventKey === "shipWreck") {
+        // Perl hako-turn.cgi:8123-8126, 5081 (logShipWreck)
+        return [
+          islandPoint,
+          "地点の",
+          pBold(shipName),
+          "は、保有島が存在しない為遭難しました。",
+        ];
+      }
+      if (e.eventKey === "deathtrapSunk") {
+        // Perl hako-turn.cgi:8188-8191, 10694 (logShipMoveDeathtrap)
+        const trapName =
+          e.landKind !== undefined
+            ? getLandName(e.landKind, e.landValue ?? 0)
+            : getLandName(lands.Deathtrap, 0);
+        return [
+          pBold(shipName),
+          "が",
+          islandPoint,
+          "の",
+          pBold(trapName),
+          "へ到達、",
+          pBold(trapName),
+          "が作動し",
+          pBold(shipName),
+          "は撃沈しました！！",
+        ];
+      }
+      if (e.eventKey === "probeOilFound") {
+        // Perl hako-turn.cgi:10753
+        return [islandPoint, "で", pBold("油田"), "が発見されたようです。"];
+      }
+      if (e.eventKey === "pirateSink") {
+        // Perl hako-turn.cgi:10572 (logShipDis)
+        return [
+          islandPoint,
+          "の",
+          pBold(shipName),
+          "が海賊襲来により沈没しました。",
+        ];
+      }
+      if (e.eventKey === "pirateHijack") {
+        // Perl hako-turn.cgi:10569 (logShipDis)
+        return [
+          islandPoint,
+          "の",
+          pBold(shipName),
+          "が海賊襲来により",
+          ...(e.target ? [pName(fmtIsland(e.target)), "に"] : []),
+          "乗っ取られました。",
+        ];
+      }
+      if (e.eventKey === "icebergSink") {
+        // Perl hako-turn.cgi:10594 (logShipDis)
+        return [
+          islandPoint,
+          "の",
+          pBold(shipName),
+          "が氷山と衝突し沈没しました。",
+        ];
+      }
+      if (e.eventKey === "captured") {
+        // Perl hako-turn.cgi:10612 (logShipDis)
+        return [islandPoint, "の", pBold(shipName), "を拿捕しました。"];
+      }
+      if (e.eventKey === "sold") {
+        // Perl hako-turn.cgi:3331 (logEventP)
+        return [islandPoint, "の船が売却されました。"];
+      }
+      if (e.eventKey === "built") {
+        // Perl hako-turn.cgi:1737-1773 (logLandSuc)
+        const buildComName =
+          e.shipKind === lands.FishSShip
+            ? "漁船造船"
+            : e.shipKind === lands.FishMShip || e.shipKind === lands.FishLShip
+              ? "漁船追加造船"
+              : e.shipKind === lands.ProbeShip
+                ? "海底探査船造船"
+                : e.shipKind === lands.MonsShip
+                  ? "海獣掃討艇造船"
+                  : e.shipKind === lands.Titanic
+                    ? "豪華客船造船"
+                    : e.shipKind === lands.AegisShip
+                      ? "イージス艦造船"
+                      : `${shipName}造船`;
+        return [islandPoint, "で", pCmd(buildComName), "が行われました。"];
+      }
+      if (e.eventKey === "orderChanged") {
+        // Perl hako-turn.cgi:8166-8169, 3317 (logShipOrderC)
+        const shipOrderNames = ["特殊", "移動", "防御", "撤退", "攻撃"];
+        const orderName =
+          e.order !== undefined ? shipOrderNames[e.order] : undefined;
+        return orderName
+          ? [
+              islandPoint,
+              "の",
+              pBold(shipName),
+              "の指令を",
+              pBold(orderName),
+              "に変更しました。",
+            ]
+          : [islandPoint, "の", pBold(shipName), "の指令を変更しました。"];
+      }
+      if (e.eventKey === "plundered") {
+        // Perl hako-turn.cgi:8161-8164, 10739 (logShipPlunder)
+        if (e.landKind !== undefined) {
+          const targetLandName = getLandName(e.landKind, e.landValue ?? 0);
+          return [
+            islandPoint,
+            "の",
+            pBold(targetLandName),
+            "付近に",
+            pBold(shipName),
+            "が移動しました。その際に略奪を行い",
+            pBold(targetLandName),
+            "は破壊されました。",
+          ];
+        }
+        return [
+          islandPoint,
+          "付近に",
+          pBold(shipName),
+          "が移動し、略奪を行いました。",
+        ];
+      }
+      if (e.eventKey === "warped") {
+        // Perl hako-turn.cgi:7867-7870, 10878 (logMWarp)
+        if (e.target) {
+          return [
+            pName(`${fmtIsland(e.target)}${pointText}`),
+            "地点の空間が歪み、突然",
+            pBold(shipName),
+            "が出現しました。どうやら",
+            pName(fmtIsland(e.island)),
+            "産のようです。",
+          ];
+        }
+        return [
+          islandPoint,
+          "地点の空間が歪み、突然",
+          pBold(shipName),
+          "が出現しました。",
+        ];
+      }
+      if (e.eventKey === "monsterHit") {
+        // Perl hako-turn.cgi:10501 (logMonster)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "怪獣";
+        return [
+          islandPoint,
+          "の",
+          pBold(monsterLabel),
+          "は、どこからかダメージを受けました。",
+        ];
+      }
+      if (e.eventKey === "monsterKilled") {
+        // Perl hako-turn.cgi:10505 (logMonster)
+        const monsterLabel =
+          e.monsterKind !== undefined
+            ? `怪獣${getMonsterName(e.monsterKind)}`
+            : "怪獣";
+        return [
+          islandPoint,
+          "の",
+          pBold(monsterLabel),
+          "は、どこからかの攻撃により消滅したようです。",
         ];
       }
       const shipActions: Record<string, string> = {
-        built: "建造",
-        sold: "売却",
         dispatched: "他島派遣",
-        returned: "自島へ帰還",
-        warped: "転移装置で転送",
-        orderChanged: "指令変更",
-        deathtrapSunk: "デストラップにより撃沈",
-        plundered: "略奪",
-        probeOilFound: "油田発見",
-        monsterHit: "怪獣へダメージ",
-        monsterKilled: "怪獣を消滅",
-        pirateHijack: "海賊襲来により乗っ取られ",
-        pirateSink: "海賊襲来により沈没",
-        icebergSink: "氷山と衝突し沈没",
-        captured: "拿捕",
-        evacuated: "領海から撤退",
       };
       return [
-        pName(fmtIsland(e.island)),
-        pPt(pointText),
+        islandPoint,
         `で艦船（${shipName}）：${shipActions[e.eventKey] ?? e.eventKey}。`,
       ];
     },
@@ -1760,8 +1940,7 @@ export const ja = {
     "qhako.recon": (e) => [
       pName(fmtIsland(e.island)),
       "の偵察隊が",
-      pName(fmtIsland(e.target)),
-      pPt(fmtPoint(e.point)),
+      pName(`${fmtIsland(e.target)}${fmtPoint(e.point)}`),
       `周辺を偵察（基地${e.bases} / 罠${e.traps}）。`,
     ],
     "qhako.oceanEvent": (e) => {
@@ -1777,7 +1956,7 @@ export const ja = {
           "に",
           pBold(monsterLabel),
           "出現！！",
-          ...(e.point ? [pPt(fmtPoint(e.point)), "の"] : []),
+          ...(e.point ? [pName(fmtPoint(e.point)), "の"] : []),
           pBold(getLandName(lands.Sea, 0)),
           "が跡形も無く破壊されました。",
         ];
@@ -1789,8 +1968,7 @@ export const ja = {
             ? `怪獣${getMonsterName(e.monsterKind)}`
             : "海域怪獣";
         return [
-          pName(areaName),
-          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
           "に",
           pBold(monsterLabel),
           "が移動しました。",
@@ -1807,8 +1985,7 @@ export const ja = {
         monsterTrample: "海域怪獣が艦船・施設を破壊",
       };
       return [
-        pName(areaName),
-        ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+        pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
         `：${oceanLabels[e.eventKey] ?? `海域イベント（${e.eventKey}）`}。`,
       ];
     },
@@ -1825,7 +2002,7 @@ export const ja = {
           "に",
           pBold(monsterLabel),
           "出現！！",
-          ...(e.point ? [pPt(fmtPoint(e.point)), "の"] : []),
+          ...(e.point ? [pName(fmtPoint(e.point)), "の"] : []),
           pBold(getLandName(lands.SpaceCity, 100)),
           "が跡形も無く破壊されました。",
         ];
@@ -1839,8 +2016,7 @@ export const ja = {
         return [
           pBold(monsterLabel),
           "が",
-          pName(areaName),
-          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
           "の",
           pBold(getLandName(lands.SpaceEarth, 0)),
           "の引力に引きずり込まれ跡形も無く消え去りました。",
@@ -1856,8 +2032,7 @@ export const ja = {
         return [
           pBold(monsterLabel),
           "が",
-          pName(areaName),
-          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
           "の",
           pBold(defName),
           "へ到達、",
@@ -1871,8 +2046,7 @@ export const ja = {
             ? `怪獣${getMonsterName(e.monsterKind)}`
             : "宇宙怪獣";
         return [
-          pName(areaName),
-          ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+          pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
           "に",
           pBold(monsterLabel),
           "が移動しました。",
@@ -1899,8 +2073,7 @@ export const ja = {
         ? `${getCmdName(Number(e.eventKey.slice(4)))}を実行`
         : (spaceLabels[e.eventKey] ?? `宇宙イベント（${e.eventKey}）`);
       return [
-        pName(areaName),
-        ...(e.point ? [pPt(fmtPoint(e.point))] : []),
+        pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
         `：${label}。`,
       ];
     },

@@ -980,6 +980,7 @@ export function processIslandDisastersAndPrizes(
                   point: [x, y],
                   landKind,
                   landValue: lv,
+                  outcome: "destroyed",
                 },
                 id,
               );
@@ -993,6 +994,7 @@ export function processIslandDisastersAndPrizes(
                   point: [x, y],
                   landKind,
                   landValue: lv,
+                  outcome: "damaged",
                 },
                 id,
               );
@@ -1006,6 +1008,7 @@ export function processIslandDisastersAndPrizes(
                   point: [x, y],
                   landKind,
                   landValue: lv,
+                  outcome: "damaged",
                 },
                 id,
               );
@@ -1040,6 +1043,7 @@ export function processIslandDisastersAndPrizes(
                 point: [x, y],
                 landKind,
                 landValue: lv,
+                outcome: "shipwrecked",
               },
               id,
             );

@@ -120,7 +120,7 @@ import {
   isWinterMonth,
   parseWeather,
 } from "../../../src/core/weather";
-import { formatLogText, getLocale } from "../../../src/i18n";
+import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
 
 function makeEmptyGrid(size = settings.islandSize): Island.Land[][] {
   return Array.from({ length: size }, () =>
@@ -343,6 +343,107 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       // 農場(lv=30)が段階ダメージで 20 に軽減される
       expect(isl.lands[5][5].kind).toBe(Island.lands.Farm);
       expect(isl.lands[5][5].value).toBe(20);
+    });
+
+    it("emits Perl-parity typhoonHit outcomes and messages for upgraded farms, breakwater, fishing ship, and blown facilities", async () => {
+      applyRuleset("qhako");
+      const hako = new Hakojima();
+      const res = await createNewIsland(hako, {
+        name: "TyphoonMsg",
+        password: "pass",
+        password2: "pass",
+      });
+      expect("ok" in res && res.ok).toBe(true);
+      if (!res.ok) return;
+      const isl = getIsland(hako, res.id);
+      expect(isl).toBeDefined();
+      if (!isl) return;
+
+      hako.islandTurn = 6; // 7月
+      isl.lands = makeEmptyGrid();
+      // 各対象が互いに防風干渉しないように離して配置
+      isl.lands[1][1] = { kind: Island.lands.Farm, value: 25 }; // > 21 -> 15 ("damaged")
+      isl.lands[1][5] = { kind: Island.lands.Farm, value: 15 }; // > 13 -> 10 ("damaged")
+      isl.lands[5][1] = { kind: Island.lands.Farm, value: 10 }; // <= 13 -> Plains ("blown")
+      isl.lands[5][5] = { kind: Island.lands.Windmill, value: 0 }; // -> Plains ("blown")
+      isl.lands[9][1] = { kind: Island.lands.Breakwater, value: 0 }; // -> Sea(1) ("destroyed")
+      isl.lands[9][5] = {
+        kind: Island.lands.FishSShip,
+        value: encodeShipValue(0, 1, isl.id),
+        kind2: Island.lands.Sea,
+        value2: 0,
+      }; // -> shipwrecked
+      isl.food = 5000;
+      isl.money = 5000;
+      estimateIsland(isl);
+
+      // forcedPunish kind=5 + suppressNatural=true で台風のみを確定発生、random()=0 で全判定ヒット
+      const ctx = makeMockCtx(hako, () => 0);
+      const { rpx, rpy } = makeAllCoords();
+      processIslandDisastersAndPrizes(
+        ctx,
+        isl,
+        rpx,
+        rpy,
+        { kind: 5, x: 0, y: 0 },
+        true,
+      );
+
+      // 地形変化の検証
+      expect(isl.lands[1][1]).toEqual({ kind: Island.lands.Farm, value: 15 });
+      expect(isl.lands[1][5]).toEqual({ kind: Island.lands.Farm, value: 10 });
+      expect(isl.lands[5][1]).toEqual({ kind: Island.lands.Plains, value: 0 });
+      expect(isl.lands[5][5]).toEqual({ kind: Island.lands.Plains, value: 0 });
+      expect(isl.lands[9][1]).toEqual({ kind: Island.lands.Sea, value: 1 });
+
+      // ログイベント outcome および日本語メッセージの検証
+      const ja = getLocale("ja");
+      const hitLogs = hako.logData
+        .getLog()
+        .map((entry) => ({
+          event: parseLogEvent(entry.log),
+          text: formatLogText(entry.log, ja),
+        }))
+        .filter(
+          (
+            item,
+          ): item is {
+            event: Extract<
+              NonNullable<ReturnType<typeof parseLogEvent>>,
+              { kind: "disaster.typhoonHit" }
+            >;
+            text: string;
+          } => item.event?.kind === "disaster.typhoonHit",
+        );
+
+      const findByPoint = (px: number, py: number) =>
+        hitLogs.find((h) => h.event.point[0] === px && h.event.point[1] === py);
+
+      expect(findByPoint(1, 1)?.event.outcome).toBe("damaged");
+      expect(findByPoint(1, 1)?.text).toContain(
+        "農場は台風で被害を受けました。",
+      );
+
+      expect(findByPoint(1, 5)?.event.outcome).toBe("damaged");
+      expect(findByPoint(1, 5)?.text).toContain(
+        "農場は台風で被害を受けました。",
+      );
+
+      expect(findByPoint(5, 1)?.event.outcome).toBeUndefined();
+      expect(findByPoint(5, 1)?.text).toContain("農場は台風で飛ばされました。");
+
+      expect(findByPoint(5, 5)?.event.outcome).toBeUndefined();
+      expect(findByPoint(5, 5)?.text).toContain("風車は台風で飛ばされました。");
+
+      expect(findByPoint(9, 1)?.event.outcome).toBe("destroyed");
+      expect(findByPoint(9, 1)?.text).toContain(
+        "防波堤は台風で破壊されました。",
+      );
+
+      expect(findByPoint(9, 5)?.event.outcome).toBe("shipwrecked");
+      expect(findByPoint(9, 5)?.text).toContain(
+        "小型漁船は台風で難破しました。",
+      );
     });
   });
 

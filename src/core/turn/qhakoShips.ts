@@ -763,6 +763,7 @@ function warpShipToTarget(
       v: 1,
       kind: "qhako.shipEvent",
       island: island.name,
+      target: targetIsland.name,
       eventKey: "warped",
       shipKind,
       point: [wx, wy],
@@ -883,6 +884,7 @@ export function executeShipCommand(
         eventKey: "orderChanged",
         shipKind: tCell.kind,
         point: [x, y],
+        order: nextOrder,
       },
       island.id,
       undefined,
@@ -1018,6 +1020,7 @@ function runShipActionStep(
                 eventKey: "monsterHit",
                 shipKind,
                 point: [pt.sx, pt.sy],
+                monsterKind: mSpec.kind,
               },
               island.id,
             );
@@ -1038,6 +1041,7 @@ function runShipActionStep(
                 eventKey: "monsterKilled",
                 shipKind,
                 point: [pt.sx, pt.sy],
+                monsterKind: mSpec.kind,
               },
               island.id,
             );
@@ -1061,11 +1065,13 @@ function runShipActionStep(
         if (ownerId > 0) {
           // 擬装海賊船: 乗っ取り (order=2, hp=1, ownerId) (Perl hako-turn.cgi:10569-10570)
           adj.value = encodeShipValue(2, 1, ownerId);
+          const hijackerIsland = ctx.getIsland(ownerId);
           ctx.logEvent(
             {
               v: 1,
               kind: "qhako.shipEvent",
               island: island.name,
+              ...(hijackerIsland ? { target: hijackerIsland.name } : {}),
               eventKey: "pirateHijack",
               shipKind: victimKind,
               point: [pt.sx, pt.sy],
@@ -1287,6 +1293,8 @@ function runShipActionStep(
         eventKey: "deathtrapSunk",
         shipKind,
         point: [sx, sy],
+        landKind: destKind,
+        landValue: destVal,
       },
       island.id,
     );
@@ -1366,6 +1374,15 @@ function runShipActionStep(
             );
           }
         }
+        const plunderLandKind =
+          isHakoUnderseaFarm || isHakoUnderseaCity
+            ? Island.lands.Oil
+            : destKind;
+        const plunderLandValue = isHakoUnderseaFarm
+          ? 10
+          : isHakoUnderseaCity
+            ? 35
+            : destVal;
         ctx.logEvent(
           {
             v: 1,
@@ -1374,6 +1391,8 @@ function runShipActionStep(
             eventKey: "plundered",
             shipKind,
             point: [sx, sy],
+            landKind: plunderLandKind,
+            landValue: plunderLandValue,
           },
           island.id,
           ownerId > 0 ? ownerId : undefined,
