@@ -512,12 +512,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         processQhakoMonsters(ctx, hako, island, rpx, rpy, {
           skipOverloadSpawn: true,
         });
-        if (!isBf) {
-          // 合体判定自体は processEachHex 単一ループ内で実行済み（火災判定より前）。
-          // ここでは艦船・怪獣移動後の崩壊整合のみ維持する。
-          maintainFujiAround(island.lands);
-          maintainMegaAndHugeFacilities(island, ctx);
-        }
       }
     }
 
@@ -534,11 +528,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       const isBf = qhakoMode && isBattleFieldIsland(island);
       const islandPunish = punishByIsland.get(island.id);
       if (!isBf) {
-        if (qhakoMode) {
-          // Perl hako-turn.cgi:9835-9864 (estimateE):
-          // 地下都市増減・地下基地の土管 value++ をターン終了時の estimateIsland 直前に実行し当ターン集計へ即反映
-          processUndergroundEconomy(ctx, island);
-        }
         processIslandDisastersAndPrizes(
           ctx,
           island,
@@ -586,6 +575,11 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
       const isBf = qhakoMode && isBattleFieldIsland(island);
       if (qhakoMode && !isBf) {
+        // Perl hako-turn.cgi:9622-9630, 9669, 9689-9864 (estimateE):
+        // 災害・ペット怪獣戦後の巨大施設・超巨大都市・富士山維持崩壊チェック、地下経済処理、最終集計を一括実行
+        maintainFujiAround(island.lands);
+        maintainMegaAndHugeFacilities(island, ctx);
+        processUndergroundEconomy(ctx, island);
         // Perl hako-main.cgi:1280-1288 (writeIsland): 災害等で土管を失った地下スロットの出口座標をクリア
         cleanupOrphanedUndergroundSlots(island);
         estimateIsland(island);

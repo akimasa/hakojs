@@ -709,7 +709,6 @@ function distributeRefugees(
     if (qhakoMode) {
       const recordedAchive = warMode ? 0 : achive;
       setIslandRefugeeAchive(island, recordedAchive, ctx.hako);
-      (island as Island.Island & { achive?: number }).achive = recordedAchive;
     }
     ctx.logEvent(
       {
@@ -1348,8 +1347,10 @@ export function executeQhakoMissileUnified(
       }
 
       const tLand = tIsland.lands;
-      const tL = tLand[tx][ty].kind;
-      const tLv = tLand[tx][ty].value;
+      // hakojs の海底都市・海底農場 (Sea + kind2=Town/Farm) は Perl 準拠の Oil (lv>=35 / 10..34) として着弾・埋立判定を行う
+      const resolvedTarget = resolveUnderseaLogLand(tLand[tx][ty]);
+      const tL = resolvedTarget.landKind;
+      const tLv = resolvedTarget.landValue;
       const point: [number, number] = [x, y];
       const targetPoint: [number, number] = [tx, ty];
 

@@ -3,7 +3,6 @@ import { inBounds, restoreSeaBackingTerrain } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
-import { getQhakoEconomyMeta } from "./economy";
 
 const MAX_UG_SLOTS = 5;
 const UG_GRID_SIZE = 3;
@@ -221,7 +220,7 @@ export function executeUndergroundCommand(
  * - 地上出口 (slot.x, slot.y) が Dokan でないスロットは地下座標を (-1, -1) クリアしてスキップ
  * - 地下都市(kind=4): 食料>0で +random(10) (上限100)、食料<=0で -random(20) 減少し 0以下で空き枠(3)崩壊
  * - 地下基地(kind=7): 地上土管の経験値/発射枠 value++
- * - 地下合成石油(kind=8): economy.ts と二重稼働しないよう整理
+ * - 地下合成石油(kind=8): Perl estimateE では factory 集計のみで資源生産は行わない（生産は economy.ts のみ）
  */
 export function processUndergroundEconomy(
   ctx: TurnContext,
@@ -245,8 +244,6 @@ export function processUndergroundEconomy(
   if (island.underground.length === 0) return;
 
   const strictPerl = Boolean(options?.strictPerl);
-  const ecoMeta = getQhakoEconomyMeta(island);
-  const oilAlreadyProcessed = Boolean(ecoMeta?.ugOilProcessedInEconomy);
 
   for (const slot of island.underground) {
     const hasDokanExit =
@@ -282,16 +279,6 @@ export function processUndergroundEconomy(
           // 地下基地 (Perl L9858-9859): 地上土管の value++
           if (hasDokanExit) {
             island.lands[slot.x][slot.y].value++;
-          }
-        } else if (cell.kind === 8) {
-          // 地下合成石油: economy.ts 側で処理済みなら二重稼働させない
-          if (!oilAlreadyProcessed) {
-            if (island.ore >= 10) {
-              island.ore -= 10;
-              island.oil = Math.min(settings.maxOil, island.oil + 10);
-            } else if (!strictPerl) {
-              island.oil = Math.min(settings.maxOil, island.oil + 2);
-            }
           }
         }
       }

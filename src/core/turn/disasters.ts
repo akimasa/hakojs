@@ -46,7 +46,8 @@ const QHAKO_MONSTER_L5 = [3, 4, 5, 6, 7, 8, 9, 10, 19, 24, 26, 27] as const;
 
 export type { ForcedPunish };
 
-function isKaiteiPopDominant(lands: Island.Land[][]): boolean {
+function isKaiteiPopDominant(island: Island.Island): boolean {
+  const lands = island.lands;
   let landPop = 0;
   let seaPop = 0;
   const size = settings.islandSize;
@@ -54,19 +55,42 @@ function isKaiteiPopDominant(lands: Island.Land[][]): boolean {
     for (let y = 0; y < size; y++) {
       const c = lands[x]?.[y];
       if (!c) continue;
-      if (
-        c.kind === Island.lands.Town ||
-        c.kind === Island.lands.Slum ||
-        c.kind === Island.lands.Bigcity ||
-        c.kind === Island.lands.Megacity ||
-        c.kind === Island.lands.Hugecity ||
-        c.kind === Island.lands.Tcity
-      ) {
+      if (c.kind === Island.lands.Town) {
+        landPop += Math.min(200, c.value);
+      } else if (c.kind === Island.lands.Slum) {
         landPop += c.value;
+      } else if (c.kind === Island.lands.Bigcity) {
+        landPop += 1000;
+      } else if (c.kind === Island.lands.Megacity) {
+        landPop += 300;
+      } else if (c.kind === Island.lands.Hugecity) {
+        if (c.value < 60) {
+          landPop += 400;
+        }
+      } else if (c.kind === Island.lands.Tcity) {
+        landPop += 300;
       } else if (c.kind === Island.lands.Oil && c.value >= 35) {
         seaPop += c.value;
       } else if (c.kind === Island.lands.Sea && c.kind2 === Island.lands.Town) {
         seaPop += c.value2 ?? 0;
+      }
+    }
+  }
+  for (const slot of island.underground) {
+    if (
+      slot.x < 0 ||
+      slot.x >= size ||
+      slot.y < 0 ||
+      slot.y >= size ||
+      lands[slot.x]?.[slot.y]?.kind !== Island.lands.Dokan
+    ) {
+      continue;
+    }
+    for (const row of slot.grid) {
+      for (const ugCell of row) {
+        if (ugCell.kind === 4) {
+          landPop += Math.min(100, ugCell.value);
+        }
       }
     }
   }
@@ -829,7 +853,7 @@ export function processIslandDisastersAndPrizes(
         if (
           qhakoMode &&
           !spawned &&
-          (isKaiteiPopDominant(lands) || earthAttackCount > 0)
+          (isKaiteiPopDominant(island) || earthAttackCount > 0)
         ) {
           for (let i = 0; i < totalPoints; i++) {
             const bx = rpx[i];

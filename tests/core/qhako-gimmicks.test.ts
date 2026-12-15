@@ -198,13 +198,15 @@ describe("qhako ships, satellites, and underground parity", () => {
         value: encodeMonsterValue(1, 1),
       };
 
-      // 地下合成石油工場 (kind=8)
+      // 地下合成石油工場 (kind=8): Perl 準拠で地上土管 + 十分な労働人口 + 工場規模30 (oilFactory=10) を配置
+      island.lands[5][5] = { kind: LandKind.Dokan, value: 0 };
+      island.lands[6][6] = { kind: LandKind.Bigcity, value: 0 };
       island.underground.push({
         x: 5,
         y: 5,
         grid: [
           [
-            { kind: 8, value: 10 },
+            { kind: 8, value: 30 },
             { kind: 0, value: 0 },
             { kind: 0, value: 0 },
           ],

@@ -9,10 +9,8 @@ import {
   countAround,
   HEX_RANGE_2,
   HEX_RANGE_3,
-  HEX_RANGE_4,
   inBounds,
   isSeaKind,
-  seaAround,
   shipSpec,
   stepHex,
 } from "../hex";
@@ -71,129 +69,6 @@ function hasTargetOwnedAegisAround(
     }
   }
   return false;
-}
-
-function applyTsunamiOnIsland(
-  ctx: TurnContext,
-  island: Island.Island,
-  isBig = false,
-): void {
-  const lands = island.lands;
-  ctx.logEvent(
-    {
-      v: 1,
-      kind: "disaster.tsunamiStart",
-      island: island.name,
-    },
-    island.id,
-  );
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = lands[x][y];
-      const k = cell.kind;
-      if (
-        k === Island.lands.Sea ||
-        k === Island.lands.Waste ||
-        k === Island.lands.Plains ||
-        k === Island.lands.Forest ||
-        k === Island.lands.Mountain ||
-        k === Island.lands.Monster ||
-        k === Island.lands.KInora ||
-        k === Island.lands.Hugecity ||
-        k === Island.lands.Sbase ||
-        k === Island.lands.Oil ||
-        k === Island.lands.Breakwater ||
-        k === Island.lands.SMonument ||
-        (k >= 101 && k <= 116)
-      ) {
-        continue;
-      }
-      const seaCount = seaAround(lands, x, y, 7, false);
-      if (seaCount <= 0) continue;
-      const threshold = isBig ? seaCount * 2 : seaCount;
-      if (ctx.random(12) < threshold) {
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "disaster.tsunamiHit",
-            island: island.name,
-            point: [x, y],
-            landKind: k,
-            landValue: cell.value,
-          },
-          island.id,
-        );
-        lands[x][y] = { kind: Island.lands.Waste, value: 0 };
-      }
-    }
-  }
-}
-
-function applySpyEarthquake(
-  ctx: TurnContext,
-  tIsland: Island.Island,
-  x: number,
-  y: number,
-): void {
-  const lands = tIsland.lands;
-  ctx.logEvent(
-    {
-      v: 1,
-      kind: "disaster.earthquakeStart",
-      island: tIsland.name,
-      point: [x, y],
-    },
-    tIsland.id,
-  );
-
-  // 海震源なら大津波連動 (Perl L5820-5885)
-  if (inBounds(x, y) && isSeaKind(lands[x][y].kind)) {
-    applyTsunamiOnIsland(ctx, tIsland, true);
-  }
-
-  for (let i = 0; i < HEX_RANGE_4; i++) {
-    const { sx, sy } = stepHex(x, y, i);
-    if (!inBounds(sx, sy)) continue;
-    const cell = lands[sx][sy];
-    const k = cell.kind;
-    if (
-      k !== Island.lands.Town &&
-      k !== Island.lands.Slum &&
-      k !== Island.lands.Haribote &&
-      k !== Island.lands.Factory
-    ) {
-      continue;
-    }
-    const dist = i === 0 ? 0 : i < 7 ? 1 : i < 19 ? 2 : i < 37 ? 3 : 4;
-    const damage = Math.max(10, (5 - dist) * 20);
-    if (k === Island.lands.Haribote || cell.value <= damage) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "disaster.earthquakeHit",
-          island: tIsland.name,
-          point: [sx, sy],
-          landKind: k,
-          landValue: cell.value,
-        },
-        tIsland.id,
-      );
-      lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
-    } else {
-      cell.value -= damage;
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "disaster.earthquakeHit",
-          island: tIsland.name,
-          point: [sx, sy],
-          landKind: k,
-          landValue: cell.value,
-        },
-        tIsland.id,
-      );
-    }
-  }
 }
 
 function isUnProtected(tIsland: Island.Island): boolean {
@@ -434,9 +309,12 @@ export function executeQhakoCombatCommand(
       return 1;
     }
 
-    // 遅延実行 (Perl hako-turn.cgi:4578-4595: arg===0: 3T後地震 / arg!==0: 周囲2hexのみ1T防衛無効)
+    // 遅延実行 (Perl hako-turn.cgi:4578-4595: arg===0: doIslandProcess 地震予約 / arg!==0: 周囲2hexのみ1T防衛無効)
     if (arg === 0) {
-      applySpyEarthquake(ctx, tIsland, x, y);
+      const tMemo = ctx.islandMemo[tIsland.id];
+      if (tMemo) {
+        tMemo.pendingPunish = { kind: 1, x, y };
+      }
     } else {
       const tMemo = ctx.islandMemo[tIsland.id];
       if (tMemo) {

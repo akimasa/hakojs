@@ -47,27 +47,29 @@ export function setIslandRefugeeAchive(
   achive: number,
   hako?: Hakojima,
 ): void {
-  if (isWarMode(hako) || achive <= 0) {
+  const effective = isWarMode(hako) || achive <= 0 ? 0 : achive;
+  if (effective <= 0) {
     refugeeAchiveStore.delete(island);
-    return;
+  } else {
+    refugeeAchiveStore.set(island, effective);
   }
-  refugeeAchiveStore.set(island, achive);
+  (island as Island.Island & { achive?: number }).achive = effective;
 }
 
 export function consumeIslandRefugeeAchive(
   island: Island.Island,
   hako?: Hakojima,
 ): number {
-  const stored = refugeeAchiveStore.get(island) ?? 0;
+  const stored = refugeeAchiveStore.get(island);
   refugeeAchiveStore.delete(island);
-  const prop = (island as Island.Island & { achive?: number }).achive ?? 0;
-  if (prop > 0) {
+  const prop = (island as Island.Island & { achive?: number }).achive;
+  if (prop !== undefined && prop > 0) {
     (island as Island.Island & { achive?: number }).achive = 0;
   }
   if (isWarMode(hako)) {
     return 0;
   }
-  return Math.max(0, stored + prop);
+  return Math.max(0, stored ?? prop ?? 0);
 }
 
 interface TurnStartBalance {
