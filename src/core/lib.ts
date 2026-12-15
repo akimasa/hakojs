@@ -153,6 +153,24 @@ export function sanitizeControlText(raw: string): string {
   return out;
 }
 
+const PET_IMAGE_URL_MAX_LENGTH = 200;
+
+/**
+ * Perl hako-map.cgi:3213,3222,3371 / hako-main.cgi:1427-1429 準拠:
+ * 怪獣画像 URL の制御文字除去・http(s) スキーム検証・長さ制限を行う。
+ */
+export function sanitizePetImageUrl(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const cleaned = sanitizeControlText(raw).trim();
+  if (!/^https?:\/\//i.test(cleaned)) {
+    return "";
+  }
+  const sanitized = cleaned
+    .replace(/[<>"'\s]/g, "")
+    .slice(0, PET_IMAGE_URL_MAX_LENGTH);
+  return /^https?:\/\/.+$/i.test(sanitized) ? sanitized : "";
+}
+
 /**
  * Perl profile.cgi:219-221, 464-476 準拠:
  * 複数行テキスト向けに改行 (\r\n, \r -> \n) を保持しつつ、

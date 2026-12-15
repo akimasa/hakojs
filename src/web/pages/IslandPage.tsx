@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { sanitizePetImageUrl } from "../../core/community";
+import { sanitizePetImageUrl } from "../../core/lib";
 import type { LogPart } from "../../i18n";
 import { IslandHeader } from "../components/IslandHeader";
 import { IslandMap } from "../components/IslandMap";

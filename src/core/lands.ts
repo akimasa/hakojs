@@ -129,3 +129,49 @@ export function expToLevel(
   }
   return 1;
 }
+
+// 艦船情報エンコード/デコード (order * 10000 + hp * 1000 + ownerId)
+export function encodeShipValue(
+  order: number,
+  hp: number,
+  ownerId: number,
+): number {
+  return order * 10000 + hp * 1000 + ownerId;
+}
+
+export function shipSpec(lv: number): {
+  order: number;
+  hp: number;
+  ownerId: number;
+} {
+  const order = Math.floor(lv / 10000);
+  const rem = lv - order * 10000;
+  const hp = Math.floor(rem / 1000);
+  const ownerId = rem - hp * 1000;
+  return { order, hp, ownerId };
+}
+
+// 巨大怪獣（究想いのら等）エンコード/デコード
+export function encodeBigMonsterValue(
+  limit: number,
+  hp: number,
+  landKind: number,
+  pos: number,
+): number {
+  return limit * 10000 + hp * 100 + landKind * 10 + pos;
+}
+
+export function bigMonsterSpec(lv: number): {
+  limit: number;
+  hp: number;
+  landKind: number;
+  pos: number;
+} {
+  const limit = Math.floor(lv / 10000);
+  const d = lv - limit * 10000;
+  const hp = Math.floor(d / 100);
+  const d2 = d - hp * 100;
+  const landKind = Math.floor(d2 / 10);
+  const pos = d2 - landKind * 10;
+  return { limit, hp, landKind, pos };
+}

@@ -1,4 +1,4 @@
-import { sanitizePetImageUrl } from "../../core/community";
+import { sanitizePetImageUrl } from "../../core/lib";
 import type { SummarySettings } from "./api";
 
 export interface ExtendedPetMonster {

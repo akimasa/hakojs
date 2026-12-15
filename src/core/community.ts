@@ -16,6 +16,7 @@ import {
   wideDamage,
 } from "./hex";
 import * as Island from "./Island";
+import { sanitizePetImageUrl } from "./lib";
 import { parsePrize } from "./prize";
 import settings from "./settings";
 import {
@@ -156,34 +157,7 @@ export function sanitizeSafeUrl(raw: string): string {
   return "";
 }
 
-const PET_IMAGE_URL_MAX_LENGTH = 200;
-
-function stripControlChars(value: string): string {
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code >= 0x20 && code !== 0x7f) {
-      out += value[i];
-    }
-  }
-  return out;
-}
-
-/**
- * Perl hako-map.cgi:3213,3222,3371 / hako-main.cgi:1427-1429 準拠:
- * 怪獣画像 URL の制御文字除去・http(s) スキーム検証・長さ制限を行う。
- */
-export function sanitizePetImageUrl(raw: string | null | undefined): string {
-  if (!raw) return "";
-  const cleaned = stripControlChars(raw).trim();
-  if (!/^https?:\/\//i.test(cleaned)) {
-    return "";
-  }
-  const sanitized = cleaned
-    .replace(/[<>"'\s]/g, "")
-    .slice(0, PET_IMAGE_URL_MAX_LENGTH);
-  return /^https?:\/\/.+$/i.test(sanitized) ? sanitized : "";
-}
+export { sanitizePetImageUrl };
 
 export function sanitizeCustomCss(raw: string): string {
   const trimmed = raw.trim().slice(0, 2000);

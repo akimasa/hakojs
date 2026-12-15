@@ -15,6 +15,27 @@ export default defineConfig({
             {
               name: "vendor-react",
               test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: "index",
+              tags: ["$initial"],
+              priority: 30,
+            },
+            {
+              name: "en",
+              test: /src[\\/]i18n[\\/]locales[\\/]en\.ts$/,
+              priority: 25,
+            },
+            {
+              name: "island",
+              test: /src[\\/]web[\\/]pages[\\/](LoginPage|IslandPage)\.tsx$/,
+              priority: 20,
+            },
+            {
+              name: "pages",
+              test: /src[\\/]web[\\/]pages[\\/]/,
+              priority: 10,
             },
           ],
         },
