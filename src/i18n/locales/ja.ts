@@ -1359,6 +1359,8 @@ export const ja = {
         sss1: "スーパーシールドシステム1発動",
         sss2: "スーパーシールドシステム2発動",
         sss2Blocked: "スーパーシールドシステム2による攻撃無効化",
+        attackRestricted: "攻撃制限期間による中止",
+        bfTargetBlocked: "Battle Field対象制限による中止",
         unProtected: "国連軍による保護・攻撃阻止",
         stCaughtReveal: "STミサイル発射元の特定",
         monsterCounterHugeMeteo: "怪獣の反撃（巨大隕石召喚）",
@@ -1631,6 +1633,52 @@ export const ja = {
           "の",
           pBold(getLandName(e.landKind, e.landValue ?? 0)),
           "が踏み荒らされました。",
+        ];
+      }
+      if (e.eventKey === "attackRestricted") {
+        // Perl hako-turn.cgi:889 (logMiss)
+        const comName =
+          e.landKind !== undefined ? getCmdName(e.landKind) : "攻撃系コマンド";
+        const turns = e.amount ?? 0;
+        return [
+          pName(fmtIsland(e.island)),
+          "で予定されていた",
+          pCmd(comName),
+          `は、${turns}ターンの間、攻撃系コマンドは自島以外禁止されているため中止されました。`,
+        ];
+      }
+      if (e.eventKey === "bfTargetBlocked") {
+        // Perl hako-turn.cgi:915 (logMiss)
+        const comName =
+          e.landKind !== undefined ? getCmdName(e.landKind) : "コマンド";
+        return [
+          pName(fmtIsland(e.island)),
+          "で予定されていた",
+          pCmd(comName),
+          "は、ターゲットがBattle Fieldのため中止されました。",
+        ];
+      }
+      if (e.eventKey === "sss2Blocked" && e.landKind !== undefined) {
+        // Perl hako-turn.cgi:903
+        return [
+          pName(fmtIsland(e.island)),
+          "の",
+          pCmd(getCmdName(e.landKind)),
+          "は、目標がスーパーシールドシステム2発動中のため失敗しました。",
+        ];
+      }
+      if (
+        e.eventKey === "reconBase" &&
+        e.point !== undefined &&
+        e.landKind !== undefined
+      ) {
+        // Perl hako-turn.cgi:1971, 7834-7837 (logBeseFind)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "に",
+          pBold(getLandName(e.landKind, e.amount ?? 0)),
+          `（経験値${e.amount ?? 0}）を発見しました。`,
         ];
       }
       if (e.eventKey === "redTideStart") {

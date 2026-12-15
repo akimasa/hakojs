@@ -144,6 +144,12 @@ export function executeUndergroundCommand(
 
     island.lands[x][y] = { kind: Island.lands.Dokan, value: 0 };
     island.money -= cost;
+    // Perl hako-turn.cgi:1363, 7802-7806 (logPBSuc): 公開偽装ログ → 機密ログの順で出力
+    ctx.logData.logPlantPublic({
+      id: island.id,
+      name: island.name,
+      turn: ctx.turn,
+    });
     ctx.logData.logLandSuc({
       id: island.id,
       name: island.name,
@@ -151,11 +157,6 @@ export function executeUndergroundCommand(
       point: [x, y],
       turn: ctx.turn,
       secret: true,
-    });
-    ctx.logData.logPlantPublic({
-      id: island.id,
-      name: island.name,
-      turn: ctx.turn,
     });
     return 1;
   }
@@ -199,6 +200,12 @@ export function executeUndergroundCommand(
     }
 
     island.money -= actualCost;
+    // Perl hako-turn.cgi:2069, 7802-7806 (logPBSuc): 公開偽装ログ → 機密ログの順で出力
+    ctx.logData.logPlantPublic({
+      id: island.id,
+      name: island.name,
+      turn: ctx.turn,
+    });
     ctx.logData.logLandSuc({
       id: island.id,
       name: island.name,

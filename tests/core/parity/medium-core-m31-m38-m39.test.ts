@@ -194,7 +194,7 @@ describe("qhako 5.54 parity (M31 core, M38, M39)", () => {
     expect(srcIdle.absent).toBe(6);
     // 凍結中の発信元2は 20 のまま維持（0 にリセットされない）
     expect(srcFrozen.absent).toBe(20);
-    // 遅延コマンド自体は発動し、後着の arg=2 が出現する
+    // 遅延コマンド自体は発動し、Perl L4546 逆順走査のため先頭登録の arg=1 が最後に上書きして出現する
     const spawnedMonsterKind = (() => {
       for (let x = 0; x < settings.islandSize; x++) {
         for (let y = 0; y < settings.islandSize; y++) {
@@ -206,7 +206,7 @@ describe("qhako 5.54 parity (M31 core, M38, M39)", () => {
       }
       return -1;
     })();
-    expect(spawnedMonsterKind).toBe(2);
+    expect(spawnedMonsterKind).toBe(1);
   });
 
   it("M39: respects world-level survival override in qhakoCombat sSendMonster restriction", async () => {

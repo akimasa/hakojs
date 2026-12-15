@@ -378,6 +378,7 @@ export function executeQhakoCombatCommand(
             island: tIsland.name,
             point: [sx, sy],
             amount: cell.value,
+            landKind: tL,
           },
           id,
           target,
@@ -609,7 +610,19 @@ export function executeQhakoCombatCommand(
   // S怪獣派遣 (69)
   if (kind === Commands.sendSMonster.id) {
     const tIsland = ctx.getIsland(target);
-    if (!tIsland) return 0;
+    if (!tIsland) {
+      // Perl hako-turn.cgi:3220-3223 (logMsNoTarget)
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "command.cancel.noTargetPeople",
+          island: name,
+          comId: kind,
+        },
+        id,
+      );
+      return 0;
+    }
 
     if (!isDelayed) {
       if (isUnProtected(tIsland)) {

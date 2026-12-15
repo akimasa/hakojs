@@ -6311,7 +6311,8 @@ describe("qhako 5.54 parity (H05: delayed sendSMonster delegates to disaster pha
       ),
     ).toBe(true);
 
-    // 2. 同一ターンに2島から S怪獣派遣 (arg=7 と arg=18) が到着しても、Perl 通り後着の1体 (kind=18) に上書きされ、
+    // 2. 同一ターンに2島から S怪獣派遣 (arg=7 と arg=18) が到着しても、
+    //    Perl L4546 (for $i = $#HcomL .. 0) 逆順走査のため先頭登録の1体 (kind=7) が最後に上書きして出現し、
     //    災害フェーズで町(6,6)のみに出現（基地・防衛・記念碑は破壊されない）
     //    さらに追加の町(6,7)を置いて複数出現しないことも確認
     islB.lands[6][7] = { kind: LandKind.Town, value: 100 };
@@ -6345,12 +6346,12 @@ describe("qhako 5.54 parity (H05: delayed sendSMonster delegates to disaster pha
     expect(islB.lands[2][3].kind).toBe(LandKind.Defence);
     expect(islB.lands[2][4].kind).toBe(LandKind.Monument);
 
-    // 出現した怪獣は後着の kind=18 の1体のみで、町マスにのみ出現
+    // 出現した怪獣は逆順走査で最後に上書きされた kind=7 の1体のみで、町マスにのみ出現
     const monsters = islB.lands
       .flat()
       .filter((c) => c.kind === LandKind.Monster);
     expect(monsters).toHaveLength(1);
-    expect(monsterSpec(monsters[0].value).kind).toBe(18);
+    expect(monsterSpec(monsters[0].value).kind).toBe(7);
   });
 
   it("does not overwrite bases/defence when no Town/Slum/Bigcity/Windmill exists and is blocked by SSS1", async () => {

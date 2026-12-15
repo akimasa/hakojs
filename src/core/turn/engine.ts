@@ -209,8 +209,9 @@ function processDelayedCommands(
   hako.delayedCommands = pending;
 
   // Perl hako-turn.cgi:4546-4562 (doCommandLate):
-  // 発信元島が凍結中 (predelete / トーナメント不戦勝) でも発信元・標的が存在していれば発動する
-  for (const item of due) {
+  // 逆順走査 ($#HcomL .. 0) し、発信元島が凍結中 (predelete / トーナメント不戦勝) でも発信元・標的が存在していれば発動する
+  for (let i = due.length - 1; i >= 0; i--) {
+    const item = due[i];
     const island = getIsland(hako, item.islandId);
     if (!island) {
       continue;
@@ -409,9 +410,19 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         includeUgOilInFactory:
           !qhakoMode || isIslandFrozenForTurn(hako, island),
       });
-      // ターン開始前の人口・資金・食料・宇宙賞保有状態をメモる (収入処理前: Perl L76-79)
+      // ターン開始前の人口・資金・食料・宇宙賞保有状態・怪獣存在フラグをメモる (収入処理前: Perl L76-79, L9485)
       islandMemo[island.id].oldPop = island.pop;
       if (qhakoMode) {
+        let hasWildMonster = false;
+        for (let lx = 0; lx < settings.islandSize && !hasWildMonster; lx++) {
+          for (let ly = 0; ly < settings.islandSize; ly++) {
+            if (island.lands[lx]?.[ly]?.kind === Island.lands.Monster) {
+              hasWildMonster = true;
+              break;
+            }
+          }
+        }
+        islandMemo[island.id].monsmgmflg = hasWildMonster;
         recordTurnStartBalance(
           island,
           island.money,

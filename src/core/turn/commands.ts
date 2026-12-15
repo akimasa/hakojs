@@ -17,13 +17,13 @@ import { formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import { recordSeichiLog, type TurnContext } from "./context";
-import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "./economy";
+import {
+  ORDER_FLAG_AUTO_MONSTER_MISSILE,
+  ORDER_FLAG_FIRE_AUTO_RECOVER,
+} from "./economy";
 import { executeMissileCommand, isSss2ActiveTurn } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
-import {
-  executeQhakoCombatCommand,
-  runAutoMonsterMissile,
-} from "./qhakoCombat";
+import { executeQhakoCombatCommand } from "./qhakoCombat";
 import {
   executeQhakoCommand,
   isWeatherAbortedCommand,
@@ -209,7 +209,8 @@ export function expandPrepare2AllWaste(
         const sy = rpy[i];
         const c = island.lands[sx]?.[sy];
         if (c && c.kind === Island.lands.Waste && c.value <= 1) {
-          expanded.push({
+          // Perl hako-turn.cgi:751-755: ループ内で毎回 slideBack(..., $cNo) するため逆順に積まれる
+          expanded.unshift({
             kind: Commands.prepare2.id,
             target: island.id,
             x: sx,
@@ -302,15 +303,47 @@ export function executeCommand(
     return 1;
   }
 
-  // Perl hako-turn.cgi:844-850: doCommand ループ内で SpecialSPP(200) を消化した後の通常コマンド前に
-  // 強制怪獣誘導弾 (order & 16) を1ターン1回判定・発射し、キュー未消費のまま次反復へ継続する
+  // Perl hako-turn.cgi:844-850, 902-905, 941-950:
+  // doCommand ループ内で SpecialSPP(200) を消化した後の通常コマンド前に、
+  // 強制怪獣誘導弾 (order & 16) が有効かつターン開始時 monsmgmflg==1 なら
+  // コマンドキューを消費せず HcomMissileMGM を通常フロー (SSS2/absent=0/コストチェック含む) へ差し替えて実行する
   if (
     isQhakoRuleset() &&
     peeked.kind !== COM_SPECIAL_SPP &&
-    !memo.autoMgmChecked &&
-    runAutoMonsterMissile(ctx, island, rpx, rpy, peeked.kind)
+    (island.orderFlags & ORDER_FLAG_AUTO_MONSTER_MISSILE) !== 0 &&
+    !memo.autoMgmChecked
   ) {
-    return 0;
+    let hasWildMonster = memo.monsmgmflg;
+    if (hasWildMonster === undefined) {
+      hasWildMonster = false;
+      for (let lx = 0; lx < settings.islandSize && !hasWildMonster; lx++) {
+        for (let ly = 0; ly < settings.islandSize; ly++) {
+          if (island.lands[lx]?.[ly]?.kind === Island.lands.Monster) {
+            hasWildMonster = true;
+            break;
+          }
+        }
+      }
+    }
+    memo.autoMgmChecked = true;
+    if (hasWildMonster) {
+      memo.monsmgmflg = false;
+      return executeSingleCommand(
+        ctx,
+        island,
+        {
+          kind: Commands.missileMGM.id,
+          target: island.id,
+          x: 0,
+          y: 0,
+          arg: 1,
+        },
+        rpx,
+        rpy,
+        false,
+        cNo,
+      );
+    }
   }
 
   // Perl hako-turn.cgi:851: income() 末尾で展開されなかった Prepare2(arg=22) は doCommand で展開せずターン終了
@@ -437,9 +470,11 @@ export function executeSingleCommand(
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.cancel.noTargetPeople",
+          kind: "qhako.event",
+          eventKey: "attackRestricted",
           island: name,
-          comId: kind,
+          amount: settings.attackRestrictTurn,
+          landKind: kind,
         },
         id,
       );
@@ -449,16 +484,19 @@ export function executeSingleCommand(
     if (isTargetCommand(kind) && target > 0) {
       const tIsland = ctx.getIsland(target);
       if (tIsland && isSss2ActiveTurn(tIsland, turn)) {
+        // Perl hako-turn.cgi:903: logOut(実行島名・コマンド名・目標SSS2, $id, $target)
         ctx.logEvent(
           {
             v: 1,
             kind: "qhako.event",
             eventKey: "sss2Blocked",
-            island: tIsland.name,
+            island: name,
+            target: tIsland.name,
             point,
+            landKind: kind,
           },
-          tIsland.id,
           id,
+          tIsland.id,
         );
         return 1;
       }
@@ -469,9 +507,10 @@ export function executeSingleCommand(
         ctx.logEvent(
           {
             v: 1,
-            kind: "command.cancel.noTargetPeople",
+            kind: "qhako.event",
+            eventKey: "bfTargetBlocked",
             island: name,
-            comId: kind,
+            landKind: kind,
           },
           id,
         );
@@ -773,7 +812,7 @@ export function executeSingleCommand(
       island.money -= spent;
 
       if (isOilSearch) {
-        // 見つかるか判定
+        // 見つかるか判定 (Perl hako-turn.cgi:1108-1124: ログの投資額は切捨て・上限前の value を表示)
         if (p > ctx.random(100)) {
           // 油田見つかる
           ctx.logEvent(
@@ -783,7 +822,7 @@ export function executeSingleCommand(
               island: name,
               comId: kind,
               point,
-              budget: spent,
+              budget: value,
             },
             id,
           );
@@ -797,7 +836,7 @@ export function executeSingleCommand(
               island: name,
               comId: kind,
               point,
-              budget: spent,
+              budget: value,
             },
             id,
           );
@@ -818,7 +857,7 @@ export function executeSingleCommand(
               island: name,
               comId: kind,
               point,
-              budget: spent,
+              budget: value,
             },
             id,
           );
@@ -831,7 +870,7 @@ export function executeSingleCommand(
               island: name,
               comId: kind,
               point,
-              budget: spent,
+              budget: value,
             },
             id,
           );
@@ -1398,25 +1437,10 @@ export function executeSingleCommand(
     kind === Commands.missileST.id ||
     kind === Commands.missileLD.id
   ) {
-    if (isQhakoRuleset() && island.ally > 0 && target !== id) {
-      const tIsl = ctx.getIsland(target);
-      if (tIsl && tIsl.ally === island.ally) {
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "allyAttackBlocked",
-            island: name,
-          },
-          id,
-          target,
-        );
-        return 0;
-      }
-    }
     // 発見後攻撃制限（自島への誤射/テスト撃ちは除外）
     if (
       isQhakoRuleset() &&
+      !isDelayed &&
       settings.attackRestrictTurn > 0 &&
       target !== id &&
       turn - island.startTurn <= settings.attackRestrictTurn
@@ -1424,9 +1448,11 @@ export function executeSingleCommand(
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.cancel.noTargetPeople",
+          kind: "qhako.event",
+          eventKey: "attackRestricted",
           island: name,
-          comId: kind,
+          amount: settings.attackRestrictTurn,
+          landKind: kind,
         },
         id,
       );
@@ -1451,6 +1477,7 @@ export function executeSingleCommand(
   if (kind === Commands.sendmonster.id) {
     if (
       isQhakoRuleset() &&
+      !isDelayed &&
       settings.attackRestrictTurn > 0 &&
       target !== id &&
       turn - island.startTurn <= settings.attackRestrictTurn
@@ -1458,9 +1485,11 @@ export function executeSingleCommand(
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.cancel.noTargetPeople",
+          kind: "qhako.event",
+          eventKey: "attackRestricted",
           island: name,
-          comId: kind,
+          amount: settings.attackRestrictTurn,
+          landKind: kind,
         },
         id,
       );
@@ -1611,21 +1640,12 @@ export function executeSingleCommand(
   }
 
   if (kind === Commands.food.id || kind === Commands.money.id) {
-    // 援助可能人口制限
+    // 援助可能人口制限 (Perl hako-turn.cgi:3449-3452: ログを出さずサイレント中止)
     if (
       isQhakoRuleset() &&
       settings.aidMinPop > 0 &&
       island.pop < settings.aidMinPop
     ) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "command.cancel.noTarget",
-          island: name,
-          comId: kind,
-        },
-        id,
-      );
       return 0;
     }
     // 援助系：ターゲット取得 (Perl hako-turn.cgi:897, 3455-3480: Battle Field も制限対象外)
@@ -1719,30 +1739,8 @@ export function executeSingleCommand(
   }
 
   if (isQhakoRuleset()) {
-    // 同陣営への誤射・攻撃制限 (ally > 0 の味方島への攻撃コマンドを中止)
-    if (
-      island.ally > 0 &&
-      target !== id &&
-      ((kind >= 50 && kind <= 59) ||
-        (kind >= 65 && kind <= 71 && kind !== Commands.dummyOrder.id))
-    ) {
-      const tIsl = ctx.getIsland(target);
-      if (tIsl && tIsl.ally === island.ally) {
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.event",
-            eventKey: "allyAttackBlocked",
-            island: name,
-          },
-          id,
-          target,
-        );
-        return 0;
-      }
-    }
-
     // 発見後攻撃制限（追加ミサイル・特殊攻撃も含む。遅延到着実行は登録時に検証済みのためスキップ）
+    // ※Perl hako-turn.cgi には同陣営への攻撃・偵察・工作員制限は存在しないため allyAttackBlocked は設けない
     if (
       !isDelayed &&
       settings.attackRestrictTurn > 0 &&
@@ -1753,9 +1751,11 @@ export function executeSingleCommand(
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.cancel.noTargetPeople",
+          kind: "qhako.event",
+          eventKey: "attackRestricted",
           island: name,
-          comId: kind,
+          amount: settings.attackRestrictTurn,
+          landKind: kind,
         },
         id,
       );

@@ -1384,10 +1384,8 @@ export function wideDamage(obj: {
         );
         cell.kind = Island.lands.Sea;
         cell.value = 0;
-        if (isUnderseaFacility) {
-          delete cell.kind2;
-          delete cell.value2;
-        }
+        delete cell.kind2;
+        delete cell.value2;
       } else {
         if (landKind === Island.lands.Monster) {
           logEvent(
@@ -1416,6 +1414,8 @@ export function wideDamage(obj: {
         lands[sx][sy].kind = Island.lands.Sea;
         // 中心は海、周囲1ヘックスは浅瀬
         lands[sx][sy].value = i === 0 ? 0 : 1;
+        delete lands[sx][sy].kind2;
+        delete lands[sx][sy].value2;
       }
     } else {
       // 2ヘックス
@@ -1456,6 +1456,8 @@ export function wideDamage(obj: {
       }
       lands[sx][sy].kind = Island.lands.Waste;
       lands[sx][sy].value = 0;
+      delete lands[sx][sy].kind2;
+      delete lands[sx][sy].value2;
       // Perl wideDamage: z==1 (核ミサイル等) は2hex圏の荒地を汚染土壌(lv=1)へ
       if (z === 1 && lands[sx][sy].kind === Island.lands.Waste) {
         lands[sx][sy].kind = Island.lands.Osen;
@@ -1516,10 +1518,8 @@ export function SuperDamage(obj: {
       );
       cell.kind = Island.lands.Mountain;
       cell.value = 0;
-      if (isUnderseaFacility) {
-        delete cell.kind2;
-        delete cell.value2;
-      }
+      delete cell.kind2;
+      delete cell.value2;
     } else if (i < HEX_RANGE_1) {
       // 1ヘックス: 山は荒地(lv=1)、それ以外は深海(lv=0)
       const logLand = isUnderseaFacility
@@ -1543,10 +1543,8 @@ export function SuperDamage(obj: {
         cell.kind = Island.lands.Sea;
         cell.value = 0;
       }
-      if (isUnderseaFacility) {
-        delete cell.kind2;
-        delete cell.value2;
-      }
+      delete cell.kind2;
+      delete cell.value2;
     } else if (i < HEX_RANGE_2) {
       // 2ヘックス: 深海・山はスキップ(海底都市・海底農場は破壊)、それ以外は浅瀬(lv=1)
       if (
@@ -1571,10 +1569,8 @@ export function SuperDamage(obj: {
       );
       cell.kind = Island.lands.Sea;
       cell.value = 1;
-      if (isUnderseaFacility) {
-        delete cell.kind2;
-        delete cell.value2;
-      }
+      delete cell.kind2;
+      delete cell.value2;
     } else {
       // 3ヘックス: 海系・荒地・山はスキップ、それ以外は荒地(lv=0)
       if (
@@ -1610,6 +1606,8 @@ export function SuperDamage(obj: {
       }
       lands[sx][sy].kind = Island.lands.Waste;
       lands[sx][sy].value = 0;
+      delete lands[sx][sy].kind2;
+      delete lands[sx][sy].value2;
     }
   }
 }

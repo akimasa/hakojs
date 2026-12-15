@@ -32,6 +32,8 @@ export interface IslandMemo {
   monsEnsei?: number;
   esaAcquired?: number;
   afMissile: number;
+  /** Perl hako-turn.cgi:846, 9485: ターン開始時 (estimateS) に通常怪獣 (Monster) が存在したフラグ */
+  monsmgmflg?: boolean;
   autoMgmChecked?: boolean;
   prepareCount: number;
   seichiPoints?: SeichiLogPoint[];

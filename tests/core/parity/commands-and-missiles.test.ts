@@ -3577,7 +3577,7 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
 
     const safeRand = (n: number) => (n > 0 ? n - 1 : 0);
 
-    // 1) 攻撃制限 (Hatkturn) 中止時に command.cancel.noTargetPeople ログを出力
+    // 1) 攻撃制限 (Hatkturn) 中止時に attackRestricted ログを出力 (Perl hako-turn.cgi:889)
     hako.islandTurn = 5;
     islA.startTurn = 0;
     islA.commands[0] = {
@@ -3593,8 +3593,8 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
       logsAtk.some(
         (l) =>
           l.id === idA &&
-          l.log.includes('"command.cancel.noTargetPeople"') &&
-          l.log.includes(`"comId":${coms.coms.missileNM.id}`),
+          l.log.includes('"attackRestricted"') &&
+          l.log.includes(`"landKind":${coms.coms.missileNM.id}`),
       ),
     ).toBe(true);
 
@@ -3653,7 +3653,7 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
         ),
     ).toBe(true);
 
-    // 4) Battle Field 非許可コマンド (aidOil / aidWeapon 含む) 中止時に command.cancel.noTargetPeople ログ出力
+    // 4) Battle Field 非許可コマンド (aidOil / aidWeapon 含む) 中止時に bfTargetBlocked ログ出力 (Perl hako-turn.cgi:915)
     islA.weather = 1114;
     islB.weather = 1114;
     islB.isBattleField = true;
@@ -3682,15 +3682,15 @@ describe("qhako parity w2_07: missile hits on Waste (lv<=1) never occupy nation"
     expect(
       logsBf.some(
         (l) =>
-          l.log.includes('"command.cancel.noTargetPeople"') &&
-          l.log.includes(`"comId":${coms.coms.aidOil.id}`),
+          l.log.includes('"bfTargetBlocked"') &&
+          l.log.includes(`"landKind":${coms.coms.aidOil.id}`),
       ),
     ).toBe(true);
     expect(
       logsBf.some(
         (l) =>
-          l.log.includes('"command.cancel.noTargetPeople"') &&
-          l.log.includes(`"comId":${coms.coms.aidWeapon.id}`),
+          l.log.includes('"bfTargetBlocked"') &&
+          l.log.includes(`"landKind":${coms.coms.aidWeapon.id}`),
       ),
     ).toBe(true);
   });

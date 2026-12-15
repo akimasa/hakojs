@@ -183,10 +183,8 @@ export function wideDamageQhako(
         );
         cell.kind = Island.lands.Sea;
         cell.value = 0;
-        if (isUnderseaFacility) {
-          delete cell.kind2;
-          delete cell.value2;
-        }
+        delete cell.kind2;
+        delete cell.value2;
       } else {
         if (landKind === Island.lands.Monster) {
           ctx.logEvent(
@@ -214,6 +212,8 @@ export function wideDamageQhako(
         }
         lands[sx][sy].kind = Island.lands.Sea;
         lands[sx][sy].value = i === 0 ? 0 : 1;
+        delete lands[sx][sy].kind2;
+        delete lands[sx][sy].value2;
       }
       continue;
     }
@@ -252,6 +252,8 @@ export function wideDamageQhako(
     }
     lands[sx][sy].kind = isNuke ? Island.lands.Osen : Island.lands.Waste;
     lands[sx][sy].value = isNuke ? 1 : 0;
+    delete lands[sx][sy].kind2;
+    delete lands[sx][sy].value2;
     if (isNuke) {
       ctx.logEvent(
         {
@@ -301,10 +303,8 @@ export function superDamageQhako(
       );
       cell.kind = Island.lands.Mountain;
       cell.value = 0;
-      if (isUnderseaFacility) {
-        delete cell.kind2;
-        delete cell.value2;
-      }
+      delete cell.kind2;
+      delete cell.value2;
     } else if (i < 7) {
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
@@ -327,10 +327,8 @@ export function superDamageQhako(
         cell.kind = Island.lands.Sea;
         cell.value = 0;
       }
-      if (isUnderseaFacility) {
-        delete cell.kind2;
-        delete cell.value2;
-      }
+      delete cell.kind2;
+      delete cell.value2;
     } else if (i < 19) {
       if (
         (landKind === Island.lands.Sea && lv === 0 && !isUnderseaFacility) ||
@@ -354,10 +352,8 @@ export function superDamageQhako(
       );
       cell.kind = Island.lands.Sea;
       cell.value = 1;
-      if (isUnderseaFacility) {
-        delete cell.kind2;
-        delete cell.value2;
-      }
+      delete cell.kind2;
+      delete cell.value2;
     } else {
       if (
         isSeaKind(landKind) ||
@@ -392,6 +388,8 @@ export function superDamageQhako(
       }
       lands[sx][sy].kind = Island.lands.Waste;
       lands[sx][sy].value = 0;
+      delete lands[sx][sy].kind2;
+      delete lands[sx][sy].value2;
     }
   }
 }
@@ -898,7 +896,7 @@ export function executeQhakoMissileUnified(
   let rouryoku = 0;
   let ncmFired = false;
   if (kind === Commands.missileNCM.id) {
-    if (id !== target && !isAntiNukeDisabled(ctx.hako)) {
+    if (id !== target && !ctx.warMode && !isAntiNukeDisabled(ctx.hako)) {
       const targetMissileK = calcMissileCapacity(tIsland);
       if (targetMissileK < 30) {
         ctx.logEvent(
@@ -2826,6 +2824,9 @@ export function executeMissileCommand(
               mSpec.kind,
             );
             island.prize = formatPrize(parsed);
+            if (kind !== Commands.missileST.id) {
+              ctx.recordMonsterKill?.(id, target, mSpec.kind);
+            }
           } else {
             logMissileResult({
               v: 1,

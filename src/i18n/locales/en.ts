@@ -1382,6 +1382,8 @@ export const en = {
         sss1: "Super Shield System 1 Activated",
         sss2: "Super Shield System 2 Activated",
         sss2Blocked: "Attack Blocked by SSS2",
+        attackRestricted: "Cancelled (Attack Restriction Period)",
+        bfTargetBlocked: "Cancelled (Battle Field Target Restricted)",
         unProtected: "Protected by UN Forces",
         stCaughtReveal: "Stealth Missile Origin Revealed",
         monsterCounterHugeMeteo: "Monster Counterattack (Huge Meteor)",
@@ -1623,6 +1625,49 @@ export const en = {
           pBold(getLandName(e.landKind, e.landValue ?? 0)),
           " at ",
           pName(ptText),
+          ".",
+        ];
+      }
+      if (e.eventKey === "attackRestricted") {
+        const comName =
+          e.landKind !== undefined ? getCmdName(e.landKind) : "attack command";
+        const turns = e.amount ?? 0;
+        return [
+          pName(fmtIsland(e.island)),
+          "'s ",
+          pCmd(comName),
+          ` was cancelled because attacks on other islands are restricted for ${turns} turns.`,
+        ];
+      }
+      if (e.eventKey === "bfTargetBlocked") {
+        const comName =
+          e.landKind !== undefined ? getCmdName(e.landKind) : "command";
+        return [
+          pName(fmtIsland(e.island)),
+          "'s ",
+          pCmd(comName),
+          " was cancelled because the target is a Battle Field.",
+        ];
+      }
+      if (e.eventKey === "sss2Blocked" && e.landKind !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          "'s ",
+          pCmd(getCmdName(e.landKind)),
+          " failed because the target has Super Shield System 2 active.",
+        ];
+      }
+      if (
+        e.eventKey === "reconBase" &&
+        e.point !== undefined &&
+        e.landKind !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "Recon discovered ",
+          pBold(getLandName(e.landKind, e.amount ?? 0)),
+          ` (EXP ${e.amount ?? 0}) at `,
+          pName(`${fmtIsland(e.island)} ${ptText}`),
           ".",
         ];
       }

@@ -345,13 +345,18 @@ export function executeQhakoCommand(
       return 0;
     }
     const units = Math.max(1, Math.min(10, arg || 1));
-    const maxAffordable = cost > 0 ? Math.floor(island.money / cost) : units;
-    const p = Math.min(10, Math.min(units, maxAffordable));
+    // Perl hako-turn.cgi:3489-3493: ログには切捨て前の投資額 value を出力し、実消費は p * cost
+    const logValue =
+      cost > 0 ? Math.min(units * cost, island.money) : units * cost;
+    const p =
+      cost > 0
+        ? Math.min(10, Math.floor(logValue / cost))
+        : Math.min(10, units);
     if (p <= 0) {
       return 0;
     }
-    const budget = p * cost;
-    island.money = Math.max(0, island.money - budget);
+    const spent = p * cost;
+    island.money = Math.max(0, island.money - spent);
     ctx.islandMemo[id].prepare2 += p;
 
     const q = ctx.random(1000);
@@ -372,7 +377,7 @@ export function executeQhakoCommand(
           island: name,
           comId: kind,
           point,
-          budget,
+          budget: logValue,
           outcome,
         },
         id,
@@ -437,18 +442,9 @@ export function executeQhakoCommand(
   }
 
   if (kind === Commands.emigration.id) {
-    // Perl hako-turn.cgi:3333-3352: 座標(x,y)の町/スラム人口の半分を相手島へ送り元マスを平地化、1T1回・非消費・資金消費
+    // Perl hako-turn.cgi:3333-3352: ターゲット不在時はログ無しサイレント中止
     const tIsland = ctx.getIsland(target);
     if (!tIsland) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "command.cancel.noTarget",
-          island: name,
-          comId: kind,
-        },
-        id,
-      );
       return 0;
     }
     if (landKind !== Island.lands.Town && landKind !== Island.lands.Slum) {
@@ -1166,7 +1162,7 @@ export function executeQhakoCommand(
     const amount = Math.max(0, Math.min(units, available));
 
     if (resOp.action === "sell") {
-      if (amount <= 0) return 0;
+      // Perl hako-turn.cgi:3396-3416: 在庫 0 でも amount=0 で売却ログを出力
       island[resOp.resource] -= amount;
       island.money = Math.min(
         settings.maxMoney,
@@ -1186,17 +1182,8 @@ export function executeQhakoCommand(
       return 0;
     }
 
-    // Perl hako-turn.cgi:3367-3394: BattleField 除外なし、在庫 0 でも amount=0 で援助ログ出力
+    // Perl hako-turn.cgi:3367-3394: 人口不足・ターゲット不在はログ無しサイレント中止、在庫 0 でも amount=0 で援助ログ出力
     if (settings.aidMinPop > 0 && island.pop < settings.aidMinPop) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "command.cancel.noTarget",
-          island: name,
-          comId: kind,
-        },
-        id,
-      );
       return 0;
     }
     const tIsland = ctx.getIsland(target);
