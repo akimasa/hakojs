@@ -423,13 +423,30 @@ export function monsterSpec(lv: number): {
   return { kind, name, hp };
 }
 
+// 艦船セルの所属島名を解決 (Perl hako-turn.cgi:8865-8872 landName)
+export function resolveShipOwnerName(
+  landKind: number,
+  landValue: number,
+  getIslandName: (islandId: number) => string | undefined,
+): string | undefined {
+  if (landKind < Island.lands.Pirate || landKind > Island.lands.BalloonS) {
+    return undefined;
+  }
+  const { ownerId } = shipSpec(landValue);
+  if (ownerId <= 0) {
+    return undefined;
+  }
+  return getIslandName(ownerId);
+}
+
 // 地形の呼び方
 export function landName(
   land: number,
   lv: number,
   localeCode?: string,
+  ownerIslandName?: string,
 ): string {
-  return getLocale(localeCode).lands.name(land, lv);
+  return getLocale(localeCode).lands.name(land, lv, ownerIslandName);
 }
 
 // 経験値からレベルを算出

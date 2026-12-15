@@ -440,9 +440,23 @@ export function processHexOnsenSubsidence(
       nearbyOnsen > 0 &&
       ctx.random(10000) < nearbyOnsen * settings.disTinka
     ) {
+      const prevKind = cell.kind;
+      const prevLv = cell.value;
       setLandKindValuePreservingNation(lands, px, py, Island.lands.Sea, 1);
       island.disasterCount++;
-      logQhakoEvent(ctx, island, "onsenEvent", 0, [px, py]);
+      // Perl hako-turn.cgi:5621, 8580-8583 (logFalldownLandO)
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "onsenEvent",
+          island: island.name,
+          point: [px, py],
+          landKind: prevKind,
+          landValue: prevLv,
+        },
+        island.id,
+      );
     }
   }
 }

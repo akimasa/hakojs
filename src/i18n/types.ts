@@ -258,6 +258,7 @@ export type LogEvent =
       comId: number;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -301,6 +302,7 @@ export type LogEvent =
       comId: number;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -312,6 +314,7 @@ export type LogEvent =
       comId: number;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -323,6 +326,7 @@ export type LogEvent =
       comId: number;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -364,6 +368,7 @@ export type LogEvent =
       comId: number;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -454,6 +459,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -469,6 +475,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -484,6 +491,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -498,6 +506,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      damaged?: boolean;
     }
   | {
       v: 1;
@@ -511,6 +520,8 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      revertedLandKind?: number;
+      revertedLandValue?: number;
     }
   | {
       v: 1;
@@ -560,6 +571,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
       outcome?: "blown" | "damaged" | "destroyed" | "shipwrecked";
     }
   | {
@@ -625,6 +637,9 @@ export type LogEvent =
       island: string;
       point: Point;
       reEruption?: boolean;
+      landKind?: number;
+      landValue?: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -633,6 +648,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -641,6 +657,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -649,6 +666,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;
@@ -670,8 +688,11 @@ export type LogEvent =
       target?: string;
       amount?: number;
       point?: Point | "hidden";
+      targetPoint?: Point;
       landKind?: number;
       landValue?: number;
+      landOwner?: string;
+      prevMonsterKind?: number;
     }
   | {
       v: 1;
@@ -692,6 +713,7 @@ export type LogEvent =
       island: string;
       level: number;
       launched: boolean;
+      failed?: boolean;
       reward: number;
     }
   | {
@@ -742,6 +764,7 @@ export type LogEvent =
       order?: number;
       landKind?: number;
       landValue?: number;
+      landOwner?: string;
       monsterKind?: number;
     }
   | {
@@ -869,7 +892,7 @@ export interface LocaleBundle {
   };
   commands: Record<number, string>;
   lands: {
-    name: (kind: number, value: number) => string;
+    name: (kind: number, value: number, ownerIslandName?: string) => string;
     symbol: (kind: number, value: number) => string;
     seaShallowAlt: string;
   };

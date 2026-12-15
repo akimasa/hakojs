@@ -3193,7 +3193,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
       pollutionEvents.some(
         (ev) =>
           ev.kind === "qhako.event" &&
-          ev.eventKey === "pollution" &&
+          ev.eventKey === "wideDamageOsen" &&
           ev.point?.[0] === ring2.sx &&
           ev.point?.[1] === ring2.sy,
       ),

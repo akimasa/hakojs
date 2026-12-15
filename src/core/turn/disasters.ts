@@ -11,6 +11,8 @@ import {
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
+  resolveShipOwnerName,
+  resolveUnderseaLogLand,
   seaAround,
   stepHex,
   wideDamage,
@@ -550,6 +552,7 @@ export function processIslandDisastersAndPrizes(
                       point: [sx, sy],
                       landKind,
                       landValue: lv,
+                      damaged: true,
                     },
                     id,
                   );
@@ -625,6 +628,8 @@ export function processIslandDisastersAndPrizes(
                   point: [x, y],
                   landKind,
                   landValue: lv,
+                  revertedLandKind: Island.lands.Monument,
+                  revertedLandValue: lv,
                 },
                 id,
               );
@@ -1148,6 +1153,11 @@ export function processIslandDisastersAndPrizes(
         ) {
           // Perl hako-turn.cgi:6215-6230: 小型・中型漁船の難破→1/20で幽霊船化
           if (ctx.random(10) === 0) {
+            const shipOwner = resolveShipOwnerName(
+              landKind,
+              lv,
+              (oid) => ctx.getIsland(oid)?.name,
+            );
             ctx.logEvent(
               {
                 v: 1,
@@ -1156,6 +1166,7 @@ export function processIslandDisastersAndPrizes(
                 point: [x, y],
                 landKind,
                 landValue: lv,
+                ...(shipOwner ? { landOwner: shipOwner } : {}),
                 outcome: "shipwrecked",
               },
               id,
@@ -1337,6 +1348,18 @@ export function processIslandDisastersAndPrizes(
       if (qhakoMode) {
         island.disasterCount++;
       }
+      const prevEruptionCell = lands[x][y];
+      const prevEruptionLogLand = qhakoMode
+        ? resolveUnderseaLogLand(prevEruptionCell)
+        : {
+            landKind: prevEruptionCell.kind,
+            landValue: prevEruptionCell.value,
+          };
+      const prevEruptionOwner = resolveShipOwnerName(
+        prevEruptionLogLand.landKind,
+        prevEruptionLogLand.landValue,
+        (oid) => ctx.getIsland(oid)?.name,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -1344,6 +1367,9 @@ export function processIslandDisastersAndPrizes(
           island: name,
           point: [x, y],
           ...(isAEruption ? { reEruption: true } : {}),
+          landKind: prevEruptionLogLand.landKind,
+          landValue: prevEruptionLogLand.landValue,
+          ...(prevEruptionOwner ? { landOwner: prevEruptionOwner } : {}),
         },
         id,
       );
@@ -1354,8 +1380,17 @@ export function processIslandDisastersAndPrizes(
         if (!inBounds(sx, sy)) {
           continue;
         }
-        const nKind = lands[sx][sy].kind;
-        const nLv = lands[sx][sy].value;
+        const nCell = lands[sx][sy];
+        const nKind = nCell.kind;
+        const nLv = nCell.value;
+        const nLogLand = qhakoMode
+          ? resolveUnderseaLogLand(nCell)
+          : { landKind: nKind, landValue: nLv };
+        const nOwner = resolveShipOwnerName(
+          nLogLand.landKind,
+          nLogLand.landValue,
+          (oid) => ctx.getIsland(oid)?.name,
+        );
         const point: [number, number] = [sx, sy];
 
         const isSeaTarget = qhakoMode
@@ -1365,7 +1400,9 @@ export function processIslandDisastersAndPrizes(
             nKind === Island.lands.Sbase;
         if (isSeaTarget) {
           const becomesLand = qhakoMode
-            ? (nKind === Island.lands.Sea && nLv >= 1) ||
+            ? (nKind === Island.lands.Sea &&
+                nLv >= 1 &&
+                !isUnderseaCityOrFarm(nCell)) ||
               nKind === Island.lands.Breakwater
             : nLv === 1;
           if (becomesLand) {
@@ -1375,8 +1412,9 @@ export function processIslandDisastersAndPrizes(
                 kind: "disaster.eruptionLand",
                 island: name,
                 point,
-                landKind: nKind,
-                landValue: nLv,
+                landKind: nLogLand.landKind,
+                landValue: nLogLand.landValue,
+                ...(nOwner ? { landOwner: nOwner } : {}),
               },
               id,
             );
@@ -1387,8 +1425,9 @@ export function processIslandDisastersAndPrizes(
                 kind: "disaster.eruptionShallow",
                 island: name,
                 point,
-                landKind: nKind,
-                landValue: nLv,
+                landKind: nLogLand.landKind,
+                landValue: nLogLand.landValue,
+                ...(nOwner ? { landOwner: nOwner } : {}),
               },
               id,
             );
@@ -1408,8 +1447,9 @@ export function processIslandDisastersAndPrizes(
               kind: "disaster.eruptionDamage",
               island: name,
               point,
-              landKind: nKind,
-              landValue: nLv,
+              landKind: nLogLand.landKind,
+              landValue: nLogLand.landValue,
+              ...(nOwner ? { landOwner: nOwner } : {}),
             },
             id,
           );
@@ -1472,7 +1512,7 @@ export function evaluateIslandProsperityAndDisasterPrizes(
   const damage = (memo?.oldPop ?? pop) - pop;
   const parsed = parsePrize(island.prize);
 
-  const grantExpoPresent = () => {
+  const grantExpoPresent = (milestoneMan: number) => {
     if (!qhakoMode) return;
     island.presents[9] = (island.presents[9] ?? 0) + 1;
     ctx.logEvent(
@@ -1481,6 +1521,7 @@ export function evaluateIslandProsperityAndDisasterPrizes(
         kind: "qhako.event",
         eventKey: "expoAward",
         island: name,
+        amount: milestoneMan,
       },
       id,
     );
@@ -1489,18 +1530,18 @@ export function evaluateIslandProsperityAndDisasterPrizes(
   if (!(parsed.flags & 1) && pop >= 3000) {
     parsed.flags |= 1;
     ctx.logPrize(id, name, 1);
-    grantExpoPresent();
+    grantExpoPresent(30);
   } else if (!(parsed.flags & 2) && pop >= 5000) {
     parsed.flags |= 2;
     ctx.logPrize(id, name, 2);
-    grantExpoPresent();
+    grantExpoPresent(50);
   } else if (!(parsed.flags & 4) && pop >= 10000) {
     parsed.flags |= 4;
     ctx.logPrize(id, name, 3);
-    grantExpoPresent();
+    grantExpoPresent(100);
   } else if (qhakoMode && !(parsed.flags & (1 << 10)) && pop >= 15000) {
     parsed.flags |= 1 << 10;
-    grantExpoPresent();
+    grantExpoPresent(150);
   }
 
   // 災難賞

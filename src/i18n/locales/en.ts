@@ -288,7 +288,11 @@ function decodeMonsterKind(value: number): number {
   return Math.floor(value / stride);
 }
 
-function getLandName(kind: number, value: number): string {
+function getLandName(
+  kind: number,
+  value: number,
+  ownerIslandName?: string,
+): string {
   if (kind === lands.Sea) {
     if (value >= 10) return "Aquaculture Farm";
     if (value === 1) return "Shallows";
@@ -386,7 +390,10 @@ function getLandName(kind: number, value: number): string {
   if (kind === lands.SMonument) return "Seabed Monument";
   if (kind === lands.Hospital) return "Hospital";
   if (kind >= lands.Pirate && kind <= lands.BalloonS) {
-    return shipNames[kind - lands.Pirate] ?? "Unknown";
+    const baseName = shipNames[kind - lands.Pirate] ?? "Unknown";
+    return ownerIslandName
+      ? `${baseName} (${fmtIsland(ownerIslandName)})`
+      : baseName;
   }
   if (kind === lands.OceanIsland) return "Uninhabited Island";
   if (kind === lands.OceanPlayer) return "Player Island";
@@ -836,7 +843,7 @@ export const en = {
     "missile.noDamage": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),
       ", and landed in ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(fmtPoint(e.targetPoint)),
       " causing no damage.",
@@ -881,7 +888,7 @@ export const en = {
     "missile.ldSea": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),
       " and struck ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(fmtPoint(e.targetPoint)),
       ", gouging out the seabed.",
@@ -889,7 +896,7 @@ export const en = {
     "missile.ldLand": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),
       " and struck ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(fmtPoint(e.targetPoint)),
       ". The land sank beneath the sea.",
@@ -897,7 +904,7 @@ export const en = {
     "missile.waste": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),
       ", and fell on ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(fmtPoint(e.targetPoint)),
       ".",
@@ -939,7 +946,7 @@ export const en = {
     "missile.hit": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),
       " and struck ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(fmtPoint(e.targetPoint)),
       ", devastating the area.",
@@ -1043,7 +1050,7 @@ export const en = {
     ],
     "wideDamage.vanish": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " vanished without a trace.",
@@ -1057,7 +1064,7 @@ export const en = {
     ],
     "wideDamage.sink": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " ",
@@ -1072,7 +1079,7 @@ export const en = {
     ],
     "wideDamage.waste": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " turned into ",
@@ -1094,7 +1101,7 @@ export const en = {
       pBold(getLandName(e.landKind, e.landValue)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
-      " was destroyed by the ",
+      e.damaged ? " was damaged by the " : " was destroyed by the ",
       pDis("earthquake"),
       ".",
     ],
@@ -1106,6 +1113,22 @@ export const en = {
     ],
     "disaster.starvationHit": (e) => {
       const lName = getLandName(e.landKind, e.landValue);
+      if (e.revertedLandKind !== undefined) {
+        const revertedName = getLandName(
+          e.revertedLandKind,
+          e.revertedLandValue ?? 0,
+        );
+        return [
+          pBold("Starving citizens raided"),
+          " the ",
+          pBold(lName),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+          ", reverting it to ",
+          pBold(revertedName),
+          ".",
+        ];
+      }
       return [
         pBold("Starving citizens raided"),
         " the ",
@@ -1172,7 +1195,7 @@ export const en = {
               : " was blown away by the ";
       return [
         "The ",
-        pBold(getLandName(e.landKind, e.landValue)),
+        pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
         " at ",
         pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
         verb,
@@ -1258,18 +1281,31 @@ export const en = {
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       ", submerging the area.",
     ],
-    "disaster.eruptionStart": (e) => [
-      "A ",
-      pDis(e.reEruption ? "volcano re-erupted" : "volcano erupted"),
-      " at ",
-      pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
-      ", forming a ",
-      pBold("Mountain"),
-      ".",
-    ],
+    "disaster.eruptionStart": (e) =>
+      e.landKind !== undefined
+        ? [
+            "A ",
+            pDis(e.reEruption ? "volcano re-erupted" : "volcano erupted"),
+            " at ",
+            pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+            ", turning the ",
+            pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+            " into a ",
+            pBold("Mountain"),
+            ".",
+          ]
+        : [
+            "A ",
+            pDis(e.reEruption ? "volcano re-erupted" : "volcano erupted"),
+            " at ",
+            pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
+            ", forming a ",
+            pBold("Mountain"),
+            ".",
+          ],
     "disaster.eruptionLand": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " became land due to the ",
@@ -1278,7 +1314,7 @@ export const en = {
     ],
     "disaster.eruptionShallow": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " rose into shallows due to the ",
@@ -1287,7 +1323,7 @@ export const en = {
     ],
     "disaster.eruptionDamage": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " was destroyed by the ",
@@ -1438,6 +1474,22 @@ export const en = {
         trumpPairPresent: "Trump Pair Prize & Present Set",
         trumpPairMegaCity: "Trump Pair Metropolis Scheduled",
         trumpJoker: "Trump Joker Activated",
+        autoTree: "Auto-Logging & Reforestation",
+        shipMove: "Fleet Movement",
+        wideDamageOsen: "Radiation Contamination",
+        balloonPop: "Sea Balloon Popped",
+        balloonMoney: "Sea Balloon (Funds)",
+        balloonFood: "Sea Balloon (Food)",
+        balloonFlower: "Sea Balloon (Flowers)",
+        balloonBigMissile: "Sea Balloon (Huge Meteor)",
+        balloonQuake: "Sea Balloon (Earthquake)",
+        balloonMonster: "Sea Balloon (Monster)",
+        admin_present: "Admin Present",
+        exchangePenaltyMonster: "Exchange Committee Penalty (Monster)",
+        exchangePenaltyMonument: "Exchange Committee Penalty (Monument)",
+        tournament_monster_auto_expedition:
+          "Tournament Monster Auto-Expedition",
+        tournament_warp_to_flower: "Tournament Warp Gate Converted to Flowers",
       };
       if (e.eventKey === "colonyLaunch" && e.target) {
         return [
@@ -1693,6 +1745,296 @@ export const en = {
           ".",
         ];
       }
+      if (e.eventKey === "autoTree") {
+        return [
+          pName(fmtIsland(e.island)),
+          " automatically ",
+          pCmd("logged"),
+          " a mature ",
+          pBold("Forest"),
+          " and ",
+          pCmd("replanted"),
+          " it.",
+        ];
+      }
+      if (
+        (e.eventKey === "manipulateMonster" ||
+          e.eventKey === "manipulateMonsterST" ||
+          e.eventKey === "shipMove") &&
+        e.target !== undefined
+      ) {
+        const comName =
+          e.eventKey === "manipulateMonster"
+            ? "Monster Manipulation"
+            : e.eventKey === "manipulateMonsterST"
+              ? "Stealth Monster Manipulation"
+              : "Fleet Movement";
+        if (!e.island) {
+          return [
+            pBold("Someone"),
+            " appears to be executing ",
+            pCmd(comName),
+            " on ",
+            pName(fmtIsland(e.target)),
+            ".",
+          ];
+        }
+        return [
+          pName(fmtIsland(e.island)),
+          " executed ",
+          pCmd(comName),
+          " on ",
+          pName(fmtIsland(e.target)),
+          ".",
+        ];
+      }
+      if (
+        e.eventKey === "missileShipSink" ||
+        e.eventKey === "missileShipDamage" ||
+        e.eventKey === "balloonPop" ||
+        e.eventKey === "pirateSurrender"
+      ) {
+        const shipName =
+          e.landKind !== undefined
+            ? getLandName(e.landKind, e.landValue ?? 0, e.landOwner)
+            : e.eventKey === "balloonPop"
+              ? getLandName(lands.BalloonS, 0)
+              : e.eventKey === "pirateSurrender"
+                ? getLandName(lands.Pirate, 0)
+                : "Ship";
+        const ptText =
+          e.point !== undefined
+            ? e.point === "hidden"
+              ? "(?, ?)"
+              : fmtPoint(e.point)
+            : "";
+        const resultText =
+          e.eventKey === "missileShipSink"
+            ? "sank."
+            : e.eventKey === "missileShipDamage"
+              ? "took damage."
+              : e.eventKey === "balloonPop"
+                ? "popped."
+                : "surrendered.";
+        if (e.target !== undefined) {
+          const actor = e.island
+            ? pName(fmtIsland(e.island))
+            : pBold("Someone");
+          const comName =
+            e.amount !== undefined ? getCmdName(e.amount) : getCmdName(53);
+          return [
+            actor,
+            " fired ",
+            pCmd(comName),
+            " at ",
+            pName(fmtIsland(e.target)),
+            " and hit ",
+            pBold(shipName),
+            ...(ptText ? [" at ", pName(ptText)] : []),
+            ". ",
+            pBold(shipName),
+            ` ${resultText}`,
+          ];
+        }
+        return [
+          "--- Hit ",
+          pBold(shipName),
+          ...(ptText ? [" at ", pName(ptText)] : []),
+          ". ",
+          pBold(shipName),
+          ` ${resultText}`,
+        ];
+      }
+      if (e.eventKey === "balloonMoney" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "--- The Sea Balloon at ",
+          pName(ptText),
+          ` popped and rained down ${fmtMoney(e.amount ?? 0)}.`,
+        ];
+      }
+      if (e.eventKey === "balloonFood" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "--- The Sea Balloon at ",
+          pName(ptText),
+          " popped and rained down food.",
+        ];
+      }
+      if (e.eventKey === "balloonFlower" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const fName = getLandName(e.landKind ?? lands.Flower, e.landValue ?? 1);
+        return [
+          "--- The Sea Balloon at ",
+          pName(ptText),
+          " popped and rained down ",
+          pBold(fName),
+          "!!",
+        ];
+      }
+      if (
+        (e.eventKey === "balloonMeteo" || e.eventKey === "balloonQuake") &&
+        e.point !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return ["--- The Sea Balloon at ", pName(ptText), " popped."];
+      }
+      if (e.eventKey === "balloonBigMissile" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "--- The Sea Balloon at ",
+          pName(ptText),
+          " popped and a ",
+          pBold("giant meteor"),
+          " emerged from a dimensional rift.",
+        ];
+      }
+      if (e.eventKey === "balloonMonster" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const mName = getMonsterName(e.amount ?? 21);
+        return [
+          "--- The Sea Balloon at ",
+          pName(ptText),
+          " popped and ",
+          pBold(`Monster ${mName}`),
+          " emerged from a dimensional rift!!",
+        ];
+      }
+      if (
+        e.eventKey === "goldMonumentSpawn" &&
+        e.target !== undefined &&
+        e.point !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const mLabel = `Monster ${getMonsterName(31)}`;
+        const comName =
+          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(50);
+        return [
+          pName(fmtIsland(e.island)),
+          " fired ",
+          pCmd(comName),
+          " at ",
+          pName(fmtIsland(e.target)),
+          " and defeated ",
+          pBold(mLabel),
+          " at ",
+          pName(ptText),
+          ". Its remains formed a ",
+          pBold("Pure Gold Monument"),
+          ".",
+        ];
+      }
+      if (
+        e.eventKey === "bioMissileHit" &&
+        e.point !== undefined &&
+        e.landKind !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "--- Struck ",
+          pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+          " at ",
+          pName(ptText),
+          ", ",
+          pBold("contaminating"),
+          " the area.",
+        ];
+      }
+      if (e.eventKey === "missileBankReward" && e.amount !== undefined) {
+        return [
+          pBold(fmtMoney(e.amount)),
+          " drifted ashore onto ",
+          pName(fmtIsland(e.island)),
+          " and was gladly accepted.",
+        ];
+      }
+      if (e.eventKey === "emigration" && e.amount !== undefined) {
+        return [
+          pName(fmtIsland(e.island)),
+          " sent ",
+          pBold(`${fmtPopWithUnit(e.amount)} emigrants`),
+          ...(e.target ? [" to ", pName(fmtIsland(e.target))] : []),
+          ".",
+        ];
+      }
+      if (e.eventKey === "monsEvo" && e.amount !== undefined) {
+        const newName = `Monster ${getMonsterName(e.amount)}`;
+        if (e.prevMonsterKind !== undefined) {
+          const prevName = `Monster ${getMonsterName(e.prevMonsterKind)}`;
+          return [
+            pName(fmtIsland(e.island)),
+            " fed its pet monster, mutating ",
+            pBold(prevName),
+            " into ",
+            pBold(newName),
+            ".",
+          ];
+        }
+        return [
+          pName(fmtIsland(e.island)),
+          " fed its pet monster, mutating it into ",
+          pBold(newName),
+          ".",
+        ];
+      }
+      if (e.eventKey === "monsEvoFail") {
+        return [
+          pName(fmtIsland(e.island)),
+          " fed its pet monster, but nothing changed.",
+        ];
+      }
+      if (
+        e.eventKey === "onsenEvent" &&
+        e.point !== undefined &&
+        e.landKind !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "The ",
+          pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " sank into the sea due to excessive hot spring pumping.",
+        ];
+      }
+      if (e.eventKey === "wideDamageOsen" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "The ",
+          pBold(
+            getLandName(
+              e.landKind ?? lands.Waste,
+              e.landValue ?? 0,
+              e.landOwner,
+            ),
+          ),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " was ",
+          pBold("contaminated"),
+          " by radiation.",
+        ];
+      }
+      if (
+        e.eventKey === "megaMerge" &&
+        e.point !== undefined &&
+        e.targetPoint !== undefined &&
+        e.landKind !== undefined &&
+        e.amount !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "The ",
+          pBold(getLandName(e.landKind, e.landValue ?? 0)),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " and ",
+          pName(fmtPoint(e.targetPoint)),
+          " merged into a ",
+          pBold(getLandName(e.amount, 0)),
+          ".",
+        ];
+      }
       const punishLabel = e.eventKey.startsWith("punish_")
         ? punishNames[Number(e.eventKey.slice(7))]
         : undefined;
@@ -1702,14 +2044,6 @@ export const en = {
           ? `Admin Sanction (${punishLabel ?? e.eventKey.slice(7)})`
           : e.eventKey);
       const ptParts =
-        (e.eventKey === "defenceDowngrade" ||
-          e.eventKey === "defenceUpgrade" ||
-          e.eventKey === "megaDegenerate" ||
-          e.eventKey === "hugeCityMerge" ||
-          e.eventKey === "tcityUpgrade" ||
-          e.eventKey === "tcityDowngrade" ||
-          e.eventKey === "bankBailout" ||
-          e.eventKey === "monsterMoveHidden") &&
         e.point !== undefined
           ? [" at ", pName(e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point))]
           : [];
@@ -1771,12 +2105,22 @@ export const en = {
         ` on Turn ${e.turn}!`,
       ];
     },
-    "qhako.rocket": (e) => [
-      pName(fmtIsland(e.island)),
+    "qhako.rocket": (e) =>
       e.launched
-        ? pBold(` launched a rocket! (Reward ${fmtMoney(e.reward)})`)
-        : ` built Rocket Pad LV${e.level}.`,
-    ],
+        ? [
+            pName(fmtIsland(e.island)),
+            pBold(` launched a rocket! (Reward ${fmtMoney(e.reward)})`),
+          ]
+        : e.failed
+          ? [
+              pName(fmtIsland(e.island)),
+              " launched a ",
+              pCmd("rocket"),
+              ", but it ",
+              pBold("failed"),
+              ".",
+            ]
+          : [pName(fmtIsland(e.island)), ` built Rocket Pad LV${e.level}.`],
     "qhako.prepareSummary": (e) => {
       if (e.points && e.points.length > 0) {
         let mask = 0;
@@ -1860,7 +2204,7 @@ export const en = {
     "qhako.shipEvent": (e) => {
       const pointText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
       const islandPoint = pName(`${fmtIsland(e.island)} ${pointText}`);
-      const shipName = getLandName(e.shipKind, 0);
+      const shipName = getLandName(e.shipKind, 0, e.landOwner);
       if (e.eventKey === "appear" || e.eventKey === "appeared") {
         return [pBold(shipName), " appeared at ", islandPoint, "!!"];
       }

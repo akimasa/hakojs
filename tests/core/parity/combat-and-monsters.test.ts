@@ -3073,7 +3073,7 @@ describe("UN protection logUNMiss (unProtected) & resource aid parity", () => {
     islB.petMonster = makePet("HealMon", {
       kind: 30,
       special: 11,
-      hp: 40,
+      hp: 30,
       maxHp: 40,
       atk: 1,
       def: 20,

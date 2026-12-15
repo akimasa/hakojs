@@ -442,7 +442,7 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
 
       expect(findByPoint(9, 5)?.event.outcome).toBe("shipwrecked");
       expect(findByPoint(9, 5)?.text).toContain(
-        "小型漁船は台風で難破しました。",
+        "小型漁船(TyphoonMsg島所属)は台風で難破しました。",
       );
     });
   });

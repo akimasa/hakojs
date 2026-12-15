@@ -746,7 +746,8 @@ export function executeQhakoCombatCommand(
       island.money -= cost;
     }
 
-    // command.sendMonster の誤用を解消し、ST怪獣操作は機密＋遅延の2本立て（遅延ログに攻撃側 id を残さない）
+    // Perl hako-turn.cgi:8353-8363 (logManipulate / logManipulateS):
+    // ST怪獣操作は実行側へ secret、対象島へ発信元・移動方向を伏せた late ログを出力
     if (kind === Commands.manipulateMonsterST.id) {
       ctx.logEvent(
         {
@@ -754,6 +755,7 @@ export function executeQhakoCombatCommand(
           kind: "qhako.event",
           eventKey: "manipulateMonsterST",
           island: name,
+          target: tIsland.name,
           amount: arg,
         },
         id,
@@ -765,8 +767,8 @@ export function executeQhakoCombatCommand(
           v: 1,
           kind: "qhako.event",
           eventKey: "manipulateMonsterST",
-          island: tIsland.name,
-          amount: arg,
+          island: "",
+          target: tIsland.name,
         },
         target,
         undefined,
@@ -779,6 +781,7 @@ export function executeQhakoCombatCommand(
           kind: "qhako.event",
           eventKey: "manipulateMonster",
           island: name,
+          target: tIsland.name,
           amount: arg,
         },
         id,

@@ -1198,6 +1198,7 @@ export function executeSingleCommand(
               island: name,
               level: nextVal - 11,
               launched: false,
+              failed: true,
               reward: 0,
             },
             id,

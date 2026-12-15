@@ -927,14 +927,15 @@ export function executeShipCommand(
       tExt.shipMoveTid = island.id;
     }
     island.money -= cost;
-    // Perl hako-turn.cgi:3285, 8359-8363 (logManipulateS): 実行側へ secret ログ、対象島へ late ログを出力
+    // Perl hako-turn.cgi:3285, 8359-8363 (logManipulateS):
+    // 実行側へ secret ログ、対象島へ発信元・移動方向を伏せた late ログを出力
     ctx.logEvent(
       {
         v: 1,
         kind: "qhako.event",
         eventKey: "shipMove",
-        island: tIsland.name,
-        amount: dir,
+        island: island.name,
+        target: tIsland.name,
       },
       island.id,
       tIsland.id,
@@ -945,8 +946,8 @@ export function executeShipCommand(
         v: 1,
         kind: "qhako.event",
         eventKey: "shipMove",
-        island: tIsland.name,
-        amount: dir,
+        island: "",
+        target: tIsland.name,
       },
       tIsland.id,
       undefined,
