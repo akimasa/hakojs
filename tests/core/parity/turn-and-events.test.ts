@@ -1996,10 +1996,11 @@ describe("qhako 5.54 parity (flexTime/tournament unitTime args & disHangen singl
     };
 
     // turn=10 (偶数100T期, disHangen=1): disPirate=20 -> 10 なので random(1000)=15 は不発
+    // ※ random(100)=99 で良性イベント(翼竜予約)の暴発を抑止
     resetSeaIsland();
     hako.islandTurn = 9;
     turnMain(hako, {
-      random: (n) => (n === 1000 ? 15 : 0),
+      random: (n) => (n === 1000 ? 15 : n === 100 ? 99 : 0),
     });
     expect(countPirates()).toBe(0);
 
@@ -2007,7 +2008,7 @@ describe("qhako 5.54 parity (flexTime/tournament unitTime args & disHangen singl
     resetSeaIsland();
     hako.islandTurn = 10;
     turnMain(hako, {
-      random: (n) => (n === 1000 ? 9 : 0),
+      random: (n) => (n === 1000 ? 9 : n === 100 ? 99 : 0),
     });
     expect(countPirates()).toBeGreaterThanOrEqual(1);
 
@@ -2015,7 +2016,7 @@ describe("qhako 5.54 parity (flexTime/tournament unitTime args & disHangen singl
     resetSeaIsland();
     hako.islandTurn = 109;
     turnMain(hako, {
-      random: (n) => (n === 1000 ? 15 : 0),
+      random: (n) => (n === 1000 ? 15 : n === 100 ? 99 : 0),
     });
     expect(countPirates()).toBeGreaterThanOrEqual(1);
   });

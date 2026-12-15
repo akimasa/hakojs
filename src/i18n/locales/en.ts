@@ -1352,6 +1352,7 @@ export const en = {
         unMonsterKill: "UN Monster Extermination",
         monsterHeal: "Monster Full Recovery",
         warpMonster: "Monster Warped",
+        warpMonsterEnter: "Monster Sucked into Warp",
         warpMonsterMiss: "Monster Warp Failed",
         warpMeteor: "Meteor Warped",
         monsEvo: "Pet Monster Evolved",
@@ -1408,6 +1409,7 @@ export const en = {
         defenceDowngrade: "Defense Facility Downgraded",
         defenceUpgrade: "Defense Facility Upgraded",
         warpMissile: "Missile Warped",
+        warpMissileArrive: "Warped Missile Appeared",
         missileReclaim: "Reclamation Missile Landed",
         missileNuke: "Nuclear Missile Detonated",
         bioMissileHit: "Bio Missile Contaminated Soil",
@@ -1532,6 +1534,95 @@ export const en = {
           pBold("monster"),
           " on ",
           pName(fmtIsland(e.island)),
+          ".",
+        ];
+      }
+      if (e.eventKey === "warpMissileArrive" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        if (e.target) {
+          return [
+            "Space warped at ",
+            pName(`${fmtIsland(e.target)} ${ptText}`),
+            " and a ",
+            pBold("missile"),
+            " suddenly appeared (origin: ",
+            pName(fmtIsland(e.island)),
+            ").",
+          ];
+        }
+        return [
+          "Space warped at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " and a ",
+          pBold("missile"),
+          " suddenly appeared.",
+        ];
+      }
+      if (e.eventKey === "warpMonsterEnter" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const monLabel =
+          e.amount !== undefined
+            ? `Monster ${getMonsterName(e.amount)}`
+            : "Monster";
+        return [
+          pBold(monLabel),
+          " reached the ",
+          pBold(getLandName(lands.Warp, 0)),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " and was ",
+          pBold("sucked into the rift in spacetime!!"),
+        ];
+      }
+      if (
+        e.eventKey === "warpMonster" &&
+        e.target !== undefined &&
+        e.point !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const monLabel =
+          e.amount !== undefined
+            ? `Monster ${getMonsterName(e.amount)}`
+            : "Monster";
+        return [
+          "Space warped at ",
+          pName(`${fmtIsland(e.target)} ${ptText}`),
+          " and ",
+          pBold(monLabel),
+          " suddenly appeared (origin: ",
+          pName(fmtIsland(e.island)),
+          ").",
+        ];
+      }
+      if (
+        e.eventKey === "kinoraFly" &&
+        e.target !== undefined &&
+        e.point !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          pBold("Monster Ultimate Inora"),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " flew off toward ",
+          pName(fmtIsland(e.target)),
+          ".",
+        ];
+      }
+      if (
+        e.eventKey === "kinoraArrive" &&
+        e.point !== undefined &&
+        e.landKind !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          pDis("Monster Ultimate Inora"),
+          " appeared on ",
+          pName(fmtIsland(e.island)),
+          " and trampled ",
+          pBold(getLandName(e.landKind, e.landValue ?? 0)),
+          " at ",
+          pName(ptText),
           ".",
         ];
       }
@@ -1748,6 +1839,17 @@ export const en = {
           " at ",
           islandPoint,
           " was wrecked because its home island no longer exists.",
+        ];
+      }
+      if (e.eventKey === "warpEnter") {
+        return [
+          pBold(shipName),
+          " reached the ",
+          pBold(getLandName(lands.Warp, 0)),
+          " at ",
+          islandPoint,
+          " and was ",
+          pBold("sucked into the rift in spacetime!!"),
         ];
       }
       const shipActions: Record<string, string> = {

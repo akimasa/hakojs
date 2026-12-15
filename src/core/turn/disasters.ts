@@ -33,7 +33,11 @@ import {
   spawnKInoraMultiHex,
   spawnMissileOverloadMonster,
 } from "./qhakoMonsters";
-import { createGhostShipCell, restoreUnderTerrain } from "./qhakoShips";
+import {
+  createGhostShipCell,
+  processShipSpawns,
+  restoreUnderTerrain,
+} from "./qhakoShips";
 import { getEarthAttackCount } from "./submaps";
 
 // Perl init-game.cgi:305-337: 5段階怪獣出現ホワイトリスト
@@ -251,6 +255,91 @@ function applyMeteoImpact(
     );
   }
   lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+}
+
+/**
+ * Perl hako-turn.cgi:5760-5813, 6234-6256 準拠:
+ * 赤潮判定（SSS発動中・BF・冬季停止・衛星半減・複数マス判定）。
+ * 台風直後・艦船出現/巨大隕石の前に実行する。
+ */
+export function processQhakoRedTide(
+  ctx: TurnContext,
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+): void {
+  const isBfIsland = Boolean(island.isBattleField) || island.id > 90;
+  const sssActive =
+    isSss1ActiveTurn(island, ctx.turn) || isSss2ActiveTurn(island, ctx.turn);
+  if (sssActive || isBfIsland) {
+    return;
+  }
+
+  const lands = island.lands;
+  const size = settings.islandSize;
+  const totalPoints = size * size;
+  let yousyoku = 0;
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y < size; y++) {
+      const c = lands[x][y];
+      if (c.kind === Island.lands.Sea && c.value >= 10) {
+        yousyoku += c.value;
+      }
+    }
+  }
+
+  const disHalf = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
+  const baseAkasio = settings.disAkasio * disHalf;
+  const winter = isWinterMonth(ctx.turn);
+  const disAkasio = winter
+    ? 0
+    : (island.satellites[0] ?? 0) > 0
+      ? Math.trunc(baseAkasio / 2)
+      : baseAkasio;
+
+  if (
+    disAkasio > 0 &&
+    yousyoku > 0 &&
+    ctx.random(1000) < disAkasio + Math.trunc(yousyoku / 200)
+  ) {
+    island.disasterCount++;
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "redTideStart",
+        island: island.name,
+      },
+      island.id,
+    );
+    for (let i = 0; i < totalPoints; i++) {
+      const px = rpx[i];
+      const py = rpy[i];
+      if (
+        lands[px][py].kind === Island.lands.Sea &&
+        lands[px][py].value >= 10
+      ) {
+        const p =
+          (countAround(lands, px, py, Island.lands.Factory, HEX_RANGE_2) +
+            countAround(lands, px, py, Island.lands.Town, HEX_RANGE_2)) *
+            10 +
+          Math.trunc(yousyoku / 300);
+        if (ctx.random(100) < p) {
+          lands[px][py] = { kind: Island.lands.Sea, value: 1 };
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "redTide",
+              island: island.name,
+              point: [px, py],
+            },
+            island.id,
+          );
+        }
+      }
+    }
+  }
 }
 
 export function processIslandDisastersAndPrizes(
@@ -1086,6 +1175,16 @@ export function processIslandDisastersAndPrizes(
           }
         }
       }
+    }
+
+    // 6.5. 赤潮判定（Perl hako-turn.cgi:6234-6256: 台風直後・艦船出現/巨大隕石の前）
+    if (qhakoMode && !suppressNatural) {
+      processQhakoRedTide(ctx, island, rpx, rpy);
+    }
+
+    // 6.6. 宝船・海賊船・幽霊船・翼竜・流氷・夫婦岩の出現判定（Perl hako-turn.cgi:6259-6326: 赤潮直後・巨大隕石の前）
+    if (qhakoMode && !suppressNatural) {
+      processShipSpawns(ctx, island);
     }
 
     // 7. 巨大隕石判定（qhako: 周囲2hex S/SS防衛施設で頭上以外迎撃）

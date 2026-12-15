@@ -22,6 +22,7 @@ import { ORDER_FLAG_AUTO_MONSTER_MISSILE } from "../../../src/core/turn/economy"
 import { turnMain } from "../../../src/core/turn/engine";
 import { evaluatePreHexQhakoEvents } from "../../../src/core/turn/qhakoEvents";
 import { spawnKInoraMultiHex } from "../../../src/core/turn/qhakoMonsters";
+import { processShipSpawns } from "../../../src/core/turn/qhakoShips";
 import {
   executeOceanCommand,
   executeSpaceCommand,
@@ -619,8 +620,15 @@ describe("qhako 5.54 parity (M08..M20)", () => {
         }
         return n - 1;
       };
-      const { ctx } = makeSimpleCtx(hako, rand);
+      const { ctx, events } = makeSimpleCtx(hako, rand);
       evaluatePreHexQhakoEvents(ctx, isl, rpx, rpy);
+
+      // Perl hako-turn.cgi:4787-4795, 6283-6325: doEachHex 前では予約フラグのみ立て、
+      // doIslandProcess の processShipSpawns (shipAppear) で配置＋出現ログ出力される
+      expect(
+        isl.lands.flat().find((c) => c.kind === expectedKind),
+      ).toBeUndefined();
+      processShipSpawns(ctx, isl);
 
       const spawned = isl.lands.flat().find((c) => c.kind === expectedKind);
       expect(spawned).toBeDefined();
@@ -630,6 +638,14 @@ describe("qhako 5.54 parity (M08..M20)", () => {
         expect(spec.hp).toBe(expectedHp);
         expect(spawned.value).toBe(10000 + expectedHp * 1000);
       }
+      expect(
+        events.some(
+          (e) =>
+            e.kind === "qhako.shipEvent" &&
+            e.eventKey === "appeared" &&
+            e.shipKind === expectedKind,
+        ),
+      ).toBe(true);
     }
   });
 

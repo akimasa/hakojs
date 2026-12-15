@@ -4,7 +4,6 @@ import type Hakojima from "../Hakojima";
 import {
   chkAround,
   computeIslandMetrics,
-  countAround,
   countAroundEX,
   countYousyoku,
   encodeMonsterValue,
@@ -23,7 +22,6 @@ import settings, { isDisasterHalvingTurn } from "../settings";
 import {
   consumeWeatherTurnFlags,
   evaluateIslandOpinions,
-  isWinterMonth,
   parseWeather,
 } from "../weather";
 import {
@@ -31,10 +29,11 @@ import {
   markGrowthShipSpawned,
   type TurnContext,
 } from "./context";
-import { evaluateIslandProsperityAndDisasterPrizes } from "./disasters";
+import {
+  evaluateIslandProsperityAndDisasterPrizes,
+  processQhakoRedTide,
+} from "./disasters";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
-import { isSss1ActiveTurn, isSss2ActiveTurn } from "./missile";
-import { getShipMeta } from "./qhakoShips";
 import { isSolarWindActive } from "./submaps";
 
 const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
@@ -157,11 +156,10 @@ function logQhakoEvent(
 export function evaluatePreHexQhakoEvents(
   ctx: TurnContext,
   island: Island.Island,
-  rpx: number[],
-  rpy: number[],
+  _rpx: number[],
+  _rpy: number[],
 ): PreHexQhakoEventState {
   const lands = island.lands;
-  const totalPoints = settings.islandSize * settings.islandSize;
 
   let slumPop = 0;
   let fujiCount = 0;
@@ -193,6 +191,9 @@ export function evaluatePreHexQhakoEvents(
   const extIsland = island as Island.Island & {
     Crime?: number;
     Pollution?: number;
+    wingdragon?: number;
+    icefloe?: number;
+    couplerock?: number;
   };
   const disHalfPre = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
   const polRatePre = Math.min(
@@ -226,39 +227,19 @@ export function evaluatePreHexQhakoEvents(
   }
 
   // 良性ランダムイベント判定 (Perl hako-turn.cgi:4784-4829: 5%確率+富士山*2%)
+  // 翼竜・流氷・夫婦岩はここでは予約フラグのみ立て、doIslandProcess の shipAppear (L6283-6325) で配置＋出現ログ出力する
   let event = false;
   if (ctx.random(100) < 5 + fujiCount * 2) {
     event = true;
     const eve = ctx.random(100);
-    const placeScenicOnSea = (shipKind: Island.lands) => {
-      for (let i = 0; i < totalPoints; i++) {
-        const px = rpx[i];
-        const py = rpy[i];
-        if (
-          lands[px][py].kind === Island.lands.Sea &&
-          lands[px][py].value === 0
-        ) {
-          // Perl hako-turn.cgi:6292-6309, init-game.cgi:603: 10000 + @HshipHP * 1000 (order=1, 翼竜4/流氷1/夫婦岩2)
-          const hp = getShipMeta(shipKind)?.hp ?? 3;
-          lands[px][py] = {
-            kind: shipKind,
-            value: encodeShipValue(1, hp, 0),
-            kind2: Island.lands.Sea,
-            value2: 0,
-          };
-          break;
-        }
-      }
-    };
-
     if (eve < 10) {
-      placeScenicOnSea(Island.lands.WingDragon);
+      extIsland.wingdragon = 1;
       logQhakoEvent(ctx, island, "giftFound", 10);
     } else if (eve < 30) {
-      placeScenicOnSea(Island.lands.IceFloe);
+      extIsland.icefloe = 1;
       logQhakoEvent(ctx, island, "giftFound", 11);
     } else if (eve < 50) {
-      placeScenicOnSea(Island.lands.CoupleRock);
+      extIsland.couplerock = 1;
       logQhakoEvent(ctx, island, "giftFound", 12);
     } else if (eve < 52) {
       logQhakoEvent(ctx, island, "giftFound", 13);
@@ -585,13 +566,12 @@ export function processQhakoDisastersAndEvents(
   island: Island.Island,
   rpx: number[],
   rpy: number[],
-  options?: { deferFinalize?: boolean },
+  options?: { deferFinalize?: boolean; skipRedTide?: boolean },
 ): void {
   const lands = island.lands;
   const totalPoints = settings.islandSize * settings.islandSize;
   const memo = ctx.islandMemo[island.id];
   const weather = parseWeather(island.weather);
-  const winter = isWinterMonth(ctx.turn);
   const wFlags = consumeWeatherTurnFlags(island);
   processedWeatherTodayStore.set(island, wFlags?.prevToday ?? weather.today);
 
@@ -822,52 +802,9 @@ export function processQhakoDisastersAndEvents(
     }
   }
 
-  // 8. 赤潮（Perl hako-turn.cgi:5760-5813, 6235-6256: SSS発動中・Battle Field・冬季停止・衛星半減・複数マス判定）
-  const isBfIsland = Boolean(island.isBattleField) || island.id > 90;
-  const sssActive =
-    isSss1ActiveTurn(island, ctx.turn) || isSss2ActiveTurn(island, ctx.turn);
-  let yousyoku = 0;
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const c = lands[x][y];
-      if (c.kind === Island.lands.Sea && c.value >= 10) {
-        yousyoku += c.value;
-      }
-    }
-  }
-  const baseAkasio = settings.disAkasio * disHalf;
-  const disAkasio = winter
-    ? 0
-    : (island.satellites[0] ?? 0) > 0
-      ? Math.trunc(baseAkasio / 2)
-      : baseAkasio;
-  if (
-    !sssActive &&
-    !isBfIsland &&
-    disAkasio > 0 &&
-    yousyoku > 0 &&
-    ctx.random(1000) < disAkasio + Math.trunc(yousyoku / 200)
-  ) {
-    island.disasterCount++;
-    logQhakoEvent(ctx, island, "redTideStart");
-    for (let i = 0; i < totalPoints; i++) {
-      const px = rpx[i];
-      const py = rpy[i];
-      if (
-        lands[px][py].kind === Island.lands.Sea &&
-        lands[px][py].value >= 10
-      ) {
-        const p =
-          (countAround(lands, px, py, Island.lands.Factory, HEX_RANGE_2) +
-            countAround(lands, px, py, Island.lands.Town, HEX_RANGE_2)) *
-            10 +
-          Math.trunc(yousyoku / 300);
-        if (ctx.random(100) < p) {
-          lands[px][py] = { kind: Island.lands.Sea, value: 1 };
-          logQhakoEvent(ctx, island, "redTide", undefined, [px, py]);
-        }
-      }
-    }
+  // 8. 赤潮（単体呼び出し後方互換: engine.ts 経由では disasters.ts 台風直後に実行済み）
+  if (!options?.skipRedTide) {
+    processQhakoRedTide(ctx, island, rpx, rpy);
   }
 
   // 9. 海底過剰シーいのら・埋立いのら・海風船自然出現 (Perl hako-turn.cgi:5636-5663: growth.ts 経由時は単一ループ内で処理済み)

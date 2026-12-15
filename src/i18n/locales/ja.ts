@@ -1329,6 +1329,7 @@ export const ja = {
         unMonsterKill: "国連軍による怪獣成敗",
         monsterHeal: "怪獣の傷回復",
         warpMonster: "転移装置による怪獣転送",
+        warpMonsterEnter: "転移装置へ吸い込まれ",
         warpMonsterMiss: "転移装置転送失敗",
         warpMeteor: "転移装置による隕石転送",
         monsEvo: "育成怪獣進化",
@@ -1385,6 +1386,7 @@ export const ja = {
         defenceDowngrade: "防衛施設レベルダウン",
         defenceUpgrade: "S/SS防衛施設への進化",
         warpMissile: "転移装置によるミサイル転送",
+        warpMissileArrive: "転移装置によるミサイル出現",
         missileReclaim: "埋立弾による埋立",
         missileNuke: "核ミサイル着弾",
         bioMissileHit: "バイオミサイルによる土壌汚染",
@@ -1543,6 +1545,93 @@ export const ja = {
         if (msg) {
           return [pName(fmtIsland(e.island)), msg];
         }
+      }
+      if (e.eventKey === "warpMissileArrive" && e.point !== undefined) {
+        // Perl hako-turn.cgi:7867-7870, 10882 (logMWarp)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        if (e.target) {
+          return [
+            pName(`${fmtIsland(e.target)}${ptText}`),
+            "地点の空間が歪み、突然",
+            pBold("ミサイル"),
+            "が出現しました。どうやら",
+            pName(fmtIsland(e.island)),
+            "産のようです。",
+          ];
+        }
+        return [
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "地点の空間が歪み、突然",
+          pBold("ミサイル"),
+          "が出現しました。",
+        ];
+      }
+      if (e.eventKey === "warpMonsterEnter" && e.point !== undefined) {
+        // Perl hako-turn.cgi:7857-7860, 10390 (logWarpMons)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const monLabel =
+          e.amount !== undefined ? `怪獣${getMonsterName(e.amount)}` : "怪獣";
+        return [
+          pBold(monLabel),
+          "が",
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "の",
+          pBold(getLandName(lands.Warp, 0)),
+          "へ到達、",
+          pBold("時空の狭間に吸い込まれました！！"),
+        ];
+      }
+      if (
+        e.eventKey === "warpMonster" &&
+        e.target !== undefined &&
+        e.point !== undefined
+      ) {
+        // Perl hako-turn.cgi:7867-7870, 10878 (logMWarp)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const monLabel =
+          e.amount !== undefined ? `怪獣${getMonsterName(e.amount)}` : "怪獣";
+        return [
+          pName(`${fmtIsland(e.target)}${ptText}`),
+          "地点の空間が歪み、突然",
+          pBold(monLabel),
+          "が出現しました。どうやら",
+          pName(fmtIsland(e.island)),
+          "産のようです。",
+        ];
+      }
+      if (
+        e.eventKey === "kinoraFly" &&
+        e.target !== undefined &&
+        e.point !== undefined
+      ) {
+        // Perl hako-turn.cgi:10154 (logEventP)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "の",
+          pBold("怪獣究想いのら"),
+          "は、",
+          pName(fmtIsland(e.target)),
+          "へ飛び立ちました。",
+        ];
+      }
+      if (
+        e.eventKey === "kinoraArrive" &&
+        e.point !== undefined &&
+        e.landKind !== undefined
+      ) {
+        // Perl hako-turn.cgi:10155 (logMonsCome)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          pName(fmtIsland(e.island)),
+          "に",
+          pDis("怪獣究想いのら"),
+          "が出現！",
+          pName(ptText),
+          "の",
+          pBold(getLandName(e.landKind, e.landValue ?? 0)),
+          "が踏み荒らされました。",
+        ];
       }
       if (e.eventKey === "redTideStart") {
         return [pName(fmtIsland(e.island)), "に", pDis("赤潮"), "発生！！"];
@@ -1876,6 +1965,18 @@ export const ja = {
           "付近に",
           pBold(shipName),
           "が移動し、略奪を行いました。",
+        ];
+      }
+      if (e.eventKey === "warpEnter") {
+        // Perl hako-turn.cgi:7857-7860, 10706 (logWarpMons)
+        return [
+          pBold(shipName),
+          "が",
+          islandPoint,
+          "の",
+          pBold(getLandName(lands.Warp, 0)),
+          "へ到達、",
+          pBold("時空の狭間に吸い込まれました！！"),
         ];
       }
       if (e.eventKey === "warped") {

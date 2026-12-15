@@ -1477,6 +1477,19 @@ export function executeQhakoMissileUnified(
         );
         const warped = resolveWarpProjectileTarget(ctx, tLv, rpx, rpy);
         if (warped) {
+          // Perl hako-turn.cgi:10881-10884 (warp $z == 11, logMWarp): 転送先島へ出現ログ出力後に深海化
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.event",
+              eventKey: "warpMissileArrive",
+              island: island.name,
+              target: warped.targetIsland.name,
+              point: [warped.wx, warped.wy],
+            },
+            id,
+            warped.targetIsland.id,
+          );
           warped.targetIsland.lands[warped.wx][warped.wy] =
             replaceLandPreservingNation(
               warped.targetIsland.lands[warped.wx][warped.wy],

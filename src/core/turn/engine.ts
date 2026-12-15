@@ -271,7 +271,9 @@ export function resetBattleFieldStatus(island: Island.Island): void {
   island.evil = 200;
   island.zyuni = 0;
   island.rankPoint = 0;
+  island.vprizes = [];
   island.score = 0;
+  island.disasterCount = 0;
   island.absent = 0;
   island.turnsu = 1000;
 }
@@ -507,7 +509,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       );
       if (qhakoMode) {
         if (!isBf) {
-          processQhakoShips(ctx, island, rpx, rpy, { skipUpkeep: true });
+          processQhakoShips(ctx, island, rpx, rpy, {
+            skipUpkeep: true,
+            skipSpawns: true,
+          });
         }
         processQhakoMonsters(ctx, hako, island, rpx, rpy, {
           skipOverloadSpawn: true,
@@ -540,6 +545,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         if (qhakoMode) {
           processQhakoDisastersAndEvents(ctx, island, rpx, rpy, {
             deferFinalize: true,
+            skipRedTide: true,
           });
         }
       } else {

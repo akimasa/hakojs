@@ -670,6 +670,8 @@ export type LogEvent =
       target?: string;
       amount?: number;
       point?: Point | "hidden";
+      landKind?: number;
+      landValue?: number;
     }
   | {
       v: 1;

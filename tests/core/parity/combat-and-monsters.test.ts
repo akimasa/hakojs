@@ -1099,6 +1099,7 @@ function makeTestCtx(
     eventKey?: string;
     point?: [number, number] | "hidden";
     damaged?: boolean;
+    landKind?: number;
   }>;
 } {
   const events: Array<{
@@ -1106,6 +1107,7 @@ function makeTestCtx(
     eventKey?: string;
     point?: [number, number] | "hidden";
     damaged?: boolean;
+    landKind?: number;
   }> = [];
   const islandMemo: Record<number, ReturnType<typeof createIslandMemo>> = {};
   for (const isl of hako.islands) {
@@ -1124,6 +1126,7 @@ function makeTestCtx(
         eventKey: "eventKey" in event ? event.eventKey : undefined,
         point: "point" in event ? event.point : undefined,
         damaged: "damaged" in event ? event.damaged : undefined,
+        landKind: "landKind" in event ? event.landKind : undefined,
       });
     },
     pushHistoryEvent: () => {},
@@ -4939,13 +4942,14 @@ describe("w4_02: KInora cross-island flight single random draw parity (hako-turn
       ),
     ).toBe(false);
 
-    // 2) 自島 (index 0) がランダム抽出された場合も再抽選せず自島内ジャンプへフォールバック
+    // 2) 自島 (index 0) がランダム抽出された場合も Perl L10148-10160 準拠で自島除外せず飛来処理（limit=5, kinoraFly+kinoraArrive）
     const { ctx: ctxSelf, events: evSelf } = makeTestCtx(hako, 21, (n) =>
       n === settings.islandSize ? 4 : n === hako.islands.length ? 0 : 0,
     );
     processQhakoMonsters(ctxSelf, hako, islSelf, rpx, rpy);
 
     expect(islSelf.lands[4][4].kind).toBe(LandKind.KInora);
+    expect(bigMonsterSpec(islSelf.lands[4][4].value).limit).toBe(5);
     expect(
       islEligible.lands.some((col) =>
         col.some((c) => c.kind === LandKind.KInora),
@@ -4953,16 +4957,21 @@ describe("w4_02: KInora cross-island flight single random draw parity (hako-turn
     ).toBe(false);
     expect(
       evSelf.some(
-        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraJump",
+        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraFly",
       ),
     ).toBe(true);
     expect(
       evSelf.some(
-        (e) => e.kind === "qhako.event" && e.eventKey === "kinoraFly",
+        (e) =>
+          e.kind === "qhako.event" &&
+          e.eventKey === "kinoraArrive" &&
+          e.landKind !== undefined,
       ),
-    ).toBe(false);
+    ).toBe(true);
 
     // 3) 飛来可能な通常他島 (index 2) がランダム抽出された場合は正常に他島へ飛来する
+    clearKInoraMultiHex(islSelf);
+    spawnKInoraMultiHex(islSelf, 4, 4, 0, 20);
     const { ctx: ctxFly, events: evFly } = makeTestCtx(hako, 22, (n) =>
       n === settings.islandSize ? 7 : n === hako.islands.length ? 2 : 0,
     );
