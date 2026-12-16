@@ -1821,7 +1821,7 @@ export const en = {
             ? pName(fmtIsland(e.island))
             : pBold("Someone");
           const comName =
-            e.amount !== undefined ? getCmdName(e.amount) : getCmdName(53);
+            e.amount !== undefined ? getCmdName(e.amount) : getCmdName(33);
           return [
             actor,
             " fired ",
@@ -1908,7 +1908,7 @@ export const en = {
         const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
         const mLabel = `Monster ${getMonsterName(31)}`;
         const comName =
-          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(50);
+          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(31);
         return [
           pName(fmtIsland(e.island)),
           " fired ",
@@ -1924,21 +1924,47 @@ export const en = {
           ".",
         ];
       }
-      if (
-        e.eventKey === "bioMissileHit" &&
-        e.point !== undefined &&
-        e.landKind !== undefined
-      ) {
+      if (e.eventKey === "bioMissileHit" && e.point !== undefined) {
         const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
         return [
           "--- Struck ",
-          pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+          pBold(
+            getLandName(
+              e.landKind ?? lands.Waste,
+              e.landValue ?? 0,
+              e.landOwner,
+            ),
+          ),
           " at ",
           pName(ptText),
           ", ",
           pBold("contaminating"),
           " the area.",
         ];
+      }
+      if (e.eventKey === "stCaughtReveal") {
+        const comName =
+          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(33);
+        return [
+          "The intercepted ",
+          pCmd(comName),
+          " appears to have been fired by ",
+          pName(fmtIsland(e.island)),
+          ".",
+        ];
+      }
+      if (
+        (e.eventKey === "monsterCounterHugeMeteo" ||
+          e.eventKey === "monsterCounterMeteo") &&
+        e.point !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const mLabel = `Monster ${getMonsterName(18)}`;
+        const tail =
+          e.eventKey === "monsterCounterHugeMeteo"
+            ? ", but it had no effect; in retaliation, it summoned a huge meteor from space."
+            : ", but it had no effect; in retaliation, it is trying to summon meteors from space.";
+        return ["--- Hit ", pBold(mLabel), " at ", pName(ptText), tail];
       }
       if (e.eventKey === "missileBankReward" && e.amount !== undefined) {
         return [

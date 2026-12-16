@@ -7,6 +7,7 @@ import {
   inBounds,
   isUnderseaCityOrFarm,
   monsterSpec,
+  resolveShipOwnerName,
   SEA_CHECK_TABLE,
   shipSpec,
   stepHex,
@@ -772,6 +773,11 @@ function warpShipToTarget(
     value2: under.value2,
     ...(wCell.nation ? { nation: wCell.nation } : {}),
   };
+  const warpedOwnerName = resolveShipOwnerName(
+    shipKind,
+    shipVal,
+    (oid) => ctx.getIsland(oid)?.name,
+  );
   ctx.logEvent(
     {
       v: 1,
@@ -781,6 +787,7 @@ function warpShipToTarget(
       eventKey: "warped",
       shipKind,
       point: [wx, wy],
+      ...(warpedOwnerName ? { landOwner: warpedOwnerName } : {}),
     },
     island.id,
     targetIsland.id,
@@ -891,6 +898,11 @@ export function executeShipCommand(
 
     tCell.value = encodeShipValue(nextOrder, spec.hp, spec.ownerId);
     island.money -= cost;
+    const orderOwnerName = resolveShipOwnerName(
+      tCell.kind,
+      tCell.value,
+      (oid) => ctx.getIsland(oid)?.name,
+    );
     ctx.logEvent(
       {
         v: 1,
@@ -900,6 +912,7 @@ export function executeShipCommand(
         shipKind: tCell.kind,
         point: [x, y],
         order: nextOrder,
+        ...(orderOwnerName ? { landOwner: orderOwnerName } : {}),
       },
       island.id,
       undefined,
@@ -1301,6 +1314,11 @@ function runShipActionStep(
     destKind === Island.lands.Deathtrap ||
     (destKind === Island.lands.Oil && destVal === 6)
   ) {
+    const trapShipOwnerName = resolveShipOwnerName(
+      shipKind,
+      cell.value,
+      (oid) => ctx.getIsland(oid)?.name,
+    );
     lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
     restoreUnderTerrain(lands, x, y);
     ctx.logEvent(
@@ -1313,6 +1331,7 @@ function runShipActionStep(
         point: [sx, sy],
         landKind: destKind,
         landValue: destVal,
+        ...(trapShipOwnerName ? { landOwner: trapShipOwnerName } : {}),
       },
       island.id,
     );
@@ -1321,6 +1340,11 @@ function runShipActionStep(
 
   // 8. 移動先転移装置 (Perl hako-turn.cgi:10704-10720: 成否に関わらず先に logWarpMons を出力)
   if (destKind === Island.lands.Warp) {
+    const warpShipOwnerName = resolveShipOwnerName(
+      shipKind,
+      cell.value,
+      (oid) => ctx.getIsland(oid)?.name,
+    );
     ctx.logEvent(
       {
         v: 1,
@@ -1329,6 +1353,7 @@ function runShipActionStep(
         eventKey: "warpEnter",
         shipKind,
         point: [sx, sy],
+        ...(warpShipOwnerName ? { landOwner: warpShipOwnerName } : {}),
       },
       island.id,
     );
@@ -1412,6 +1437,11 @@ function runShipActionStep(
           : isHakoUnderseaCity
             ? 35
             : destVal;
+        const plunderOwnerName = resolveShipOwnerName(
+          shipKind,
+          cell.value,
+          (oid) => ctx.getIsland(oid)?.name,
+        );
         ctx.logEvent(
           {
             v: 1,
@@ -1422,6 +1452,7 @@ function runShipActionStep(
             point: [sx, sy],
             landKind: plunderLandKind,
             landValue: plunderLandValue,
+            ...(plunderOwnerName ? { landOwner: plunderOwnerName } : {}),
           },
           island.id,
           ownerId > 0 ? ownerId : undefined,

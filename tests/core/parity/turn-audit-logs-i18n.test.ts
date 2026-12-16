@@ -5,7 +5,9 @@ import {
   encodeMonsterValue,
   encodeShipValue,
   landName,
+  SuperDamage,
   stepHex,
+  wideDamage,
 } from "../../../src/core/hex";
 import { lands as LandKind } from "../../../src/core/Island";
 import Log from "../../../src/core/Log";
@@ -26,6 +28,7 @@ import { processEachHex } from "../../../src/core/turn/growth";
 import { tryMergeGiantPairAtHex } from "../../../src/core/turn/merge";
 import {
   executeQhakoMissileUnified,
+  superDamageQhako,
   wideDamageQhako,
 } from "../../../src/core/turn/missile";
 import {
@@ -35,7 +38,10 @@ import {
 import { executeQhakoCombatCommand } from "../../../src/core/turn/qhakoCombat";
 import { executeQhakoCommand } from "../../../src/core/turn/qhakoCommands";
 import { processHexOnsenSubsidence } from "../../../src/core/turn/qhakoEvents";
-import { executeShipCommand } from "../../../src/core/turn/qhakoShips";
+import {
+  executeShipCommand,
+  processQhakoShips,
+} from "../../../src/core/turn/qhakoShips";
 import {
   en,
   encodeLogEvent,
@@ -1022,5 +1028,481 @@ describe("hako_turn_audit logs & i18n quality parity", () => {
     );
     expect(fireExtJa).toContain("(3, 4)");
     expect(fireExtEn).toContain("(3, 4)");
+  });
+
+  it("[Carbon review #1-#3] formats bioMissileHit on Waste (and legacy payload), stCaughtReveal, monsterCounter*, and missile command ID fallbacks", async () => {
+    applyRuleset("qhako", {
+      attackRestrictTurn: 0,
+      unProtectionTurns: 0,
+      giveupTurn: 999,
+    });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "RevAtk");
+    const idB = await mustCreateIsland(hako, "RevDef");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    for (const isl of [islA, islB]) {
+      isl.lands = makeEmptyLands();
+      isl.lands[12][12] = { kind: LandKind.Town, value: 100 };
+      isl.money = 100000;
+      isl.weapon = 1000;
+      isl.turnsu = 100;
+      isl.evil = 100;
+      isl.weather = 1111;
+    }
+    islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    const { rpx, rpy } = makeOrderedGrid();
+
+    // 1) 荒地へのバイオミサイル着弾に landKind / landValue が付与され、専用フォーマッタに入る
+    islB.lands[3][3] = { kind: LandKind.Waste, value: 0 };
+    const bioRun = makeCtx(hako, (n) => (n === 7 ? 0 : n - 1));
+    executeQhakoMissileUnified(
+      bioRun.ctx,
+      islA,
+      coms.coms.bioMissile.id,
+      idB,
+      3,
+      3,
+      1,
+      50,
+      rpx,
+      rpy,
+    );
+    const bioLog = bioRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.event" && l.event.eventKey === "bioMissileHit",
+    );
+    expect(bioLog).toBeDefined();
+    if (bioLog && bioLog.event.kind === "qhako.event") {
+      expect(bioLog.event.landKind).toBe(LandKind.Waste);
+      expect(bioLog.event.landValue).toBe(0);
+      expect(formatLogText(encodeLogEvent(bioLog.event), ja)).toBe(
+        "--- (3, 3)の荒地に落ち、一帯が汚染しました。",
+      );
+      expect(formatLogText(encodeLogEvent(bioLog.event), en)).toBe(
+        "--- Struck Wasteland at (3, 3), contaminating the area.",
+      );
+    }
+    // 後方互換: landKind なしの既存保存ログでも荒地フォールバックで専用フォーマットになる
+    const legacyBioEvent: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "bioMissileHit",
+      island: "RevDef",
+      point: [3, 3],
+    };
+    expect(formatLogText(encodeLogEvent(legacyBioEvent), ja)).toBe(
+      "--- (3, 3)の荒地に落ち、一帯が汚染しました。",
+    );
+    expect(formatLogText(encodeLogEvent(legacyBioEvent), en)).toBe(
+      "--- Struck Wasteland at (3, 3), contaminating the area.",
+    );
+
+    // 2a) stCaughtReveal: ST迎撃時の発射元判明ログ（amount=kind付与、座標非表示）
+    islB.lands[4][4] = { kind: LandKind.Town, value: 50 };
+    const defPt = stepHex(4, 4, 1);
+    islB.lands[defPt.sx][defPt.sy] = { kind: LandKind.Defence, value: 0 };
+    const stRun = makeCtx(hako, (n) =>
+      n === 7 || n === 19 || n === 25 ? 0 : n - 1,
+    );
+    executeQhakoMissileUnified(
+      stRun.ctx,
+      islA,
+      coms.coms.missileST.id,
+      idB,
+      4,
+      4,
+      1,
+      50,
+      rpx,
+      rpy,
+    );
+    const stRevealLog = stRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.event" && l.event.eventKey === "stCaughtReveal",
+    );
+    expect(stRevealLog).toBeDefined();
+    if (stRevealLog && stRevealLog.event.kind === "qhako.event") {
+      expect(stRevealLog.event.amount).toBe(coms.coms.missileST.id);
+      const jaText = formatLogText(encodeLogEvent(stRevealLog.event), ja);
+      const enText = formatLogText(encodeLogEvent(stRevealLog.event), en);
+      expect(jaText).toBe(
+        "防いだSTミサイル発射を撃った島は、RevAtk島のようです。",
+      );
+      expect(jaText).not.toContain("(4, 4)");
+      expect(enText).toBe(
+        "The intercepted Fire Stealth Missile appears to have been fired by RevAtk Island.",
+      );
+      expect(enText).not.toContain("(4, 4)");
+    }
+    // stCaughtReveal の amount 未指定時フォールバックは ID 33 (STミサイル発射)
+    const legacyStReveal: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "stCaughtReveal",
+      island: "RevAtk",
+    };
+    expect(formatLogText(encodeLogEvent(legacyStReveal), ja)).toBe(
+      "防いだSTミサイル発射を撃った島は、RevAtk島のようです。",
+    );
+
+    // 2b) monsterCounterHugeMeteo / monsterCounterMeteo: 攻撃側島名+防御側座標混在を解消
+    islB.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(18, 5),
+    };
+    const hugeCounterRun = makeCtx(hako, (n) =>
+      n === 7 || n === 2 || n === 20 ? 0 : n - 1,
+    );
+    executeQhakoMissileUnified(
+      hugeCounterRun.ctx,
+      islA,
+      coms.coms.missilePP.id,
+      idB,
+      6,
+      6,
+      1,
+      50,
+      rpx,
+      rpy,
+    );
+    const hugeCounterLog = hugeCounterRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.event" &&
+        l.event.eventKey === "monsterCounterHugeMeteo",
+    );
+    expect(hugeCounterLog).toBeDefined();
+    if (hugeCounterLog) {
+      const jaText = formatLogText(encodeLogEvent(hugeCounterLog.event), ja);
+      const enText = formatLogText(encodeLogEvent(hugeCounterLog.event), en);
+      expect(jaText).toBe(
+        "--- (6, 6)の怪獣反撃いのらに命中。しかし効果が無いばかりか仕返しに宇宙から巨大隕石を呼び寄せました。",
+      );
+      expect(jaText).not.toContain("RevAtk");
+      expect(enText).toContain("at (6, 6)");
+      expect(enText).toContain("huge meteor");
+      expect(enText).not.toContain("RevAtk");
+    }
+
+    const meteoCounterRun = makeCtx(hako, (n) =>
+      n === 7 || n === 2 ? 0 : n - 1,
+    );
+    executeQhakoMissileUnified(
+      meteoCounterRun.ctx,
+      islA,
+      coms.coms.missilePP.id,
+      idB,
+      6,
+      6,
+      1,
+      50,
+      rpx,
+      rpy,
+    );
+    const meteoCounterLog = meteoCounterRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.event" &&
+        l.event.eventKey === "monsterCounterMeteo",
+    );
+    expect(meteoCounterLog).toBeDefined();
+    if (meteoCounterLog) {
+      const jaText = formatLogText(encodeLogEvent(meteoCounterLog.event), ja);
+      const enText = formatLogText(encodeLogEvent(meteoCounterLog.event), en);
+      expect(jaText).toBe(
+        "--- (6, 6)の怪獣反撃いのらに命中。しかし効果が無いばかりか仕返しに宇宙から隕石を呼ぼうとしている。",
+      );
+      expect(jaText).not.toContain("RevAtk");
+      expect(enText).toContain("at (6, 6)");
+      expect(enText).toContain("meteors");
+      expect(enText).not.toContain("RevAtk");
+    }
+
+    // 3) amount 未指定時のコマンドIDフォールバック: ST艦船=33(STミサイル発射), goldMonumentSpawn=31(ミサイル発射)
+    const fallbackShipSink: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "missileShipSink",
+      island: "",
+      target: "RevDef",
+      point: [4, 4],
+      landKind: LandKind.FishSShip,
+      landValue: 0,
+    };
+    expect(formatLogText(encodeLogEvent(fallbackShipSink), ja)).toContain(
+      "STミサイル発射",
+    );
+    expect(formatLogText(encodeLogEvent(fallbackShipSink), en)).toContain(
+      "Fire Stealth Missile",
+    );
+    const fallbackGold: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "goldMonumentSpawn",
+      island: "RevAtk",
+      target: "RevDef",
+      point: [7, 7],
+    };
+    expect(formatLogText(encodeLogEvent(fallbackGold), ja)).toContain(
+      "ミサイル発射を行い、",
+    );
+    expect(formatLogText(encodeLogEvent(fallbackGold), ja)).not.toContain(
+      "SPP",
+    );
+    expect(formatLogText(encodeLogEvent(fallbackGold), en)).toContain(
+      "Fire Missile",
+    );
+  });
+
+  it("[Carbon review #4-#5] attaches landOwner to the 5 Perl-specified qhako.shipEvent kinds (and keeps others without it), adds landOwner to superDamageQhako/wideDamage/SuperDamage, and unifies hex.ts wideDamage z=1 to wideDamageOsen", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "ShipOwner");
+    const idB = await mustCreateIsland(hako, "ShipTarget");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    islA.money = 50000;
+    islA.turnsu = 100;
+    islA.evil = 100;
+    islB.money = 50000;
+    islB.turnsu = 100;
+    islB.evil = 100;
+    const { rpx, rpy } = makeOrderedGrid();
+
+    // 4a) orderChanged -> landOwner あり
+    islB.lands = makeEmptyLands();
+    islB.lands[3][3] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+    };
+    const orderRun = makeCtx(hako, () => 0);
+    executeShipCommand(
+      orderRun.ctx,
+      islA,
+      { kind: coms.coms.shipOrder.id, target: idB, x: 3, y: 3, arg: 4 },
+      100,
+    );
+    const orderLog = orderRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.shipEvent" &&
+        l.event.eventKey === "orderChanged",
+    );
+    expect(orderLog).toBeDefined();
+    if (orderLog && orderLog.event.kind === "qhako.shipEvent") {
+      expect(orderLog.event.landOwner).toBe("ShipOwner");
+      expect(formatLogText(encodeLogEvent(orderLog.event), ja)).toContain(
+        "小型漁船(ShipOwner島所属)",
+      );
+    }
+
+    // 4b) deathtrapSunk -> landOwner あり
+    islB.lands = makeFilledLands(LandKind.Plains, 0);
+    islB.lands[5][5] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const trapPt = stepHex(5, 5, 1);
+    islB.lands[trapPt.sx][trapPt.sy] = { kind: LandKind.Oil, value: 6 };
+    const trapRun = makeCtx(hako, () => 0);
+    processQhakoShips(trapRun.ctx, islB, rpx, rpy);
+    const trapLog = trapRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.shipEvent" &&
+        l.event.eventKey === "deathtrapSunk",
+    );
+    expect(trapLog).toBeDefined();
+    if (trapLog && trapLog.event.kind === "qhako.shipEvent") {
+      expect(trapLog.event.landOwner).toBe("ShipOwner");
+      expect(formatLogText(encodeLogEvent(trapLog.event), ja)).toContain(
+        "小型漁船(ShipOwner島所属)",
+      );
+    }
+
+    // 4c) warpEnter & warped -> 両方 landOwner あり
+    islB.lands = makeFilledLands(LandKind.Plains, 0);
+    islA.lands = makeEmptyLands();
+    islB.lands[5][5] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const warpPt = stepHex(5, 5, 1);
+    islB.lands[warpPt.sx][warpPt.sy] = { kind: LandKind.Warp, value: idA };
+    const warpRun = makeCtx(hako, () => 0);
+    processQhakoShips(warpRun.ctx, islB, rpx, rpy);
+    const warpEnterLog = warpRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.shipEvent" && l.event.eventKey === "warpEnter",
+    );
+    const warpedLog = warpRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.shipEvent" && l.event.eventKey === "warped",
+    );
+    expect(warpEnterLog).toBeDefined();
+    expect(warpedLog).toBeDefined();
+    if (warpEnterLog && warpEnterLog.event.kind === "qhako.shipEvent") {
+      expect(warpEnterLog.event.landOwner).toBe("ShipOwner");
+    }
+    if (warpedLog && warpedLog.event.kind === "qhako.shipEvent") {
+      expect(warpedLog.event.landOwner).toBe("ShipOwner");
+    }
+
+    // 4d) plundered -> landOwner あり
+    islB.lands = makeFilledLands(LandKind.Plains, 0);
+    islB.lands[5][5] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const plPt = stepHex(5, 5, 1);
+    islB.lands[plPt.sx][plPt.sy] = { kind: LandKind.Oil, value: 15 };
+    const plRun = makeCtx(hako, () => 0);
+    processQhakoShips(plRun.ctx, islB, rpx, rpy);
+    const plLog = plRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.shipEvent" && l.event.eventKey === "plundered",
+    );
+    expect(plLog).toBeDefined();
+    if (plLog && plLog.event.kind === "qhako.shipEvent") {
+      expect(plLog.event.landOwner).toBe("ShipOwner");
+      expect(formatLogText(encodeLogEvent(plLog.event), ja)).toContain(
+        "海賊船(ShipOwner島所属)",
+      );
+    }
+
+    // 4e) 対象外 shipEvent (例: icebergSink) には landOwner を付与しない
+    islB.lands = makeFilledLands(LandKind.Plains, 0);
+    islB.lands[5][5] = {
+      kind: LandKind.IceFloe,
+      value: encodeShipValue(1, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const titPt = stepHex(5, 5, 1);
+    islB.lands[titPt.sx][titPt.sy] = {
+      kind: LandKind.Titanic,
+      value: encodeShipValue(2, 2, idA),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    const iceRun = makeCtx(hako, () => 0);
+    processQhakoShips(iceRun.ctx, islB, rpx, rpy);
+    const iceLog = iceRun.logs.find(
+      (l) =>
+        l.event.kind === "qhako.shipEvent" &&
+        l.event.eventKey === "icebergSink",
+    );
+    expect(iceLog).toBeDefined();
+    if (iceLog && iceLog.event.kind === "qhako.shipEvent") {
+      expect(iceLog.event.landOwner).toBeUndefined();
+    }
+
+    // 4f) superDamageQhako の 0/1/2 hex 艦船 wideDamage.vanish に landOwner 付与
+    islB.lands = makeEmptyLands();
+    const s1 = stepHex(6, 6, 1);
+    const s2 = stepHex(6, 6, 7);
+    islB.lands[6][6] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+    };
+    islB.lands[s1.sx][s1.sy] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(2, 4, idA),
+    };
+    islB.lands[s2.sx][s2.sy] = {
+      kind: LandKind.Titanic,
+      value: encodeShipValue(2, 2, idA),
+    };
+    const sdRun = makeCtx(hako, () => 0);
+    superDamageQhako(sdRun.ctx, islB, 6, 6);
+    const sdShipLogs = sdRun.logs.filter(
+      (l) =>
+        l.event.kind === "wideDamage.vanish" &&
+        (l.event.landKind === LandKind.FishSShip ||
+          l.event.landKind === LandKind.AegisShip ||
+          l.event.landKind === LandKind.Titanic),
+    );
+    expect(sdShipLogs).toHaveLength(3);
+    for (const l of sdShipLogs) {
+      if (l.event.kind === "wideDamage.vanish") {
+        expect(l.event.landOwner).toBe("ShipOwner");
+      }
+    }
+
+    // 4g + 5) hex.ts 共通 wideDamage (z=1) & SuperDamage: 艦船 landOwner 付与 + wideDamageOsen 統一
+    islB.lands = makeFilledLands(LandKind.Plains, 0);
+    islB.lands[6][6] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+    };
+    const wdRing2 = stepHex(6, 6, 7);
+    islB.lands[wdRing2.sx][wdRing2.sy] = { kind: LandKind.Farm, value: 10 };
+    const wdEvents: LogEvent[] = [];
+    wideDamage({
+      id: islB.id,
+      name: islB.name,
+      lands: islB.lands,
+      x: 6,
+      y: 6,
+      z: 1,
+      logEvent: (ev) => wdEvents.push(ev),
+      getIslandName: (oid) => hako.islands.find((i) => i.id === oid)?.name,
+    });
+    const wdShipVanish = wdEvents.find(
+      (e) =>
+        e.kind === "wideDamage.vanish" && e.landKind === LandKind.FishSShip,
+    );
+    expect(wdShipVanish).toBeDefined();
+    if (wdShipVanish && wdShipVanish.kind === "wideDamage.vanish") {
+      expect(wdShipVanish.landOwner).toBe("ShipOwner");
+    }
+    const wdOsen = wdEvents.find(
+      (e) =>
+        e.kind === "qhako.event" &&
+        e.eventKey === "wideDamageOsen" &&
+        Array.isArray(e.point) &&
+        e.point[0] === wdRing2.sx &&
+        e.point[1] === wdRing2.sy,
+    );
+    expect(wdOsen).toBeDefined();
+    expect(
+      wdEvents.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "pollution",
+      ),
+    ).toBe(false);
+    if (wdOsen && wdOsen.kind === "qhako.event") {
+      expect(wdOsen.landKind).toBe(LandKind.Waste);
+      expect(wdOsen.landValue).toBe(0);
+      expect(formatLogText(encodeLogEvent(wdOsen), ja)).toBe(
+        `ShipTarget島(${wdRing2.sx}, ${wdRing2.sy})の荒地は放射能で汚染しました。`,
+      );
+    }
+
+    islB.lands = makeEmptyLands();
+    islB.lands[6][6] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, idA),
+    };
+    const hexSdEvents: LogEvent[] = [];
+    SuperDamage({
+      id: islB.id,
+      name: islB.name,
+      lands: islB.lands,
+      x: 6,
+      y: 6,
+      logEvent: (ev) => hexSdEvents.push(ev),
+      getIslandName: (oid) => hako.islands.find((i) => i.id === oid)?.name,
+    });
+    const hexSdShip = hexSdEvents.find(
+      (e) =>
+        e.kind === "wideDamage.vanish" && e.landKind === LandKind.FishSShip,
+    );
+    expect(hexSdShip).toBeDefined();
+    if (hexSdShip && hexSdShip.kind === "wideDamage.vanish") {
+      expect(hexSdShip.landOwner).toBe("ShipOwner");
+    }
   });
 });

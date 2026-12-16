@@ -1354,8 +1354,9 @@ export function wideDamage(obj: {
   y: number;
   z?: number;
   logEvent: (event: LogEvent, id: number) => void;
+  getIslandName?: (islandId: number) => string | undefined;
 }): void {
-  const { id, name, lands, x, y, z = 0, logEvent } = obj;
+  const { id, name, lands, x, y, z = 0, logEvent, getIslandName } = obj;
   const qhakoMode = isQhakoRuleset();
 
   for (let i = 0; i < 19; i++) {
@@ -1388,6 +1389,13 @@ export function wideDamage(obj: {
         const logLand = isUnderseaFacility
           ? resolveUnderseaLogLand(cell)
           : { landKind, landValue: lv };
+        const ownerName = getIslandName
+          ? resolveShipOwnerName(
+              logLand.landKind,
+              logLand.landValue,
+              getIslandName,
+            )
+          : undefined;
         logEvent(
           {
             v: 1,
@@ -1396,6 +1404,7 @@ export function wideDamage(obj: {
             point,
             landKind: logLand.landKind,
             landValue: logLand.landValue,
+            ...(ownerName ? { landOwner: ownerName } : {}),
           },
           id,
         );
@@ -1475,7 +1484,7 @@ export function wideDamage(obj: {
       lands[sx][sy].value = 0;
       delete lands[sx][sy].kind2;
       delete lands[sx][sy].value2;
-      // Perl wideDamage: z==1 (核ミサイル等) は2hex圏の荒地を汚染土壌(lv=1)へ
+      // Perl wideDamage: z==1 (核ミサイル等) は2hex圏の荒地を汚染土壌(lv=1)へ (logWideDamageOsen)
       if (z === 1 && lands[sx][sy].kind === Island.lands.Waste) {
         lands[sx][sy].kind = Island.lands.Osen;
         lands[sx][sy].value = 1;
@@ -1483,9 +1492,11 @@ export function wideDamage(obj: {
           {
             v: 1,
             kind: "qhako.event",
-            eventKey: "pollution",
+            eventKey: "wideDamageOsen",
             island: name,
             point,
+            landKind: Island.lands.Waste,
+            landValue: 0,
           },
           id,
         );
@@ -1502,8 +1513,9 @@ export function SuperDamage(obj: {
   x: number;
   y: number;
   logEvent: (event: LogEvent, id: number) => void;
+  getIslandName?: (islandId: number) => string | undefined;
 }): void {
-  const { id, name, lands, x, y, logEvent } = obj;
+  const { id, name, lands, x, y, logEvent, getIslandName } = obj;
 
   for (let i = 0; i < HEX_RANGE_3; i++) {
     const { sx, sy } = stepHex(x, y, i);
@@ -1522,6 +1534,13 @@ export function SuperDamage(obj: {
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
         : { landKind, landValue: lv };
+      const ownerName = getIslandName
+        ? resolveShipOwnerName(
+            logLand.landKind,
+            logLand.landValue,
+            getIslandName,
+          )
+        : undefined;
       logEvent(
         {
           v: 1,
@@ -1530,6 +1549,7 @@ export function SuperDamage(obj: {
           point,
           landKind: logLand.landKind,
           landValue: logLand.landValue,
+          ...(ownerName ? { landOwner: ownerName } : {}),
         },
         id,
       );
@@ -1542,6 +1562,13 @@ export function SuperDamage(obj: {
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
         : { landKind, landValue: lv };
+      const ownerName = getIslandName
+        ? resolveShipOwnerName(
+            logLand.landKind,
+            logLand.landValue,
+            getIslandName,
+          )
+        : undefined;
       logEvent(
         {
           v: 1,
@@ -1550,6 +1577,7 @@ export function SuperDamage(obj: {
           point,
           landKind: logLand.landKind,
           landValue: logLand.landValue,
+          ...(ownerName ? { landOwner: ownerName } : {}),
         },
         id,
       );
@@ -1573,6 +1601,13 @@ export function SuperDamage(obj: {
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
         : { landKind, landValue: lv };
+      const ownerName = getIslandName
+        ? resolveShipOwnerName(
+            logLand.landKind,
+            logLand.landValue,
+            getIslandName,
+          )
+        : undefined;
       logEvent(
         {
           v: 1,
@@ -1581,6 +1616,7 @@ export function SuperDamage(obj: {
           point,
           landKind: logLand.landKind,
           landValue: logLand.landValue,
+          ...(ownerName ? { landOwner: ownerName } : {}),
         },
         id,
       );

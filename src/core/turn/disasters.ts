@@ -1249,6 +1249,7 @@ export function processIslandDisastersAndPrizes(
           x,
           y,
           logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+          getIslandName: (oid) => ctx.getIsland(oid)?.name,
         });
       }
     }
@@ -1274,6 +1275,7 @@ export function processIslandDisastersAndPrizes(
         x,
         y,
         logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+        getIslandName: (oid) => ctx.getIsland(oid)?.name,
       });
     }
 

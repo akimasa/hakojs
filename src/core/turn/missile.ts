@@ -300,6 +300,11 @@ export function superDamageQhako(
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
         : { landKind, landValue: lv };
+      const ownerName = resolveShipOwnerName(
+        logLand.landKind,
+        logLand.landValue,
+        (oid) => ctx.getIsland(oid)?.name,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -308,6 +313,7 @@ export function superDamageQhako(
           point,
           landKind: logLand.landKind,
           landValue: logLand.landValue,
+          ...(ownerName ? { landOwner: ownerName } : {}),
         },
         id,
       );
@@ -319,6 +325,11 @@ export function superDamageQhako(
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
         : { landKind, landValue: lv };
+      const ownerName = resolveShipOwnerName(
+        logLand.landKind,
+        logLand.landValue,
+        (oid) => ctx.getIsland(oid)?.name,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -327,6 +338,7 @@ export function superDamageQhako(
           point,
           landKind: logLand.landKind,
           landValue: logLand.landValue,
+          ...(ownerName ? { landOwner: ownerName } : {}),
         },
         id,
       );
@@ -349,6 +361,11 @@ export function superDamageQhako(
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
         : { landKind, landValue: lv };
+      const ownerName = resolveShipOwnerName(
+        logLand.landKind,
+        logLand.landValue,
+        (oid) => ctx.getIsland(oid)?.name,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -357,6 +374,7 @@ export function superDamageQhako(
           point,
           landKind: logLand.landKind,
           landValue: logLand.landValue,
+          ...(ownerName ? { landOwner: ownerName } : {}),
         },
         id,
       );
@@ -1428,6 +1446,7 @@ export function executeQhakoMissileUnified(
               eventKey: "stCaughtReveal",
               island: name,
               point: targetPoint,
+              amount: kind,
             },
             target,
             undefined,
@@ -1728,6 +1747,8 @@ export function executeQhakoMissileUnified(
               eventKey: "bioMissileHit",
               island: tIsland.name,
               point: targetPoint,
+              landKind: tL,
+              landValue: tLv,
             },
             id,
             target,

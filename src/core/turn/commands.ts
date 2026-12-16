@@ -1273,6 +1273,7 @@ export function executeSingleCommand(
             x: dx,
             y: dy,
             logEvent: (event, logId) => ctx.logEvent(event, logId),
+            getIslandName: (oid) => ctx.getIsland(oid)?.name,
           });
         } else {
           ctx.islandMemo[tIsland.id].bigmissile++;

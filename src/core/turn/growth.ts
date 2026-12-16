@@ -1053,6 +1053,7 @@ export function processEachHex(
           x,
           y,
           logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+          getIslandName: (oid) => ctx.getIsland(oid)?.name,
         });
       } else if (qhakoMode && (lv === 20 || lv === 21)) {
         // 霧付き防衛施設の維持費50億＆不足時自爆 (Perl L5227-5235)
@@ -1075,6 +1076,7 @@ export function processEachHex(
             x,
             y,
             logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+            getIslandName: (oid) => ctx.getIsland(oid)?.name,
           });
         } else {
           island.money -= 50;
@@ -1345,6 +1347,7 @@ export function processEachHex(
           x: sx,
           y: sy,
           logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+          getIslandName: (oid) => ctx.getIsland(oid)?.name,
         });
       } else {
         ctx.logEvent(

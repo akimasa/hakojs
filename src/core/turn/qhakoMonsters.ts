@@ -439,6 +439,7 @@ function moveMonsterStep(
       x: sx,
       y: sy,
       logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+      getIslandName: (oid) => ctx.getIsland(oid)?.name,
     });
     return null;
   }
@@ -636,6 +637,7 @@ function moveMonsterStep(
       x: sx,
       y: sy,
       logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+      getIslandName: (oid) => ctx.getIsland(oid)?.name,
     });
     return null;
   } else if (curKind === 23) {
@@ -658,6 +660,7 @@ function moveMonsterStep(
         x: sx,
         y: sy,
         logEvent: (event, targetId) => ctx.logEvent(event, targetId),
+        getIslandName: (oid) => ctx.getIsland(oid)?.name,
       });
       return null;
     }

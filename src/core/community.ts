@@ -1593,6 +1593,9 @@ export function processExchangePenalties(
               z: 0,
               logEvent: (event, targetId) =>
                 hako.logData.pushEvent(event, hako.islandTurn, targetId),
+              getIslandName: (oid) =>
+                ctx?.getIsland(oid)?.name ??
+                hako.islands.find((isl) => isl.id === oid)?.name,
             });
             amount++;
           }

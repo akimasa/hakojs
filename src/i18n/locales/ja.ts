@@ -1825,7 +1825,7 @@ export const ja = {
         if (e.target !== undefined) {
           const actor = e.island ? pName(fmtIsland(e.island)) : pBold("何者か");
           const comName =
-            e.amount !== undefined ? getCmdName(e.amount) : getCmdName(53);
+            e.amount !== undefined ? getCmdName(e.amount) : getCmdName(33);
           return [
             actor,
             "が",
@@ -1913,7 +1913,7 @@ export const ja = {
         const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
         const mLabel = `怪獣${getMonsterName(31)}`;
         const comName =
-          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(50);
+          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(31);
         return [
           pName(fmtIsland(e.island)),
           "が",
@@ -1931,22 +1931,50 @@ export const ja = {
           "が造られました。",
         ];
       }
-      if (
-        e.eventKey === "bioMissileHit" &&
-        e.point !== undefined &&
-        e.landKind !== undefined
-      ) {
+      if (e.eventKey === "bioMissileHit" && e.point !== undefined) {
         // Perl hako-turn.cgi:7921-7923 (logBioMs)
         const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
         return [
           "--- ",
           pName(ptText),
           "の",
-          pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+          pBold(
+            getLandName(
+              e.landKind ?? lands.Waste,
+              e.landValue ?? 0,
+              e.landOwner,
+            ),
+          ),
           "に落ち、一帯が",
           pBold("汚染"),
           "しました。",
         ];
+      }
+      if (e.eventKey === "stCaughtReveal") {
+        // Perl hako-turn.cgi:7915-7918 (logMsCaughtH)
+        const comName =
+          e.amount !== undefined ? getCmdName(e.amount) : getCmdName(33);
+        return [
+          "防いだ",
+          pCmd(comName),
+          "を撃った島は、",
+          pName(fmtIsland(e.island)),
+          "のようです。",
+        ];
+      }
+      if (
+        (e.eventKey === "monsterCounterHugeMeteo" ||
+          e.eventKey === "monsterCounterMeteo") &&
+        e.point !== undefined
+      ) {
+        // Perl hako-turn.cgi:2687-2695, 8029-8031 (logMonsCounter)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const mLabel = `怪獣${getMonsterName(18)}`;
+        const tail =
+          e.eventKey === "monsterCounterHugeMeteo"
+            ? "に命中。しかし効果が無いばかりか仕返しに宇宙から巨大隕石を呼び寄せました。"
+            : "に命中。しかし効果が無いばかりか仕返しに宇宙から隕石を呼ぼうとしている。";
+        return ["--- ", pName(ptText), "の", pBold(mLabel), tail];
       }
       if (e.eventKey === "missileBankReward" && e.amount !== undefined) {
         // Perl hako-turn.cgi:8040-8043 (logMsBank)

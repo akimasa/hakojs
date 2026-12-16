@@ -855,6 +855,7 @@ export function executeQhakoCommand(
         x: dx,
         y: dy,
         logEvent: (event, logId) => ctx.logEvent(event, logId),
+        getIslandName: (oid) => ctx.getIsland(oid)?.name,
       });
       deductCommandCost(island, cost);
       return 1;
