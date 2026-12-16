@@ -1931,6 +1931,22 @@ export const ja = {
           "が造られました。",
         ];
       }
+      if (e.eventKey === "unMonsterKill" && e.point !== undefined) {
+        // Perl hako-turn.cgi:7851-7854 (logUNMons)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const mLabel =
+          e.landKind === lands.KInora
+            ? getLandName(lands.KInora, 0)
+            : e.amount !== undefined
+              ? `怪獣${getMonsterName(e.amount)}`
+              : "怪獣";
+        return [
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "の",
+          pBold(mLabel),
+          "は国連軍によって成敗され荒地になりました。",
+        ];
+      }
       if (e.eventKey === "bioMissileHit" && e.point !== undefined) {
         // Perl hako-turn.cgi:7921-7923 (logBioMs)
         const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);

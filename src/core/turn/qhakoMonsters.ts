@@ -1256,6 +1256,7 @@ export function processQhakoMonsters(
           eventKey: "unMonsterKill",
           island: island.name,
           point: [x, y],
+          amount: mSpec.kind,
         },
         island.id,
       );
@@ -1350,6 +1351,7 @@ export function processQhakoMonsters(
               eventKey: "unMonsterKill",
               island: island.name,
               point: [x, y],
+              landKind: Island.lands.KInora,
             },
             island.id,
           );

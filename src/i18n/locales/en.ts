@@ -1924,6 +1924,21 @@ export const en = {
           ".",
         ];
       }
+      if (e.eventKey === "unMonsterKill" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const mLabel =
+          e.landKind === lands.KInora
+            ? getLandName(lands.KInora, 0)
+            : e.amount !== undefined
+              ? `Monster ${getMonsterName(e.amount)}`
+              : "A monster";
+        return [
+          pBold(mLabel),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " was eliminated by UN forces, turning the area into wasteland.",
+        ];
+      }
       if (e.eventKey === "bioMissileHit" && e.point !== undefined) {
         const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
         return [

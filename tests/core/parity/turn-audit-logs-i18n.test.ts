@@ -38,6 +38,7 @@ import {
 import { executeQhakoCombatCommand } from "../../../src/core/turn/qhakoCombat";
 import { executeQhakoCommand } from "../../../src/core/turn/qhakoCommands";
 import { processHexOnsenSubsidence } from "../../../src/core/turn/qhakoEvents";
+import { processQhakoMonsters } from "../../../src/core/turn/qhakoMonsters";
 import {
   executeShipCommand,
   processQhakoShips,
@@ -1504,5 +1505,64 @@ describe("hako_turn_audit logs & i18n quality parity", () => {
     if (hexSdShip && hexSdShip.kind === "wideDamage.vanish") {
       expect(hexSdShip.landOwner).toBe("ShipOwner");
     }
+  });
+
+  it("formats unMonsterKill per Perl logUNMons (normal monster, KInora, and legacy fallback)", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 100, giveupTurn: 999 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "UnProt");
+    const isl = mustGetIsland(hako, id);
+    isl.turnsu = 10;
+    isl.evil = 0;
+    isl.lands = makeFilledLands(LandKind.Plains, 0);
+    isl.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 2),
+    };
+    const { rpx, rpy } = makeOrderedGrid();
+    const run = makeCtx(hako, () => 0);
+    processQhakoMonsters(run.ctx, hako, isl, rpx, rpy, {
+      skipOverloadSpawn: true,
+    });
+    const unLog = run.logs.find(
+      (l) =>
+        l.event.kind === "qhako.event" && l.event.eventKey === "unMonsterKill",
+    );
+    expect(unLog).toBeDefined();
+    if (unLog && unLog.event.kind === "qhako.event") {
+      expect(unLog.event.amount).toBe(1);
+      expect(formatLogText(encodeLogEvent(unLog.event), ja)).toBe(
+        "UnProt島(6, 6)の怪獣いのらは国連軍によって成敗され荒地になりました。",
+      );
+      expect(formatLogText(encodeLogEvent(unLog.event), en)).toBe(
+        "Monster Inora at UnProt Island (6, 6) was eliminated by UN forces, turning the area into wasteland.",
+      );
+    }
+
+    // KInora および amount/landKind なしの旧ログ後方互換
+    const kinoraUnEvent: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "unMonsterKill",
+      island: "UnProt",
+      point: [6, 6],
+      landKind: LandKind.KInora,
+    };
+    expect(formatLogText(encodeLogEvent(kinoraUnEvent), ja)).toBe(
+      "UnProt島(6, 6)の究想いのらは国連軍によって成敗され荒地になりました。",
+    );
+    const legacyUnEvent: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "unMonsterKill",
+      island: "UnProt",
+      point: [6, 6],
+    };
+    expect(formatLogText(encodeLogEvent(legacyUnEvent), ja)).toBe(
+      "UnProt島(6, 6)の怪獣は国連軍によって成敗され荒地になりました。",
+    );
+    expect(formatLogText(encodeLogEvent(legacyUnEvent), en)).toBe(
+      "A monster at UnProt Island (6, 6) was eliminated by UN forces, turning the area into wasteland.",
+    );
   });
 });
