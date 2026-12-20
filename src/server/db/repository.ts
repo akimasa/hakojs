@@ -24,6 +24,7 @@ import settings from "../../core/settings";
 import { loadSnapshot, serializeSnapshot } from "../../core/snapshot";
 import { ORDER_FLAGS_PERSIST_MASK } from "../../core/turn/economy";
 import { hasActiveDokanAt } from "../../core/turn/underground";
+import { parseLogEvent } from "../../i18n/events";
 import type { SyncSqlDriver } from "./driver";
 import { SCHEMA_STATEMENTS, SCHEMA_VERSION_TABLE_SQL } from "./schema";
 
@@ -324,6 +325,21 @@ export const DEFAULT_MIGRATIONS: readonly Migration[] = [
       );
       if (legacyCommandsTable) {
         migrateLegacyIslandCommandsWithDriver(driver);
+      }
+    },
+  },
+  {
+    version: 6,
+    name: "secret_rain_forest_growth_logs",
+    up: (driver) => {
+      const rows = driver.all<{ id: number; log: string }>(
+        "SELECT id, log FROM logs WHERE secret = 0 AND log LIKE '%rainForestGrowth%'",
+      );
+      for (const row of rows) {
+        const ev = parseLogEvent(row.log);
+        if (ev?.kind === "qhako.event" && ev.eventKey === "rainForestGrowth") {
+          driver.run("UPDATE logs SET secret = 1 WHERE id = ?", row.id);
+        }
       }
     },
   },

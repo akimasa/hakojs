@@ -276,18 +276,18 @@ describe("GameRepository (SQLite with lands_json)", () => {
     const repo = openMemoryRepo();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
     expect(repo.listAppliedMigrations().map((m) => m.version)).toEqual([
-      1, 2, 3, 4, 5,
+      1, 2, 3, 4, 5, 6,
     ]);
 
     // Idempotent re-run
     repo.initSchema();
     expect(repo.getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
 
-    // Incremental v6 migration
+    // Incremental v7 migration
     const customMigrations: Migration[] = [
       ...DEFAULT_MIGRATIONS,
       {
-        version: 6,
+        version: 7,
         name: "add_test_meta_table",
         up: (driver) => {
           driver.exec(
@@ -298,7 +298,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       },
     ];
     repo.runMigrations(customMigrations);
-    expect(repo.getSchemaVersion()).toBe(6);
+    expect(repo.getSchemaVersion()).toBe(7);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -306,11 +306,11 @@ describe("GameRepository (SQLite with lands_json)", () => {
       )?.v,
     ).toBe("1");
 
-    // Failed v7 migration rolls back both DDL/DML and schema_version insert
+    // Failed v8 migration rolls back both DDL/DML and schema_version insert
     const failingMigrations: Migration[] = [
       ...customMigrations,
       {
-        version: 7,
+        version: 8,
         name: "failing_migration",
         up: (driver) => {
           driver.run("INSERT INTO test_meta (k, v) VALUES (?, ?)", "bad", "1");
@@ -321,7 +321,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(() => repo.runMigrations(failingMigrations)).toThrow(
       "simulated migration failure",
     );
-    expect(repo.getSchemaVersion()).toBe(6);
+    expect(repo.getSchemaVersion()).toBe(7);
     expect(
       repo.driver.get<{ v: string }>(
         "SELECT v FROM test_meta WHERE k = ?",
@@ -338,6 +338,73 @@ describe("GameRepository (SQLite with lands_json)", () => {
     );
     expect(() => repo.initSchema()).not.toThrow();
     expect(repo.getSchemaVersion()).toBe(99);
+  });
+
+  it("migrates v5 to v6 by marking only rainForestGrowth qhako.event logs as secret", () => {
+    const repo = openMemoryRepo();
+    // Simulate a v5 database before v6 ran
+    repo.driver.run("DELETE FROM schema_version WHERE version = 6");
+    repo.driver.run(
+      "INSERT INTO logs (turn, island_id, target_id, secret, log) VALUES (?, ?, ?, ?, ?)",
+      10,
+      1,
+      0,
+      0,
+      JSON.stringify({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "rainForestGrowth",
+        island: "TestIsland",
+      }),
+    );
+    repo.driver.run(
+      "INSERT INTO logs (turn, island_id, target_id, secret, log) VALUES (?, ?, ?, ?, ?)",
+      11,
+      2,
+      0,
+      0,
+      JSON.stringify({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "flood",
+        island: "rainForestGrowth",
+        amount: 100,
+      }),
+    );
+    repo.driver.run(
+      "INSERT INTO logs (turn, island_id, target_id, secret, log) VALUES (?, ?, ?, ?, ?)",
+      12,
+      3,
+      0,
+      0,
+      "rainForestGrowth plain text",
+    );
+    repo.driver.run(
+      "INSERT INTO logs (turn, island_id, target_id, secret, log) VALUES (?, ?, ?, ?, ?)",
+      13,
+      4,
+      0,
+      1,
+      JSON.stringify({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "rainForestGrowth",
+        island: "AlreadySecret",
+      }),
+    );
+
+    repo.initSchema();
+    expect(repo.getSchemaVersion()).toBe(6);
+
+    const rows = repo.driver.all<{ turn: number; secret: number }>(
+      "SELECT turn, secret FROM logs ORDER BY turn ASC",
+    );
+    expect(rows).toEqual([
+      { turn: 10, secret: 1 },
+      { turn: 11, secret: 0 },
+      { turn: 12, secret: 0 },
+      { turn: 13, secret: 1 },
+    ]);
   });
 
   it("runs migrations and round-trips state through a generic SyncSqlDriver implementation", async () => {
