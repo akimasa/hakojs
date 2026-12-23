@@ -581,7 +581,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     // 6-2. 育成怪獣バトル (Perl hako-turn.cgi:6495-6896: 最終 estimateE・死滅判定前に実行し難民500人ボーナスを反映)
     if (qhakoMode) {
-      processPetMonsterBattles(ctx, hako, randomFn);
+      processPetMonsterBattles(ctx, hako, randomFn, order);
     }
 
     // 6-3. qhako 災害・ペット怪獣戦後の最終再集計 (estimateE) および死滅判定

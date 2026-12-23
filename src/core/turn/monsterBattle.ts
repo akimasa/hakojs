@@ -1,5 +1,5 @@
 import coms from "../coms";
-import { getTournamentMode } from "../gameMode";
+import { getTournamentMode, isIslandFrozenForTurn } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import * as Island from "../Island";
 import settings from "../settings";
@@ -743,9 +743,23 @@ export function processPetMonsterBattles(
   ctx: TurnContext,
   hako: Hakojima,
   random: (n: number) => number,
+  order?: number[],
 ): void {
+  // Perl hako-turn.cgi:122-125, 5777: 凍結島 (predelete/不戦勝) と Battle Field は
+  // doIslandProcess がスキップされるためペット怪獣バトル・怪獣杯集計・winh リセット対象外
+  const orderedIslands: Island.Island[] = order
+    ? order
+        .map((idx) => hako.islands[idx])
+        .filter((isl): isl is Island.Island => Boolean(isl))
+    : hako.islands;
+  const activeIslands = orderedIslands.filter(
+    (isl) =>
+      !isIslandFrozenForTurn(hako, isl) && !isl.isBattleField && isl.id <= 90,
+  );
+  const activeIdSet = new Set(activeIslands.map((isl) => isl.id));
+
   // Perl hako-turn.cgi:6520-6525: 怪獣餌取得フラグが立っている場合は餌スロット更新＋ログ出力 (logMonsESA)
-  for (const isl of hako.islands) {
+  for (const isl of activeIslands) {
     const memo = ctx.islandMemo[isl.id];
     if (memo?.esaAcquired && memo.esaAcquired > 0) {
       const esaKind = memo.esaAcquired;
@@ -765,7 +779,7 @@ export function processPetMonsterBattles(
   }
 
   // Perl hako-turn.cgi:6527-6541: 対戦相手消滅時は戦闘前に自動帰還
-  for (const isl of hako.islands) {
+  for (const isl of activeIslands) {
     returnPetIfOpponentMissing(ctx, isl.petMonster as PetMonsterExt | null);
   }
 
@@ -773,7 +787,7 @@ export function processPetMonsterBattles(
   const matchPairs: Array<[Island.Island, Island.Island]> = [];
 
   // 1. 相手指定遠征 (targetId) の1対1対戦を優先マッチング
-  for (const islA of hako.islands) {
+  for (const islA of activeIslands) {
     const mA = islA.petMonster;
     if (!mA?.away || mA.hp <= 0 || !mA.targetId || paired.has(islA.id)) {
       continue;
@@ -781,6 +795,7 @@ export function processPetMonsterBattles(
     const islB = hako.islands.find(
       (i) =>
         i.id === mA.targetId &&
+        activeIdSet.has(i.id) &&
         !paired.has(i.id) &&
         Boolean(i.petMonster) &&
         (i.petMonster?.hp ?? 0) > 0,
@@ -793,7 +808,7 @@ export function processPetMonsterBattles(
   }
 
   // 2. 残りの遠征中怪獣同士を自動マッチング（targetId未指定の互換ケース）
-  const freeFighters = hako.islands.filter(
+  const freeFighters = activeIslands.filter(
     (i) =>
       !paired.has(i.id) &&
       Boolean(i.petMonster?.away) &&
@@ -1125,12 +1140,12 @@ export function processPetMonsterBattles(
   }
 
   // Perl hako-turn.cgi:116-118, 310-316, 6876-6882:
-  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯表彰: 3勝以上(winh > 2)のトップへ怪獣記念碑(presents[10]++)を授与
+  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯表彰: order 順かつ凍結/BF 除外で 3勝以上(winh > 2)のトップへ授与
   const cupUnit = settings.turnPrizeUnit || 100;
   if (ctx.turn % cupUnit === 0) {
     let champion: Island.Island | null = null;
     let bestWinh = MONSTER_CUP_MIN_WINS - 1; // 2 (3勝以上で更新)
-    for (const isl of hako.islands) {
+    for (const isl of activeIslands) {
       const pet = isl.petMonster as PetMonsterExt | null;
       if (!pet) continue;
       const winh = pet.winh ?? 0;
@@ -1159,8 +1174,8 @@ export function processPetMonsterBattles(
         prizeKind: MONSTER_CUP_PRIZE_KIND,
       });
     }
-    // 全島の期間勝利数 winh をリセット
-    for (const isl of hako.islands) {
+    // 対象島（非凍結・非BF）の期間勝利数 winh をリセット
+    for (const isl of activeIslands) {
       const pet = isl.petMonster as PetMonsterExt | null;
       if (pet) {
         pet.winh = 0;
