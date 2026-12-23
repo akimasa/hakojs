@@ -195,21 +195,25 @@ function calcSpSklTier(agi: number, skl: number, ran100: number): number {
 
 /**
  * Perl hako-turn.cgi:4195-4209, 6527-6541 準拠:
- * 対戦相手島が消滅（または怪獣喪失）している場合、自島へ自動帰還しHP全回復する
+ * 対戦相手島が消滅（バトル前チェック時は怪獣喪失含む）している場合、自島へ自動帰還しHP全回復する
  */
 function returnPetIfOpponentMissing(
   ctx: TurnContext,
   pet: PetMonsterExt | null,
-): void {
-  if (!pet) return;
+  missingIslandOnly = false,
+): boolean {
+  if (!pet) return false;
   if (pet.targetId !== undefined && pet.targetId > 0) {
     const opp = ctx.getIsland(pet.targetId);
-    if (!opp?.petMonster) {
+    const shouldReturn = missingIslandOnly ? !opp : !opp?.petMonster;
+    if (shouldReturn) {
       pet.away = false;
       pet.targetId = undefined;
       pet.hp = pet.maxHp;
+      return true;
     }
   }
+  return false;
 }
 
 /**
@@ -289,14 +293,41 @@ export function executePetMonsterCommand(
   }
 
   const pet = island.petMonster as PetMonsterExt | null;
-  // Perl hako-turn.cgi:4195-4209: 相手消滅時は自動帰還
-  returnPetIfOpponentMissing(ctx, pet);
+  // Perl hako-turn.cgi:4195-4209, 4477-4478:
+  // 相手島が存在しない場合のみ一時的に自動帰還させ、途中キャンセル(return 0)時は書き戻さない
+  const origPetState = pet
+    ? { away: pet.away, targetId: pet.targetId, hp: pet.hp }
+    : null;
+  const autoReturned = returnPetIfOpponentMissing(ctx, pet, true);
+  const abortReturn0 = (): number => {
+    if (autoReturned && pet && origPetState) {
+      pet.away = origPetState.away;
+      pet.targetId = origPetState.targetId;
+      pet.hp = origPetState.hp;
+    }
+    return 0;
+  };
 
   // 115: 怪獣餌譲渡（Perl hako-turn.cgi:4240-4249: 1スロット esa 譲渡、非消費）
   if (kind === Commands.monsEsaAid.id) {
     const tIsland = ctx.getIsland(target);
-    if (!tIsland || island.esa === 0 || tIsland.esa !== 0) {
-      return 0;
+    if (!tIsland) {
+      return abortReturn0();
+    }
+    if (island.esa === 0 || tIsland.esa !== 0) {
+      // Perl hako-turn.cgi:4242-4246 (logMonsCancel)
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.monsterBattle",
+          island: island.name,
+          eventKey: "cancelEsaAid",
+          monsterName: pet?.name ?? "",
+          comId: kind,
+        },
+        island.id,
+      );
+      return abortReturn0();
     }
     const esaKind = island.esa;
     tIsland.esa = esaKind;
@@ -316,9 +347,26 @@ export function executePetMonsterCommand(
     return 0;
   }
 
-  // 110: 怪獣エッグ購入（Perl hako-turn.cgi:4253-4271, 4485-4487: ターン消費 return 1）
+  // 110: 怪獣エッグ購入（Perl hako-turn.cgi:4251-4288, 4485-4487: ターン消費 return 1）
   if (kind === Commands.monsEgg.id) {
-    if (island.petMonster) return 0;
+    if (pet) {
+      // 怪獣所持中: 戦闘中なら中止ログ+return 0、非戦闘中なら何もせず return 1 (Perl L4280-4284, L4485-4487)
+      if (pet.away || (pet.targetId ?? 0) !== 0) {
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "qhako.monsterBattle",
+            island: island.name,
+            eventKey: "cancelInBattle",
+            monsterName: pet.name,
+            comId: kind,
+          },
+          island.id,
+        );
+        return abortReturn0();
+      }
+      return 1;
+    }
     island.money -= cost;
     const initHp = 18 + ctx.random(8);
     const newPet: PetMonsterExt = {
@@ -366,7 +414,7 @@ export function executePetMonsterCommand(
       },
       island.id,
     );
-    return 0;
+    return abortReturn0();
   }
 
   // 114: 怪獣撤退（Perl hako-turn.cgi:4211-4215, 4374-4397: 防衛側からも撤退可能、非消費）
@@ -384,7 +432,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     const tIsland = pet.targetId ? ctx.getIsland(pet.targetId) : undefined;
     const tPet = tIsland?.petMonster as PetMonsterExt | null | undefined;
@@ -441,7 +489,7 @@ export function executePetMonsterCommand(
       },
       island.id,
     );
-    return 0;
+    return abortReturn0();
   }
 
   // 111: 怪獣模擬訓練（Perl hako-turn.cgi:4453-4473, 4485-4487: 餌必須・上限チェックなし・ターン消費 return 1）
@@ -458,7 +506,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     ctx.logEvent(
       {
@@ -502,7 +550,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     island.money -= cost;
     const prevKind = pet.kind;
@@ -591,7 +639,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     const tIsland = ctx.getIsland(target);
     if (!tIsland?.petMonster || tIsland.petMonster.away) {
@@ -606,7 +654,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     if ((tIsland.petMonster.targetId ?? 0) !== 0) {
       ctx.logEvent(
@@ -620,7 +668,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     ctx.logEvent(
       {
@@ -657,7 +705,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     if (tIsland.petMonster) {
       ctx.logEvent(
@@ -671,7 +719,7 @@ export function executePetMonsterCommand(
         },
         island.id,
       );
-      return 0;
+      return abortReturn0();
     }
     ctx.logEvent(
       {
@@ -739,12 +787,44 @@ function growAfterBattle(
   pet.targetId = undefined;
 }
 
+/**
+ * Perl hako-turn.cgi:310-316 準拠:
+ * 死滅判定・部門賞後のタイミングで怪獣杯を授与し、怪獣記念碑付与＋logPrize(歴史ログ込み)＋獲得イベントログを出力する。
+ */
+export function awardMonsterCup(
+  ctx: TurnContext,
+  hako: Hakojima,
+  championId: number | null,
+): void {
+  if (championId === null || championId <= 0) {
+    return;
+  }
+  const champion = hako.islands.find((isl) => isl.id === championId);
+  if (!champion?.petMonster) {
+    return;
+  }
+  champion.presents[MONSTER_CUP_PRESENT_SLOT] =
+    (champion.presents[MONSTER_CUP_PRESENT_SLOT] ?? 0) + 1;
+  ctx.logPrize(champion.id, champion.name, MONSTER_CUP_PRIZE_KIND);
+  ctx.logEvent(
+    {
+      v: 1,
+      kind: "qhako.monsterBattle",
+      island: champion.name,
+      eventKey: "cupChampion",
+      monsterName: champion.petMonster.name,
+    },
+    champion.id,
+  );
+}
+
 export function processPetMonsterBattles(
   ctx: TurnContext,
   hako: Hakojima,
   random: (n: number) => number,
   order?: number[],
-): void {
+  options?: { deferCupAward?: boolean },
+): number | null {
   // Perl hako-turn.cgi:122-125, 5777: 凍結島 (predelete/不戦勝) と Battle Field は
   // doIslandProcess がスキップされるためペット怪獣バトル・怪獣杯集計・winh リセット対象外
   const orderedIslands: Island.Island[] = order
@@ -1140,10 +1220,10 @@ export function processPetMonsterBattles(
   }
 
   // Perl hako-turn.cgi:116-118, 310-316, 6876-6882:
-  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯表彰: order 順かつ凍結/BF 除外で 3勝以上(winh > 2)のトップへ授与
+  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯候補決定: order 順かつ凍結/BF 除外で 3勝以上(winh > 2)のトップを選出
+  let championId: number | null = null;
   const cupUnit = settings.turnPrizeUnit || 100;
   if (ctx.turn % cupUnit === 0) {
-    let champion: Island.Island | null = null;
     let bestWinh = MONSTER_CUP_MIN_WINS - 1; // 2 (3勝以上で更新)
     for (const isl of activeIslands) {
       const pet = isl.petMonster as PetMonsterExt | null;
@@ -1151,28 +1231,11 @@ export function processPetMonsterBattles(
       const winh = pet.winh ?? 0;
       if (winh > bestWinh) {
         bestWinh = winh;
-        champion = isl;
+        championId = isl.id;
       }
     }
-    if (champion?.petMonster) {
-      champion.presents[MONSTER_CUP_PRESENT_SLOT] =
-        (champion.presents[MONSTER_CUP_PRESENT_SLOT] ?? 0) + 1;
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "qhako.monsterBattle",
-          island: champion.name,
-          eventKey: "cupChampion",
-          monsterName: champion.petMonster.name,
-        },
-        champion.id,
-      );
-      ctx.pushHistoryEvent({
-        v: 1,
-        kind: "history.prize",
-        island: champion.name,
-        prizeKind: MONSTER_CUP_PRIZE_KIND,
-      });
+    if (!options?.deferCupAward) {
+      awardMonsterCup(ctx, hako, championId);
     }
     // 対象島（非凍結・非BF）の期間勝利数 winh をリセット
     for (const isl of activeIslands) {
@@ -1182,4 +1245,5 @@ export function processPetMonsterBattles(
       }
     }
   }
+  return championId;
 }

@@ -51,7 +51,7 @@ import {
   maintainStartOfTurnMegaPairs,
 } from "./merge";
 import { clearTrumpCancelled } from "./missile";
-import { processPetMonsterBattles } from "./monsterBattle";
+import { awardMonsterCup, processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory } from "./qhakoCombat";
 import {
   evaluateDepartmentPrizes,
@@ -580,9 +580,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     }
 
     // 6-2. 育成怪獣バトル (Perl hako-turn.cgi:6495-6896: 最終 estimateE・死滅判定前に実行し難民500人ボーナスを反映)
-    if (qhakoMode) {
-      processPetMonsterBattles(ctx, hako, randomFn, order);
-    }
+    // 怪獣杯授与は Perl L310-316 準拠で死滅判定・部門賞後へ遅延する
+    const monsterCupChampionId = qhakoMode
+      ? processPetMonsterBattles(ctx, hako, randomFn, order, {
+          deferCupAward: true,
+        })
+      : null;
 
     // 6-3. qhako 災害・ペット怪獣戦後の最終再集計 (estimateE) および死滅判定
     for (let i = 0; i < hako.islands.length; i++) {
@@ -686,11 +689,15 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       recordWorldStatsHistory(hako, worldStats);
     }
 
-    // 8-1. 占有勝敗・ターン杯占有集計・部門賞（人口ソート前: 前ターン順位順タイブレーク）
+    // 8-1. 占有勝敗・ターン杯占有集計・部門賞・怪獣杯（人口ソート前: 前ターン順位順タイブレーク）
     if (qhakoMode) {
       checkPossessVictory(ctx, hako);
       settleTurnPrizeOccupation(hako);
       evaluateDepartmentPrizes(ctx, hako);
+      // Perl hako-turn.cgi:310-316: 死滅判定・部門賞後に怪獣杯を授与 (logPrize 歴史ログ込み)
+      if (monsterCupChampionId !== null) {
+        awardMonsterCup(ctx, hako, monsterCupChampionId);
+      }
     }
 
     // 8-2. トーナメント戦闘決着・敗退沈没 (Perl hako-turn.cgi:320-421: 人口ソート前)

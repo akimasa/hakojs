@@ -2427,6 +2427,7 @@ export const en = {
         cancelTargetHasMonster: "the target already has a pet monster",
         cancelNoTarget: "the target island does not exist",
         cancelNoEsa: "there is no monster feed",
+        cancelEsaAid: "you have no feed or the target already has feed",
       };
       if (cancelReasons[e.eventKey]) {
         return [

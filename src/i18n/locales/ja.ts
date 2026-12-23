@@ -2681,6 +2681,7 @@ export const ja = {
         cancelTargetHasMonster: "ターゲットに既に怪獣がいる",
         cancelNoTarget: "ターゲットが存在しない",
         cancelNoEsa: "餌が無い",
+        cancelEsaAid: "餌が無いまたは、ターゲットに餌がある",
       };
       if (cancelReasons[e.eventKey]) {
         return [
