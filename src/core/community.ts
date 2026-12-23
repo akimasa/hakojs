@@ -2176,7 +2176,6 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
     }
     // Perl hako-turn.cgi:9658, 9827, 9959: totalBank は銀行預金額合計、totalForest は森の木数 ($forestV) 合計
     let forestTrees = 0;
-    let hasForestCell = false;
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = isl.lands[x]?.[y];
@@ -2184,14 +2183,13 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
         if (cell.kind === Island.lands.Bank) {
           totalBank += cell.value;
         } else if (cell.kind === Island.lands.Forest) {
-          hasForestCell = true;
           forestTrees += cell.value;
         } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
           totalYousyoku += cell.value;
         }
       }
     }
-    totalForest += hasForestCell ? forestTrees : isl.forest;
+    totalForest += forestTrees;
   }
 
   return {
@@ -2351,5 +2349,4 @@ export function recordCampShareHistory(hako: Hakojima): void {
       hako.community.campShareHistory.length - CAMP_SHARE_HISTORY_MAX,
     );
   }
-  recordWorldStatsHistory(hako);
 }

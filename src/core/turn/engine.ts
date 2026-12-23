@@ -409,6 +409,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       estimateIsland(island, {
         includeUgOilInFactory:
           !qhakoMode || isIslandFrozenForTurn(hako, island),
+        restoreSeaBacking: false,
       });
       // ターン開始前の人口・資金・食料・宇宙賞保有状態・怪獣存在フラグをメモる (収入処理前: Perl L76-79, L9485)
       islandMemo[island.id].oldPop = island.pop;
@@ -628,6 +629,22 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
     }
 
+    // Perl hako-turn.cgi:9610-9618, 9875-9925 (estimateE 内):
+    // 死滅島除外前に ターン杯占有清算 -> 降伏判定 -> ターン杯占有クリア の順で実行
+    if (qhakoMode) {
+      settleTurnPrizeOccupation(hako, { clearNation: false });
+      checkPossessVictory(ctx, hako);
+      clearTurnPrizeOccupation(hako);
+    }
+
+    // Perl hako-turn.cgi:150-165: doIslandProcess2 と宇宙人口加算は order 順で実行する
+    const orderedLiveIslands = order
+      .map((idx) => hako.islands[idx])
+      .filter(
+        (island): island is Island.Island =>
+          Boolean(island) && islandMemo[island.id]?.dead !== 1,
+      );
+
     // 7. 死滅島除外を取引所・海域同期・doIslandProcess2・ランキングの前に実施 (Perl hako-turn.cgi:127-154)
     const deadIslands = hako.islands.filter(
       (island) => islandMemo[island.id]?.dead === 1,
@@ -652,8 +669,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       cleanupExchangeForRemovedIslands(hako, deadIslandIds);
 
       // Perl hako-turn.cgi:150-152, 6902-7043 (doIslandProcess2):
-      // qhako災害・ペット怪獣戦・資源取引の確定値で収支差分/score/あふれ換金/機密ログ/繁栄賞・災難賞を実行
-      for (const island of hako.islands) {
+      // qhako災害・ペット怪獣戦・資源取引の確定値で収支差分/score/あふれ換金/機密ログ/繁栄賞・災難賞を order 順で実行
+      for (const island of orderedLiveIslands) {
         if (
           isBattleFieldIsland(island) ||
           isIslandFrozenForTurn(hako, island)
@@ -667,7 +684,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       spaceEstimate(ctx, hako, 1, randomFn, deadIslands);
 
       const spacePopMap = computeSpacePopByIsland(hako);
-      for (const island of hako.islands) {
+      for (const island of orderedLiveIslands) {
         const spacePop = spacePopMap.get(island.id) ?? 0;
         if (spacePop > 0 && !isBattleFieldIsland(island)) {
           island.pop += spacePop;
@@ -689,10 +706,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       recordWorldStatsHistory(hako, worldStats);
     }
 
-    // 8-1. 占有勝敗・ターン杯占有集計・部門賞・怪獣杯（人口ソート前: 前ターン順位順タイブレーク）
+    // 8-1. 部門賞・怪獣杯（人口ソート前: 前ターン順位順タイブレーク）
     if (qhakoMode) {
-      checkPossessVictory(ctx, hako);
-      settleTurnPrizeOccupation(hako);
       evaluateDepartmentPrizes(ctx, hako);
       // Perl hako-turn.cgi:310-316: 死滅判定・部門賞後に怪獣杯を授与 (logPrize 歴史ログ込み)
       if (monsterCupChampionId !== null) {
@@ -758,7 +773,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 }
 
 // Perl hako-turn.cgi:9611-9618 (estimateE): ターン杯ターンに占有マス (cell.nation) を集計・クリアする
-export function settleTurnPrizeOccupation(hako: Hakojima): void {
+export function settleTurnPrizeOccupation(
+  hako: Hakojima,
+  options?: { clearNation?: boolean },
+): void {
   if (
     hako.islandTurn <= 0 ||
     settings.turnPrizeUnit <= 0 ||
@@ -766,6 +784,7 @@ export function settleTurnPrizeOccupation(hako: Hakojima): void {
   ) {
     return;
   }
+  const clearNation = options?.clearNation ?? true;
   const islandById = new Map<number, Island.Island>();
   for (const island of hako.islands) {
     islandById.set(island.id, island);
@@ -792,7 +811,32 @@ export function settleTurnPrizeOccupation(hako: Hakojima): void {
             island.loseP++;
           }
         }
-        if (cell.nation !== undefined && cell.nation !== 0) {
+        if (clearNation && cell.nation !== undefined && cell.nation !== 0) {
+          cell.nation = 0;
+        }
+      }
+    }
+  }
+}
+
+function clearTurnPrizeOccupation(hako: Hakojima): void {
+  if (
+    hako.islandTurn <= 0 ||
+    settings.turnPrizeUnit <= 0 ||
+    hako.islandTurn % settings.turnPrizeUnit !== 0
+  ) {
+    return;
+  }
+  for (const island of hako.islands) {
+    if (isBattleFieldIsland(island) || isIslandFrozenForTurn(hako, island)) {
+      continue;
+    }
+    for (let x = 0; x < settings.islandSize; x++) {
+      const col = island.lands[x];
+      if (!col) continue;
+      for (let y = 0; y < settings.islandSize; y++) {
+        const cell = col[y];
+        if (cell && cell.nation !== undefined && cell.nation !== 0) {
           cell.nation = 0;
         }
       }

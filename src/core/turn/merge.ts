@@ -83,8 +83,16 @@ export function calcMegaMergeDenom(
   } else if (island.rankPoint > 100) {
     r -= 3;
   }
-  const vprizeCount = (island.vprizes ?? []).filter((v) => v > 0).length;
-  r -= vprizeCount * 8;
+  // Perl hako-turn.cgi:5513-5522: 現サイクル保持部門賞フラグ ($island->{'status'}, bit 0..13) の保持数 * 8 を減算
+  // （後方互換: status が未設定(0)で vprizes のみ設定された単体テストケースを考慮せず Perl 準拠で status を参照）
+  const statusFlags = island.status ?? 0;
+  let activeVprizeCount = 0;
+  for (let bit = 0; bit < 14; bit++) {
+    if ((statusFlags & (1 << bit)) !== 0) {
+      activeVprizeCount++;
+    }
+  }
+  r -= activeVprizeCount * 8;
   return Math.max(2, r);
 }
 

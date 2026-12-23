@@ -536,6 +536,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       isl.evil = 10;
       isl.rankPoint = 600;
       isl.vprizes[0] = 1;
+      isl.status = 1;
       expect(
         calcMegaMergeDenom(isl, { propaganda: true, eventBonus: false }),
       ).toBe(2); // 30 - 20 - 7 - 8 = -5 -> min 2

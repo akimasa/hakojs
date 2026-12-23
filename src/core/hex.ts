@@ -497,6 +497,11 @@ export interface EstimateIslandOptions {
    * 既定値 `true` (`estimateE` 相当)。
    */
   includeUgOilInFactory?: boolean;
+  /**
+   * Perl `estimateE` (hako-turn.cgi:9622-9630) のみ集計後に海セル裏地形の復帰を行う。
+   * Perl `estimateS` (ターン開始時) では復帰を行わない (`false`)。
+   */
+  restoreSeaBacking?: boolean;
 }
 
 const estimatedUgOilFactoryStore = new WeakMap<
@@ -522,6 +527,7 @@ export function estimateIsland(
   options?: EstimateIslandOptions,
 ): void {
   const includeUgOilInFactory = options?.includeUgOilInFactory ?? true;
+  const restoreSeaBacking = options?.restoreSeaBacking ?? true;
   let ugOilInFactory = 0;
   let pop = 0;
   let area = 0;
@@ -540,11 +546,6 @@ export function estimateIsland(
   let school = 0;
 
   const qhakoMode = isQhakoRuleset();
-
-  if (qhakoMode) {
-    // Perl hako-turn.cgi:9622-9630 (estimateE): 海セルに裏地形が残っていれば表へ復帰させる
-    restoreSeaBackingTerrain(island);
-  }
 
   // 数える
   for (let y = 0; y < settings.islandSize; y++) {
@@ -622,6 +623,10 @@ export function estimateIsland(
           pop += 300;
           tower += 200;
         } else if (kind === Island.lands.Slum) {
+          // Perl hako-turn.cgi:9796-9799 (estimateE): スラム人口 130 以上は町へ復帰
+          if (qhakoMode && value >= 130) {
+            cell.kind = Island.lands.Town;
+          }
           pop += value;
         } else if (kind === Island.lands.Farm) {
           const hasWindmill =
@@ -697,7 +702,7 @@ export function estimateIsland(
           if (ugCell.kind === 4) {
             pop += Math.min(100, ugCell.value); // 地下都市(最大1万)
           } else if (ugCell.kind === 5) {
-            farm += 10; // 地下農場(1万固定)
+            farm += ugCell.value; // 地下農場 (Perl hako-turn.cgi:9854-9855: $ugV)
           } else if (ugCell.kind === 6) {
             factory += ugCell.value; // 地下工場: value加算
           } else if (ugCell.kind === 8) {
@@ -709,6 +714,11 @@ export function estimateIsland(
         }
       }
     }
+  }
+
+  if (qhakoMode && restoreSeaBacking) {
+    // Perl hako-turn.cgi:9622-9630 (estimateE): 集計後に海裏地形を復帰させ、翌ターンから反映する
+    restoreSeaBackingTerrain(island);
   }
 
   // 代入

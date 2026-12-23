@@ -10,6 +10,7 @@ import {
   recordMonsterKill,
   recordPrizeMoney,
   recordShipSink,
+  recordWorldStatsHistory,
   SHIP_RANKING_POINTS,
   settleExchangeOffer,
 } from "../../src/core/community";
@@ -793,6 +794,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
 
     // worldStatsHistory in /api/stats
     hako.islandTurn = 20;
+    recordWorldStatsHistory(hako);
     recordCampShareHistory(hako);
     hako.islandTurn = 25;
     const statsRes = await app.request("/api/stats");

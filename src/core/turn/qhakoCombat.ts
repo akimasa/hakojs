@@ -904,10 +904,11 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = defender.lands[x][y];
         const nation = cell.nation ?? 0;
-        if (nation > 0 && nation !== defender.id) {
-          ownerCounts.set(nation, (ownerCounts.get(nation) ?? 0) + 1);
-        } else {
+        // Perl hako-turn.cgi:9610, 9875: $LandCount{0} のみを未占有扱いとする (nation === defender.id は未占有ではない)
+        if (nation === 0) {
           unoccupied++;
+        } else if (nation > 0 && nation !== defender.id) {
+          ownerCounts.set(nation, (ownerCounts.get(nation) ?? 0) + 1);
         }
       }
     }

@@ -116,7 +116,8 @@ export class Island {
   public weather: number; // 天候コード (day2*1000 + day1*100 + today*10 + whp)
   public weatherHistory: number[]; // 過去11T天候履歴（現在〜10ターン前、index 0 が最新）
   public presents: number[]; // プレゼント在庫 [0..13]
-  public vprizes: number[]; // 部門賞 [0..13]
+  public vprizes: number[]; // 部門賞累計 [0..13]
+  public status: number; // 現サイクル部門賞保持ビットフラグ (bit 0..13, Perl $island->{'status'})
   public rankPoint: number; // 順位点
   public rocketLevel: number; // ロケット打上げ回数
   public disasterCount: number; // 災害被弾回数
@@ -189,6 +190,7 @@ export class Island {
     this.weatherHistory = [];
     this.presents = Array(14).fill(0);
     this.vprizes = Array(14).fill(0);
+    this.status = 0;
     this.rankPoint = 0;
     this.rocketLevel = 0;
     this.disasterCount = 0;

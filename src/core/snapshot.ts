@@ -198,6 +198,7 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
         : [],
       presents: Array.isArray(raw.presents) ? raw.presents : Array(14).fill(0),
       vprizes: Array.isArray(raw.vprizes) ? raw.vprizes : Array(14).fill(0),
+      status: raw.status ?? 0,
       rankPoint: raw.rankPoint ?? 0,
       rocketLevel: raw.rocketLevel ?? 0,
       disasterCount: raw.disasterCount ?? 0,

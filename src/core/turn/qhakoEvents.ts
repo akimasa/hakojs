@@ -1,5 +1,5 @@
 import { recordVprize } from "../community";
-import { isSurvivalMode, isWarMode } from "../gameMode";
+import { isIslandFrozenForTurn, isSurvivalMode, isWarMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   chkAround,
@@ -859,7 +859,6 @@ export function finalizeQhakoIslandTurn(
 ): void {
   const lands = island.lands;
   const memo = ctx.islandMemo[island.id];
-  const ecoMeta = getQhakoEconomyMeta(island);
   const processedToday =
     processedWeatherTodayStore.get(island) ??
     parseWeather(island.weather).today;
@@ -874,12 +873,6 @@ export function finalizeQhakoIslandTurn(
   // Perl hako-turn.cgi:6967-6968: 人口減少分を災害王スコア (island.score) へ累計
   if (popDelta < 0) {
     island.score = Math.max(0, island.score) + -popDelta;
-  }
-
-  // Perl hako-turn.cgi:7037: 宇宙賞 (prize[10], bit 9=512) 獲得時の歴史・賞ログ出力
-  const hasSpacePrizeNow = (parsePrize(island.prize).flags & 512) !== 0;
-  if (turnStart && !turnStart.hadSpacePrize && hasSpacePrizeNow) {
-    ctx.logPrize(island.id, island.name, 10);
   }
 
   // Perl hako-turn.cgi:6914-6941: $po/$mo/$fo 算出後にあふれ換金・上限クランプを実行
@@ -900,13 +893,22 @@ export function finalizeQhakoIslandTurn(
     }
   }
   const kaiteiPop = popSea > island.pop - popSea;
-  const forestRate = island.area === 0 ? 0 : metrics.forestRate;
+  // Perl hako-turn.cgi:9581, 6943-6960: 陸地面積0 (全海底島) のときは森割合デフォルト 7% を維持
+  const forestRate = island.area === 0 ? 7 : metrics.forestRate;
+
+  // Perl hako-turn.cgi:9867-9871 (estimateE): 終了時ステータスで towerD を再計算して島民意見へ反映
+  const endTowerD =
+    (island.factory + island.port) * 2 < island.tower && island.pop >= 2000
+      ? 1001 + island.tower - island.factory - island.port
+      : island.tower === 0 && island.pop >= 2000
+        ? 1000
+        : 0;
 
   const wName = WEATHER_NAMES[processedToday] ?? "晴れ";
   const opinions = evaluateIslandOpinions(island, {
     forestRate,
     seaRate: kaiteiRate,
-    towerD: ecoMeta?.towerD,
+    towerD: endTowerD,
     kaiteiPop,
     random: ctx.random,
   });
@@ -944,6 +946,12 @@ export function finalizeQhakoIslandTurn(
 
   if (options?.includePrizes) {
     evaluateIslandProsperityAndDisasterPrizes(ctx, island);
+  }
+
+  // Perl hako-turn.cgi:7037: 繁栄賞・災難賞の後に宇宙賞 (prize[10], bit 9=512) 獲得ログ出力
+  const hasSpacePrizeNow = (parsePrize(island.prize).flags & 512) !== 0;
+  if (turnStart && !turnStart.hadSpacePrize && hasSpacePrizeNow) {
+    ctx.logPrize(island.id, island.name, 10);
   }
 }
 
@@ -1025,7 +1033,19 @@ export function evaluateDepartmentPrizes(
     return spa;
   };
 
-  const hasPopLossScore = hako.islands.some((i) => i.score > 0);
+  // Perl hako-turn.cgi:184-308, 6990-6994: BF島および凍結島 (predelete/不戦勝) を部門賞候補から除外
+  const eligibleIslands = hako.islands.filter(
+    (isl) =>
+      !isl.isBattleField && isl.id <= 90 && !isIslandFrozenForTurn(hako, isl),
+  );
+  if (eligibleIslands.length === 0) {
+    return;
+  }
+
+  // Perl hako-turn.cgi:6990-6994: 部門賞ターンに現保持タイトルフラグ (status) をリセット
+  for (const isl of eligibleIslands) {
+    isl.status = 0;
+  }
 
   // Perl 原本 @HprizeV (1..14) 準拠:
   // 農業王・工業王・商業王・水産王・森林王・ミサイル王・ハリボテ王・怪獣王・石油王・災害王・船舶王・記念碑王・宇宙王・園芸王
@@ -1072,7 +1092,7 @@ export function evaluateDepartmentPrizes(
       i.oil +
       i.seisei +
       countIslandCells(i, (c) => c.kind === Island.lands.Oil) * 10, // 8: 石油王 (Vprize9)
-    (i) => (hasPopLossScore ? Math.max(0, i.score) : i.disasterCount), // 9: 災害王 (Vprize10: 累計人口減少 score2)
+    (i) => Math.max(0, i.score), // 9: 災害王 (Vprize10: Perl L270 準拠で累計人口減少 score2 > 0 のみ)
     (i) => ownedShipCounts.get(i.id) ?? 0, // 10: 船舶王 (Vprize11: 自島所有稼働船数)
     (i) =>
       countIslandCells(
@@ -1089,11 +1109,14 @@ export function evaluateDepartmentPrizes(
   ];
 
   const survival = isSurvivalMode(hako);
-  metrics.forEach((metricFn, prizeIdx) => {
-    let bestIsland = hako.islands[0];
+  // Perl hako-turn.cgi:154, 9115-9120 -> 184-308: 宇宙王(12)は spaceEstimate(1) で他13部門賞より先に授与・出力される
+  const prizeOrder = [12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13];
+  for (const prizeIdx of prizeOrder) {
+    const metricFn = metrics[prizeIdx];
+    let bestIsland = eligibleIslands[0];
     let bestValue = metricFn(bestIsland);
-    for (let i = 1; i < hako.islands.length; i++) {
-      const candidate = hako.islands[i];
+    for (let i = 1; i < eligibleIslands.length; i++) {
+      const candidate = eligibleIslands[i];
       const val = metricFn(candidate);
       if (val > bestValue) {
         bestValue = val;
@@ -1101,6 +1124,7 @@ export function evaluateDepartmentPrizes(
       }
     }
     if (bestValue > 0) {
+      bestIsland.status |= 1 << prizeIdx;
       bestIsland.vprizes[prizeIdx] = (bestIsland.vprizes[prizeIdx] ?? 0) + 1;
       recordVprize(hako, bestIsland.id, prizeIdx, ctx.turn);
       // Perl $HturnPrizePoint = 50
@@ -1126,10 +1150,10 @@ export function evaluateDepartmentPrizes(
         logQhakoEvent(ctx, bestIsland, "disasterMonument", bestValue);
       }
     }
-  });
+  }
 
   // Perl hako-turn.cgi:6990-6994: 20T毎に災害王スコアを初期化
-  for (const isl of hako.islands) {
+  for (const isl of eligibleIslands) {
     isl.score = 0;
     isl.disasterCount = 0;
   }

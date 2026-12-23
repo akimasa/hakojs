@@ -512,6 +512,8 @@ describe("Agent-06 Perl 5.54 parity tests (Ch7/Ch8/Ch9)", () => {
       };
       islA.disasterCount = 5;
       islB.disasterCount = 1;
+      islA.score = 500;
+      islB.score = 100;
       islA.rankPoint = 0;
 
       evaluateDepartmentPrizes(ctx, hako);
