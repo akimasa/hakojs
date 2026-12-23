@@ -1,5 +1,6 @@
 import coms from "../coms";
 import {
+  applyTournamentMonsterAutoExpedition,
   isTournamentCommandForbidden,
   resolveTournamentCommandTarget,
 } from "../gameMode";
@@ -382,12 +383,15 @@ export function executeSingleCommand(
 ): number {
   const Commands = coms.coms;
 
-  // 各要素の取り出しとトーナメント制御・座標クランプ (Perl hako-turn.cgi:779-788, 822-831, 867-880 準拠)
+  // 各要素の取り出しとトーナメント制御・座標クランプ (Perl hako-turn.cgi:779-788, 802-831, 867-880 準拠)
   let kind = command.kind;
   const target =
     !isDelayed && ctx.hako
       ? resolveTournamentCommandTarget(ctx.hako, island, command.target)
       : command.target;
+  if (!isDelayed && ctx.hako) {
+    applyTournamentMonsterAutoExpedition(ctx.hako, island);
+  }
   if (!isDelayed && isTournamentCommandForbidden(kind, ctx.hako)) {
     return 0;
   }

@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { processGameModePreSort } from "../../../src/core/gameMode";
+import coms from "../../../src/core/coms";
+import {
+  processGameModePostSort,
+  processGameModePreSort,
+} from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { executeSingleCommand } from "../../../src/core/turn/commands";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
 import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 afterEach(() => {
@@ -17,6 +26,31 @@ function setupTournamentHako(mode: 1 | 2 = 1): Hakojima {
   settings.yosenTurn = 10;
   const hako = new Hakojima();
   return hako;
+}
+
+function makeTurnCtx(
+  hako: Hakojima,
+  random: (n: number) => number = () => 0,
+): TurnContext {
+  const islandMemo: Record<number, ReturnType<typeof createIslandMemo>> = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+  }
+  return {
+    hako,
+    turn: hako.islandTurn,
+    logData: hako.logData,
+    islandMemo,
+    getAllIslands: () => hako.islands,
+    getIsland: (id) => hako.islands.find((i) => i.id === id),
+    random,
+    logEvent: (event, id, targetId = 0, mode = "public") => {
+      hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode);
+    },
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
 }
 
 describe("hako_turn_audit 塊A: トーナメント・ゲームモード差分回帰テスト", () => {
@@ -76,5 +110,91 @@ describe("hako_turn_audit 塊A: トーナメント・ゲームモード差分回
     );
     expect(consolationRec?.winnerId).toBe(id4);
     expect(consolationRec?.winnerName).toBe("Lose2");
+  });
+
+  it("[C02-04] 怪獣付きトーナメントの自動遠征は戦闘期間中の毎ターン doCommand 冒頭で実行される", async () => {
+    const hako = setupTournamentHako(2);
+    const idA = await mustCreateIsland(hako, "Alpha");
+    const idB = await mustCreateIsland(hako, "Beta");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+
+    const petA = {
+      kind: 0,
+      name: "PochiA",
+      imageUrl: "",
+      hp: 100,
+      maxHp: 100,
+      atk: 20,
+      def: 10,
+      spd: 10,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      wins: 0,
+      away: false,
+      targetId: 0,
+    };
+    const petB = {
+      kind: 0,
+      name: "PochiB",
+      imageUrl: "",
+      hp: 100,
+      maxHp: 100,
+      atk: 20,
+      def: 10,
+      spd: 10,
+      exp: 0,
+      stage: 0,
+      special: 0,
+      wins: 0,
+      away: false,
+      targetId: 0,
+    };
+    islA.petMonster = petA;
+    islB.petMonster = petB;
+
+    // develop -> final 切替時点では前倒し自動遠征しない (Perl hako-turn.cgi:802-819 は doCommand で実行)
+    hako.islandTurn = 18; // yosenTurn(10) + 1*8 = 18
+    hako.community.tournament.phase = "develop";
+    hako.community.tournament.round = 1;
+    processGameModePostSort(hako, () => 0);
+    expect(hako.community.tournament.phase).toBe("final");
+    expect(petA.away).toBe(false);
+    expect(petB.away).toBe(false);
+
+    // 戦闘期間中のターンで doCommand (executeSingleCommand) 冒頭にて自動遠征が発火すること
+    hako.islandTurn = 19;
+    const ctx = makeTurnCtx(hako);
+
+    executeSingleCommand(
+      ctx,
+      islA,
+      { kind: coms.coms.donothing.id, target: idA, x: 0, y: 0, arg: 0 },
+      [0],
+      [0],
+    );
+    expect(petA.away).toBe(true);
+    expect(petA.targetId).toBe(idB);
+    expect(petB.targetId).toBe(idA);
+
+    // 戦闘期間途中で相手怪獣が帰還/未設定になった場合も、次ターンの doCommand で自動再遠征されること
+    petA.away = false;
+    petA.targetId = 0;
+    petB.away = false;
+    petB.targetId = 0;
+
+    hako.islandTurn = 20;
+    const ctx2 = makeTurnCtx(hako);
+    executeSingleCommand(
+      ctx2,
+      islA,
+      { kind: coms.coms.donothing.id, target: idA, x: 0, y: 0, arg: 0 },
+      [0],
+      [0],
+    );
+    expect(petA.away).toBe(true);
+    expect(petA.targetId).toBe(idB);
+    expect(petB.targetId).toBe(idA);
   });
 });

@@ -561,11 +561,6 @@ export function processGameModePreSort(
       tournament.phase,
     );
     if (hako.islandTurn < battleEnd) {
-      if (getTournamentMode(hako) === 2) {
-        for (const isl of getActiveSurvivors()) {
-          applyTournamentMonsterAutoExpedition(hako, isl);
-        }
-      }
       return true;
     }
 
@@ -941,12 +936,6 @@ function processTournamentPostSort(
     // Perl hako-turn.cgi:340-342: 決勝戦以外は開発→戦闘間に $HinterTime を空ける
     if (!nextIsFinal && hako.islandLastTime > 0) {
       hako.islandLastTime += TOURNAMENT_INTER_TIME * 1000;
-    }
-    // 怪獣トーナメント時は戦闘開始時に自動遠征を試行
-    if (getTournamentMode(hako) === 2) {
-      for (const isl of survivors) {
-        applyTournamentMonsterAutoExpedition(hako, isl);
-      }
     }
     return;
   }
