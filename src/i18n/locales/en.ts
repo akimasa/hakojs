@@ -1349,7 +1349,7 @@ export const en = {
         survival_sink: "Survival Sinking",
         survival_win: "Survival Victory",
         tournament_win: "Tournament Victory",
-        tournament_advance: "Tournament Qualification Advanced",
+        tournament_advance: "Tournament Round Advanced",
         tournament_lose_out: "Eliminated from Tournament",
         greatHarvest: "Bumper Harvest",
         goodHarvest: "Good Harvest",
@@ -1491,6 +1491,41 @@ export const en = {
           "Tournament Monster Auto-Expedition",
         tournament_warp_to_flower: "Tournament Warp Gate Converted to Flowers",
       };
+      if (
+        e.eventKey === "tournament_advance" &&
+        (e.winReason !== undefined || e.tournamentStage !== undefined)
+      ) {
+        const reason = e.winReason === "bye" ? "won by bye" : "won";
+        const stage =
+          e.tournamentStage === "final"
+            ? "the Final"
+            : e.tournamentStage === "semifinal"
+              ? "the Semifinals"
+              : `Round ${e.nextRound ?? 2}`;
+        if (e.amount && e.amount > 0) {
+          return [
+            pName(fmtIsland(e.island)),
+            ` ${reason} and `,
+            pBold(`advanced to ${stage}!`),
+            " Received ",
+            pBold(fmtMoney(e.amount)),
+            " in prize money.",
+          ];
+        }
+        return [
+          pName(fmtIsland(e.island)),
+          ` ${reason} and `,
+          pBold(`advanced to ${stage}!`),
+        ];
+      }
+      if (e.eventKey === "tournament_win" && e.winReason !== undefined) {
+        const reason = e.winReason === "bye" ? "won by bye" : "won";
+        return [
+          pName(fmtIsland(e.island)),
+          ` ${reason} and became the `,
+          pBold("Champion!!"),
+        ];
+      }
       if (e.eventKey === "colonyLaunch" && e.target) {
         return [
           pName(fmtIsland(e.island)),

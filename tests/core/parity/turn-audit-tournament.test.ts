@@ -17,6 +17,7 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { processEachHex } from "../../../src/core/turn/growth";
+import { en, formatLogText, ja } from "../../../src/i18n";
 import {
   makeEmptyLands,
   mustCreateIsland,
@@ -233,5 +234,54 @@ describe("hako_turn_audit 塊A: トーナメント・ゲームモード差分回
     hako.community.tournament.phase = "battle";
     processEachHex(ctx, isl, rpx, rpy);
     expect(isl.lands[3][3].kind).toBe(LandKind.Warp);
+  });
+
+  it("[C23-01] logWin 公開ログに勝因（勝利/不戦勝）と進出回戦（準決勝/決勝戦/N回戦・優勝）が正しく表示される", async () => {
+    const hako = setupTournamentHako(1);
+    const id1 = await mustCreateIsland(hako, "Alpha");
+    const id2 = await mustCreateIsland(hako, "Beta");
+    const id3 = await mustCreateIsland(hako, "Gamma");
+    const isl1 = mustGetIsland(hako, id1);
+    const isl2 = mustGetIsland(hako, id2);
+    const isl3 = mustGetIsland(hako, id3);
+    isl1.pop = 1000;
+    isl2.pop = 400;
+    isl3.pop = 800;
+
+    // 残り3島(<=4) -> 次は決勝戦進出
+    hako.islandTurn = 24; // yosen(10) + 1*8 + 6 = 24
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.round = 1;
+    hako.community.tournament.pairs = [
+      { islandAId: id1, islandBId: id2 },
+      { islandAId: id3, islandBId: -1 },
+    ];
+
+    processGameModePreSort(hako, () => 0);
+
+    const renderedJa = hako.logData
+      .getLog()
+      .map((l) => formatLogText(l.log, ja));
+    expect(
+      renderedJa.some((t) => t.includes("Alpha島勝利し、決勝戦進出！")),
+    ).toBe(true);
+    expect(
+      renderedJa.some((t) => t.includes("Gamma島不戦勝し、決勝戦進出！")),
+    ).toBe(true);
+    expect(renderedJa.some((t) => t.includes("予選通過"))).toBe(false);
+
+    const renderedEn = hako.logData
+      .getLog()
+      .map((l) => formatLogText(l.log, en));
+    expect(
+      renderedEn.some((t) =>
+        t.includes("Alpha Island won and advanced to the Final!"),
+      ),
+    ).toBe(true);
+    expect(
+      renderedEn.some((t) =>
+        t.includes("Gamma Island won by bye and advanced to the Final!"),
+      ),
+    ).toBe(true);
   });
 });

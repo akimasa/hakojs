@@ -477,6 +477,18 @@ function getNextRoundLabel(
   return `${round + 1}回戦進出！`;
 }
 
+function getTournamentNextStage(
+  remainingBeforeMatch: number,
+): "final" | "semifinal" | "round" {
+  if (remainingBeforeMatch <= 4) {
+    return "final";
+  }
+  if (remainingBeforeMatch <= 8) {
+    return "semifinal";
+  }
+  return "round";
+}
+
 function pushTournamentLog(logs: string[], entry: string): void {
   logs.unshift(entry);
   if (logs.length > 50) {
@@ -573,7 +585,10 @@ export function processGameModePreSort(
       tournament.round,
       remainingBeforeMatch,
     );
+    const nextStage = getTournamentNextStage(remainingBeforeMatch);
+    const nextRound = Math.max(1, tournament.round) + 1;
     let winCount = 0;
+    let finalWinReason: "win" | "bye" = "win";
     const roundLosers: Island.Island[] = [];
     if (!tournament.matchRecords) tournament.matchRecords = [];
 
@@ -589,6 +604,9 @@ export function processGameModePreSort(
       if (pair.islandBId === -1 && a) {
         pair.winnerId = a.id;
         winCount++;
+        if (isFinalMatch) {
+          finalWinReason = "bye";
+        }
         pushTournamentLog(
           tournament.logs,
           `T${hako.islandTurn} [${tournament.phase}] ${a.name} 不戦勝 -> ${roundLabel}`,
@@ -612,6 +630,9 @@ export function processGameModePreSort(
               kind: "qhako.event",
               eventKey: "tournament_advance",
               island: a.name,
+              winReason: "bye",
+              tournamentStage: nextStage,
+              nextRound,
             },
             hako.islandTurn,
             a.id,
@@ -649,6 +670,9 @@ export function processGameModePreSort(
                 kind: "qhako.event",
                 eventKey: "tournament_advance",
                 island: survivor.name,
+                winReason: "win",
+                tournamentStage: nextStage,
+                nextRound,
               },
               hako.islandTurn,
               survivor.id,
@@ -677,6 +701,9 @@ export function processGameModePreSort(
             kind: "qhako.event",
             eventKey: "tournament_advance",
             island: winner.name,
+            winReason: "win",
+            tournamentStage: nextStage,
+            nextRound,
           },
           hako.islandTurn,
           winner.id,
@@ -789,6 +816,7 @@ export function processGameModePreSort(
             kind: "qhako.event",
             eventKey: "tournament_win",
             island: champ.name,
+            winReason: finalWinReason,
           },
           hako.islandTurn,
           champ.id,
@@ -896,6 +924,7 @@ function processTournamentPostSort(
             kind: "qhako.event",
             eventKey: "tournament_win",
             island: champ.name,
+            winReason: "win",
           },
           hako.islandTurn,
           champ.id,

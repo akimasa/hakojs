@@ -693,6 +693,9 @@ export type LogEvent =
       landValue?: number;
       landOwner?: string;
       prevMonsterKind?: number;
+      winReason?: "win" | "bye";
+      tournamentStage?: "final" | "semifinal" | "round";
+      nextRound?: number;
     }
   | {
       v: 1;

@@ -1327,7 +1327,7 @@ export const ja = {
         survival_sink: "サバイバル沈没",
         survival_win: "サバイバル優勝",
         tournament_win: "トーナメント優勝",
-        tournament_advance: "トーナメント予選通過",
+        tournament_advance: "トーナメント勝ち上がり",
         tournament_lose_out: "トーナメント敗退",
         greatHarvest: "大豊作",
         goodHarvest: "豊作",
@@ -1468,6 +1468,37 @@ export const ja = {
         tournament_monster_auto_expedition: "トーナメント怪獣自動遠征",
         tournament_warp_to_flower: "トーナメント転移装置のお花化",
       };
+      if (
+        e.eventKey === "tournament_advance" &&
+        (e.winReason !== undefined || e.tournamentStage !== undefined)
+      ) {
+        // Perl hako-turn.cgi:11085-11103 (logWin)
+        const str = e.winReason === "bye" ? "不戦勝" : "勝利";
+        const fTurn =
+          e.tournamentStage === "final"
+            ? "決勝戦"
+            : e.tournamentStage === "semifinal"
+              ? "準決勝"
+              : `${e.nextRound ?? 2}回戦`;
+        if (e.amount && e.amount > 0) {
+          return [
+            pName(fmtIsland(e.island)),
+            `${str}し、`,
+            pBold(`${fTurn}進出！　${fmtMoney(e.amount)}`),
+            "の報酬金が支払われました。",
+          ];
+        }
+        return [
+          pName(fmtIsland(e.island)),
+          `${str}し、`,
+          pBold(`${fTurn}進出！`),
+        ];
+      }
+      if (e.eventKey === "tournament_win" && e.winReason !== undefined) {
+        // Perl hako-turn.cgi:11096 (logWin 決勝戦優勝)
+        const str = e.winReason === "bye" ? "不戦勝" : "勝利";
+        return [pName(fmtIsland(e.island)), `${str}し、`, pBold("優勝！！")];
+      }
       if (e.eventKey === "colonyLaunch" && e.target) {
         return [
           pName(fmtIsland(e.island)),
