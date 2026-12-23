@@ -668,7 +668,6 @@ export function processGameModePreSort(
       const loser = a.pop >= b.pop ? b : a;
       pair.winnerId = winner.id;
       winCount++;
-      winner.rankPoint += 20;
       roundLosers.push(loser);
 
       pushTournamentLog(
@@ -722,7 +721,14 @@ export function processGameModePreSort(
       winCount % 2 === 1 &&
       roundLosers.length > 0
     ) {
-      consolationIsland = [...roundLosers].sort((x, y) => y.pop - x.pop)[0];
+      // Perl hako-turn.cgi:379-382: $consolationPop <= $tPop により同点時は後勝ち
+      let consolationPop = 0;
+      for (const loser of roundLosers) {
+        if (consolationPop <= loser.pop) {
+          consolationPop = loser.pop;
+          consolationIsland = loser;
+        }
+      }
       if (consolationIsland) {
         pushTournamentLog(
           tournament.logs,
