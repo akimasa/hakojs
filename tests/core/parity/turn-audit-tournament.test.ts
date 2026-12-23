@@ -17,7 +17,7 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { processEachHex } from "../../../src/core/turn/growth";
-import { en, formatLogText, ja } from "../../../src/i18n";
+import { en, formatHistoryText, formatLogText, ja } from "../../../src/i18n";
 import {
   makeEmptyLands,
   mustCreateIsland,
@@ -298,5 +298,69 @@ describe("hako_turn_audit 塊A: トーナメント・ゲームモード差分回
     expect(textJa).not.toContain("tournament_consolation");
     expect(textEn).toBe("Phoenix Island was revived via Consolation Match!");
     expect(textEn).not.toContain("tournament_consolation");
+  });
+
+  it("[C23-04] 発見の記録が構造化され島サフィックス付きで描画され、対戦記録・予選落ちの並び順と敗者復活位置がPerl準拠になる", async () => {
+    const hako = setupTournamentHako(1);
+    // 18島作成して予選落ち2島（人口降順: 17位=200, 18位=100）を作る
+    const ids: number[] = [];
+    for (let i = 0; i < 18; i++) {
+      const id = await mustCreateIsland(hako, `Isl${i + 1}`);
+      const isl = mustGetIsland(hako, id);
+      isl.pop = (18 - i) * 100; // Isl1=1800 .. Isl17=200, Isl18=100
+      ids.push(id);
+    }
+
+    hako.islandTurn = 10; // yosenTurn
+    hako.community.tournament.phase = "qualifying";
+    processGameModePostSort(hako, () => 0);
+
+    // 予選落ちの並び順が人口降順 (Isl17 -> Isl18) であること
+    const qualRecords = hako.community.tournament.matchRecords ?? [];
+    expect(qualRecords.map((r) => r.loserName)).toEqual(["Isl17", "Isl18"]);
+
+    // 予選落ちの発見の記録が構造化され「島」付きで描画されること
+    const histJaAfterQual = hako.history.map((h) =>
+      formatHistoryText(h.log, ja),
+    );
+    expect(histJaAfterQual).toContain("Isl17島、予選落ちで沈没。");
+    expect(histJaAfterQual).toContain("Isl18島、予選落ちで沈没。");
+
+    // 続いて本戦(3試合+敗者復活)を実行: 同ラウンド内は対戦順 -> 末尾に敗者復活、予選落ちより先頭に配置
+    hako.islandTurn = 24;
+    hako.community.tournament.phase = "battle";
+    hako.community.tournament.round = 1;
+    hako.community.tournament.pairs = [
+      { islandAId: ids[0], islandBId: ids[1] }, // Isl1 win, Isl2 lose (1700)
+      { islandAId: ids[2], islandBId: ids[3] }, // Isl3 win, Isl4 lose (1500)
+      { islandAId: ids[4], islandBId: ids[5] }, // Isl5 win, Isl6 lose (1300)
+    ];
+    processGameModePreSort(hako, () => 0);
+
+    const allRecords = hako.community.tournament.matchRecords ?? [];
+    // ラウンド1の4件（試合1, 試合2, 試合3, 敗者復活）が先頭、その後ろに予選落ち2件
+    expect(allRecords.slice(0, 4).map((r) => r.outcome)).toEqual([
+      "win",
+      "win",
+      "win",
+      "consolation",
+    ]);
+    expect(allRecords.slice(0, 3).map((r) => r.winnerName)).toEqual([
+      "Isl1",
+      "Isl3",
+      "Isl5",
+    ]);
+    expect(allRecords[3]?.winnerName).toBe("Isl2"); // 最大人口敗者
+    expect(allRecords.slice(4, 6).map((r) => r.loserName)).toEqual([
+      "Isl17",
+      "Isl18",
+    ]);
+
+    // 敗退の発見の記録も構造化され日英で描画されること
+    const histJa = hako.history.map((h) => formatHistoryText(h.log, ja));
+    const histEn = hako.history.map((h) => formatHistoryText(h.log, en));
+    expect(histJa).toContain("Isl4島、敗退で沈没。");
+    expect(histJa).toContain("Isl6島、敗退で沈没。");
+    expect(histEn).toContain("Isl4 Island was eliminated and sank.");
   });
 });

@@ -2595,6 +2595,23 @@ export const en = {
       pBold("sank"),
       " under special rules.",
     ],
+    "history.tournamentLose": (e) => [
+      pName(fmtIsland(e.island)),
+      " was eliminated and ",
+      pBold("sank"),
+      ".",
+    ],
+    "history.tournamentWin": (e) => [
+      pName(fmtIsland(e.island)),
+      " won the ",
+      pBold("Championship!!"),
+    ],
+    "history.tournamentLoseOut": (e) => [
+      pName(fmtIsland(e.island)),
+      " was eliminated in qualifying and ",
+      pBold("sank"),
+      ".",
+    ],
     "history.delete": (e) => [
       pName(fmtIsland(e.island)),
       " was struck by divine punishment and sank without a trace.",

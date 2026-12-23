@@ -844,6 +844,21 @@ export type HistoryEvent =
     }
   | {
       v: 1;
+      kind: "history.tournamentLose";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "history.tournamentWin";
+      island: string;
+    }
+  | {
+      v: 1;
+      kind: "history.tournamentLoseOut";
+      island: string;
+    }
+  | {
+      v: 1;
       kind: "history.delete";
       island: string;
     }

@@ -120,7 +120,13 @@ import {
   isWinterMonth,
   parseWeather,
 } from "../../../src/core/weather";
-import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
+import {
+  formatHistoryText,
+  formatLogText,
+  getLocale,
+  ja,
+  parseLogEvent,
+} from "../../../src/i18n";
 
 function makeEmptyGrid(size = settings.islandSize): Island.Land[][] {
   return Array.from({ length: size }, () =>
@@ -1739,8 +1745,8 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     // T3 は敗退でリストから削除され history に記録される
     expect(getIsland(hako, ids[2])).toBeUndefined();
     expect(
-      hako.history.some(
-        (h) => h.log.includes("T3") && h.log.includes("敗退で沈没"),
+      hako.history.some((h) =>
+        formatHistoryText(h.log, ja).includes("T3島、敗退で沈没。"),
       ),
     ).toBe(true);
     expect(
@@ -1772,8 +1778,8 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
       finalNewLogs.filter((l) => l.log.includes("tournament_advance")),
     ).toHaveLength(0);
     expect(
-      hako.history.some(
-        (h) => h.log.includes("T1") && h.log.includes("優勝！！"),
+      hako.history.some((h) =>
+        formatHistoryText(h.log, ja).includes("T1島、優勝！！"),
       ),
     ).toBe(true);
     // matchRecords に round (1回戦=1, 決勝戦=99) が記録される

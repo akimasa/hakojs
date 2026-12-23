@@ -496,20 +496,12 @@ function pushTournamentLog(logs: string[], entry: string): void {
   }
 }
 
-function pushTournamentHistory(hako: Hakojima, message: string): void {
-  hako.history.push({ turn: hako.islandTurn, log: message });
-  if (hako.history.length > settings.historyMax) {
-    hako.history = hako.history.slice(
-      hako.history.length - settings.historyMax,
-    );
-  }
-}
-
-function pushMatchRecord(
+function prependMatchRecords(
   records: TournamentMatchRecord[],
-  record: TournamentMatchRecord,
+  roundRecords: TournamentMatchRecord[],
 ): void {
-  records.unshift(record);
+  if (roundRecords.length === 0) return;
+  records.unshift(...roundRecords);
   if (records.length > 50) {
     records.length = 50;
   }
@@ -590,6 +582,7 @@ export function processGameModePreSort(
     let winCount = 0;
     let finalWinReason: "win" | "bye" = "win";
     const roundLosers: Island.Island[] = [];
+    const roundRecords: TournamentMatchRecord[] = [];
     if (!tournament.matchRecords) tournament.matchRecords = [];
 
     for (const pair of tournament.pairs) {
@@ -611,7 +604,7 @@ export function processGameModePreSort(
           tournament.logs,
           `T${hako.islandTurn} [${tournament.phase}] ${a.name} 不戦勝 -> ${roundLabel}`,
         );
-        pushMatchRecord(tournament.matchRecords, {
+        roundRecords.push({
           turn: hako.islandTurn,
           phase: tournament.phase,
           round: matchRound,
@@ -651,7 +644,7 @@ export function processGameModePreSort(
             tournament.logs,
             `T${hako.islandTurn} [${tournament.phase}] ${survivor.name} 勝利(相手沈没) -> ${roundLabel}`,
           );
-          pushMatchRecord(tournament.matchRecords, {
+          roundRecords.push({
             turn: hako.islandTurn,
             phase: tournament.phase,
             round: matchRound,
@@ -710,7 +703,7 @@ export function processGameModePreSort(
         );
       }
 
-      pushMatchRecord(tournament.matchRecords, {
+      roundRecords.push({
         turn: hako.islandTurn,
         phase: tournament.phase,
         round: matchRound,
@@ -756,7 +749,7 @@ export function processGameModePreSort(
           tournament.logs,
           `T${hako.islandTurn} [${tournament.phase}] ${consolationIsland.name} 敗者復活！`,
         );
-        pushMatchRecord(tournament.matchRecords, {
+        roundRecords.push({
           turn: hako.islandTurn,
           phase: tournament.phase,
           round: matchRound,
@@ -779,6 +772,8 @@ export function processGameModePreSort(
         );
       }
     }
+    // Perl hako-turn.cgi:11025-11062: 当ラウンド内は対戦順→末尾に敗者復活とし、既存記録の先頭へ一括挿入
+    prependMatchRecords(tournament.matchRecords, roundRecords);
 
     // 敗退した島の除去 (Perl hako-turn.cgi:401-418: 決勝終了時以外はリスト削除・歴史記録)
     const removedLoserIds = new Set<number>();
@@ -792,7 +787,11 @@ export function processGameModePreSort(
       if (!isFinalMatch) {
         loser.pop = 0;
         removedLoserIds.add(loser.id);
-        pushTournamentHistory(hako, `${loser.name}、敗退で沈没。`);
+        pushHistoryEvent(hako, {
+          v: 1,
+          kind: "history.tournamentLose",
+          island: loser.name,
+        });
         clearIslandFromOcean(hako, loser.id);
       }
     }
@@ -821,7 +820,11 @@ export function processGameModePreSort(
           hako.islandTurn,
           champ.id,
         );
-        pushTournamentHistory(hako, `${champ.name}、優勝！！`);
+        pushHistoryEvent(hako, {
+          v: 1,
+          kind: "history.tournamentWin",
+          island: champ.name,
+        });
       }
     } else {
       tournament.phase = "develop";
@@ -857,8 +860,9 @@ function processTournamentPostSort(
     }
     const ranked = getActiveSurvivors();
     if (!tournament.matchRecords) tournament.matchRecords = [];
-    // 上位16島を通過させ、残りを予選落ちとしてリストから削除 (Perl hako-turn.cgi:441-448)
+    // 上位16島を通過させ、残りを予選落ちとしてリストから削除 (Perl hako-turn.cgi:441-448, 11075-11078)
     const removedIds = new Set<number>();
+    const qualifyingRecords: TournamentMatchRecord[] = [];
     for (let i = TOURNAMENT_QUALIFYING_MAX; i < ranked.length; i++) {
       const loser = ranked[i];
       if (!tournament.eliminatedIds.includes(loser.id)) {
@@ -869,7 +873,7 @@ function processTournamentPostSort(
         tournament.logs,
         `T${hako.islandTurn} [qualifying] ${loser.name} 予選落ち (人口:${loser.pop})`,
       );
-      pushMatchRecord(tournament.matchRecords, {
+      qualifyingRecords.push({
         turn: hako.islandTurn,
         phase: "qualifying",
         round: 0,
@@ -890,9 +894,14 @@ function processTournamentPostSort(
         hako.islandTurn,
         loser.id,
       );
-      pushTournamentHistory(hako, `${loser.name}、予選落ちで沈没。`);
+      pushHistoryEvent(hako, {
+        v: 1,
+        kind: "history.tournamentLoseOut",
+        island: loser.name,
+      });
       clearIslandFromOcean(hako, loser.id);
     }
+    prependMatchRecords(tournament.matchRecords, qualifyingRecords);
     if (removedIds.size > 0) {
       hako.islands = hako.islands.filter((isl) => !removedIds.has(isl.id));
       cleanupExchangeForRemovedIslands(hako, removedIds);
@@ -929,7 +938,11 @@ function processTournamentPostSort(
           hako.islandTurn,
           champ.id,
         );
-        pushTournamentHistory(hako, `${champ.name}、優勝！！`);
+        pushHistoryEvent(hako, {
+          v: 1,
+          kind: "history.tournamentWin",
+          island: champ.name,
+        });
       }
       return;
     }

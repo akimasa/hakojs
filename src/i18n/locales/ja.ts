@@ -2849,6 +2849,23 @@ export const ja = {
       pBold("沈没"),
       "となる。",
     ],
+    "history.tournamentLose": (e) => [
+      pName(fmtIsland(e.island)),
+      "、",
+      pBold("敗退で沈没"),
+      "。",
+    ],
+    "history.tournamentWin": (e) => [
+      pName(fmtIsland(e.island)),
+      "、",
+      pBold("優勝！！"),
+    ],
+    "history.tournamentLoseOut": (e) => [
+      pName(fmtIsland(e.island)),
+      "、",
+      pBold("予選落ちで沈没"),
+      "。",
+    ],
     "history.delete": (e) => [
       pName(fmtIsland(e.island)),
       "に、突然天罰が降りあっというまに海に沈没し跡形もなくなりました。",
