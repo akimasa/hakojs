@@ -807,7 +807,7 @@ export function processGameModePreSort(
 
 function processTournamentPostSort(
   hako: Hakojima,
-  random: (n: number) => number,
+  _random: (n: number) => number,
 ): void {
   const tournament = hako.community.tournament;
   if (tournament.phase === "finished") {
@@ -819,11 +819,6 @@ function processTournamentPostSort(
     tournament.turnCount = 0;
   }
   tournament.turnCount = (tournament.turnCount ?? 0) + 1;
-
-  // 非戦闘期間は転移装置を花化 (Perl hako-turn.cgi:5441-5454)
-  if (tournament.phase !== "battle" && tournament.phase !== "final") {
-    convertTournamentWarpsToFlowers(hako, random);
-  }
 
   const getActiveSurvivors = () => getActiveTournamentSurvivors(hako);
 

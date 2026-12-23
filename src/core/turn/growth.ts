@@ -1,4 +1,5 @@
 import coms from "../coms";
+import { isTournamentMode } from "../gameMode";
 import {
   chkAround,
   computeIslandMetrics,
@@ -1546,32 +1547,60 @@ export function processEachHex(
       if ((curKind > 51 && !isShipKind(curKind)) || curKind < 0) {
         island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
       } else {
-        if (curCell.value < 0) {
-          curCell.value = 0;
+        // Perl hako-turn.cgi:5441-5454: 簡易トーナメント非戦闘期間の転移装置(Warp)はお花へ変換
+        if (
+          ctx.hako &&
+          isTournamentMode(ctx.hako) &&
+          curKind === Island.lands.Warp
+        ) {
+          const phase = ctx.hako.community.tournament.phase;
+          if (phase !== "battle" && phase !== "final") {
+            const flowerVal = (Math.abs(Math.trunc(ctx.random(13))) % 13) + 1;
+            island.lands[x][y] = replaceLandPreservingNation(
+              curCell,
+              Island.lands.Flower,
+              flowerVal,
+            );
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "qhako.event",
+                eventKey: "tournament_warp_to_flower",
+                island: name,
+                point: [x, y],
+              },
+              id,
+            );
+          }
+        }
+        const postWarpCell = island.lands[x][y];
+        const postWarpKind = postWarpCell.kind;
+        if (postWarpCell.value < 0) {
+          postWarpCell.value = 0;
         }
         if (
-          curKind > 100 ||
-          curKind === Island.lands.KInora ||
-          (curKind === Island.lands.Hugecity && curCell.value >= 1000)
+          postWarpKind > 100 ||
+          postWarpKind === Island.lands.KInora ||
+          (postWarpKind === Island.lands.Hugecity && postWarpCell.value >= 1000)
         ) {
           // 船系・究想いのら・レガシー1マス超巨大都市表現は上限クランプ対象外
         } else if (
-          curKind === Island.lands.Monster ||
-          curKind === Island.lands.Haribote
+          postWarpKind === Island.lands.Monster ||
+          postWarpKind === Island.lands.Haribote
         ) {
-          if (curCell.value > 4000) {
+          if (postWarpCell.value > 4000) {
             island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
           }
         } else if (
-          curKind === Island.lands.Base ||
-          curKind === Island.lands.Sbase
+          postWarpKind === Island.lands.Base ||
+          postWarpKind === Island.lands.Sbase
         ) {
-          if (curCell.value > 250) {
-            curCell.value = 250;
+          if (postWarpCell.value > 250) {
+            postWarpCell.value = 250;
           }
-        } else if (curKind !== Island.lands.Warp) {
-          if (curCell.value > 200) {
-            curCell.value = 200;
+        } else if (postWarpKind !== Island.lands.Warp) {
+          if (postWarpCell.value > 200) {
+            postWarpCell.value = 200;
           }
         }
       }

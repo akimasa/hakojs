@@ -5,6 +5,7 @@ import {
   processGameModePreSort,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
+import { lands as LandKind } from "../../../src/core/Island";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
@@ -12,9 +13,15 @@ import settings, {
 import { executeSingleCommand } from "../../../src/core/turn/commands";
 import {
   createIslandMemo,
+  randomPointArray,
   type TurnContext,
 } from "../../../src/core/turn/context";
-import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
+import { processEachHex } from "../../../src/core/turn/growth";
+import {
+  makeEmptyLands,
+  mustCreateIsland,
+  mustGetIsland,
+} from "../../helpers/core";
 
 afterEach(() => {
   resetSettingsToDefaults();
@@ -196,5 +203,35 @@ describe("hako_turn_audit 塊A: トーナメント・ゲームモード差分回
     expect(petA.away).toBe(true);
     expect(petA.targetId).toBe(idB);
     expect(petB.targetId).toBe(idA);
+  });
+
+  it("[C11-06] 簡易トーナメント非戦闘期間の転移装置→お花変換が doEachHex (processEachHex) 内で実行される", async () => {
+    const hako = setupTournamentHako(1);
+    const id = await mustCreateIsland(hako, "WarpIsle");
+    const isl = mustGetIsland(hako, id);
+    isl.lands = makeEmptyLands();
+    isl.lands[2][2] = { kind: LandKind.Warp, value: 1 };
+    isl.weather = 1111;
+
+    // 開発期間（非戦闘）に processEachHex を実行すると、その場で Flower へ変換されること
+    hako.islandTurn = 12;
+    hako.community.tournament.phase = "develop";
+    const ctx = makeTurnCtx(hako, (n) => (n === 13 ? 4 : 0));
+    const { rpx, rpy } = randomPointArray();
+    processEachHex(ctx, isl, rpx, rpy);
+
+    expect(isl.lands[2][2].kind).toBe(LandKind.Flower);
+    expect(isl.lands[2][2].value).toBe(5);
+    expect(
+      hako.logData
+        .getLog()
+        .some((l) => l.log.includes('"tournament_warp_to_flower"')),
+    ).toBe(true);
+
+    // 戦闘期間中は変換されないこと
+    isl.lands[3][3] = { kind: LandKind.Warp, value: 1 };
+    hako.community.tournament.phase = "battle";
+    processEachHex(ctx, isl, rpx, rpy);
+    expect(isl.lands[3][3].kind).toBe(LandKind.Warp);
   });
 });
