@@ -2124,5 +2124,64 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(htmlEn).toContain("Round 1");
       expect(htmlEn).toContain("Qualifying Out");
     });
+
+    it("[C23-03] does not append 島 suffix to 不戦勝/沈没 and renders winner/loser population columns", () => {
+      const records: TournamentMatchRecord[] = [
+        {
+          turn: 60,
+          phase: "battle",
+          round: 1,
+          winnerId: 1,
+          winnerName: "Alpha",
+          loserId: 2,
+          loserName: "Beta",
+          winnerPop: 1200,
+          loserPop: 850,
+          outcome: "win",
+        },
+        {
+          turn: 60,
+          phase: "battle",
+          round: 1,
+          winnerId: 3,
+          winnerName: "Gamma",
+          loserId: -1,
+          loserName: "不戦勝",
+          winnerPop: 900,
+          loserPop: 0,
+          outcome: "bye",
+        },
+        {
+          turn: 60,
+          phase: "battle",
+          round: 1,
+          winnerId: 4,
+          winnerName: "Delta",
+          loserId: -2,
+          loserName: "沈没",
+          winnerPop: 700,
+          loserPop: 0,
+          outcome: "opponent_sunk",
+        },
+      ];
+
+      const htmlJa = renderToStaticMarkup(
+        createElement(FightViewMatchGroups, {
+          matchRecords: records,
+          loserMapIds: [2],
+          isJa: true,
+          formatIslandName: (name) => `${name}島`,
+          onSelectLoserMap: () => {},
+        }),
+      );
+      expect(htmlJa).toContain("勝者人口");
+      expect(htmlJa).toContain("敗者人口");
+      expect(htmlJa).toContain("120000人");
+      expect(htmlJa).toContain("85000人");
+      expect(htmlJa).toContain("90000人");
+      expect(htmlJa).toContain("－");
+      expect(htmlJa).not.toContain("不戦勝島");
+      expect(htmlJa).not.toContain("沈没島");
+    });
   });
 });

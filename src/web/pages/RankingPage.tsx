@@ -71,6 +71,8 @@ export interface TournamentMatchRecord {
   winnerName: string;
   loserId: number;
   loserName: string;
+  winnerPop?: number;
+  loserPop?: number;
   outcome?: string;
   kind?: "match" | "bye" | "qualifying_out" | "consolation" | "sink";
   note?: string;
@@ -426,15 +428,20 @@ export function FightViewMatchGroups({
   loserMapIds,
   isJa,
   formatIslandName,
+  formatPop,
   onSelectLoserMap,
 }: {
   matchRecords: TournamentMatchRecord[];
   loserMapIds: number[];
   isJa: boolean;
   formatIslandName: (name: string) => string;
+  formatPop?: (pop: number) => string;
   onSelectLoserMap: (loserId: number) => void;
 }) {
   const groups = groupMatchRecordsByRound(matchRecords);
+  const renderPop =
+    formatPop ?? ((pop: number) => (isJa ? `${pop}00人` : `${pop * 100}`));
+  const dashPop = isJa ? "－" : "-";
   return (
     <div className="space-y-4">
       {groups.map((group) => (
@@ -450,31 +457,52 @@ export function FightViewMatchGroups({
                 <th>{isJa ? "フェーズ" : "Phase"}</th>
                 <th>{isJa ? "種別" : "Type"}</th>
                 <th>{isJa ? "勝者 / 対象" : "Winner / Island"}</th>
+                <th>{isJa ? "勝者人口" : "Winner Pop"}</th>
                 <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
+                <th>{isJa ? "敗者人口" : "Loser Pop"}</th>
               </tr>
             </thead>
             <tbody>
               {group.records.map((m, idx) => {
-                const kindLabel =
-                  m.kind === "bye" || m.outcome === "bye"
+                const isBye =
+                  m.kind === "bye" || m.outcome === "bye" || m.loserId === -1;
+                const isSunk =
+                  m.kind === "sink" ||
+                  m.outcome === "opponent_sunk" ||
+                  m.loserId === -2;
+                const isQualifyingOut =
+                  m.kind === "qualifying_out" || m.outcome === "lose_out";
+                const isConsolation =
+                  m.kind === "consolation" || m.outcome === "consolation";
+                const kindLabel = isBye
+                  ? isJa
+                    ? "不戦勝"
+                    : "Bye"
+                  : isQualifyingOut
                     ? isJa
-                      ? "不戦勝"
-                      : "Bye"
-                    : m.kind === "qualifying_out" || m.outcome === "lose_out"
+                      ? "予選落ち"
+                      : "Qualifying Out"
+                    : isConsolation
                       ? isJa
-                        ? "予選落ち"
-                        : "Qualifying Out"
-                      : m.kind === "consolation" || m.outcome === "consolation"
+                        ? "敗者復活"
+                        : "Consolation"
+                      : isSunk
                         ? isJa
-                          ? "敗者復活"
-                          : "Consolation"
-                        : m.kind === "sink" || m.outcome === "opponent_sunk"
-                          ? isJa
-                            ? "相手沈没"
-                            : "Opponent Sunk"
-                          : isJa
-                            ? "対戦"
-                            : "Match";
+                          ? "相手沈没"
+                          : "Opponent Sunk"
+                        : isJa
+                          ? "対戦"
+                          : "Match";
+                const winnerPopText =
+                  m.winnerName && m.winnerPop !== undefined
+                    ? renderPop(m.winnerPop)
+                    : dashPop;
+                const loserPopText =
+                  isBye || isSunk || isConsolation
+                    ? dashPop
+                    : m.loserName && m.loserPop !== undefined
+                      ? renderPop(m.loserPop)
+                      : dashPop;
                 return (
                   <tr key={`tf-${group.round}-${m.turn}-${m.loserId}-${idx}`}>
                     <td>T{m.turn}</td>
@@ -483,8 +511,21 @@ export function FightViewMatchGroups({
                     <td>
                       {m.winnerName ? formatIslandName(m.winnerName) : "-"}
                     </td>
+                    <td>{winnerPopText}</td>
                     <td>
-                      {m.loserId > 0 && loserMapIds.includes(m.loserId) ? (
+                      {isBye ? (
+                        isJa ? (
+                          "不戦勝"
+                        ) : (
+                          "Bye"
+                        )
+                      ) : isSunk ? (
+                        isJa ? (
+                          "沈没"
+                        ) : (
+                          "Sunk"
+                        )
+                      ) : m.loserId > 0 && loserMapIds.includes(m.loserId) ? (
                         <button
                           type="button"
                           onClick={() => onSelectLoserMap(m.loserId)}
@@ -497,6 +538,7 @@ export function FightViewMatchGroups({
                         "-"
                       )}
                     </td>
+                    <td>{loserPopText}</td>
                   </tr>
                 );
               })}
@@ -845,6 +887,7 @@ export function RankingPage() {
                 loserMapIds={fights.loserMapIds}
                 isJa={isJa}
                 formatIslandName={locale.format.islandName}
+                formatPop={locale.format.popWithUnit}
                 onSelectLoserMap={(loserId) => {
                   fetch(`/api/tournament/fight-map/${loserId}`)
                     .then((r) => (r.ok ? r.json() : null))
