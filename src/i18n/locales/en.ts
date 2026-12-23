@@ -1350,6 +1350,7 @@ export const en = {
         survival_win: "Survival Victory",
         tournament_win: "Tournament Victory",
         tournament_advance: "Tournament Round Advanced",
+        tournament_consolation: "Tournament Consolation Revival",
         tournament_lose_out: "Eliminated from Tournament",
         greatHarvest: "Bumper Harvest",
         goodHarvest: "Good Harvest",
@@ -1524,6 +1525,13 @@ export const en = {
           pName(fmtIsland(e.island)),
           ` ${reason} and became the `,
           pBold("Champion!!"),
+        ];
+      }
+      if (e.eventKey === "tournament_consolation") {
+        return [
+          pName(fmtIsland(e.island)),
+          " was revived via ",
+          pBold("Consolation Match!"),
         ];
       }
       if (e.eventKey === "colonyLaunch" && e.target) {

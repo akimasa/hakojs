@@ -1328,6 +1328,7 @@ export const ja = {
         survival_win: "サバイバル優勝",
         tournament_win: "トーナメント優勝",
         tournament_advance: "トーナメント勝ち上がり",
+        tournament_consolation: "敗者復活",
         tournament_lose_out: "トーナメント敗退",
         greatHarvest: "大豊作",
         goodHarvest: "豊作",
@@ -1498,6 +1499,10 @@ export const ja = {
         // Perl hako-turn.cgi:11096 (logWin 決勝戦優勝)
         const str = e.winReason === "bye" ? "不戦勝" : "勝利";
         return [pName(fmtIsland(e.island)), `${str}し、`, pBold("優勝！！")];
+      }
+      if (e.eventKey === "tournament_consolation") {
+        // Perl hako-turn.cgi:408-409
+        return [pName(fmtIsland(e.island)), "、", pBold("敗者復活！")];
       }
       if (e.eventKey === "colonyLaunch" && e.target) {
         return [

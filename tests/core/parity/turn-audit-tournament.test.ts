@@ -284,4 +284,19 @@ describe("hako_turn_audit 塊A: トーナメント・ゲームモード差分回
       ),
     ).toBe(true);
   });
+
+  it("[C23-02] 敗者復活公開ログ (tournament_consolation) が日英ロケールで生キー露出せず描画される", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "tournament_consolation",
+      island: "Phoenix",
+    });
+    const textJa = formatLogText(raw, ja);
+    const textEn = formatLogText(raw, en);
+    expect(textJa).toBe("Phoenix島、敗者復活！");
+    expect(textJa).not.toContain("tournament_consolation");
+    expect(textEn).toBe("Phoenix Island was revived via Consolation Match!");
+    expect(textEn).not.toContain("tournament_consolation");
+  });
 });
