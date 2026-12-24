@@ -1090,7 +1090,7 @@ export function executeQhakoMissileUnified(
       baseCell.kind === Island.lands.Base ||
       baseCell.kind === Island.lands.Sbase
     ) {
-      addBaseExp(island, bx, by, pts);
+      addBaseExp(island, bx, by, pts, ctx.warMode ?? ctx.hako);
       island.allex += pts;
     }
   };
@@ -2985,7 +2985,13 @@ export function executeMissileCommand(
         }
 
         if (tL === Island.lands.Town) {
-          addBaseExp(island, bx, by, Math.floor(tLv / 20));
+          addBaseExp(
+            island,
+            bx,
+            by,
+            Math.floor(tLv / 20),
+            ctx.warMode ?? ctx.hako,
+          );
         }
 
         tLand[tx][ty] = { kind: Island.lands.Sea, value: 1 };
@@ -3030,7 +3036,7 @@ export function executeMissileCommand(
           }
           if (mSpec.hp <= 1) {
             const gainedExp = settings.monsterExp[mSpec.kind] ?? 0;
-            addBaseExp(island, bx, by, gainedExp);
+            addBaseExp(island, bx, by, gainedExp, ctx.warMode ?? ctx.hako);
             logMissileResult({
               v: 1,
               kind: "missile.monsterKill",
@@ -3098,7 +3104,13 @@ export function executeMissileCommand(
             island.lands[bx][by].kind === Island.lands.Base ||
             island.lands[bx][by].kind === Island.lands.Sbase
           ) {
-            addBaseExp(island, bx, by, Math.floor(tLv / 20));
+            addBaseExp(
+              island,
+              bx,
+              by,
+              Math.floor(tLv / 20),
+              ctx.warMode ?? ctx.hako,
+            );
             boat += tLv;
           }
         }

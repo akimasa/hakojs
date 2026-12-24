@@ -211,6 +211,41 @@ describe("Hakojima core", () => {
     ).toBe(3);
   });
 
+  it("caps base experience at the level table max when settings.maxExpPoint is higher", async () => {
+    const prevMaxExp = settings.maxExpPoint;
+    const prevBaseTable = [...settings.baseLevelUp];
+    const prevSBaseTable = [...settings.sBaseLevelUp];
+    try {
+      settings.maxExpPoint = 65535;
+      settings.baseLevelUp = [20, 60, 120, 200];
+      settings.sBaseLevelUp = [50, 200];
+
+      const hako = new Hakojima();
+      const id = await mustCreateIsland(hako, "CapTest");
+      const island = mustGetIsland(hako, id);
+      island.lands[0][0] = { kind: LandKind.Base, value: 190 };
+      island.lands[0][1] = { kind: LandKind.Base, value: 500 };
+
+      const { addBaseExp, getBaseExpCap } = await import("../../src/core/hex");
+      expect(getBaseExpCap(LandKind.Base)).toBe(200);
+      expect(getBaseExpCap(LandKind.Sbase)).toBe(200);
+
+      addBaseExp(island, 0, 0, 50);
+      expect(island.lands[0][0].value).toBe(200);
+
+      addBaseExp(island, 0, 0, 50);
+      expect(island.lands[0][0].value).toBe(200);
+
+      // 既に上限を超えている既存値は切り詰めない
+      addBaseExp(island, 0, 1, 50);
+      expect(island.lands[0][1].value).toBe(500);
+    } finally {
+      settings.maxExpPoint = prevMaxExp;
+      settings.baseLevelUp = prevBaseTable;
+      settings.sBaseLevelUp = prevSBaseTable;
+    }
+  });
+
   it("aborts food-cost commands on food shortage and credits money aid to money (not food)", async () => {
     const hako = new Hakojima();
     const id1 = await mustCreateIsland(hako, "Donor");

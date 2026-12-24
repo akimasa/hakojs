@@ -130,6 +130,41 @@ export function expToLevel(
   return 1;
 }
 
+/**
+ * 基地のレベル（発射可能ミサイル数）が上限に達する経験値上限を返す。
+ * ミサイル数上限到達後に経験値を増やさないため、settings.maxExpPoint とレベルテーブル最終値の小さい方を返す。
+ */
+export function getBaseExpCap(
+  kind: lands,
+  baseLevelUp?: number[],
+  sBaseLevelUp?: number[],
+  warModeOrHako?: boolean | WarFlagLikeHako,
+): number {
+  if (kind === lands.Dokan) {
+    return settings.maxExpPoint;
+  }
+  const isWar =
+    settings.ruleset === "qhako" &&
+    (typeof warModeOrHako === "boolean"
+      ? warModeOrHako
+      : isWarFlagEnabled(settings, warModeOrHako));
+  const effectiveBase = isWar
+    ? getEffectiveBaseLevelUp(settings, true)
+    : (baseLevelUp ?? getEffectiveBaseLevelUp(settings, warModeOrHako));
+  const effectiveSBase = isWar
+    ? getEffectiveSBaseLevelUp(settings, true)
+    : (sBaseLevelUp ?? getEffectiveSBaseLevelUp(settings, warModeOrHako));
+  const table =
+    kind === lands.Base || kind === lands.SpaceBase
+      ? effectiveBase
+      : effectiveSBase;
+  if (table.length === 0) {
+    return settings.maxExpPoint;
+  }
+  const maxTableExp = table[table.length - 1];
+  return Math.min(settings.maxExpPoint, maxTableExp);
+}
+
 // 艦船情報エンコード/デコード (order * 10000 + hp * 1000 + ownerId)
 export function encodeShipValue(
   order: number,

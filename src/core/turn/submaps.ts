@@ -6,6 +6,7 @@ import {
   countGrow,
   encodeMonsterValue,
   expToLevel,
+  getBaseExpCap,
   HEX_RANGE_1,
   HEX_RANGE_2,
   monsterSpec,
@@ -793,7 +794,13 @@ export function executeOceanCommand(
             (baseCell.kind === Island.lands.Base ||
               baseCell.kind === Island.lands.Sbase)
           ) {
-            addBaseExp(island, base.bx, base.by, expGain);
+            addBaseExp(
+              island,
+              base.bx,
+              base.by,
+              expGain,
+              ctx.warMode ?? ctx.hako,
+            );
             island.allex += expGain;
           }
           (island as SpaceIslandExt).displus = 200;
@@ -1412,10 +1419,16 @@ export function executeSpaceCommand(
             const expGain = settings.monsterExp[spec.kind] ?? 10;
             const baseCell = space.grid[base.bx][base.by];
             if (baseCell.kind === Island.lands.SpaceBase) {
-              baseCell.value = Math.min(
-                settings.maxExpPoint,
-                baseCell.value + expGain,
+              const spaceBaseExpCap = getBaseExpCap(
+                Island.lands.SpaceBase,
+                ctx.warMode ?? ctx.hako,
               );
+              if (baseCell.value < spaceBaseExpCap) {
+                baseCell.value = Math.min(
+                  spaceBaseExpCap,
+                  baseCell.value + expGain,
+                );
+              }
               baseCell.value2 = (baseCell.value2 ?? 0) - 6;
             }
             (island as SpaceIslandExt).displus = 200;
@@ -1530,7 +1543,13 @@ export function executeSpaceCommand(
 
           const baseCell = space.grid[base.bx][base.by];
           if (baseCell.kind === Island.lands.SpaceBase) {
-            baseCell.value = Math.min(settings.maxExpPoint, baseCell.value + 2);
+            const spaceBaseExpCap = getBaseExpCap(
+              Island.lands.SpaceBase,
+              ctx.warMode ?? ctx.hako,
+            );
+            if (baseCell.value < spaceBaseExpCap) {
+              baseCell.value = Math.min(spaceBaseExpCap, baseCell.value + 2);
+            }
             baseCell.value2 = (baseCell.value2 ?? 0) - 6;
             island.allex += 2;
           }
@@ -1856,7 +1875,13 @@ export function executeSpaceCommand(
       return 0;
     }
     if (dest.kind === Island.lands.SpaceBase) {
-      dest.value = Math.min(settings.maxExpPoint, dest.value + 4);
+      const spaceBaseExpCap = getBaseExpCap(
+        Island.lands.SpaceBase,
+        ctx.warMode ?? ctx.hako,
+      );
+      if (dest.value < spaceBaseExpCap) {
+        dest.value = Math.min(spaceBaseExpCap, dest.value + 4);
+      }
       dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else if (isBuildBase) {

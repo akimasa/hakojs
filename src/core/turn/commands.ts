@@ -6,6 +6,7 @@ import {
 } from "../gameMode";
 import {
   countAround,
+  getBaseExpCap,
   getSeaCheckType,
   inBounds,
   isUnderseaCityOrFarm,
@@ -1031,14 +1032,18 @@ export function executeSingleCommand(
     } else if (kind === Commands.base.id) {
       // 目的の場所をミサイル基地にする（qhako は既存基地への重ね建てで経験値加算）
       if (isQhakoRuleset() && landKind === Island.lands.Base) {
-        if (lv < 15) {
-          island.lands[x][y].value = lv + 5;
+        const baseExpCap = getBaseExpCap(
+          Island.lands.Base,
+          ctx.warMode ?? ctx.hako,
+        );
+        if (lv >= baseExpCap) {
+          // ミサイル数上限に達している場合は経験値を増やさない
+        } else if (lv < 15) {
+          island.lands[x][y].value = Math.min(baseExpCap, lv + 5);
         } else if (lv < 20) {
-          island.lands[x][y].value = 20;
-        } else if (lv < settings.maxExpPoint) {
-          island.lands[x][y].value = lv + 1;
+          island.lands[x][y].value = Math.min(baseExpCap, 20);
         } else {
-          island.lands[x][y].value = settings.maxExpPoint;
+          island.lands[x][y].value = Math.min(baseExpCap, lv + 1);
         }
       } else {
         island.lands[x][y] = { kind: Island.lands.Base, value: 0 }; // 経験値0

@@ -2,6 +2,7 @@ import { getLocale, type LogEvent } from "../i18n";
 import * as Island from "./Island";
 import {
   bigMonsterSpec,
+  getBaseExpCap as computeBaseExpCap,
   expToLevel as computeExpToLevel,
   encodeBigMonsterValue,
   encodeShipValue,
@@ -463,16 +464,34 @@ export function expToLevel(
   );
 }
 
-// まだ基地の場合のみ経験値を加算
+// 基地のレベル（発射可能ミサイル数）が上限に達する経験値上限を算出
+export function getBaseExpCap(
+  kind: Island.lands,
+  warModeOrHako?: boolean | WarFlagLikeHako,
+): number {
+  return computeBaseExpCap(
+    kind,
+    settings.baseLevelUp,
+    settings.sBaseLevelUp,
+    warModeOrHako,
+  );
+}
+
+// まだ基地の場合のみ経験値を加算（ミサイル数上限に達している場合は増やさない）
 export function addBaseExp(
   island: Island.Island,
   bx: number,
   by: number,
   delta: number,
+  warModeOrHako?: boolean | WarFlagLikeHako,
 ): void {
+  if (delta <= 0) return;
   const cell = island.lands[bx][by];
   if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
-    cell.value = Math.min(settings.maxExpPoint, cell.value + delta);
+    const cap = getBaseExpCap(cell.kind, warModeOrHako);
+    if (cell.value < cap) {
+      cell.value = Math.min(cap, cell.value + delta);
+    }
   }
 }
 
