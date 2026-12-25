@@ -648,6 +648,12 @@ export const en = {
       pName(fmtIsland(e.island)),
       " was cancelled because the target island was not found.",
     ],
+    "command.cancel.noMonster": (e) => [
+      pCmd(getCmdName(e.comId)),
+      " scheduled on ",
+      pName(fmtIsland(e.island)),
+      " was cancelled because there was no suitable monster.",
+    ],
     "command.cancel.maxLevel": (e) => [
       pCmd(getCmdName(e.comId)),
       " scheduled on ",
@@ -2338,7 +2344,7 @@ export const en = {
         pCmd(getCmdName(e.comId)),
         " toward ",
         pName(`${targetLabel} ${fmtPoint(e.point)}`),
-        ` (hit ${e.hits}, harmless ${e.harmless}, weather ${e.weather}, intercepted ${e.intercepted}).`,
+        ` (hit ${e.hits}, harmless ${e.harmless}, ${e.target === "宇宙" ? "missed" : "weather"} ${e.weather}, intercepted ${e.intercepted}).`,
       ];
     },
     "qhako.shipEvent": (e) => {
@@ -2440,6 +2446,37 @@ export const en = {
       ];
     },
     "qhako.spaceEvent": (e) => {
+      if (
+        (e.eventKey === "monsterHit" || e.eventKey === "monsterKilled") &&
+        e.monsterKind !== undefined &&
+        e.point
+      ) {
+        return [
+          "--- hit ",
+          pBold(getMonsterName(e.monsterKind)),
+          " at ",
+          pName(fmtPoint(e.point)),
+          e.eventKey === "monsterHit"
+            ? ". It roared in pain."
+            : ". It collapsed.",
+        ];
+      }
+      const missileResults: Record<string, string> = {
+        missileDust: "turned to space dust",
+        missileDestroyed: "was destroyed",
+        missileDamaged: "was damaged",
+      };
+      const missileResult = missileResults[e.eventKey];
+      if (missileResult && e.point && e.landKind !== undefined) {
+        const owner = e.landOwner ? ` (${fmtIsland(e.landOwner)})` : "";
+        return [
+          "--- hit ",
+          pBold(`${getLandName(e.landKind, e.landValue ?? 0)}${owner}`),
+          " at ",
+          pName(fmtPoint(e.point)),
+          `. The area ${missileResult}.`,
+        ];
+      }
       const spaceLabels: Record<string, string> = {
         spaceMonsterCome: "Space monster appeared",
         spaceMonsterEarthAttack: "Space monster raided Earth",

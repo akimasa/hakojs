@@ -1264,6 +1264,10 @@ export function executeSpaceCommand(
     const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
 
     let flag = false;
+    let fired = 0;
+    let harmless = 0;
+    let missed = 0;
+    let interceptedCount = 0;
     for (const [bx, by] of spaceCoords) {
       // Perl hako-turn.cgi:3605, 3615: 外側ループは >= $cost で判定し基地到達時に $flag = 1
       if (
@@ -1287,6 +1291,7 @@ export function executeSpaceCommand(
       ) {
         shots--;
         remaining--;
+        fired++;
 
         let aimX = x;
         let aimY = y;
@@ -1310,10 +1315,20 @@ export function executeSpaceCommand(
             }
           }
           if (!foundMonster) {
+            ctx.logEvent(
+              {
+                v: 1,
+                kind: "command.cancel.noMonster",
+                island: island.name,
+                comId: kind,
+              },
+              island.id,
+            );
             return 0;
           }
         } else if (ctx.random(2) === 0) {
           // Perl hako-turn.cgi:3646: 通常宇宙ミサイルは50%で外れる
+          missed++;
           continue;
         }
 
@@ -1326,18 +1341,12 @@ export function executeSpaceCommand(
         const r = err > 1 ? ctx.random(err) : 0;
         const pt = stepHex(aimX, aimY, r);
         if (!inSubmapBounds(space.size, pt.sx, pt.sy)) {
+          harmless++;
           continue;
         }
         const tx = pt.sx;
         const ty = pt.sy;
         const dest = space.grid[tx][ty];
-
-        if (
-          dest.kind === Island.lands.Sea ||
-          dest.kind === Island.lands.SpaceEarth
-        ) {
-          continue;
-        }
 
         // Perl hako-turn.cgi:3677-3704: 周囲2hex 宇宙防衛施設による迎撃（MGM・防衛直撃を除く）
         // Perl L3683-3694: 着弾点 (tx, ty) ではなく照準座標 (x, y) を起点に周囲2hexを探索
@@ -1358,10 +1367,48 @@ export function executeSpaceCommand(
               break;
             }
           }
-          if (intercepted) continue;
+          if (intercepted) {
+            interceptedCount++;
+            continue;
+          }
         }
 
+        // Perl hako-turn.cgi:3803-3812: 何も無い所と地球への着弾は、迎撃の判定後に無害として数える
+        if (
+          dest.kind === Island.lands.Sea ||
+          dest.kind === Island.lands.SpaceEarth
+        ) {
+          harmless++;
+          continue;
+        }
+
+        const destOwner = dest.nation
+          ? ctx.getIsland(dest.nation)?.name
+          : undefined;
+        const destLand = {
+          landKind: dest.kind,
+          landValue: dest.value,
+          ...(destOwner ? { landOwner: destOwner } : {}),
+        };
+        const logHit = (
+          eventKey: "missileDust" | "missileDestroyed" | "missileDamaged",
+        ): void => {
+          ctx.logEvent(
+            {
+              v: 1,
+              kind: "qhako.spaceEvent",
+              island: island.name,
+              eventKey,
+              point: [tx, ty],
+              ...destLand,
+            },
+            island.id,
+            SPACE_LOG_ID,
+          );
+        };
+
         if (dest.kind === Island.lands.SpaceUnit) {
+          logHit(dest.value < 10 ? "missileDust" : "missileDestroyed");
           if (dest.value < 10) {
             space.grid[tx][ty] = {
               kind: Island.lands.Sea,
@@ -1423,6 +1470,7 @@ export function executeSpaceCommand(
                 island: island.name,
                 eventKey: "monsterKilled",
                 point: [tx, ty],
+                monsterKind: spec.kind,
               },
               island.id,
               SPACE_LOG_ID,
@@ -1452,6 +1500,7 @@ export function executeSpaceCommand(
                 island: island.name,
                 eventKey: "monsterHit",
                 point: [tx, ty],
+                monsterKind: spec.kind,
               },
               island.id,
               SPACE_LOG_ID,
@@ -1474,6 +1523,9 @@ export function executeSpaceCommand(
 
           if (dest.kind === Island.lands.SpaceSatellite) {
             const curFuel = (dest.value2 ?? 100) - dmg;
+            logHit(
+              curFuel < minThreshold ? "missileDestroyed" : "missileDamaged",
+            );
             if (curFuel < minThreshold) {
               const prevOwner = dest.nation
                 ? ctx.getIsland(dest.nation)
@@ -1498,6 +1550,9 @@ export function executeSpaceCommand(
             }
           } else {
             dest.value -= dmg;
+            logHit(
+              dest.value < minThreshold ? "missileDestroyed" : "missileDamaged",
+            );
             if (dest.value < minThreshold) {
               space.grid[tx][ty] = {
                 kind: Island.lands.SpaceUnit,
@@ -1548,10 +1603,16 @@ export function executeSpaceCommand(
     ctx.logEvent(
       {
         v: 1,
-        kind: "qhako.spaceEvent",
+        kind: "qhako.missileSummary",
         island: island.name,
-        eventKey: `cmd_${kind}`,
+        target: "宇宙",
         point: [x, y],
+        comId: kind,
+        fired,
+        hits: fired - harmless - missed - interceptedCount,
+        harmless,
+        weather: missed,
+        intercepted: interceptedCount,
       },
       island.id,
       SPACE_LOG_ID,

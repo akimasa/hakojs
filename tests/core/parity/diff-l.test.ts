@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
-import { encodeShipValue, stepHex } from "../../../src/core/hex";
+import {
+  encodeMonsterValue,
+  encodeShipValue,
+  stepHex,
+} from "../../../src/core/hex";
 import type { Command } from "../../../src/core/Island";
 import { lands as LandKind } from "../../../src/core/lands";
 import settings, {
@@ -19,6 +23,7 @@ import {
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
 import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
+import { executeSpaceCommand } from "../../../src/core/turn/submaps";
 import {
   en,
   formatLogText,
@@ -453,5 +458,126 @@ describe("[V9] 偵察の結果", () => {
     expect(formatLogText(JSON.stringify(old), ja)).toBe(
       "Beta島(5, 5)地点の森はどうやら銀行のようです。",
     );
+  });
+});
+
+describe("[V10] 宇宙ミサイルの戦果", () => {
+  async function setupSpace() {
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Alpha");
+    const idB = await mustCreateIsland(hako, "Beta");
+    const islA = mustGetIsland(hako, idA);
+    islA.money = 1000000;
+    islA.prize = "512,0,0,";
+    const { grid } = hako.spaceMap;
+    for (const col of grid) {
+      for (const cell of col) {
+        Object.assign(cell, { kind: LandKind.Sea, value: 0, nation: 0 });
+      }
+    }
+    grid[1][1] = { kind: LandKind.SpaceBase, value: 0, nation: idA };
+    const shoot = (
+      random: (n: number) => number,
+      command: Partial<Command> = {},
+    ) => {
+      const { ctx, logs } = makeCtx(hako, random);
+      const kind = command.kind ?? coms.coms.spaceMissileGM.id;
+      const result = executeSpaceCommand(
+        ctx,
+        islA,
+        { kind, target: idA, x: 6, y: 6, arg: 1, ...command },
+        100,
+      );
+      const texts = logs.map((l) => formatLogText(JSON.stringify(l.event), ja));
+      return { result, logs, texts };
+    };
+    return { hako, grid, idA, idB, shoot };
+  }
+  // 50% の外れだけを避ける
+  const hitRandom = (n: number) => (n === 2 ? 1 : 0);
+  const summary = (counts: string) =>
+    `Alpha島が宇宙(6, 6)地点に向けて1発の宇宙誘導ミサイル発射を行いました。(${counts})`;
+
+  it("reports what was hit, its owner, and the breakdown", async () => {
+    const { grid, idB, shoot } = await setupSpace();
+    const cases: Array<[LandKind, number, string]> = [
+      [
+        LandKind.SpaceCity,
+        150,
+        "宇宙都市(Beta島)に命中、一帯が被害を受けました。",
+      ],
+      [
+        LandKind.SpaceFarm,
+        11,
+        "宇宙農場(Beta島)に命中、一帯が破壊されました。",
+      ],
+      [
+        LandKind.SpaceUnit,
+        1,
+        "宇宙建設中ユニット(Beta島)に命中、一帯が宇宙の塵になりました。",
+      ],
+      [
+        LandKind.SpaceUnit,
+        10,
+        "宇宙ユニット(Beta島)に命中、一帯が破壊されました。",
+      ],
+    ];
+    for (const [kind, value, text] of cases) {
+      grid[6][6] = { kind, value, nation: idB };
+      const { result, logs, texts } = shoot(hitRandom);
+      expect(result).toBe(1);
+      expect(texts).toEqual([
+        `--- (6, 6)の${text}`,
+        summary("命中1、無害0、失敗0、防衛0"),
+      ]);
+      expect(logs.every((l) => l.targetId === 999)).toBe(true);
+      expect(formatLogText(JSON.stringify(logs[0].event), en)).toContain(
+        "(Beta",
+      );
+    }
+  });
+
+  it("names the monster that was hit or killed", async () => {
+    const { grid, shoot } = await setupSpace();
+    grid[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 2),
+      nation: 0,
+    };
+    const name = ja.monsters[1];
+    expect(shoot(hitRandom).texts[0]).toBe(
+      `--- (6, 6)の怪獣${name}に命中、怪獣${name}は苦しそうに咆哮しました。`,
+    );
+    expect(shoot(hitRandom).texts[0]).toBe(
+      `--- (6, 6)の怪獣${name}に命中、怪獣${name}は力尽き、倒れました。`,
+    );
+  });
+
+  it("counts harmless, missed and intercepted shots", async () => {
+    const { grid, idB, shoot } = await setupSpace();
+    expect(shoot(hitRandom).texts).toEqual([
+      summary("命中0、無害1、失敗0、防衛0"),
+    ]);
+    expect(shoot(() => 0).texts).toEqual([
+      summary("命中0、無害0、失敗1、防衛0"),
+    ]);
+    // 何も無い所への着弾も、宇宙防衛施設の範囲内なら迎撃される
+    const { sx, sy } = stepHex(6, 6, 1);
+    grid[sx][sy] = { kind: LandKind.SpaceDefence, value: 10, nation: idB };
+    expect(shoot(hitRandom).texts).toEqual([
+      summary("命中0、無害0、失敗0、防衛1"),
+    ]);
+  });
+
+  it("logs the cancellation when the guided missile finds no monster", async () => {
+    const { idA, shoot } = await setupSpace();
+    const { result, logs, texts } = shoot(hitRandom, {
+      kind: coms.coms.spaceMissileMGM.id,
+    });
+    expect(result).toBe(0);
+    expect(texts).toEqual([
+      "Alpha島で予定されていた宇宙怪獣誘導弾発射は、適当な怪獣がいなかったため中止されました。",
+    ]);
+    expect(logs[0]).toMatchObject({ id: idA, targetId: 0 });
   });
 });

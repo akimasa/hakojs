@@ -104,6 +104,12 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "command.cancel.noMonster";
+      island: string;
+      comId: number;
+    }
+  | {
+      v: 1;
       kind: "command.cancel.maxLevel";
       island: string;
       comId: number;
@@ -802,6 +808,9 @@ export type LogEvent =
       eventKey: string;
       point?: Point;
       monsterKind?: number;
+      landKind?: number;
+      landValue?: number;
+      landOwner?: string;
     }
   | {
       v: 1;

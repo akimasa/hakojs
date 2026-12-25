@@ -651,6 +651,13 @@ export const ja = {
       pCmd(getCmdName(e.comId)),
       "は、対象の島が見つからないため中止されました。",
     ],
+    // Perl hako-turn.cgi:3643 (logMiss)
+    "command.cancel.noMonster": (e) => [
+      pName(fmtIsland(e.island)),
+      "で予定されていた",
+      pCmd(getCmdName(e.comId)),
+      "は、適当な怪獣がいなかったため中止されました。",
+    ],
     "command.cancel.maxLevel": (e) => [
       pName(fmtIsland(e.island)),
       "で予定されていた",
@@ -2346,6 +2353,8 @@ export const ja = {
       ];
     },
     "qhako.missileSummary": (e) => {
+      // 宇宙には天候が無い (Perl hako-turn.cgi:7821-7823 logMissileSpace)
+      const missLabel = e.target === "宇宙" ? "失敗" : "天候";
       const targetLabel =
         e.target === "海域" || e.target === "宇宙"
           ? e.target
@@ -2358,7 +2367,7 @@ export const ja = {
         pBold(`${e.fired}発`),
         "の",
         pCmd(getCmdName(e.comId)),
-        `を行いました。(命中${e.hits}、無害${e.harmless}、天候${e.weather}、防衛${e.intercepted})`,
+        `を行いました。(命中${e.hits}、無害${e.harmless}、${missLabel}${e.weather}、防衛${e.intercepted})`,
       ];
     },
     "qhako.shipEvent": (e) => {
@@ -2700,6 +2709,42 @@ export const ja = {
           "に",
           pBold(monsterLabel),
           "が移動しました。",
+        ];
+      }
+      if (
+        (e.eventKey === "monsterHit" || e.eventKey === "monsterKilled") &&
+        e.monsterKind !== undefined &&
+        e.point
+      ) {
+        // Perl hako-turn.cgi:7979-7991 (logMsMonSpace / logMsMonKillSpace)
+        const monster = pBold(`怪獣${getMonsterName(e.monsterKind)}`);
+        return [
+          "--- ",
+          pName(fmtPoint(e.point)),
+          "の",
+          monster,
+          "に命中、",
+          monster,
+          e.eventKey === "monsterHit"
+            ? "は苦しそうに咆哮しました。"
+            : "は力尽き、倒れました。",
+        ];
+      }
+      const missileResults: Record<string, string> = {
+        missileDust: "宇宙の塵になり",
+        missileDestroyed: "破壊され",
+        missileDamaged: "被害を受け",
+      };
+      const missileResult = missileResults[e.eventKey];
+      if (missileResult && e.point && e.landKind !== undefined) {
+        // Perl hako-turn.cgi:3706-3745 (logMsSpace)
+        const owner = e.landOwner ? `(${fmtIsland(e.landOwner)})` : "";
+        return [
+          "--- ",
+          pName(fmtPoint(e.point)),
+          "の",
+          pBold(`${getLandName(e.landKind, e.landValue ?? 0)}${owner}`),
+          `に命中、一帯が${missileResult}ました。`,
         ];
       }
       const spaceLabels: Record<string, string> = {
