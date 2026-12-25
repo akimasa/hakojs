@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -29,7 +30,7 @@ export interface ProfileDto {
   lastModify?: number | string;
 }
 
-interface StoredProfileDraft {
+export interface StoredProfileDraft {
   bio: string;
   address: string;
   age: string;
@@ -46,13 +47,68 @@ interface StoredProfileDraft {
   hideProfile: boolean;
 }
 
+type ProfileField = keyof StoredProfileDraft;
+
+const EMPTY_FORM: StoredProfileDraft = {
+  bio: "",
+  address: "",
+  age: "",
+  sex: "",
+  job: "",
+  email: "",
+  icq: "",
+  webTitle: "",
+  webAddress: "",
+  photo: "",
+  bestWeb1: "",
+  bestWeb2: "",
+  bestWeb3: "",
+  hideProfile: false,
+};
+
+function profileToForm(p: ProfileDto): StoredProfileDraft {
+  return {
+    bio: p.bio ?? "",
+    address: p.address ?? "",
+    age: p.age ?? "",
+    sex: p.sex ?? "",
+    job: p.job ?? "",
+    email: p.email ?? "",
+    icq: p.icq ?? "",
+    webTitle: p.webTitle ?? "",
+    webAddress: p.webAddress ?? "",
+    photo: p.photo ?? "",
+    bestWeb1: p.bestWebsites?.[0] ?? "",
+    bestWeb2: p.bestWebsites?.[1] ?? "",
+    bestWeb3: p.bestWebsites?.[2] ?? "",
+    hideProfile: Boolean(p.hideProfile),
+  };
+}
+
+/** 読み込んだ内容を欄に入れる。編集中の欄 (edited) は、書いた内容を残す。 */
+export function mergeProfileForm(
+  current: StoredProfileDraft,
+  loaded: StoredProfileDraft,
+  edited: { has(key: string): boolean },
+): StoredProfileDraft {
+  const kept = Object.entries(current).filter(([key]) => edited.has(key));
+  return { ...loaded, ...Object.fromEntries(kept) };
+}
+
 const DRAFT_KEY_PREFIX = "hakojs_profile_draft_";
 
 function loadDraft(islandId: string): StoredProfileDraft | null {
   try {
     const raw = localStorage.getItem(`${DRAFT_KEY_PREFIX}${islandId}`);
     if (!raw) return null;
-    return JSON.parse(raw) as StoredProfileDraft;
+    const draft = JSON.parse(raw) as Partial<StoredProfileDraft>;
+    // 欄に無い項目 (古い版の下書きの CSS など) は、保存で送らないように落とす
+    return Object.fromEntries(
+      Object.entries(EMPTY_FORM).map(([key, empty]) => [
+        key,
+        draft[key as ProfileField] ?? empty,
+      ]),
+    ) as unknown as StoredProfileDraft;
   } catch {
     return null;
   }
@@ -107,40 +163,28 @@ export function ProfilesPage() {
   const [password, setPassword] = useState(
     () => localStorage.getItem("password") ?? "",
   );
-  const [bio, setBio] = useState("");
-  const [address, setAddress] = useState("");
-  const [age, setAge] = useState("");
-  const [sex, setSex] = useState<"male" | "female" | "other" | "">("");
-  const [job, setJob] = useState("");
-  const [email, setEmail] = useState("");
-  const [icq, setIcq] = useState("");
-  const [webTitle, setWebTitle] = useState("");
-  const [webAddress, setWebAddress] = useState("");
-  const [photo, setPhoto] = useState("");
-  const [bestWeb1, setBestWeb1] = useState("");
-  const [bestWeb2, setBestWeb2] = useState("");
-  const [bestWeb3, setBestWeb3] = useState("");
-  const [hideProfile, setHideProfile] = useState(false);
+  const [form, setForm] = useState<StoredProfileDraft>(EMPTY_FORM);
+  // 読み込んでから書き換えた欄と、その編集の通し番号。
+  // パスワードの入力や言語の切り替えで取り直しても、ここにある欄は上書きしない
+  const editedRef = useRef(new Map<string, number>());
+  const editSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
   const [restoredHiddenNote, setRestoredHiddenNote] = useState<string | null>(
     null,
   );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const populateFormFromDto = useCallback((p: ProfileDto) => {
-    setBio(p.bio ?? "");
-    setAddress(p.address ?? "");
-    setAge(p.age ?? "");
-    setSex(p.sex ?? "");
-    setJob(p.job ?? "");
-    setEmail(p.email ?? "");
-    setIcq(p.icq ?? "");
-    setWebTitle(p.webTitle ?? "");
-    setWebAddress(p.webAddress ?? "");
-    setPhoto(p.photo ?? "");
-    setBestWeb1(p.bestWebsites?.[0] ?? "");
-    setBestWeb2(p.bestWebsites?.[1] ?? "");
-    setBestWeb3(p.bestWebsites?.[2] ?? "");
-    setHideProfile(Boolean(p.hideProfile));
+  function editField<K extends ProfileField>(
+    key: K,
+    value: StoredProfileDraft[K],
+  ) {
+    editedRef.current.set(key, ++editSeqRef.current);
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  const fillForm = useCallback((loaded: StoredProfileDraft) => {
+    const edited = new Map(editedRef.current);
+    setForm((prev) => mergeProfileForm(prev, loaded, edited));
   }, []);
 
   const fetchServerProfile = useCallback(
@@ -162,19 +206,20 @@ export function ProfilesPage() {
   );
 
   const applyProfileToForm = useCallback(
-    async (targetId: string, list: ProfileDto[], pw: string) => {
+    async (targetId: string, list: ProfileDto[], pw: string, seq: number) => {
       const idNum = Number.parseInt(targetId, 10);
       const found = list.find((p) => p.islandId === idNum);
       if (found) {
         setRestoredHiddenNote(null);
-        populateFormFromDto(found);
+        fillForm(profileToForm(found));
         return;
       }
       // 非公開設定(hideProfile)等で公開一覧に含まれない場合、まずサーバーから取得する
       if (pw) {
         const serverProfile = await fetchServerProfile(targetId, pw);
+        if (seq !== loadSeqRef.current) return;
         if (serverProfile) {
-          populateFormFromDto(serverProfile);
+          fillForm(profileToForm(serverProfile));
           setRestoredHiddenNote(
             serverProfile.hideProfile
               ? isJa
@@ -195,46 +240,23 @@ export function ProfilesPage() {
               : "Note: Hidden profile restored from local draft (enter password and load from server for latest)."
             : null,
         );
-        setBio(draft.bio);
-        setAddress(draft.address);
-        setAge(draft.age);
-        setSex(draft.sex);
-        setJob(draft.job);
-        setEmail(draft.email);
-        setIcq(draft.icq ?? "");
-        setWebTitle(draft.webTitle);
-        setWebAddress(draft.webAddress);
-        setPhoto(draft.photo);
-        setBestWeb1(draft.bestWeb1);
-        setBestWeb2(draft.bestWeb2);
-        setBestWeb3(draft.bestWeb3);
-        setHideProfile(draft.hideProfile);
+        fillForm(draft);
       } else {
         setRestoredHiddenNote(null);
-        setBio("");
-        setAddress("");
-        setAge("");
-        setSex("");
-        setJob("");
-        setEmail("");
-        setIcq("");
-        setWebTitle("");
-        setWebAddress("");
-        setPhoto("");
-        setBestWeb1("");
-        setBestWeb2("");
-        setBestWeb3("");
-        setHideProfile(false);
+        fillForm(EMPTY_FORM);
       }
     },
-    [fetchServerProfile, isJa, populateFormFromDto],
+    [fetchServerProfile, fillForm, isJa],
   );
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     const [pRes, nRes] = await Promise.all([
       apiClient.api.profiles.$get(),
       apiClient.api.islands.names.$get(),
     ]);
+    // 待つ間に別の島やパスワードで読み込みが始まっていたら、古い結果は使わない
+    if (seq !== loadSeqRef.current) return;
     let loadedProfiles: ProfileDto[] = [];
     if (pRes.ok) {
       const j = (await pRes.json()) as { profiles: ProfileDto[] };
@@ -243,18 +265,21 @@ export function ProfilesPage() {
     }
     if (nRes.ok) {
       const list = (await nRes.json()) as IslandNameItem[];
+      if (seq !== loadSeqRef.current) return;
       setIslands(list);
       if (list.length > 0 && !list.some((i) => String(i.id) === islandId)) {
         const nextId = String(list[0].id);
         setIslandId(nextId);
-        await applyProfileToForm(nextId, loadedProfiles, password);
+        await applyProfileToForm(nextId, loadedProfiles, password, seq);
         return;
       }
     }
-    await applyProfileToForm(islandId, loadedProfiles, password);
+    await applyProfileToForm(islandId, loadedProfiles, password, seq);
   }, [applyProfileToForm, islandId, password]);
 
+  const loadRef = useRef(load);
   useEffect(() => {
+    loadRef.current = load;
     void load();
   }, [load]);
 
@@ -267,8 +292,9 @@ export function ProfilesPage() {
   }, [targetIslandId, profiles]);
 
   function fillFromProfile(targetId: string) {
+    editedRef.current.clear();
     setIslandId(targetId);
-    void applyProfileToForm(targetId, profiles, password);
+    void applyProfileToForm(targetId, profiles, password, ++loadSeqRef.current);
   }
 
   async function handleLoadFromServer() {
@@ -279,9 +305,12 @@ export function ProfilesPage() {
       );
       return;
     }
+    const seq = ++loadSeqRef.current;
     const serverProfile = await fetchServerProfile(islandId, password);
+    if (seq !== loadSeqRef.current) return;
     if (serverProfile) {
-      populateFormFromDto(serverProfile);
+      editedRef.current.clear();
+      fillForm(profileToForm(serverProfile));
       setRestoredHiddenNote(
         serverProfile.hideProfile
           ? isJa
@@ -306,6 +335,8 @@ export function ProfilesPage() {
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     setStatusMsg(null);
+    const submitted = new Map(editedRef.current);
+    const { bestWeb1, bestWeb2, bestWeb3, ...fields } = form;
     const bestWebsites = [bestWeb1, bestWeb2, bestWeb3]
       .map((u) => u.trim())
       .filter(Boolean);
@@ -314,39 +345,20 @@ export function ProfilesPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         password,
-        bio,
-        hideProfile,
-        address,
-        age,
-        sex,
-        job,
-        email,
-        icq,
-        webTitle,
-        webAddress,
-        photo,
+        ...fields,
         bestWebsites,
       }),
     });
     if (res.ok) {
-      saveDraft(islandId, {
-        bio,
-        address,
-        age,
-        sex,
-        job,
-        email,
-        icq,
-        webTitle,
-        webAddress,
-        photo,
-        bestWeb1,
-        bestWeb2,
-        bestWeb3,
-        hideProfile,
-      });
+      saveDraft(islandId, form);
       setStatusMsg(isJa ? "プロフィールを保存しました。" : "Profile saved.");
-      await load();
+      // 保存を待つ間に書いた分は、保存後の読み直しでも残す
+      for (const [key, editSeq] of submitted) {
+        if (editedRef.current.get(key) === editSeq) {
+          editedRef.current.delete(key);
+        }
+      }
+      await loadRef.current();
     } else {
       setStatusMsg(
         isJa
@@ -418,8 +430,8 @@ export function ProfilesPage() {
               <td className="space-x-2">
                 <input
                   type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  value={form.address}
+                  onChange={(e) => editField("address", e.target.value)}
                   placeholder={isJa ? "地域・住所" : "Location"}
                   size={18}
                 />
@@ -427,17 +439,20 @@ export function ProfilesPage() {
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  value={age}
+                  value={form.age}
                   onChange={(e) =>
-                    setAge(e.target.value.replace(/[^0-9]/g, ""))
+                    editField("age", e.target.value.replace(/[^0-9]/g, ""))
                   }
                   placeholder={isJa ? "年齢" : "Age"}
                   size={5}
                 />
                 <select
-                  value={sex}
+                  value={form.sex}
                   onChange={(e) =>
-                    setSex(e.target.value as "male" | "female" | "other" | "")
+                    editField(
+                      "sex",
+                      e.target.value as StoredProfileDraft["sex"],
+                    )
                   }
                 >
                   <option value="">{isJa ? "性別(未選択)" : "Sex"}</option>
@@ -454,22 +469,22 @@ export function ProfilesPage() {
               <td className="space-x-2">
                 <input
                   type="text"
-                  value={job}
-                  onChange={(e) => setJob(e.target.value)}
+                  value={form.job}
+                  onChange={(e) => editField("job", e.target.value)}
                   placeholder={isJa ? "職業" : "Job"}
                   size={18}
                 />
                 <input
                   type="text"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={form.email}
+                  onChange={(e) => editField("email", e.target.value)}
                   placeholder="Email"
                   size={22}
                 />
                 <input
                   type="text"
-                  value={icq}
-                  onChange={(e) => setIcq(e.target.value)}
+                  value={form.icq}
+                  onChange={(e) => editField("icq", e.target.value)}
                   placeholder="ICQ"
                   size={14}
                 />
@@ -480,15 +495,15 @@ export function ProfilesPage() {
               <td className="space-x-2">
                 <input
                   type="text"
-                  value={webTitle}
-                  onChange={(e) => setWebTitle(e.target.value)}
+                  value={form.webTitle}
+                  onChange={(e) => editField("webTitle", e.target.value)}
                   placeholder={isJa ? "サイト名" : "Site Title"}
                   size={18}
                 />
                 <input
                   type="text"
-                  value={webAddress}
-                  onChange={(e) => setWebAddress(e.target.value)}
+                  value={form.webAddress}
+                  onChange={(e) => editField("webAddress", e.target.value)}
                   placeholder="https://..."
                   size={30}
                 />
@@ -500,8 +515,8 @@ export function ProfilesPage() {
                 <div>
                   <input
                     type="text"
-                    value={bestWeb1}
-                    onChange={(e) => setBestWeb1(e.target.value)}
+                    value={form.bestWeb1}
+                    onChange={(e) => editField("bestWeb1", e.target.value)}
                     placeholder="1. https://..."
                     size={44}
                   />
@@ -509,8 +524,8 @@ export function ProfilesPage() {
                 <div>
                   <input
                     type="text"
-                    value={bestWeb2}
-                    onChange={(e) => setBestWeb2(e.target.value)}
+                    value={form.bestWeb2}
+                    onChange={(e) => editField("bestWeb2", e.target.value)}
                     placeholder="2. https://..."
                     size={44}
                   />
@@ -518,8 +533,8 @@ export function ProfilesPage() {
                 <div>
                   <input
                     type="text"
-                    value={bestWeb3}
-                    onChange={(e) => setBestWeb3(e.target.value)}
+                    value={form.bestWeb3}
+                    onChange={(e) => editField("bestWeb3", e.target.value)}
                     placeholder="3. https://..."
                     size={44}
                   />
@@ -531,8 +546,8 @@ export function ProfilesPage() {
               <td>
                 <input
                   type="text"
-                  value={photo}
-                  onChange={(e) => setPhoto(e.target.value)}
+                  value={form.photo}
+                  onChange={(e) => editField("photo", e.target.value)}
                   placeholder={isJa ? "プロフィール写真 URL" : "Photo URL"}
                   size={44}
                 />
@@ -544,8 +559,8 @@ export function ProfilesPage() {
                 <textarea
                   rows={3}
                   cols={48}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
+                  value={form.bio}
+                  onChange={(e) => editField("bio", e.target.value)}
                 />
               </td>
             </tr>
@@ -555,8 +570,8 @@ export function ProfilesPage() {
                 <label className="inline-flex items-center gap-1">
                   <input
                     type="checkbox"
-                    checked={hideProfile}
-                    onChange={(e) => setHideProfile(e.target.checked)}
+                    checked={form.hideProfile}
+                    onChange={(e) => editField("hideProfile", e.target.checked)}
                   />
                   <span>
                     {isJa ? "プロフィールを非公開にする" : "Hide Profile"}

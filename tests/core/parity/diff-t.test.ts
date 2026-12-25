@@ -15,6 +15,7 @@ import type { GameRepository } from "../../../src/server/db/repository";
 import { SubmapBbsSection } from "../../../src/web/components/SubmapBbsSection";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
 import { padLbbsRows } from "../../../src/web/pages/LbbsListPage";
+import { mergeProfileForm } from "../../../src/web/pages/ProfilesPage";
 
 const repos: GameRepository[] = [];
 
@@ -291,5 +292,40 @@ describe("J20: 横断掲示板の表示 (Perl lbbslist.cgi:424-468)", () => {
     expect(html).toContain('href="/island/1"');
     expect(html).not.toContain('href="/island/2"');
     expect(html).toContain("消滅島");
+  });
+});
+
+describe("F3: 編集中のプロフィールの取り直し (Perl profile.cgi:918)", () => {
+  const saved = {
+    bio: "保存済みの紹介",
+    address: "保存済みの住所",
+    age: "20",
+    sex: "male" as const,
+    job: "",
+    email: "",
+    icq: "",
+    webTitle: "",
+    webAddress: "",
+    photo: "",
+    bestWeb1: "",
+    bestWeb2: "",
+    bestWeb3: "",
+    hideProfile: true,
+  };
+
+  it("書き換えた欄は残し、触っていない欄だけを保存済みの内容にする", () => {
+    const editing = { ...saved, bio: "書きかけ", address: "", age: "" };
+    expect(
+      mergeProfileForm(
+        { ...editing, hideProfile: false },
+        saved,
+        new Set(["bio", "address"]),
+      ),
+    ).toEqual({ ...saved, bio: "書きかけ", address: "" });
+  });
+
+  it("何も書き換えていなければ、すべて保存済みの内容にする", () => {
+    const blank = { ...saved, bio: "", address: "", hideProfile: false };
+    expect(mergeProfileForm(blank, saved, new Set())).toEqual(saved);
   });
 });
