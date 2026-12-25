@@ -3232,7 +3232,9 @@ describe("qhako parity w2_10: Ocean PP missile removes legacy value<100 branch",
     expect(hako.oceanMap.grid[4][4].value).toBe(2);
 
     // 3) 残り2発で撃破時、種別は monsterSpec 通り kind=0（旧レガシー種別9誤判定にならない）
-    isl.esa = -1;
+    // Perl hako-turn.cgi:4131-4132: 餌は一時値に入り、ストックは変わらない
+    isl.esa = 6;
+    ctxHit.islandMemo[id].esaAcquired = -1;
     executeOceanCommand(
       ctxHit,
       isl,
@@ -3240,7 +3242,8 @@ describe("qhako parity w2_10: Ocean PP missile removes legacy value<100 branch",
       coms.coms.oceanMissilePP.cost,
     );
     expect(hako.oceanMap.grid[4][4].kind).toBe(LandKind.Sea);
-    expect(isl.esa).toBe(0);
+    expect(ctxHit.islandMemo[id].esaAcquired).toBe(0);
+    expect(isl.esa).toBe(6);
   });
 });
 

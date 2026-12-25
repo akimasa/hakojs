@@ -30,6 +30,7 @@ export interface IslandMemo {
   monstersend2?: number;
   monstersend3?: number;
   monsEnsei?: number;
+  /** Perl $island->{'esa'}: このターンに倒した怪獣の餌。ターン後半に island.esa へ移す（0 は移らない） */
   esaAcquired?: number;
   afMissile: number;
   /** Perl hako-turn.cgi:846, 9485: ターン開始時 (estimateS) に通常怪獣 (Monster) が存在したフラグ */

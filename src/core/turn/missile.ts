@@ -1850,8 +1850,7 @@ export function executeQhakoMissileUnified(
 
           const gainedExp = settings.monsterExp[mSpec.kind] ?? 0;
           addExp(bx, by, gainedExp);
-          island.esa = mSpec.kind;
-          tIsland.esa = mSpec.kind;
+          // Perl hako-turn.cgi:2728-2731: 餌は一時値に入れ、ターン後半 (6520-6525) にストックへ移す
           if (ctx.islandMemo[island.id]) {
             ctx.islandMemo[island.id].esaAcquired = mSpec.kind;
           }

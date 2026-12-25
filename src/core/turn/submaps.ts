@@ -804,7 +804,7 @@ export function executeOceanCommand(
             island.allex += expGain;
           }
           (island as SpaceIslandExt).displus = 200;
-          island.esa = mKind;
+          // Perl hako-turn.cgi:4131-4132: 餌は一時値に入れ、ターン後半にストックへ移す
           if (ctx.islandMemo[island.id]) {
             ctx.islandMemo[island.id].esaAcquired = mKind;
           }
@@ -1433,7 +1433,7 @@ export function executeSpaceCommand(
             }
             (island as SpaceIslandExt).displus = 200;
             island.allex += expGain;
-            island.esa = spec.kind;
+            // Perl hako-turn.cgi:3778-3779: 餌は一時値に入れ、ターン後半にストックへ移す
             if (ctx.islandMemo[island.id]) {
               ctx.islandMemo[island.id].esaAcquired = spec.kind;
             }
