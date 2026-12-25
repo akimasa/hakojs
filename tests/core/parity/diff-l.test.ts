@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
+import type { Command } from "../../../src/core/Island";
 import { lands as LandKind } from "../../../src/core/lands";
-import {
+import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { executeSingleCommand } from "../../../src/core/turn/commands";
 import {
   createIslandMemo,
   type TurnContext,
@@ -69,6 +72,25 @@ function makeCtx(hako: Hakojima, random: (n: number) => number) {
   return { ctx, logs };
 }
 
+/** 命令を1つ実行し、記録されたログを返す */
+function runCommand(
+  hako: Hakojima,
+  command: Command,
+  islandId: number,
+  random: (n: number) => number,
+) {
+  const { ctx, logs } = makeCtx(hako, random);
+  const points = Array.from({ length: settings.islandSize ** 2 }, (_, i) => i);
+  const result = executeSingleCommand(
+    ctx,
+    mustGetIsland(hako, islandId),
+    command,
+    points.map((i) => i % settings.islandSize),
+    points.map((i) => Math.floor(i / settings.islandSize)),
+  );
+  return { logs, result };
+}
+
 const post = (body: unknown) => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
@@ -79,7 +101,7 @@ const sanitize = (event: LogEvent, secret = false) =>
   parseLogEvent(sanitizeLogForApi(JSON.stringify(event), secret));
 
 beforeEach(() => {
-  applyRuleset("qhako");
+  applyRuleset("qhako", { attackRestrictTurn: 0 });
 });
 
 afterEach(() => {
@@ -222,5 +244,34 @@ describe("[V3] 銀行の公的資金救済", () => {
     expect(sanitize(old)).not.toHaveProperty("amount");
     // 島主だけが見る機密ログは変えない
     expect(sanitize(old, true)).toEqual(old);
+  });
+});
+
+describe("[V4] 工作員の失敗", () => {
+  it("does not reveal the kind of the operation", async () => {
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Alpha");
+    const idB = await mustCreateIsland(hako, "Beta");
+    mustGetIsland(hako, idA).money = 100000;
+    mustGetIsland(hako, idB).evil = 1000;
+    for (const arg of [0, 1, 2]) {
+      const { logs } = runCommand(
+        hako,
+        { kind: coms.coms.spyAgent.id, target: idB, x: 4, y: 4, arg },
+        idA,
+        () => 0,
+      );
+      expect(logs.map((l) => l.event)).toEqual([
+        { v: 1, kind: "qhako.event", eventKey: "spyFail", island: "Alpha" },
+      ]);
+    }
+    const old: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "spyFail",
+      island: "Alpha",
+      amount: 1,
+    };
+    expect(sanitize(old)).not.toHaveProperty("amount");
   });
 });

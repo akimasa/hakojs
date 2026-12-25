@@ -218,7 +218,6 @@ export function executeQhakoCombatCommand(
             kind: "qhako.event",
             eventKey: "spyFail",
             island: name,
-            amount: arg,
           },
           id,
           target,

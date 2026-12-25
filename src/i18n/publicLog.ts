@@ -20,6 +20,8 @@ const LEGACY_HIDDEN_FIELDS: Record<string, readonly string[]> = {
   sss2Blocked: ["point"],
   // 半減後の規模
   bankBailout: ["amount"],
+  // 工作の種類
+  spyFail: ["amount"],
 };
 
 /**
