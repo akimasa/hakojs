@@ -311,14 +311,14 @@ describe("agent-09 qhako frontend parity", () => {
         ja,
         names,
       ).alt,
-    ).toContain("軍事衛星 (75EN)");
+    ).toContain("軍事衛星(75EN)");
     expect(
       getSpaceCellMeta(
         { kind: Lands.SpaceBase, value: 120, nation: 1 },
         ja,
         names,
       ).alt,
-    ).toContain("Lv4/経験値 120");
+    ).toContain("レベル 4/経験値 120");
     expect(
       getSpaceCellMeta({ kind: Lands.Monster, value: 215 }, en).alt,
     ).toContain("HP:15");

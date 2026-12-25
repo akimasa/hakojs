@@ -14,8 +14,8 @@ describe("submapMeta", () => {
   const ja = getLocale("ja");
   const en = getLocale("en");
   const islandNames = new Map<number, string>([
-    [1, "テスト島"],
-    [2, "Sample Island"],
+    [1, "テスト"],
+    [2, "Sample"],
   ]);
 
   it("resolves ocean cell images and verifies files exist", () => {
@@ -175,14 +175,14 @@ describe("submapMeta", () => {
       ja,
       islandNames,
     );
-    expect(villageMeta.alt).toContain("宇宙村 (10百人)");
+    expect(villageMeta.alt).toContain("宇宙村(1000人)");
 
     const cityMeta = getSpaceCellMeta(
       { kind: Lands.SpaceCity, value: 50, nation: 1 },
       ja,
       islandNames,
     );
-    expect(cityMeta.alt).toContain("宇宙町 (50百人)");
+    expect(cityMeta.alt).toContain("宇宙町(5000人)");
     expect(cityMeta.alt).toContain("(テスト島)");
 
     const bigCityMeta = getSpaceCellMeta(
@@ -190,7 +190,7 @@ describe("submapMeta", () => {
       ja,
       islandNames,
     );
-    expect(bigCityMeta.alt).toContain("宇宙都市 (120百人)");
+    expect(bigCityMeta.alt).toContain("宇宙都市(12000人)");
 
     const cityMetaEn = getSpaceCellMeta(
       { kind: Lands.SpaceCity, value: 50, nation: 1 },
@@ -279,7 +279,7 @@ describe("submapMeta", () => {
       ja,
       islandNames,
     );
-    expect(normalMax.alt).toContain("Lv6/経験値 250");
+    expect(normalMax.alt).toContain("レベル 6/経験値 250");
 
     const warMax = getSpaceCellMeta(
       { kind: Lands.SpaceBase, value: 250, nation: 1 },
@@ -287,7 +287,7 @@ describe("submapMeta", () => {
       islandNames,
       { baseLevelUp: warBaseLevelUp },
     );
-    expect(warMax.alt).toContain("Lv9/経験値 250");
+    expect(warMax.alt).toContain("レベル 9/経験値 250");
 
     const warLv2 = getSpaceCellMeta(
       { kind: Lands.SpaceBase, value: 10, nation: 1 },
@@ -295,7 +295,7 @@ describe("submapMeta", () => {
       islandNames,
       { baseLevelUp: warBaseLevelUp },
     );
-    expect(warLv2.alt).toContain("Lv2/経験値 10");
+    expect(warLv2.alt).toContain("レベル 2/経験値 10");
   });
 
   it("displays space dissatisfaction labels from value2 for all non-satellite space facilities", () => {
@@ -370,14 +370,14 @@ describe("submapMeta", () => {
   });
 
   it("displays SpaceSatellite energy (EN) from value2 including satIdx === 0 and preserves Perl >=1000 compatibility", () => {
-    // 気象衛星 (satIdx === 0) で value2=85 が正しく表示される
+    // 気象衛星(satIdx === 0) で value2=85 が正しく表示される
     const weatherJa = getSpaceCellMeta(
       { kind: Lands.SpaceSatellite, value: 0, value2: 85 },
       ja,
       islandNames,
     );
     expect(weatherJa.image).toBe("/img/cosmo20.gif");
-    expect(weatherJa.alt).toBe("気象衛星 (85EN)");
+    expect(weatherJa.alt).toBe("気象衛星(85EN)");
 
     const weatherEn = getSpaceCellMeta(
       { kind: Lands.SpaceSatellite, value: 0, value2: 85 },
@@ -393,7 +393,7 @@ describe("submapMeta", () => {
       islandNames,
     );
     expect(milWithOwnerAndDis.image).toBe("/img/cosmo23.gif");
-    expect(milWithOwnerAndDis.alt).toBe("軍事衛星 (100EN) (テスト島)(不満)");
+    expect(milWithOwnerAndDis.alt).toBe("軍事衛星(100EN)(テスト島)(不満)");
 
     const zeroEn = getSpaceCellMeta(
       { kind: Lands.SpaceSatellite, value: 1, value2: 0 },
@@ -401,7 +401,7 @@ describe("submapMeta", () => {
       islandNames,
     );
     expect(zeroEn.image).toBe("/img/cosmo21.gif");
-    expect(zeroEn.alt).toBe("観測衛星 (0EN)");
+    expect(zeroEn.alt).toBe("観測衛星(0EN)");
 
     // Perl 形式 (value >= 1000, value2 なし) の互換維持
     const perlCompat = getSpaceCellMeta(
@@ -410,7 +410,7 @@ describe("submapMeta", () => {
       islandNames,
     );
     expect(perlCompat.image).toBe("/img/cosmo22.gif");
-    expect(perlCompat.alt).toBe("迎撃衛星 (60EN) (Sample Island)");
+    expect(perlCompat.alt).toBe("迎撃衛星(60EN)(Sample島)");
   });
 
   it("includes Perl-compatible descriptions in tooltips for space monsters kind 32..35 (Perl hako-map.cgi:2008-2011)", () => {

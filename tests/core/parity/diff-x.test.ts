@@ -16,7 +16,10 @@ import { executeUndergroundCommand } from "../../../src/core/turn/underground";
 import { ja } from "../../../src/i18n/locales/ja";
 import type { SummarySettings } from "../../../src/web/lib/api";
 import { getLandMeta } from "../../../src/web/lib/landMeta";
-import { getOceanCellMeta } from "../../../src/web/lib/submapMeta";
+import {
+  getOceanCellMeta,
+  getSpaceCellMeta,
+} from "../../../src/web/lib/submapMeta";
 
 const Lands = Island.lands;
 
@@ -139,5 +142,22 @@ describe("qhako 差分 X: 画面の文言と案内", () => {
       / - 偶数ターン硬化$/,
     );
     expect(getOceanCellMeta(whale, new Map(), ja, 1).alt).toMatch(/\(体力5\)$/);
+  });
+
+  it("[Y11] 宇宙・海域のマスの文言を Perl に合わせる", () => {
+    const names = new Map([[1, "甲"]]);
+    const ocean = (value: number) =>
+      getOceanCellMeta({ kind: Lands.OceanPlayer, value }, names, ja).alt;
+    expect(ocean(1)).toBe("甲島");
+    expect(ocean(9)).toBe("所属不明島");
+    const space = (kind: number, value: number, nation: number, dis = 0) =>
+      getSpaceCellMeta({ kind, value, nation, dis }, ja, names).alt;
+    expect(space(Lands.SpaceCity, 5, 1)).toBe("宇宙村(500人)(甲島)");
+    expect(space(Lands.SpaceFarm, 2, 9)).toBe(
+      "宇宙農場(2000人規模)(所属不明島)",
+    );
+    expect(space(Lands.SpaceBase, 60, 1, 50)).toBe(
+      "宇宙ミサイル基地 (レベル 3/経験値 60)(甲島)(不満)",
+    );
   });
 });

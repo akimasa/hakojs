@@ -873,7 +873,7 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
     expect(touristHtml).not.toContain("太陽風発生中");
   });
 
-  it("shows 海(島名) / 海(所属不明) for ocean Sea cells with nation > 0", () => {
+  it("shows 海(島名) / 海(所属不明島) for ocean Sea cells with nation > 0", () => {
     const nameMap = new Map<number, string>([[2, "テスト"]]);
     expect(
       getOceanCellMeta({ kind: Lands.Sea, value: 0, nation: 0 }, nameMap, ja)
@@ -886,7 +886,7 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
     expect(
       getOceanCellMeta({ kind: Lands.Sea, value: 0, nation: 99 }, nameMap, ja)
         .alt,
-    ).toBe("海(所属不明)");
+    ).toBe("海(所属不明島)");
   });
 
   it("counts fog tiles as 濃霧 (not 平地) and renders Perl tempMapTotal island occupancy table", () => {

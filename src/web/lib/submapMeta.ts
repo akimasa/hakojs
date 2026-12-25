@@ -65,6 +65,14 @@ function formatDissatisfaction(dis: number, isJa: boolean): string {
   return "";
 }
 
+// Perl hako-map.cgi:1067-1075: 所有する島がもう無いときは「所属不明島」
+function formatOwnerName(name: string | undefined, locale: LocaleBundle) {
+  if (name) return locale.format.islandName(name);
+  return locale.code === "ja"
+    ? locale.format.islandName("所属不明")
+    : "Unknown";
+}
+
 export function getOceanCellMeta(
   cell: SubmapCell,
   islandNameMap: ReadonlyMap<number, string>,
@@ -84,7 +92,8 @@ export function getOceanCellMeta(
   }
 
   if (kind === Lands.OceanPlayer) {
-    const islandName = islandNameMap.get(value) ?? `#${value}`;
+    // Perl hako-map.cgi:1689-1695
+    const islandName = formatOwnerName(islandNameMap.get(value), locale);
     return {
       image: "/img/ocean_20.gif",
       alt: islandName,
@@ -149,17 +158,12 @@ export function getOceanCellMeta(
     };
   }
 
-  // Perl hako-map.cgi:1082-1089: 海域マップの海セルで nation > 0 なら 海(島名) / 所属不明 を表示
+  // Perl hako-map.cgi:1082-1089: 海域マップの海セルで nation > 0 なら 海(○○島) を表示
   const ownerId = cell.nation ?? 0;
   const seaBase = locale.lands.name(Lands.Sea, 0);
   let seaAlt = seaBase;
   if (ownerId > 0) {
-    const rawOwner = islandNameMap?.get(ownerId);
-    const ownerLabel = rawOwner
-      ? locale.format.islandName(rawOwner)
-      : locale.code === "ja"
-        ? "所属不明"
-        : "Unknown";
+    const ownerLabel = formatOwnerName(islandNameMap?.get(ownerId), locale);
     seaAlt = `${seaBase}(${ownerLabel})`;
   }
   return {
@@ -179,8 +183,10 @@ export function getSpaceCellMeta(
   const { kind, value, nation } = cell;
   const isJa = locale.code === "ja";
   const symbol = locale.lands.symbol(kind, value);
+  // Perl hako-map.cgi:1723-1778: 施設名・数値・所有者の間に空白を入れない(基地の「レベル」の前だけ入る)
+  const sp = isJa ? "" : " ";
   const ownerSuffix = nation
-    ? ` (${islandNameMap?.get(nation) ?? `#${nation}`})`
+    ? `${sp}(${formatOwnerName(islandNameMap?.get(nation), locale)})`
     : "";
   // Perl hako-map.cgi:1780-1789 / submaps.ts:80-86:
   // SpaceSatellite は value2 に燃料を保持するため dis のみ参照し、他の宇宙施設は value2 の不満度も参照する
@@ -262,7 +268,7 @@ export function getSpaceCellMeta(
             : "Space City";
     return {
       image,
-      alt: `${cityName} (${isJa ? `${value}百人` : `${value}00`})${ownerSuffix}${disSuffix}`,
+      alt: `${cityName}${sp}(${isJa ? locale.format.pop(value) : `${value}00`})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -271,7 +277,7 @@ export function getSpaceCellMeta(
   if (kind === Lands.SpaceFarm) {
     return {
       image: "/img/cosmo10.gif",
-      alt: `${isJa ? "宇宙農場" : "Space Farm"} (${isJa ? `${value}000人規模` : `${value}000`})${ownerSuffix}${disSuffix}`,
+      alt: `${isJa ? "宇宙農場" : "Space Farm"}${sp}(${isJa ? `${value}000人規模` : `${value}000`})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -280,7 +286,7 @@ export function getSpaceCellMeta(
   if (kind === Lands.SpaceFactory) {
     return {
       image: "/img/cosmo11.gif",
-      alt: `${isJa ? "宇宙工場" : "Space Factory"} (${isJa ? `${value}000人規模` : `${value}000`})${ownerSuffix}${disSuffix}`,
+      alt: `${isJa ? "宇宙工場" : "Space Factory"}${sp}(${isJa ? `${value}000人規模` : `${value}000`})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -296,7 +302,7 @@ export function getSpaceCellMeta(
     );
     return {
       image: "/img/cosmo12.gif",
-      alt: `${isJa ? "宇宙ミサイル基地" : "Space Missile Base"} (Lv${level}/${isJa ? "経験値" : "EXP"} ${value})${ownerSuffix}${disSuffix}`,
+      alt: `${isJa ? "宇宙ミサイル基地" : "Space Missile Base"} (${isJa ? `レベル ${level}/経験値` : `Lv${level}/EXP`} ${value})${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
@@ -326,7 +332,7 @@ export function getSpaceCellMeta(
     const satName = (isJa ? SAT_NAMES_JA : SAT_NAMES_EN)[satIdx];
     return {
       image: `/img/cosmo${20 + satIdx}.gif`,
-      alt: `${satName} (${energy}EN)${ownerSuffix}${disSuffix}`,
+      alt: `${satName}${sp}(${energy}EN)${ownerSuffix}${disSuffix}`,
       symbol,
       tileClass: "border-[#445588] bg-[#1a2244] text-[#cceeff]",
     };
