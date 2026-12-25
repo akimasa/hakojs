@@ -3746,21 +3746,21 @@ describe("qhako 5.54 parity (bankBailout coordinate masking & i18n labels)", () 
     const secJa = formatLogText(secretBailout?.log ?? "", ja);
     const secEn = formatLogText(secretBailout?.log ?? "", en);
 
-    expect(pubJa).toContain("銀行公的資金注入");
+    expect(pubJa).toContain("公的資金投入により規模は半分になりましたが");
     expect(pubJa).toContain("(?, ?)");
     expect(pubJa).not.toContain("(4, 7)");
     expect(pubJa).not.toContain("bankBailout");
 
-    expect(pubEn).toContain("Bank Bailout");
+    expect(pubEn).toContain("public funds saved it");
     expect(pubEn).toContain("(?, ?)");
     expect(pubEn).not.toContain("(4, 7)");
     expect(pubEn).not.toContain("bankBailout");
 
-    expect(secJa).toContain("銀行公的資金注入");
+    expect(secJa).toContain("倒産しそうになったのは");
     expect(secJa).toContain("(4, 7)");
     expect(secJa).not.toContain("bankBailout");
 
-    expect(secEn).toContain("Bank Bailout");
+    expect(secEn).toContain("nearly went bankrupt");
     expect(secEn).toContain("(4, 7)");
     expect(secEn).not.toContain("bankBailout");
   });

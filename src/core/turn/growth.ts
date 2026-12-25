@@ -9,6 +9,7 @@ import {
   HEX_RANGE_1,
   inBounds,
   isUnderseaCityOrFarm,
+  landLogFields,
   monsterSpec,
   replaceLandPreservingNation,
   resolveUnderseaLogLand,
@@ -212,7 +213,7 @@ export function triggerHexFire(
               eventKey: "fireExtinguish",
               island: name,
               point: [x, y],
-              amount: 50,
+              ...fireLogLand,
             },
             id,
           );
@@ -249,7 +250,7 @@ export function triggerHexFire(
               eventKey: "fireExtinguish",
               island: name,
               point: [x, y],
-              amount: 100,
+              ...fireLogLand,
             },
             id,
           );
@@ -712,6 +713,8 @@ export function processEachHex(
               eventKey: "pollution",
               island: name,
               point: [x, y],
+              landKind,
+              landValue: lv,
             },
             id,
           );
@@ -789,6 +792,7 @@ export function processEachHex(
           ctx.random(5) > r3 &&
           (localPop1 < r1 || localPop2 < r2 || localPop3 < r2)
         ) {
+          const megaLand = island.lands[x][y];
           if (landKind === Island.lands.MegaFact) {
             island.lands[x][y] = replaceLandPreservingNation(
               island.lands[x][y],
@@ -824,6 +828,10 @@ export function processEachHex(
               eventKey: "megaDegenerate",
               island: name,
               point: [x, y],
+              landKind: megaLand.kind,
+              landValue: megaLand.value,
+              revertedLandKind: landKind,
+              revertedLandValue: island.lands[x][y].value,
             },
             id,
           );
@@ -1328,8 +1336,11 @@ export function processEachHex(
             kind: "growth.monsterTrample",
             island: name,
             point: [sx, sy],
-            landKind: destKind,
-            landValue: destLv,
+            ...landLogFields(
+              destKind,
+              destLv,
+              (oid) => ctx.getIsland(oid)?.name,
+            ),
             monsterKind: mSpec.kind,
           },
           id,

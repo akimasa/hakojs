@@ -303,6 +303,10 @@ export function maintainMegaAndHugeFacilities(
               eventKey: "hugeCityCollapse",
               island: island.name,
               point: [x, y],
+              landKind: cell.kind,
+              landValue: cell.value,
+              revertedLandKind: lands[x][y].kind,
+              revertedLandValue: lands[x][y].value,
             },
             island.id,
           );
@@ -436,6 +440,8 @@ export function tryMergeHugeCityAtHex(
         eventKey: "hugeCityMerge",
         island: island.name,
         point: [x, y],
+        landKind: center.kind,
+        landValue: center.value,
       },
       island.id,
     );

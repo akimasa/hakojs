@@ -555,6 +555,11 @@ function missilePrefix(
 
 type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
 
+const qhakoLand = (e: QhakoEvent): LogPart =>
+  pBold(getLandName(e.landKind ?? lands.Sea, e.landValue ?? 0, e.landOwner));
+const qhakoLandAfter = (e: QhakoEvent): LogPart =>
+  pBold(getLandName(e.revertedLandKind ?? lands.Sea, e.revertedLandValue ?? 0));
+
 const qhakoPlace = (e: QhakoEvent): LogPart =>
   pName(
     `${fmtIsland(e.island)}${e.point === undefined ? "" : e.point === "hidden" ? " (?, ?)" : ` ${fmtPoint(e.point)}`}`,
@@ -594,6 +599,180 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
           qhakoPlace(e),
           " was cancelled because there is no such present.",
         ],
+  meteoIntercepted: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "A ",
+          pDis(e.detail === "huge" ? "huge meteor" : "meteor"),
+          " fell toward the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          ", but an invisible force made it explode in mid-air.",
+        ],
+  warpMeteor: (e) =>
+    e.target && e.point !== undefined && e.point !== "hidden"
+      ? [
+          "Space warped at ",
+          pName(`${fmtIsland(e.target)} ${fmtPoint(e.point)}`),
+          " and a ",
+          pBold("meteor"),
+          " suddenly appeared. It seems to have come from ",
+          pName(fmtIsland(e.island)),
+          ".",
+        ]
+      : null,
+  quakeTsunami: (e) => [
+    "The earthquake on ",
+    pName(fmtIsland(e.island)),
+    " was centered offshore, causing a ",
+    pDis("great tsunami"),
+    "!",
+  ],
+  fireExtinguish: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "A fire broke out in the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          ", but firefighters put it out in time.",
+        ],
+  pollution: (e) => {
+    if (e.point === undefined) {
+      return [
+        pDis("Pollution"),
+        " is spreading on ",
+        pName(fmtIsland(e.island)),
+        ".",
+      ];
+    }
+    if (e.landKind === undefined) return null;
+    return [
+      "The ",
+      qhakoLand(e),
+      " at ",
+      qhakoPlace(e),
+      " was ",
+      pDis("contaminated"),
+      " and ruined.",
+    ];
+  },
+  crime: (e) => [
+    pDis("Crime"),
+    " is rampant on ",
+    pName(fmtIsland(e.island)),
+    ".",
+  ],
+  bankruptcy: (e) => [
+    "The bank at ",
+    qhakoPlace(e),
+    " went bankrupt and became wasteland.",
+  ],
+  bankBailout: (e) =>
+    e.point === undefined || e.point === "hidden"
+      ? [
+          "A bank at ",
+          pName(`${fmtIsland(e.island)} (?, ?)`),
+          " nearly went bankrupt, but public funds saved it at half its size.",
+        ]
+      : [
+          "The bank that nearly went bankrupt is at ",
+          pName(fmtPoint(e.point)),
+          ".",
+        ],
+  portClosed: (e) => [
+    "The ",
+    pBold(getLandName(lands.Port, 0)),
+    " at ",
+    qhakoPlace(e),
+    " seems to have closed.",
+  ],
+  megaDegenerate: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "The ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          " reverted to a ",
+          qhakoLandAfter(e),
+          ".",
+        ],
+  hugeCityCollapse: (e) => qhakoEventTexts.megaDegenerate(e),
+  hugeCityMerge: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "The area around the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          " grew into a Huge City.",
+        ],
+  tcityUpgrade: (e) => [
+    "The ",
+    pBold(getLandName(lands.Tower, 200)),
+    " at ",
+    qhakoPlace(e),
+    " grew into a ",
+    pBold(getLandName(lands.Tcity, 200)),
+    ".",
+  ],
+  tcityDowngrade: (e) => [
+    "The ",
+    pBold(getLandName(lands.Tcity, 200)),
+    " at ",
+    qhakoPlace(e),
+    " was downgraded to a ",
+    pBold(getLandName(lands.Tower, 200)),
+    ".",
+  ],
+  tournament_warp_to_flower: (e) => [
+    "The warp device at ",
+    qhakoPlace(e),
+    " was removed outside the battle period, and flowers were planted.",
+  ],
+  flood: (e) => [
+    "A ",
+    pDis("flood"),
+    " struck ",
+    pName(fmtIsland(e.island)),
+    " and its population fell.",
+  ],
+  drought: (e) => [
+    "A ",
+    pDis("drought"),
+    " struck ",
+    pName(fmtIsland(e.island)),
+    " and caused various damage.",
+  ],
+  disasterMonument: (e) => [
+    pName(fmtIsland(e.island)),
+    " became Disaster King and received a disaster monument in memory of the many victims.",
+  ],
+  giftFound: (e) => {
+    const gifts: Record<number, string> = {
+      0: "A park was invited to",
+      1: "A stadium fund was donated to",
+      2: "A dome budget was approved on",
+      3: "A casino will be built on",
+      4: "An amusement park will be built on",
+      5: "A school will be built on",
+      6: "An airport will be built on",
+      7: "A big city is rumored to be built on",
+      8: "A zoo will be built on",
+      10: "A pterosaur appeared at",
+      11: "Drift ice appeared at",
+      12: "The Couple Rocks appeared at",
+      13: "Migrants from the continent arrived at",
+    };
+    const gift = gifts[e.amount ?? -1];
+    return gift ? [`${gift} `, pName(fmtIsland(e.island)), "."] : null;
+  },
 };
 
 export const en = {
@@ -1100,7 +1279,7 @@ export const en = {
     },
     "growth.monsterTrample": (e) => [
       "The ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       " was trampled by ",
@@ -1344,7 +1523,7 @@ export const en = {
       "A ",
       pDis("meteor"),
       " fell on the ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(`${fmtIsland(e.island)} ${fmtPoint(e.point)}`),
       ", submerging the area.",

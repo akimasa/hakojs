@@ -528,6 +528,16 @@ export function resolveShipOwnerName(
   return getIslandName(ownerId);
 }
 
+/** ログに載せる地形。船は所属の島名を添える */
+export function landLogFields(
+  landKind: number,
+  landValue: number,
+  getIslandName: (islandId: number) => string | undefined,
+): { landKind: number; landValue: number; landOwner?: string } {
+  const landOwner = resolveShipOwnerName(landKind, landValue, getIslandName);
+  return { landKind, landValue, ...(landOwner ? { landOwner } : {}) };
+}
+
 // 地形の呼び方
 export function landName(
   land: number,

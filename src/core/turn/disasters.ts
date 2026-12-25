@@ -10,6 +10,7 @@ import {
   inBounds,
   isSeaKind,
   isUnderseaCityOrFarm,
+  landLogFields,
   monsterSpec,
   replaceLandPreservingNation,
   resolveShipOwnerName,
@@ -69,6 +70,11 @@ function applyMeteoImpact(
   const landKind = lands[x][y].kind;
   const lv = lands[x][y].value;
   const point: [number, number] = [x, y];
+  const logLand = landLogFields(
+    landKind,
+    lv,
+    (oid) => ctx.getIsland(oid)?.name,
+  );
 
   // Perl hako-turn.cgi:6382: 周囲2hex S/SS防衛施設迎撃（頭上以外）
   if (
@@ -84,6 +90,7 @@ function applyMeteoImpact(
         eventKey: "meteoIntercepted",
         island: name,
         point,
+        ...logLand,
       },
       id,
     );
@@ -103,6 +110,7 @@ function applyMeteoImpact(
           eventKey: "meteoIntercepted",
           island: name,
           point,
+          ...logLand,
         },
         id,
       );
@@ -174,6 +182,7 @@ function applyMeteoImpact(
           kind: "qhako.event",
           eventKey: "warpMeteor",
           island: name,
+          target: warped.targetIsland.name,
           point: [warped.wx, warped.wy],
         },
         id,
@@ -218,8 +227,7 @@ function applyMeteoImpact(
         kind: "disaster.meteoLand",
         island: name,
         point,
-        landKind,
-        landValue: lv,
+        ...logLand,
       },
       id,
     );
@@ -1251,6 +1259,12 @@ export function processIslandDisastersAndPrizes(
             eventKey: "meteoIntercepted",
             island: name,
             point: [x, y],
+            ...landLogFields(
+              lands[x][y].kind,
+              lands[x][y].value,
+              (oid) => ctx.getIsland(oid)?.name,
+            ),
+            detail: "huge",
           },
           id,
         );

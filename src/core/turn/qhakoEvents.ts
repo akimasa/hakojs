@@ -138,6 +138,7 @@ function logQhakoEvent(
   eventKey: string,
   amount?: number,
   point?: [number, number] | "hidden",
+  land?: Island.Land,
 ): void {
   ctx.logEvent(
     {
@@ -147,6 +148,7 @@ function logQhakoEvent(
       island: island.name,
       amount,
       point,
+      ...(land ? { landKind: land.kind, landValue: land.value } : {}),
     },
     island.id,
   );
@@ -303,7 +305,6 @@ export function processHexBank(
         kind: "qhako.event",
         eventKey: "bankBailout",
         island: island.name,
-        amount: cell.value,
         point: [px, py],
       },
       island.id,
@@ -314,7 +315,7 @@ export function processHexBank(
     // 規模30未満は倒産して荒地化（このターンは銀行収入なし）
     setLandKindValuePreservingNation(lands, px, py, Island.lands.Waste, 0);
     island.disasterCount++;
-    logQhakoEvent(ctx, island, "bankruptcy", 0, [px, py]);
+    logQhakoEvent(ctx, island, "bankruptcy", undefined, [px, py]);
   } else {
     // 公的資金投入・倒産に該当しない場合のみ銀行収入 lv * (random(3) + 1) を加算
     island.money += cell.value * (ctx.random(3) + 1);
@@ -349,7 +350,7 @@ export function processHexPollutionSpreadAndSeisei(
         cell.kind === Island.lands.Farm ||
         (cell.kind === Island.lands.Waste && cell.value >= 10)
       ) {
-        logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+        logQhakoEvent(ctx, island, "pollution", undefined, [px, py], cell);
       }
       setLandKindValuePreservingNation(lands, px, py, Island.lands.Osen, 1);
     }
@@ -376,7 +377,7 @@ export function processHexPollutionSpreadAndSeisei(
       ctx.random(3) + 1,
     );
     island.disasterCount++;
-    logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+    logQhakoEvent(ctx, island, "pollution", undefined, [px, py], latest);
   }
 }
 
@@ -641,7 +642,8 @@ export function processQhakoDisastersAndEvents(
       for (let i = 0; i < totalPoints && active; i++) {
         const px = rpx[i];
         const py = rpy[i];
-        if (lands[px][py].kind === Island.lands.Town) {
+        const cell = lands[px][py];
+        if (cell.kind === Island.lands.Town) {
           const hasForest = chkAround(
             lands,
             px,
@@ -655,7 +657,7 @@ export function processQhakoDisastersAndEvents(
             hasForest ? 1 : ctx.random(3) + 1,
           );
           island.disasterCount++;
-          logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
+          logQhakoEvent(ctx, island, "pollution", undefined, [px, py], cell);
           // 31% (random(100) <= 30) で次の町へ連鎖
           if (ctx.random(100) > 30) {
             active = false;
@@ -1067,7 +1069,7 @@ export function evaluateDepartmentPrizes(
       // Perl hako-turn.cgi:275-279: 災害王かつ累計人口減少30万人超 (score2 > 3000) のみ「災害の碑」(present[11]) を贈呈
       if (prizeIdx === 9 && bestValue > 3000) {
         bestIsland.presents[11] = (bestIsland.presents[11] ?? 0) + 1;
-        logQhakoEvent(ctx, bestIsland, "disasterMonument", bestValue);
+        logQhakoEvent(ctx, bestIsland, "disasterMonument");
       }
     }
   }

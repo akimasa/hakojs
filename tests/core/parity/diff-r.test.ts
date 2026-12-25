@@ -19,7 +19,11 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
-import { processHexBank } from "../../../src/core/turn/qhakoEvents";
+import { maintainMegaAndHugeFacilities } from "../../../src/core/turn/merge";
+import {
+  processHexBank,
+  processHexPollutionSpreadAndSeisei,
+} from "../../../src/core/turn/qhakoEvents";
 import {
   processQhakoMonsters,
   spawnKInoraMultiHex,
@@ -219,5 +223,73 @@ describe("[C8] 命令の中止", () => {
     for (const locale of [ja, en]) {
       expect(textOf(old, locale)).not.toMatch(/undefined|コマンド#/);
     }
+  });
+});
+
+describe("[C8] 災害と成長", () => {
+  it("shows the warped meteor at the target island", () => {
+    const event: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "warpMeteor",
+      island: "Alpha",
+      target: "Beta",
+      point: [3, 4],
+    };
+    expect(textOf(event)).toBe(
+      "Beta島(3, 4)地点の空間が歪み、突然隕石が出現しました。どうやらAlpha島産のようです。",
+    );
+  });
+
+  it("logs the bank bailout as Perl does, without the scale", async () => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[4][7] = { kind: LandKind.Bank, value: 60 };
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    processHexBank(ctx, alpha, 4, 7);
+    expect(logs.map((l) => [l.mode, textOf(l.event)])).toEqual([
+      [
+        "public",
+        "Alpha島(?, ?)の銀行が倒産しそうになりましたが、公的資金投入により規模は半分になりましたが倒産を免れました。",
+      ],
+      ["secret", "倒産しそうになったのは(4, 7)地点の銀行です。"],
+    ]);
+    expect(JSON.stringify(logs)).not.toContain("amount");
+  });
+
+  it("names the terrain before and after a huge city collapses", async () => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[5][5] = { kind: LandKind.Hugecity, value: 50 };
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    maintainMegaAndHugeFacilities(alpha, ctx);
+    expect(textsOf(logs, "hugeCityCollapse")).toEqual([
+      "Alpha島(5, 5)の超巨大都市(都市)は、都市に戻ってしまいました。",
+    ]);
+  });
+
+  it("names the contaminated terrain, rounded for the API", async () => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[5][5] = { kind: LandKind.Farm, value: 37 };
+    alpha.lands[5][6] = { kind: LandKind.Osen, value: 1 };
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    processHexPollutionSpreadAndSeisei(ctx, alpha, 5, 5);
+    const [log] = logs;
+    expect(textOf(log.event)).toBe(
+      "Alpha島(5, 5)の農場が汚染され壊滅しました。",
+    );
+    expect(sanitize(log.event)).not.toHaveProperty("landValue");
+  });
+
+  it("does not print the lost food of a flood in any locale", () => {
+    const event: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "flood",
+      island: "Alpha",
+      amount: 777,
+    };
+    for (const locale of [ja, en]) {
+      expect(textOf(event, locale)).not.toContain("777");
+    }
+    expect(sanitize(event)).not.toHaveProperty("amount");
   });
 });

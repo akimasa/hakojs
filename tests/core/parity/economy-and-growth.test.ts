@@ -1904,11 +1904,11 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
       .filter((l) => !l.secret && l.log.includes('"megaDegenerate"'));
     expect(degEntries).toHaveLength(2);
     for (const entry of degEntries) {
-      expect(formatLogText(entry.log, ja)).toContain("巨大地形の退化");
-      expect(formatLogText(entry.log, ja)).not.toContain("megaDegenerate");
-      expect(formatLogText(entry.log, en)).toContain(
-        "Giant Facility Degenerated",
+      expect(formatLogText(entry.log, ja)).toMatch(
+        /の巨大(都市|工場)−南西が(都市|工場)に戻ってしまいました。/,
       );
+      expect(formatLogText(entry.log, ja)).not.toContain("megaDegenerate");
+      expect(formatLogText(entry.log, en)).toContain("reverted to a");
       expect(formatLogText(entry.log, en)).not.toContain("megaDegenerate");
     }
     expect(formatLogText(degEntries[0].log, ja)).toMatch(/\((3, 3|5, 5)\)/);
@@ -1946,10 +1946,10 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
     expect(hugeEntry).toBeDefined();
     expect(formatLogText(hugeEntry?.log ?? "", ja)).toContain("(6, 6)");
     expect(formatLogText(hugeEntry?.log ?? "", ja)).toContain(
-      "超巨大都市へ発展",
+      "を中核として周囲が超巨大都市に発展しました。",
     );
     expect(formatLogText(hugeEntry?.log ?? "", en)).toContain(
-      "Developed into Huge City",
+      "grew into a Huge City",
     );
 
     // 3. 商業都市発展・退化ログ (Perl hako-turn.cgi:5356, 5366)
@@ -1971,10 +1971,10 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
       .find((l) => !l.secret && l.log.includes('"tcityUpgrade"'));
     expect(upEntry).toBeDefined();
     expect(formatLogText(upEntry?.log ?? "", ja)).toContain("(2, 4)");
-    expect(formatLogText(upEntry?.log ?? "", ja)).toContain("商業都市へ発展");
-    expect(formatLogText(upEntry?.log ?? "", en)).toContain(
-      "Commercial City Developed",
+    expect(formatLogText(upEntry?.log ?? "", ja)).toContain(
+      "商業ビルが、商業都市に発展しました。",
     );
+    expect(formatLogText(upEntry?.log ?? "", en)).toContain("grew into a");
 
     // 退化 (pop < 7000)
     islTcity.pop = 6000;
@@ -1990,10 +1990,10 @@ describe("qhako 5.54 parity (giant degeneration, Hugecity merge, Tcity upgrade/d
     expect(downEntry).toBeDefined();
     expect(formatLogText(downEntry?.log ?? "", ja)).toContain("(2, 4)");
     expect(formatLogText(downEntry?.log ?? "", ja)).toContain(
-      "商業ビルへレベルダウン",
+      "商業都市が、商業ビルにレベルダウンしました。",
     );
     expect(formatLogText(downEntry?.log ?? "", en)).toContain(
-      "Commercial City Downgraded",
+      "was downgraded to a",
     );
 
     // 4. 純金の碑収益ログ (Perl hako-turn.cgi:5209, 6891-6893, 8412-8415)
@@ -2357,7 +2357,7 @@ describe("qhako 5.54 parity (H07: Sea+kind2 undersea city/farm fire, kaitei seaR
         (e) =>
           e.kind === "qhako.event" &&
           e.eventKey === "fireExtinguish" &&
-          e.amount === 100,
+          e.landKind === LandKind.Oil,
       ),
     ).toBe(true);
   });

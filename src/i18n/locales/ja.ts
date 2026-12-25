@@ -557,6 +557,11 @@ function missilePrefix(
 
 type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
 
+const qhakoLand = (e: QhakoEvent): LogPart =>
+  pBold(getLandName(e.landKind ?? lands.Sea, e.landValue ?? 0, e.landOwner));
+const qhakoLandAfter = (e: QhakoEvent): LogPart =>
+  pBold(getLandName(e.revertedLandKind ?? lands.Sea, e.revertedLandValue ?? 0));
+
 const qhakoPlace = (e: QhakoEvent): LogPart =>
   pName(
     `${fmtIsland(e.island)}${e.point === undefined ? "" : e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)}`,
@@ -603,6 +608,158 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
           pCmd(getCmdName(e.comId)),
           "は該当のプレゼントが無い為、中止されました。",
         ],
+  // Perl logMeteoD
+  meteoIntercepted: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "に",
+          pDis(e.detail === "huge" ? "巨大隕石" : "隕石"),
+          "が落下しましたが、見えない力により空中爆発しました。",
+        ],
+  // Perl hako-turn.cgi:10886 (logMWarp): 座標は転送先の島のもの
+  warpMeteor: (e) =>
+    e.target && e.point !== undefined && e.point !== "hidden"
+      ? [
+          pName(`${fmtIsland(e.target)}${fmtPoint(e.point)}`),
+          "地点の空間が歪み、突然",
+          pBold("隕石"),
+          "が出現しました。どうやら",
+          pName(fmtIsland(e.island)),
+          "産のようです。",
+        ]
+      : null,
+  // Perl logTsunamiStart の海底地震版
+  quakeTsunami: (e) => [
+    pName(fmtIsland(e.island)),
+    "の地震は、震源が海だったため",
+    pDis("大津波"),
+    "発生！！",
+  ],
+  // Perl logFireD
+  fireExtinguish: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "で出火しましたが、消防隊員の活躍により火災は未然に防ぎました。",
+        ],
+  pollution: (e) => {
+    // Perl hako-turn.cgi:4777 (logEvent2)
+    if (e.point === undefined) {
+      return [
+        pName(fmtIsland(e.island)),
+        "で",
+        pDis("公害"),
+        "が発生しています。",
+      ];
+    }
+    if (e.landKind === undefined) return null;
+    // Perl logOsen
+    return [
+      qhakoPlace(e),
+      "の",
+      qhakoLand(e),
+      "が",
+      pDis("汚染"),
+      "され壊滅しました。",
+    ];
+  },
+  // Perl hako-turn.cgi:4782 (logEvent2)
+  crime: (e) => [
+    pName(fmtIsland(e.island)),
+    "で",
+    pDis("犯罪が多発"),
+    "しています。",
+  ],
+  // Perl hako-turn.cgi:5251
+  bankruptcy: (e) => [qhakoPlace(e), "の銀行が倒産し荒地になりました。"],
+  // Perl hako-turn.cgi:5247-5248: 公開は座標を伏せ、機密で座標を知らせる
+  bankBailout: (e) =>
+    e.point === undefined || e.point === "hidden"
+      ? [
+          pName(`${fmtIsland(e.island)}(?, ?)`),
+          "の銀行が倒産しそうになりましたが、公的資金投入により規模は半分になりましたが倒産を免れました。",
+        ]
+      : [
+          "倒産しそうになったのは",
+          pName(fmtPoint(e.point)),
+          "地点の銀行です。",
+        ],
+  // Perl logClosedPort
+  portClosed: (e) => [
+    qhakoPlace(e),
+    "の",
+    pBold(getLandName(lands.Port, 0)),
+    "は閉鎖したようです。",
+  ],
+  // Perl hako-turn.cgi:5006
+  megaDegenerate: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "が",
+          qhakoLandAfter(e),
+          "に戻ってしまいました。",
+        ],
+  // Perl hako-turn.cgi:9788
+  hugeCityCollapse: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "は、",
+          qhakoLandAfter(e),
+          "に戻ってしまいました。",
+        ],
+  // Perl hako-turn.cgi:5182
+  hugeCityMerge: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "を中核として周囲が超巨大都市に発展しました。",
+        ],
+  // Perl hako-turn.cgi:5356
+  tcityUpgrade: (e) => [
+    qhakoPlace(e),
+    "の",
+    pBold(getLandName(lands.Tower, 200)),
+    "が、",
+    pBold(getLandName(lands.Tcity, 200)),
+    "に発展しました。",
+  ],
+  // Perl hako-turn.cgi:5366
+  tcityDowngrade: (e) => [
+    qhakoPlace(e),
+    "の",
+    pBold(getLandName(lands.Tcity, 200)),
+    "が、",
+    pBold(getLandName(lands.Tower, 200)),
+    "にレベルダウンしました。",
+  ],
+  // Perl hako-turn.cgi:5449
+  tournament_warp_to_flower: (e) => [
+    qhakoPlace(e),
+    "の転移装置は、戦闘期間でないため取り壊されお花が植えられました。",
+  ],
+  // Perl hako-turn.cgi:277
+  disasterMonument: (e) => [
+    pName(fmtIsland(e.island)),
+    "が災害王を獲得、多くの犠牲者の死を悼んで災害の碑が贈られました。",
+  ],
 };
 
 export const ja = {
@@ -1103,7 +1260,7 @@ export const ja = {
     "growth.monsterTrample": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "の",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       "が",
       pBold(`怪獣${getMonsterName(e.monsterKind)}`),
       "に踏み荒らされました。",
@@ -1330,7 +1487,7 @@ export const ja = {
     "disaster.meteoLand": (e) => [
       pName(`${fmtIsland(e.island)}${fmtPoint(e.point)}`),
       "地点の",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       "に",
       pDis("隕石"),
       "が落下、一帯が水没しました。",
