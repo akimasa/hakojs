@@ -54,6 +54,7 @@ import {
   overwriteCommand,
   QUANTITY_OPTIONS,
   resolveShortcutCommandId,
+  shouldStoreCoord2,
   updateCommandArg,
 } from "../lib/commandEditor";
 import {
@@ -791,15 +792,11 @@ export function LoginPage() {
 
       const nextTx = overrideTx ?? tx;
       const nextTy = overrideTy ?? ty;
-      const includeCoord2 =
-        overrideTx !== undefined ||
-        overrideTy !== undefined ||
-        lockCoord2 ||
-        activeKind === 36 ||
-        activeKind === 70 ||
-        activeKind === 71 ||
-        activeKind === 81 ||
-        activeKind === 86;
+      const includeCoord2 = shouldStoreCoord2(
+        settings.ruleset,
+        overrideTx,
+        overrideTy,
+      );
 
       const nextCmd: CommandItem = {
         kind: activeKind,
@@ -823,7 +820,6 @@ export function LoginPage() {
       executeAutoCommand,
       islandData,
       kind,
-      lockCoord2,
       settings,
       slotNumber,
       target,

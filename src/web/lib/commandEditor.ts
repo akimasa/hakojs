@@ -680,6 +680,21 @@ export function makeEmptyCommand(donothingId: number): CommandItem {
   };
 }
 
+/**
+ * 登録する命令に座標2を付けるか。
+ * Perl hako-js.cgi:263-264, 287 / hako-map.cgi:429-436: 座標2の欄の値は「座標2」のチェックに関係なく、どの命令でも必ず保存する
+ * (チェックが効くのは、地図を押したときに欄へ反映するかどうかだけ)。
+ */
+export function shouldStoreCoord2(
+  ruleset: string | undefined,
+  overrideTx?: number,
+  overrideTy?: number,
+): boolean {
+  return (
+    ruleset === "qhako" || overrideTx !== undefined || overrideTy !== undefined
+  );
+}
+
 export function insertCommand(
   commands: CommandItem[],
   index: number,
