@@ -373,10 +373,8 @@ export function getIslandsCamouflagedSummary(
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = island.lands[x]?.[y];
         if (!cell) continue;
-        if (
-          cell.kind === Island.lands.Monster ||
-          cell.kind === Island.lands.KInora
-        ) {
+        // Perl hako-turn.cgi:9793-9795, 9942 (monsfound): 究想いのらは数えない
+        if (cell.kind === Island.lands.Monster) {
           monsterCount++;
         }
         if (

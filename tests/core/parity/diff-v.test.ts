@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
+import { lands as LandKind } from "../../../src/core/Island";
 import { createBattleField } from "../../../src/core/islandActions";
 import {
   getCamouflagedIsland,
@@ -119,5 +120,20 @@ describe("[Q7] 部門賞の欄", () => {
     expect(namesOf()).toEqual(["宇宙王"]);
     island.status = 0;
     expect(namesOf()).toEqual([]);
+  });
+});
+
+describe("[Q8] 一覧の怪獣の数", () => {
+  it("究想いのらのマスを数えない", async () => {
+    applyRuleset("qhako");
+    const { hako } = setupServer();
+    await mustCreateIsland(hako, "Mons", "pw");
+    const { lands } = hako.islands[0];
+    for (let y = 0; y < 7; y++) {
+      lands[0][y] = { kind: LandKind.KInora, value: 0 };
+    }
+    expect(getIslandsCamouflagedSummary(hako)[0].monsterCount).toBe(0);
+    lands[1][0] = { kind: LandKind.Monster, value: 101 };
+    expect(getIslandsCamouflagedSummary(hako)[0].monsterCount).toBe(1);
   });
 });
