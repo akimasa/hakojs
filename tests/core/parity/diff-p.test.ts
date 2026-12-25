@@ -243,4 +243,31 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
       expect(spaceMap.grid[0][i]).toMatchObject(shown);
     });
   });
+
+  it("[O6] 宇宙マップの応答は上位5島の宇宙資産だけを返し、収支・衛星・不満度を含めない", async () => {
+    const islands: Island[] = [];
+    for (let i = 0; i < 6; i++) {
+      const isl = await addIsland(`Space${i}`);
+      isl.spaceDissatisfaction = 9;
+      islands.push(isl);
+      hako.spaceMap.grid[i][0] = {
+        kind: LandKind.SpaceCity,
+        value: 100 - i * 10,
+        nation: isl.id,
+      };
+    }
+    Object.assign(hako.spaceMap, { food: 500, foodP: 30, foodC: 10 });
+    const body = await (await app.request("/api/space")).json();
+    expect(body.topIds).toEqual(islands.slice(0, 5).map((i) => i.id));
+    expect(body.islands).toHaveLength(6);
+    for (const isl of body.islands) {
+      const top = body.topIds.includes(isl.id);
+      expect(Object.keys(isl)).toEqual(
+        top ? ["id", "name", "spaceScore"] : ["id", "name"],
+      );
+    }
+    expect(body.spaceMap.food).toBe(500);
+    expect(body.spaceMap).not.toHaveProperty("foodP");
+    expect(body.spaceMap).not.toHaveProperty("foodC");
+  });
 });

@@ -798,24 +798,20 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
           {
             id: 1,
             name: "A",
-            satellites: [],
             spaceScore: 10,
           },
           {
             id: 2,
             name: "B",
-            satellites: [],
             spaceScore: 50,
           },
           {
             id: 3,
             name: "C",
-            satellites: [],
             spaceScore: 30,
           },
         ],
         [2, 3, 1],
-        new Map(),
       );
       expect(top5).toHaveLength(5);
       expect(top5[0]?.id).toBe(2);

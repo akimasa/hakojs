@@ -120,6 +120,7 @@ import {
   generateRegeneratedOceanMap,
   SPACE_EFFICIENCY,
   SPACE_INCOME,
+  type SpaceSubmapState,
   syncOceanMap,
 } from "../core/turn/submaps";
 import { type ErrorCode, formatError } from "../i18n";
@@ -1651,7 +1652,6 @@ export function createApiRoutes(
         const scoredIslands = hako.islands.map((i) => ({
           id: i.id,
           name: i.name,
-          satellites: i.satellites,
           spaceScore: computeSpaceAssetScore(hako, i.id),
         }));
         const topIds = [...scoredIslands]
@@ -1659,16 +1659,26 @@ export function createApiRoutes(
           .sort((a, b) => b.spaceScore - a.spaceScore)
           .slice(0, 5)
           .map((i) => i.id);
+        // Perl hako-map.cgi:873-942: 食料の収支と6位以下の宇宙資産は出さない
+        const {
+          foodP: _foodP,
+          foodC: _foodC,
+          ...publicSpaceMap
+        } = hako.spaceMap as SpaceSubmapState;
         return c.json(
           {
             spaceMap: {
-              ...hako.spaceMap,
+              ...publicSpaceMap,
               grid: toPublicSpaceGrid(hako.spaceMap.grid),
               bbs: maskSubmapBbs(hako.spaceMap.bbs),
             },
             solarFlareTurn: hako.spaceMap.solarWindTurn,
             topIds,
-            islands: scoredIslands,
+            islands: scoredIslands.map(({ id, name, spaceScore }) => ({
+              id,
+              name,
+              ...(topIds.includes(id) ? { spaceScore } : {}),
+            })),
             turn: hako.islandTurn,
             baseLevelUp: getEffectiveBaseLevelUp(settings, hako),
             logs: getSubmapRecentLogs(hako, "space"),

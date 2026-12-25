@@ -5,11 +5,14 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { lands as Lands } from "../../core/lands";
 import type { BbsPostType } from "../components/LocalBbs";
 import { LogList } from "../components/LogList";
-import { MapStatsTable } from "../components/MapStatsTable";
+import {
+  createMapTerrainLabelResolver,
+  MapStatsTable,
+} from "../components/MapStatsTable";
 import {
   resolveSubmapBbsVisibility,
   SubmapBbsSection,
@@ -27,7 +30,7 @@ import {
 export interface SpaceIslandInfo {
   id: number;
   name: string;
-  satellites: number[];
+  /** 宇宙資産（上位5島だけ） */
   spaceScore?: number;
 }
 
@@ -45,8 +48,6 @@ export interface SpaceData {
     >;
     bbs: string[];
     food?: number;
-    foodP?: number;
-    foodC?: number;
     area?: number;
     pop?: number;
     farm?: number;
@@ -60,8 +61,6 @@ export interface SpaceData {
     farm?: number;
     factory?: number;
     food?: number;
-    foodP?: number;
-    foodC?: number;
   };
   islands: SpaceIslandInfo[];
   logs?: LogEntryDto[];
@@ -82,13 +81,12 @@ export interface SpaceTopRankEntry {
 export function buildSpaceTop5(
   islands: SpaceIslandInfo[],
   topIds: number[],
-  occupancyTotals: ReadonlyMap<number, number>,
 ): Array<SpaceTopRankEntry | null> {
   const scored = islands
     .map((isl) => ({
       id: isl.id,
       name: isl.name,
-      score: isl.spaceScore ?? occupancyTotals.get(isl.id) ?? 0,
+      score: isl.spaceScore ?? 0,
     }))
     .filter((item) => item.score > 0 || topIds.includes(item.id))
     .sort((a, b) => {
@@ -132,6 +130,9 @@ export function SpacePage() {
   const [summaryBaseLevelUp, setSummaryBaseLevelUp] = useState<
     number[] | undefined
   >(undefined);
+  const [debugMode, setDebugMode] = useState(
+    () => getCachedSettings()?.debug ?? 0,
+  );
   const [recentLogs, setRecentLogs] = useState<LogEntryDto[]>([]);
   const [bbsName, setBbsName] = useState(
     () => localStorage.getItem("lbbs_name") ?? "",
@@ -175,6 +176,7 @@ export function SpacePage() {
     if (summaryRes.ok) {
       const summary = await summaryRes.json();
       saveCachedSettings(summary.settings);
+      setDebugMode(summary.settings.debug);
       if (Array.isArray(summary.settings?.baseLevelUp)) {
         setSummaryBaseLevelUp(summary.settings.baseLevelUp);
       }
@@ -217,20 +219,6 @@ export function SpacePage() {
     let pop = 0;
     let farm = 0;
     let factory = 0;
-    const occupancy = new Map<
-      number,
-      {
-        total: number;
-        unit: number;
-        city: number;
-        farm: number;
-        factory: number;
-        base: number;
-        defence: number;
-        satellite: number;
-      }
-    >();
-
     for (const row of data.spaceMap.grid) {
       for (const cell of row) {
         if (!cell) continue;
@@ -252,34 +240,7 @@ export function SpacePage() {
         } else if (cell.kind === Lands.SpaceFactory) {
           factory += cell.value;
         }
-        const owner = cell.nation ?? 0;
-        if (owner > 0) {
-          const rec = occupancy.get(owner) ?? {
-            total: 0,
-            unit: 0,
-            city: 0,
-            farm: 0,
-            factory: 0,
-            base: 0,
-            defence: 0,
-            satellite: 0,
-          };
-          rec.total++;
-          if (cell.kind === Lands.SpaceUnit) rec.unit++;
-          else if (cell.kind === Lands.SpaceCity) rec.city++;
-          else if (cell.kind === Lands.SpaceFarm) rec.farm++;
-          else if (cell.kind === Lands.SpaceFactory) rec.factory++;
-          else if (cell.kind === Lands.SpaceBase) rec.base++;
-          else if (cell.kind === Lands.SpaceDefence) rec.defence++;
-          else if (cell.kind === Lands.SpaceSatellite) rec.satellite++;
-          occupancy.set(owner, rec);
-        }
       }
-    }
-
-    const occupancyTotals = new Map<number, number>();
-    for (const [id, rec] of occupancy.entries()) {
-      occupancyTotals.set(id, rec.total);
     }
 
     return {
@@ -288,10 +249,6 @@ export function SpacePage() {
       farm: data.stats?.farm ?? data.spaceMap.farm ?? farm,
       factory: data.stats?.factory ?? data.spaceMap.factory ?? factory,
       food: data.stats?.food ?? data.spaceMap.food,
-      foodP: data.stats?.foodP ?? data.spaceMap.foodP,
-      foodC: data.stats?.foodC ?? data.spaceMap.foodC,
-      occupancy,
-      occupancyTotals,
     };
   }, [data]);
 
@@ -390,11 +347,7 @@ export function SpacePage() {
     ? new Set([highlightedIslandId])
     : topSet;
   const islandNameMap = new Map(data.islands.map((i) => [i.id, i.name]));
-  const top5 = buildSpaceTop5(
-    data.islands,
-    data.topIds,
-    spaceStats.occupancyTotals,
-  );
+  const top5 = buildSpaceTop5(data.islands, data.topIds);
 
   const isSolarWindActive =
     typeof data.solarFlareTurn === "number" &&
@@ -432,12 +385,6 @@ export function SpacePage() {
         ? "0"
         : locale.format.food(spaceStats.food)
       : "-";
-
-  const sortedIslands = [...data.islands].sort((a, b) => {
-    const scoreA = a.spaceScore ?? spaceStats.occupancy.get(a.id)?.total ?? 0;
-    const scoreB = b.spaceScore ?? spaceStats.occupancy.get(b.id)?.total ?? 0;
-    return scoreB - scoreA || a.id - b.id;
-  });
 
   const toggleHighlight = (id: number) => {
     const next = new URLSearchParams(searchParams);
@@ -482,16 +429,7 @@ export function SpacePage() {
             <td>{locale.format.popWithUnit(spaceStats.pop)}</td>
             <td>{farmText}</td>
             <td>{factoryText}</td>
-            <td>
-              {foodText}
-              {spaceStats.foodP !== undefined &&
-              spaceStats.foodC !== undefined ? (
-                <span className="text-[#666666] ml-1">
-                  ({spaceStats.foodP - spaceStats.foodC >= 0 ? "+" : ""}
-                  {spaceStats.foodP - spaceStats.foodC})
-                </span>
-              ) : null}
-            </td>
+            <td>{foodText}</td>
             <td className={isSolarWindActive ? "font-bold text-[#cc3333]" : ""}>
               {solarText}
             </td>
@@ -590,64 +528,17 @@ export function SpacePage() {
         grid={data.spaceMap.grid}
         islandNameMap={islandNameMap}
         zeroNationLabel={isJa ? "無所属" : "Unclaimed"}
-        resolveTerrainLabel={(cell) =>
-          cell.kind === Lands.Sea
-            ? isJa
-              ? "虚無"
-              : "Void"
-            : locale.lands.name(cell.kind, cell.value)
-        }
+        resolveTerrainLabel={createMapTerrainLabelResolver(
+          debugMode,
+          isJa,
+          (kind, value) =>
+            kind === Lands.Sea
+              ? isJa
+                ? "虚無"
+                : "Void"
+              : locale.lands.name(kind, value),
+        )}
       />
-
-      {sortedIslands.length > 0 && (
-        <div className="my-3">
-          <h2>{isJa ? "島別宇宙占有状況" : "Island Space Occupancy"}</h2>
-          <table className="text-xs">
-            <thead>
-              <tr>
-                <th>{locale.ui.home.colIsland}</th>
-                <th>{isJa ? "宇宙資産" : "Score"}</th>
-                <th>{isJa ? "占有数" : "Cells"}</th>
-                <th>{isJa ? "都市/農/工" : "City/Farm/Fact"}</th>
-                <th>{isJa ? "基地/防衛" : "Base/Def"}</th>
-                <th>{isJa ? "衛星 (5)" : "Satellites (5)"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedIslands.map((isl) => {
-                const occ = spaceStats.occupancy.get(isl.id);
-                const isSelected = highlightedIslandId === isl.id;
-                return (
-                  <tr
-                    key={`sp-isl-${isl.id}`}
-                    className={isSelected ? "bg-[#fef3c7]" : undefined}
-                  >
-                    <td>
-                      {topSet.has(isl.id) ? "★ " : ""}
-                      <Link to={`/island/${isl.id}`} className="underline">
-                        {locale.format.islandName(isl.name)}
-                      </Link>
-                    </td>
-                    <td className="font-mono">
-                      {isl.spaceScore ?? occ?.total ?? 0}
-                    </td>
-                    <td className="font-mono">{occ?.total ?? 0}</td>
-                    <td className="font-mono">
-                      {occ
-                        ? `${occ.city} / ${occ.farm} / ${occ.factory}`
-                        : "0 / 0 / 0"}
-                    </td>
-                    <td className="font-mono">
-                      {occ ? `${occ.base} / ${occ.defence}` : "0 / 0"}
-                    </td>
-                    <td className="font-mono">{isl.satellites.join(" / ")}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
 
       {recentLogs.length > 0 && (
         <section className="submap-recent my-3">
