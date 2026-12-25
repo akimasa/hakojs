@@ -20,7 +20,7 @@ import {
 } from "../../core/Island";
 import type Log from "../../core/Log";
 import type { HistoryData, LogData } from "../../core/Log";
-import settings from "../../core/settings";
+import settings, { isQhakoRuleset } from "../../core/settings";
 import {
   clearOceanShield,
   loadSnapshot,
@@ -718,6 +718,31 @@ function applyIslandMeta(island: Island, raw?: string): void {
   }
 }
 
+/** estimateIsland が書き換える集計値。qhako ではターン処理が決めた値を保存し、読み込みで計算し直さない。 */
+function pickEstimatedValues(island: Island) {
+  const { pop, area, farm, factory, mountain, sfarm, tower, seisei } = island;
+  const { bank, port, forest, fireStation, police, hospital } = island;
+  const { windmill, school } = island;
+  return {
+    pop,
+    area,
+    farm,
+    factory,
+    mountain,
+    sfarm,
+    tower,
+    seisei,
+    bank,
+    port,
+    forest,
+    fireStation,
+    police,
+    hospital,
+    windmill,
+    school,
+  };
+}
+
 export class GameRepository {
   public readonly driver: SyncSqlDriver;
   private readonly syncedLogState = new WeakMap<
@@ -850,7 +875,13 @@ export class GameRepository {
       island.commands = deserializeCommands(row.commands_json);
       island.bbs = bbsByIsland.get(row.id) ?? [];
       applyIslandMeta(island, row.meta_json);
+      const saved = pickEstimatedValues(island);
       estimateIsland(island, { betweenTurns: true });
+      // Perl は人口などを保存した値のまま読む (hako-main.cgi:1104)。計算し直すと、宇宙人口が抜け、
+      // Battle Field の人口も変わる。meta_json が空の古いデータだけは、計算した値を使う
+      if (isQhakoRuleset() && row.meta_json && row.meta_json !== "{}") {
+        Object.assign(island, saved);
+      }
       return island;
     });
 

@@ -91,7 +91,10 @@ import {
   pushHistory,
   toPublicMoney,
 } from "../core/queries";
-import settings, { getEffectiveBaseLevelUp } from "../core/settings";
+import settings, {
+  getEffectiveBaseLevelUp,
+  isQhakoRuleset,
+} from "../core/settings";
 import { getDebugSnapshotJson, resetWorld } from "../core/snapshot";
 import {
   capAndConvertResources,
@@ -3814,14 +3817,17 @@ export function createApiRoutes(
           ) {
             return c.json(apiErr("INVALID_COMMAND"), 400);
           }
-          // kind2/value2 等をクリアして純粋な地形として書き換え、島指標を再計算
+          // kind2/value2 等をクリアして純粋な地形として書き換える
           isl.lands[body.x][body.y] = replaceLandPreservingNation(
             isl.lands[body.x][body.y],
             body.kind as LandKind,
             body.value,
             {},
           );
-          estimateIsland(isl, { betweenTurns: true });
+          // Perl hako-make.cgi:1148-1189: 人口などは次のターンまで変わらない
+          if (!isQhakoRuleset()) {
+            estimateIsland(isl, { betweenTurns: true });
+          }
           repo.saveIslandAndHistory(hako, isl);
           return c.json({ ok: true }, 200);
         },

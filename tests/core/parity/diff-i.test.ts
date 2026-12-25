@@ -345,3 +345,58 @@ describe("[D3] 今の期間に取っている部門賞 (status) の保存 (Perl 
     expect(mustGetIsland(again, holder.id).status).toBe(holder.status);
   });
 });
+
+describe("[D1] 読み込み直しても人口などの集計値が変わらない (Perl hako-main.cgi:1104)", () => {
+  it("宇宙人口が抜けず、Battle Field の人口も変わらない", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Orbit"]);
+    const [isl] = islands;
+    createBattleField(hako, "BF");
+    hako.spaceMap.solarWindTurn = 1000;
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      nation: isl.id,
+    };
+    turnMain(hako, { random: highRandom });
+    expect(isl.popspace).toBeGreaterThan(0);
+    const values = (h: Hakojima) =>
+      h.islands.map((i) => [i.id, i.pop, i.popspace, i.area, i.farm, i.forest]);
+    const before = values(hako);
+
+    const repo = openMemoryRepo();
+    const loaded = reload(repo, hako);
+    expect(values(loaded)).toEqual(before);
+    expect(computeCampInfoList(loaded)).toEqual(computeCampInfoList(hako));
+    // 読み込んだ状態で保存しても変わらない
+    expect(values(reload(repo, loaded))).toEqual(before);
+  });
+
+  it("管理人が地形を変えても、人口と面積は次のターンまで変わらない (Perl hako-make.cgi:1148-1189)", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Edited"]);
+    const [isl] = islands;
+    hako.islandTurn = 3;
+    turnMain(hako, { random: highRandom });
+    const { pop, area } = isl;
+    const app = createApp(hako, openMemoryRepo());
+    const res = await app.request("/api/maintenance/edit-land", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: settings.specialPassword,
+        islandId: isl.id,
+        x: 1,
+        y: 1,
+        kind: LandKind.Slum,
+        value: 150,
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(isl.lands[1][1]).toEqual({ kind: LandKind.Slum, value: 150 });
+    expect(isl.pop).toBe(pop);
+    expect(isl.area).toBe(area);
+
+    turnMain(hako, { random: highRandom });
+    expect(isl.pop).toBeGreaterThan(pop + 100);
+    expect(isl.area).toBe(area + 1);
+  });
+});

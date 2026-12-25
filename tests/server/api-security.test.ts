@@ -640,7 +640,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     });
     expect(badLand.status).toBe(400);
 
-    // edit-land clears kind2/value2 and recalculates estimateIsland
+    // edit-land clears kind2/value2, and keeps pop until the next turn (Perl hako-make.cgi:1148-1189)
     const islA = getIsland(hako, idA);
     if (!islA) return;
     islA.lands[3][3] = {
@@ -665,7 +665,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(goodLand.status).toBe(200);
     expect(islA.lands[3][3].kind2).toBeUndefined();
     expect(islA.lands[3][3].value2).toBeUndefined();
-    expect(islA.pop).toBeGreaterThan(popBefore);
+    expect(islA.pop).toBe(popBefore);
 
     // BF creation with preset 4 (town lv200), bfPassword, ownerName, ocean sync, discovery log
     const bfRes = await app.request("/api/maintenance/bf", {
