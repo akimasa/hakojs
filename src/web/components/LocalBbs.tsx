@@ -114,43 +114,30 @@ export function isSpeakerIslandAlive(
 }
 
 /**
- * Perl hako-map.cgi:3015-3025:
- * 極秘通信 (secret) をオーナー・投稿者本人以外の同陣営閲覧者が
- * $Hallybbs 経由で閲覧した場合は (陣) ラベルで表示する。
+ * Perl hako-map.cgi:3012-3025: $Hallybbs が有効で、認証観光者がその島と同じ陣営なら、
+ * 投稿者本人や島主自身でも極秘に (陣) を付ける。それ以外で見える極秘は (秘)。
  */
 export function resolveBbsSecretLabelKind(
-  parsed: Pick<ParsedBbsView, "postType" | "masked" | "speakerIslandId">,
+  parsed: Pick<ParsedBbsView, "postType" | "masked">,
   options: {
     mode: "tourist" | "owner";
-    islandId: number;
-    viewerIslandId?: number;
+    /** 認証観光者の陣営（未認証なら undefined） */
+    viewerAlly?: number;
+    /** 掲示板の島の陣営 */
+    islandAlly?: number;
     allyBbs?: number;
   },
 ): SecretLabelKind {
   if (parsed.masked) return null;
   if (parsed.postType === "ally_secret") return "ally_secret";
   if (parsed.postType !== "secret") return null;
-
-  const isOwnerView =
-    options.mode === "owner" ||
-    (options.viewerIslandId !== undefined &&
-      options.viewerIslandId === options.islandId);
-  const isAuthorView =
-    options.viewerIslandId !== undefined &&
-    parsed.speakerIslandId > 0 &&
-    options.viewerIslandId === parsed.speakerIslandId;
-  const allyBbsEnabled = (options.allyBbs ?? 0) !== 0;
-
-  if (
-    !isOwnerView &&
-    !isAuthorView &&
-    options.viewerIslandId !== undefined &&
-    options.viewerIslandId > 0 &&
-    allyBbsEnabled
-  ) {
-    return "ally_secret";
-  }
-  return "secret";
+  const viewerAlly = options.viewerAlly ?? 0;
+  return options.mode === "tourist" &&
+    (options.allyBbs ?? 0) !== 0 &&
+    viewerAlly > 0 &&
+    viewerAlly === options.islandAlly
+    ? "ally_secret"
+    : "secret";
 }
 
 interface LocalBbsProps {
@@ -205,6 +192,9 @@ export function LocalBbs({
     () => new Set(islandNames.map((isl) => isl.id)),
     [islandNames],
   );
+
+  const allyOf = (id?: number) =>
+    islandNames.find((isl) => isl.id === id)?.ally;
 
   const lbbsAuth = settings.lbbsAuth ?? 1;
   const lbbsAnon = settings.lbbsAnon ?? 0;
@@ -547,8 +537,8 @@ export function LocalBbs({
               const secretLabel = parsed
                 ? resolveBbsSecretLabelKind(parsed, {
                     mode,
-                    islandId,
-                    viewerIslandId,
+                    viewerAlly: allyOf(viewerIslandId),
+                    islandAlly: allyOf(islandId),
                     allyBbs,
                   })
                 : null;

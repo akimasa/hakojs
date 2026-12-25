@@ -1273,68 +1273,33 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
   });
 
   it("displays (陣) label when an ally member views a secret post via allyBbs", () => {
-    const secretEntry = {
-      postType: "secret" as const,
-      masked: false,
-      speakerIslandId: 2,
-    };
-    // 同陣営の第三者 (ownerでも投稿者本人でもない) -> ally_secret ((陣))
-    expect(
+    const secretEntry = { postType: "secret" as const, masked: false };
+    const label = (
+      mode: "tourist" | "owner",
+      viewerAlly: number | undefined,
+      allyBbs: number | undefined,
+    ) =>
       resolveBbsSecretLabelKind(secretEntry, {
-        mode: "tourist",
-        islandId: 1,
-        viewerIslandId: 3,
-        allyBbs: 1,
-      }),
-    ).toBe("ally_secret");
-    // オーナー (owner モード / 自島認証観光) -> secret ((秘))
-    expect(
-      resolveBbsSecretLabelKind(secretEntry, {
-        mode: "owner",
-        islandId: 1,
-        allyBbs: 1,
-      }),
-    ).toBe("secret");
-    expect(
-      resolveBbsSecretLabelKind(secretEntry, {
-        mode: "tourist",
-        islandId: 1,
-        viewerIslandId: 1,
-        allyBbs: 1,
-      }),
-    ).toBe("secret");
-    // 投稿者本人 -> secret ((秘))
-    expect(
-      resolveBbsSecretLabelKind(secretEntry, {
-        mode: "tourist",
-        islandId: 1,
-        viewerIslandId: 2,
-        allyBbs: 1,
-      }),
-    ).toBe("secret");
-    // allyBbs=0 明示時は secret のまま
-    expect(
-      resolveBbsSecretLabelKind(secretEntry, {
-        mode: "tourist",
-        islandId: 1,
-        viewerIslandId: 3,
-        allyBbs: 0,
-      }),
-    ).toBe("secret");
-    // allyBbs 未指定 (undefined) でも安全側 (secret) へ倒れる
-    expect(
-      resolveBbsSecretLabelKind(secretEntry, {
-        mode: "tourist",
-        islandId: 1,
-        viewerIslandId: 3,
-      }),
-    ).toBe("secret");
+        mode,
+        viewerAlly,
+        islandAlly: 1,
+        allyBbs,
+      });
+    // Perl hako-map.cgi:3015: 同じ陣営の認証観光者なら、投稿者本人でも (陣)
+    expect(label("tourist", 1, 1)).toBe("ally_secret");
+    // 別陣営・無所属の投稿者本人 -> (秘)
+    expect(label("tourist", 2, 1)).toBe("secret");
+    expect(label("tourist", 0, 1)).toBe("secret");
+    // 開発画面 ($HprintAlly が入らない) と allyBbs 無効 -> (秘)
+    expect(label("owner", 1, 1)).toBe("secret");
+    expect(label("tourist", 1, 0)).toBe("secret");
+    expect(label("tourist", 1, undefined)).toBe("secret");
 
     const bbs = ["1<投稿島,2<0>12：投稿者>同盟連絡です"];
     const islandNames = [
-      { id: 1, name: "自島" },
-      { id: 2, name: "投稿島" },
-      { id: 3, name: "同盟島" },
+      { id: 1, name: "自島", ally: 1 },
+      { id: 2, name: "投稿島", ally: 1 },
+      { id: 3, name: "同盟島", ally: 1 },
     ];
     const allySettings: SummarySettings = {
       ...baseSettings,
@@ -1373,7 +1338,7 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
     expect(allyViewerHtml).toContain("(陣)");
     expect(allyViewerHtml).not.toContain("(秘)");
 
-    // 投稿者本人 (id=2) -> (秘)
+    // 同じ陣営の投稿者本人 (id=2) -> (陣)
     const authorViewerHtml = renderWithProviders(
       createElement(LocalBbs, {
         islandId: 1,
@@ -1386,8 +1351,8 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
         onUpdateBbs: () => {},
       }),
     );
-    expect(authorViewerHtml).toContain("(秘)");
-    expect(authorViewerHtml).not.toContain("(陣)");
+    expect(authorViewerHtml).toContain("(陣)");
+    expect(authorViewerHtml).not.toContain("(秘)");
 
     // オーナー -> (秘)
     const ownerHtml = renderWithProviders(

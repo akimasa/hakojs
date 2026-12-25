@@ -25,6 +25,7 @@ import type { GameRepository } from "../../../src/server/db/repository";
 import {
   formatBbsSpeakerName,
   parseBbsLine,
+  resolveBbsSecretLabelKind,
 } from "../../../src/web/components/LocalBbs";
 import { extractLatestBbsTurn } from "../../../src/web/pages/LoginPage";
 
@@ -379,5 +380,20 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
       speakerName: "管理人",
       message: "x>y",
     });
+  });
+
+  it("[J14] 陣営内の極秘は、同じ陣営なら自分が書いた分にも (陣) を付ける", () => {
+    const own = parseBbsLine("1<Guest,2<0>5：n>m");
+    if (!own) throw new Error("parse failed");
+    const label = (viewerAlly: number, allyBbs = 1) =>
+      resolveBbsSecretLabelKind(own, {
+        mode: "tourist",
+        viewerAlly,
+        islandAlly: 3,
+        allyBbs,
+      });
+    expect(label(3)).toBe("ally_secret");
+    expect(label(1)).toBe("secret");
+    expect(label(3, 0)).toBe("secret");
   });
 });
