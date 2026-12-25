@@ -345,3 +345,58 @@ describe("[B3] 遠征した側の島が凍結中でも、防衛側の島の処�
     expect(def).toMatchObject({ targetId: undefined, loses: 1 });
   });
 });
+
+describe("[B4] 怪獣杯は島ごとに「バトル→杯の判定→0に戻す」の順で決まる (Perl hako-turn.cgi:6794-6889)", () => {
+  it.each([
+    {
+      label: "遠征側が先: 勝ち星は来期に入る",
+      attackerFirst: true,
+      champion: null,
+      winh: 1,
+    },
+    {
+      label: "防衛側が先: 勝ち星は今期に入る",
+      attackerFirst: false,
+      champion: "Atk",
+      winh: 0,
+    },
+  ])("遠征側の勝利、$label", async ({ attackerFirst, champion, winh }) => {
+    const { hako, islands } = await setup(["Atk", "Def"]);
+    const [attacker, defender] = islands;
+    const { atk } = startExpedition(
+      attacker,
+      defender,
+      { ...STRONG, winh: 2 },
+      WEAK,
+    );
+    const { ctx } = makeCtx(hako, 100);
+    const championId = processPetMonsterBattles(
+      ctx,
+      hako,
+      () => 0,
+      attackerFirst ? [0, 1] : [1, 0],
+      { deferCupAward: true },
+    );
+    expect(championId).toBe(champion ? attacker.id : null);
+    expect(atk).toMatchObject({ wins: 1, winh });
+    // 授与は呼び出し側に任せる
+    expect(attacker.presents[10]).toBe(0);
+  });
+
+  it.each([[[0, 1]], [[1, 0]]])(
+    "防衛側の勝利は処理順 %j によらず今期に入る",
+    async (order) => {
+      const { hako, islands } = await setup(["Atk", "Def"]);
+      const [attacker, defender] = islands;
+      const { def } = startExpedition(attacker, defender, WEAK, {
+        ...STRONG,
+        winh: 2,
+      });
+      const { ctx } = makeCtx(hako, 100);
+      processPetMonsterBattles(ctx, hako, () => 0, order);
+      expect(defender.presents[10]).toBe(1);
+      expect(attacker.presents[10]).toBe(0);
+      expect(def).toMatchObject({ wins: 1, winh: 0 });
+    },
+  );
+});

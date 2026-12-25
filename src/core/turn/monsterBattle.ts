@@ -862,7 +862,8 @@ export function processPetMonsterBattles(
     returnPetIfOpponentMissing(ctx, isl.petMonster as PetMonsterExt | null);
   }
 
-  const matchPairs: Array<[Island.Island, Island.Island]> = [];
+  // 防衛側の島ID -> 遠征側の島
+  const attackerOf = new Map<number, Island.Island>();
 
   // 1. 相手指定遠征 (targetId) の1対1対戦を優先マッチング
   // Perl hako-turn.cgi:6527-6563: 戦闘は防衛側の島の処理で行うため、遠征側の島が凍結中でも戦う
@@ -879,7 +880,7 @@ export function processPetMonsterBattles(
         (i.petMonster?.hp ?? 0) > 0,
     );
     if (islA) {
-      matchPairs.push([islA, islB]);
+      attackerOf.set(islB.id, islA);
     }
   }
 
@@ -892,13 +893,35 @@ export function processPetMonsterBattles(
       (i.petMonster?.hp ?? 0) > 0,
   );
   for (let i = 0; i + 1 < freeFighters.length; i += 2) {
-    matchPairs.push([freeFighters[i], freeFighters[i + 1]]);
+    attackerOf.set(freeFighters[i + 1].id, freeFighters[i]);
   }
 
-  for (const [islA, islB] of matchPairs) {
-    const mA = islA.petMonster as PetMonsterExt | null;
+  // Perl hako-turn.cgi:116-118, 310-316, 6876-6882:
+  // ターン杯対象ターン (turnPrizeUnit毎) は、島ごとに「バトル→杯の判定→winh を 0 に戻す」の順で処理する。
+  // 防衛側より先に処理された遠征側の勝ち星は、0 に戻した後に付くため来期に入る。
+  // 候補は order 順かつ凍結/BF 除外で 3勝以上(winh > 2)のトップ
+  let championId: number | null = null;
+  let bestWinh = MONSTER_CUP_MIN_WINS - 1; // 2 (3勝以上で更新)
+  const isCupTurn = ctx.turn % (settings.turnPrizeUnit || 100) === 0;
+  const judgeMonsterCup = (isl: Island.Island): void => {
+    const pet = isl.petMonster as PetMonsterExt | null;
+    if (!isCupTurn || !pet) return;
+    const winh = pet.winh ?? 0;
+    if (winh > bestWinh) {
+      bestWinh = winh;
+      championId = isl.id;
+    }
+    pet.winh = 0;
+  };
+
+  for (const islB of activeIslands) {
+    const islA = attackerOf.get(islB.id);
+    const mA = islA?.petMonster as PetMonsterExt | null | undefined;
     const mB = islB.petMonster as PetMonsterExt | null;
-    if (!mA || !mB) continue;
+    if (!islA || !mA || !mB) {
+      judgeMonsterCup(islB);
+      continue;
+    }
 
     // アシュラ(kind=19)変身: random(25)
     const mIdA = mA.kind === 19 ? random(25) : mA.kind;
@@ -1214,33 +1237,11 @@ export function processPetMonsterBattles(
         }
       }
     }
+    judgeMonsterCup(islB);
   }
 
-  // Perl hako-turn.cgi:116-118, 310-316, 6876-6882:
-  // ターン杯対象ターン (turnPrizeUnit毎) の怪獣杯候補決定: order 順かつ凍結/BF 除外で 3勝以上(winh > 2)のトップを選出
-  let championId: number | null = null;
-  const cupUnit = settings.turnPrizeUnit || 100;
-  if (ctx.turn % cupUnit === 0) {
-    let bestWinh = MONSTER_CUP_MIN_WINS - 1; // 2 (3勝以上で更新)
-    for (const isl of activeIslands) {
-      const pet = isl.petMonster as PetMonsterExt | null;
-      if (!pet) continue;
-      const winh = pet.winh ?? 0;
-      if (winh > bestWinh) {
-        bestWinh = winh;
-        championId = isl.id;
-      }
-    }
-    if (!options?.deferCupAward) {
-      awardMonsterCup(ctx, hako, championId);
-    }
-    // 対象島（非凍結・非BF）の期間勝利数 winh をリセット
-    for (const isl of activeIslands) {
-      const pet = isl.petMonster as PetMonsterExt | null;
-      if (pet) {
-        pet.winh = 0;
-      }
-    }
+  if (!options?.deferCupAward) {
+    awardMonsterCup(ctx, hako, championId);
   }
   return championId;
 }
