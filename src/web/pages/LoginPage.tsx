@@ -729,7 +729,10 @@ export function LoginPage() {
           settings.islandSize,
           targetKind,
           Math.random,
-          { foggedWaste: islandData.foggedWaste },
+          {
+            foggedWaste: islandData.foggedWaste,
+            ruleset: settings.ruleset,
+          },
         );
       } else if (
         "autoCut" in commandsMap &&

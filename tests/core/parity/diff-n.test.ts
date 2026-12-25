@@ -143,4 +143,24 @@ describe("qhako 差分 N: 開発画面と表示", () => {
       .map((c) => `${c.x},${c.y}`);
     expect(points.sort()).toEqual(["0,0", "4,6", "6,6"]);
   });
+
+  it("[A9] 最後の計画番号で自動整地をしても計画は変わらない", () => {
+    const lands = [[{ kind: Island.lands.Waste, value: 0 }]];
+    const commands = [1, 2, 3].map((x) => ({
+      kind: C.farm.id,
+      target: 0,
+      x,
+      y: 0,
+      arg: 0,
+    }));
+    const run = (index: number, ruleset: string) =>
+      applyAutoWasteCommand(commands, index, lands, 1, C.prepare2.id, () => 0, {
+        ruleset,
+      }).commands.map((c) => c.kind);
+    const { id: farm } = C.farm;
+    const { id: prepare2 } = C.prepare2;
+    expect(run(2, "qhako")).toEqual([farm, farm, farm]);
+    expect(run(1, "qhako")).toEqual([farm, prepare2, farm]);
+    expect(run(2, "classic")).toEqual([farm, farm, prepare2]);
+  });
 });

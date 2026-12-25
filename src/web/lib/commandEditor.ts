@@ -830,10 +830,17 @@ export function applyAutoWasteCommand(
   islandSize: number,
   targetKind: number,
   random: () => number = Math.random,
-  options: { foggedWaste?: ReadonlyArray<{ x: number; y: number }> } = {},
+  options: {
+    foggedWaste?: ReadonlyArray<{ x: number; y: number }>;
+    ruleset?: string;
+  } = {},
 ): CommandEditResult {
   if (commands.length === 0) return { commands: [], nextIndex: 0 };
   const idx = clampSlotIndex(index, commands.length);
+  // Perl hako-main.cgi:459 (slideBack): 最後の計画番号からは何も挿入せず、計画を変えない
+  if (options.ruleset === "qhako" && idx === commands.length - 1) {
+    return { commands, nextIndex: idx };
+  }
 
   // 霧で隠れたマス (lands では平地に見える) のうち対象になるものは、サーバーから座標を受け取る
   const wastePoints: Array<{ x: number; y: number }> = [
