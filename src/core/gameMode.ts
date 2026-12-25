@@ -545,6 +545,35 @@ function getActiveTournamentSurvivors(hako: Hakojima): Island.Island[] {
 }
 
 /**
+ * 決着ターンに対戦を処理する順番 (Perl hako-turn.cgi:364-399)。
+ * Perl は直前の順位順に島を調べ、勝った島のところで対戦を処理する。人口が同じなら直前の順位が上の島が勝つ。
+ */
+function getMatchesInFightOrder(hako: Hakojima) {
+  const matches = hako.community.tournament.pairs.map((pair) => {
+    let a = hako.islands.find((i) => i.id === pair.islandAId);
+    let b =
+      pair.islandBId > 0
+        ? hako.islands.find((i) => i.id === pair.islandBId)
+        : undefined;
+    if (
+      isQhakoRuleset() &&
+      a &&
+      b &&
+      hako.islands.indexOf(b) < hako.islands.indexOf(a)
+    ) {
+      [a, b] = [b, a];
+    }
+    return { pair, a, b };
+  });
+  if (!isQhakoRuleset()) return matches;
+  const winnerRank = ({ a, b }: (typeof matches)[number]): number => {
+    const winner = a && b ? (a.pop >= b.pop ? a : b) : (a ?? b);
+    return winner ? hako.islands.indexOf(winner) : hako.islands.length;
+  };
+  return matches.sort((m, n) => winnerRank(m) - winnerRank(n));
+}
+
+/**
  * 人口ソート前に実行するゲームモード処理: トーナメント戦闘決着・敗退沈没 (Perl hako-turn.cgi:320-421)。
  * 戦闘フェーズを処理した場合は true を返す（後段の PostSort での二重加算を防止）。
  */
@@ -592,13 +621,8 @@ export function processGameModePreSort(
     const roundRecords: TournamentMatchRecord[] = [];
     if (!tournament.matchRecords) tournament.matchRecords = [];
 
-    for (const pair of tournament.pairs) {
+    for (const { pair, a, b } of getMatchesInFightOrder(hako)) {
       if (pair.winnerId !== undefined) continue;
-      const a = hako.islands.find((i) => i.id === pair.islandAId);
-      const b =
-        pair.islandBId > 0
-          ? hako.islands.find((i) => i.id === pair.islandBId)
-          : undefined;
 
       // 不戦勝 (islandBId === -1): pair.winnerId 確定で不戦勝解除（管理人あずかり predelete は変更しない）
       if (pair.islandBId === -1 && a) {
@@ -926,7 +950,8 @@ function processTournamentPostSort(
       return;
     }
     const survivors = getActiveSurvivors();
-    if (survivors.length <= 1) {
+    // Perl hako-turn.cgi:332-347, 450-461: 1島以下でも決勝期間へ進む (残った島は不戦勝で凍結)
+    if (survivors.length <= 1 && !isQhakoRuleset()) {
       const champ = survivors[0] ?? hako.islands[0];
       tournament.phase = "finished";
       tournament.turnCount = 0;

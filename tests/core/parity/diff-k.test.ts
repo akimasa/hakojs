@@ -6,6 +6,7 @@ import {
 import coms from "../../../src/core/coms";
 import {
   isGameEnded,
+  isIslandFrozenForTurn,
   processGameModePostSort,
   processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
@@ -212,5 +213,70 @@ describe("[T5] Battle Field とあずかり島も1島と数える (Perl hako-tur
     endTurn(hako, 76);
     endTurn(hako, 84);
     expect(tournament.phase).toBe("final");
+  });
+});
+
+describe("[T7] トーナメントの決着の細部 (Perl hako-turn.cgi:332-461)", () => {
+  const setupTournament = async (pops: Record<string, number>) => {
+    applyRuleset("qhako", { gameMode: "tournament" });
+    const hako = new Hakojima();
+    await makeIslands(hako, pops);
+    return { hako, tournament: hako.community.tournament };
+  };
+
+  it("開発期間の終わりに1島なら、不戦勝で凍結したまま決勝期間を過ごして優勝する", async () => {
+    const { hako, tournament } = await setupTournament({ Solo: 1000 });
+    const solo = hako.islands[0];
+    endTurn(hako, 48);
+    endTurn(hako, 56);
+    expect(tournament.phase).toBe("final");
+    expect(isIslandFrozenForTurn(hako, solo)).toBe(true);
+    endTurn(hako, 67);
+    expect(tournament.phase).toBe("final");
+    endTurn(hako, 68);
+    expect(tournament.phase).toBe("finished");
+    expect(hako.community.gameWinnerId).toBe(solo.id);
+  });
+
+  it("0島でも決勝期間へ進み、優勝者なしで終わる", async () => {
+    const { hako, tournament } = await setupTournament({});
+    endTurn(hako, 48);
+    endTurn(hako, 56);
+    expect(tournament.phase).toBe("final");
+    endTurn(hako, 68);
+    expect(tournament.phase).toBe("finished");
+    expect(hako.community.gameWinnerId).toBeNull();
+  });
+
+  it("人口が同じなら、組み合わせのときではなく直前の順位が上の島が勝つ", async () => {
+    const { hako, tournament } = await setupTournament({ A: 2000, B: 1000 });
+    endTurn(hako, 48);
+    endTurn(hako, 56);
+    const [a, b] = hako.islands;
+    hako.islands = [b, a];
+    a.pop = 1500;
+    b.pop = 1500;
+    endTurn(hako, 68);
+    expect(tournament.phase).toBe("finished");
+    expect(hako.community.gameWinnerId).toBe(b.id);
+  });
+
+  it("同じ人口の敗者からは、直前の順位が下の勝者に負けた島が復活する", async () => {
+    const { hako } = await setupTournament({
+      A: 6000,
+      B: 5000,
+      C: 4000,
+      D: 3000,
+      E: 2000,
+      F: 1000,
+    });
+    endTurn(hako, 48);
+    endTurn(hako, 56);
+    // 対戦は A-F, B-E, C-D。勝者の直前の順位は C, B, A の順になる
+    const [a, b, c, d, e, f] = hako.islands;
+    hako.islands = [c, b, a, d, e, f];
+    for (const loser of [d, e, f]) loser.pop = 1000;
+    endTurn(hako, 62);
+    expect(names(hako).sort()).toEqual(["A", "B", "C", "F"]);
   });
 });
