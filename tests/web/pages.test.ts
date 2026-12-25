@@ -1752,11 +1752,11 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         "COMMENT_LABEL3",
       ]);
 
-      expect(extractLatestBbsTurn(["0<Guest<0>42>こんにちは"])).toBe(42);
+      expect(extractLatestBbsTurn(["0<Guest<0>42：名前>こんにちは"])).toBe(42);
       const htmlNormal = renderToStaticMarkup(
         createElement(LightweightOwnerSummary, {
           comment: "平和主義です",
-          bbs: ["0<Guest<0>42>こんにちは"],
+          bbs: ["0<Guest<0>42：名前>こんにちは"],
           petMonster: { name: "ポチいのら" },
           isInMonsterBattle: false,
           isJa: true,

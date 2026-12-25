@@ -8,7 +8,10 @@ import {
   lands as LandKind,
   type PetMonster,
 } from "../../../src/core/Island";
-import { createNewIsland } from "../../../src/core/islandActions";
+import {
+  createNewIsland,
+  postIslandBbs,
+} from "../../../src/core/islandActions";
 import { sanitizePetImageUrl } from "../../../src/core/lib";
 import settings, {
   applyRuleset,
@@ -17,6 +20,7 @@ import settings, {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import { extractLatestBbsTurn } from "../../../src/web/pages/LoginPage";
 
 describe("qhako parity (グループP: 公開される情報・管理操作・掲示板の表示)", () => {
   const repos: GameRepository[] = [];
@@ -293,6 +297,24 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     const stats = await (await app.request("/api/stats")).json();
     for (const key of ["worldStatsHistory", "worldHistory"]) {
       expect(stats[key].map((s: { turn: number }) => s.turn)).toEqual([20]);
+    }
+  });
+
+  it("[J12] 軽量表示の最新の書き込みは、記帳したターンを出し、記帳なしなら出さない", async () => {
+    const isl = await addIsland("Light");
+    hako.islandTurn = 37;
+    expect(extractLatestBbsTurn(isl.bbs)).toBeNull();
+    expect(extractLatestBbsTurn(["0>>"])).toBeNull();
+    for (const mode of ["owner", "tourist"] as const) {
+      settings.lbbsAuth = 0;
+      const res = await postIslandBbs(hako, isl.id, {
+        mode,
+        name: "名前",
+        message: "本文",
+        password: mode === "owner" ? "pw" : "",
+      });
+      if (!("ok" in res)) throw new Error(res.err);
+      expect(extractLatestBbsTurn(res.bbs)).toBe(37);
     }
   });
 });

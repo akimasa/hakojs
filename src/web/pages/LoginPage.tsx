@@ -18,7 +18,7 @@ import {
   IslandMap,
   type MapPointAnchor,
 } from "../components/IslandMap";
-import { LocalBbs } from "../components/LocalBbs";
+import { LocalBbs, parseBbsLine } from "../components/LocalBbs";
 import { LogList, renderLogParts } from "../components/LogList";
 import {
   createMapTerrainLabelResolver,
@@ -149,17 +149,9 @@ export function MonsterSetupForm({
   );
 }
 
+/** Perl hako-map.cgi:2617-2625: 先頭の書き込みのターン数。記帳が無ければ null */
 export function extractLatestBbsTurn(bbs: readonly string[]): number | null {
-  const first = bbs[0];
-  if (!first) return null;
-  const m = first.match(/^([0-9]*)<(.*)<([0-9]*)>(.*)>(.*)$/);
-  if (m?.[4]) {
-    const turnMatch = m[4].match(/([0-9]+)/);
-    if (turnMatch) return Number.parseInt(turnMatch[1], 10);
-  }
-  const fallback = first.match(/^([0-9]+)>/);
-  if (fallback) return Number.parseInt(fallback[1], 10);
-  return null;
+  return parseBbsLine(bbs[0] ?? "")?.turn ?? null;
 }
 
 /**
