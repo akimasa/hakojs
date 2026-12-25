@@ -9,6 +9,7 @@ import { LogList, renderLogParts } from "../components/LogList";
 import {
   createMapTerrainLabelResolver,
   MapStatsTable,
+  resolveMapDebugMode,
 } from "../components/MapStatsTable";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -292,7 +293,7 @@ export function IslandPage() {
         grid={data.island.lands}
         islandNameMap={islandNameMap}
         resolveTerrainLabel={createMapTerrainLabelResolver(
-          settings.debug,
+          resolveMapDebugMode(searchParams.get("debug"), settings),
           isJa,
           (kind, value) => locale.lands.name(kind, value),
         )}

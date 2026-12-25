@@ -1,8 +1,11 @@
+import { lands as Lands } from "../../core/lands";
 import { useI18n } from "../i18n/I18nContext";
+import { WARP_DIRS_EN, WARP_DIRS_JA } from "../lib/landMeta";
 
 export interface MapStatsCell {
   kind: number;
   value: number;
+  kind2?: number;
   fog?: boolean;
   nation?: number;
 }
@@ -21,6 +24,52 @@ export interface TerrainCountRow {
 }
 
 /**
+ * 集計に使う名前のうち、地形の種類と値から作る呼び名と違うもの
+ * (Perl hako-map.cgi:1094-1700 の $naviTitle)。同じものは undefined を返す。
+ */
+function getStatisticsName(
+  cell: MapStatsCell,
+  isJa: boolean,
+): string | undefined {
+  const { kind, value } = cell;
+  if (kind === Lands.Sea) {
+    if (cell.kind2 === Lands.Town) return isJa ? "海底都市" : "Undersea City";
+    if (cell.kind2 === Lands.Farm) return isJa ? "海底農場" : "Undersea Farm";
+  }
+  if (kind === Lands.Tower && isJa) return "商業";
+  if (kind === Lands.Flower && isJa && value !== 13) return "花";
+  if (kind === Lands.KInora && isJa) return "怪獣究想いのら";
+  // 海に見せている幽霊船と、荒地に見せている迷彩いのら
+  if (kind === Lands.GhostShip) return isJa ? "海" : "Sea";
+  if (kind === Lands.Monster && Math.floor(value / 100) === 26) {
+    return isJa ? "荒地" : "Wasteland";
+  }
+  if (kind === Lands.WarpR) {
+    const dir = (isJa ? WARP_DIRS_JA : WARP_DIRS_EN)[value];
+    const base = isJa ? "転移先装置" : "Warp Receiver";
+    return dir ? `${base} (${dir})` : base;
+  }
+  if (kind === Lands.Myhome) {
+    if (value > 10) return isJa ? "マイホーム(豪邸)" : "My Home (Mansion)";
+    if (value > 5) return isJa ? "マイホーム(池付)" : "My Home (With Pond)";
+    return isJa ? "マイホーム(２階建)" : "My Home (2-Story)";
+  }
+  return undefined;
+}
+
+/**
+ * Perl hako-main.cgi:1843-1845: URL の debug=番号 で、集計表を出すかを画面ごとに決める。
+ * 指定が無いときと qhako 以外では、設定の値を使う。
+ */
+export function resolveMapDebugMode(
+  query: string | null,
+  settings: { ruleset: string; debug: number },
+): number {
+  const m = settings.ruleset === "qhako" && /^\d+/.exec(query ?? "");
+  return m ? Number(m[0]) : settings.debug;
+}
+
+/**
  * Perl hako-map.cgi:3108-3118 (sub tempMapTotal) 準拠:
  * $HdebugMode > 0 のときのみ地名集計表を表示するためのラベル解決関数を生成する。
  */
@@ -35,7 +84,8 @@ export function createMapTerrainLabelResolver(
       ? isJa
         ? "濃霧"
         : "Dense Fog"
-      : resolveLandName(cell.kind, cell.value);
+      : (getStatisticsName(cell, isJa) ??
+        resolveLandName(cell.kind, cell.value));
 }
 
 /**

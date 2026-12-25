@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
+import { lands as L } from "../../../src/core/lands";
 import {
   applyRuleset,
   resetSettingsToDefaults,
@@ -22,6 +23,11 @@ import { ja } from "../../../src/i18n/locales/ja";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import {
+  computeTerrainCounts,
+  createMapTerrainLabelResolver,
+  resolveMapDebugMode,
+} from "../../../src/web/components/MapStatsTable";
 import { OwnerLinks } from "../../../src/web/components/OwnerLinks";
 import { SiteFooterView } from "../../../src/web/components/SiteFooter";
 import { formatCampResources } from "../../../src/web/pages/CampPage";
@@ -296,5 +302,53 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
     const app = setupApp(new Hakojima());
     const info = await (await app.request("/api/site-info")).json();
     expect(info.ruleset).toBe("qhako");
+  });
+
+  it("[Y6] 地名の集計表を、Perl の案内表示と同じ名前で数える", () => {
+    const resolver = createMapTerrainLabelResolver(1, true, (k, v) =>
+      ja.lands.name(k, v),
+    );
+    if (!resolver) throw new Error("集計表が出ない");
+    const cells: Array<
+      [{ kind: number; value: number; kind2?: number; fog?: boolean }, string]
+    > = [
+      [{ kind: L.Sea, value: 0, kind2: L.Town }, "海底都市"],
+      [{ kind: L.Sea, value: 0, kind2: L.Farm }, "海底農場"],
+      [{ kind: L.Sea, value: 0 }, "海"],
+      [{ kind: L.Tower, value: 30 }, "商業"],
+      [{ kind: L.WarpR, value: 1 }, "転移先装置 (右上)"],
+      [{ kind: L.WarpR, value: 0 }, "転移先装置"],
+      [{ kind: L.Myhome, value: 5 }, "マイホーム(２階建)"],
+      [{ kind: L.Myhome, value: 6 }, "マイホーム(池付)"],
+      [{ kind: L.Myhome, value: 11 }, "マイホーム(豪邸)"],
+      [{ kind: L.Flower, value: 1 }, "花"],
+      [{ kind: L.Flower, value: 13 }, "サボテン"],
+      [{ kind: L.KInora, value: 0 }, "怪獣究想いのら"],
+      [{ kind: L.GhostShip, value: 0 }, "海"],
+      [{ kind: L.Monster, value: 2603 }, "荒地"],
+      [{ kind: L.Megacity, value: 1 }, "巨大都市−南西"],
+      [{ kind: L.Tower, value: 30, fog: true }, "濃霧"],
+    ];
+    for (const [cell, label] of cells) expect(resolver(cell)).toBe(label);
+    // 海に見せている幽霊船は、海と同じ行に入る
+    expect(
+      computeTerrainCounts(
+        [
+          [
+            { kind: L.Sea, value: 0 },
+            { kind: L.GhostShip, value: 0 },
+          ],
+        ],
+        resolver,
+      ),
+    ).toEqual([{ label: "海", count: 2, percent: 100 }]);
+  });
+
+  it("[Y6] 島の画面は URL の debug=番号 で集計表を出せる", () => {
+    const qhako = { ruleset: "qhako", debug: 0 };
+    expect(resolveMapDebugMode("1", qhako)).toBe(1);
+    expect(resolveMapDebugMode(null, qhako)).toBe(0);
+    expect(resolveMapDebugMode("", { ...qhako, debug: 1 })).toBe(1);
+    expect(resolveMapDebugMode("1", { ruleset: "classic", debug: 0 })).toBe(0);
   });
 });

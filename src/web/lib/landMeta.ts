@@ -147,7 +147,7 @@ const SHIP_ORDERS_EN: readonly string[] = [
   "Attack",
 ];
 
-const WARP_DIRS_JA: readonly string[] = [
+export const WARP_DIRS_JA: readonly string[] = [
   "",
   "右上",
   "右",
@@ -156,7 +156,15 @@ const WARP_DIRS_JA: readonly string[] = [
   "左",
   "左上",
 ];
-const WARP_DIRS_EN: readonly string[] = ["", "NE", "E", "SE", "SW", "W", "NW"];
+export const WARP_DIRS_EN: readonly string[] = [
+  "",
+  "NE",
+  "E",
+  "SE",
+  "SW",
+  "W",
+  "NW",
+];
 
 const MEGA_DIRS_JA: readonly string[] = [
   "",
