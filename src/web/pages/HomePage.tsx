@@ -1322,7 +1322,11 @@ export function HomePage() {
     round: summary.tournament?.round,
     switchTurn: summary.tournament?.switchTurn,
     islandTurn: summary.islandTurn,
-    normalIslandCount: normalIslands.length,
+    // Perl hako-top.cgi:161-166: 予選の島数には Battle Field も含める
+    normalIslandCount:
+      summary.settings.ruleset === "qhako"
+        ? summary.islands.length
+        : normalIslands.length,
     isJa,
   });
 

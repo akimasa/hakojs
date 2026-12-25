@@ -7,8 +7,11 @@ import coms from "../../../src/core/coms";
 import {
   isGameEnded,
   processGameModePostSort,
+  processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
+import type { Island } from "../../../src/core/Island";
+import { createBattleField } from "../../../src/core/islandActions";
 import {
   applyRuleset,
   resetSettingsToDefaults,
@@ -139,5 +142,75 @@ describe("[T4] サバイバルは最後の1島になっても続く (Perl hako-t
     const { hako, top } = await survive("classic");
     expect(isGameEnded(hako)).toBe(true);
     expect(top.money).toBeGreaterThan(100);
+  });
+});
+
+// 人口の多い順に並べた島を作る
+async function makeIslands(hako: Hakojima, pops: Record<string, number>) {
+  for (const [name, pop] of Object.entries(pops)) {
+    const isl = mustGetIsland(hako, await mustCreateIsland(hako, name));
+    isl.pop = pop;
+  }
+}
+
+// ターン終了時の Battle Field の人口は -id になる (Perl hako-turn.cgi:5783)
+function addBattleField(hako: Hakojima): Island {
+  const res = createBattleField(hako, "Field", { password: "pw" });
+  if (!res.ok) throw new Error("Battle Field を作れない");
+  const field = mustGetIsland(hako, res.id);
+  field.pop = -field.id;
+  return field;
+}
+
+function endTurn(hako: Hakojima, turn: number): void {
+  hako.islandTurn = turn;
+  processGameModeTurnEnd(hako, () => 0);
+}
+
+const names = (hako: Hakojima) => hako.islands.map((i) => i.name);
+
+describe("[T5] Battle Field とあずかり島も1島と数える (Perl hako-turn.cgi:340-477)", () => {
+  it("サバイバルでは末尾の Battle Field、あずかり島の順に削られる", async () => {
+    applyRuleset("qhako", {
+      gameMode: "survival",
+      survivalStartTurn: 100,
+      survivalInterval: 6,
+    });
+    const hako = new Hakojima();
+    await makeIslands(hako, { A: 3000, B: 2000, Kept: 1000 });
+    hako.islands[2].predelete = true;
+    addBattleField(hako);
+
+    endTurn(hako, 106);
+    expect(names(hako)).toEqual(["A", "B", "Kept"]);
+    endTurn(hako, 112);
+    expect(names(hako)).toEqual(["A", "B"]);
+  });
+
+  it("トーナメントでは Battle Field が対戦相手になり、決勝が1回戦分遅れる", async () => {
+    applyRuleset("qhako", { gameMode: "tournament" });
+    const hako = new Hakojima();
+    await makeIslands(hako, { A: 3000, B: 2000 });
+    const field = addBattleField(hako);
+    const [a, b] = hako.islands;
+    const tournament = hako.community.tournament;
+
+    endTurn(hako, 48);
+    endTurn(hako, 56);
+    expect(tournament.phase).toBe("battle");
+    expect(tournament.pairs).toEqual([
+      { islandAId: a.id, islandBId: field.id },
+      { islandAId: b.id, islandBId: -1 },
+    ]);
+    endTurn(hako, 62);
+    expect(names(hako)).toEqual(["A", "B"]);
+
+    // 敗退したのと同じ番号で作り直しても数える
+    hako.islands.push(field);
+    endTurn(hako, 70);
+    expect(tournament.phase).toBe("battle");
+    endTurn(hako, 76);
+    endTurn(hako, 84);
+    expect(tournament.phase).toBe("final");
   });
 });

@@ -532,9 +532,14 @@ function getBattleEndTurn(round: number, phase: TournamentPhase): number {
 
 function getActiveTournamentSurvivors(hako: Hakojima): Island.Island[] {
   const tournament = hako.community.tournament;
+  // Perl hako-turn.cgi:340-477 ($remainNumber): Battle Field も1島と数える。
+  // 敗退した Battle Field の番号は作り直しで再び使われるので、敗退の記録とは照合しない
+  const countBattleField = isQhakoRuleset();
   return hako.islands
-    .filter(
-      (isl) => !isl.isBattleField && !tournament.eliminatedIds.includes(isl.id),
+    .filter((isl) =>
+      isl.isBattleField
+        ? countBattleField
+        : !tournament.eliminatedIds.includes(isl.id),
     )
     .sort((a, b) => b.pop - a.pop);
 }
@@ -994,9 +999,10 @@ export function processGameModePostSort(
       processTournamentPostSort(hako, random);
     }
   } else if (isSurvivalMode(hako)) {
-    const candidates = hako.islands.filter(
-      (isl) => !isl.isBattleField && !isl.predelete,
-    );
+    // Perl hako-turn.cgi:462-474: Battle Field とあずかり島も1島と数え、末尾なら削る
+    const candidates = isQhakoRuleset()
+      ? hako.islands
+      : hako.islands.filter((isl) => !isl.isBattleField && !isl.predelete);
     const startTurn = Math.max(0, settings.survivalStartTurn ?? 100);
     const interval = Math.max(1, settings.survivalInterval || 6);
     const shouldEliminate =
