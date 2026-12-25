@@ -600,7 +600,7 @@ export function processQhakoDisastersAndEvents(
   // ※既存森の雨天+5成長は growth.ts 側で単独実行するため重複加算しない
   if (wFlags?.rainForestGrowth) {
     if (!preHexState?.rainForestGrowthLogged) {
-      // hakojs 仕様: 公開ログではなく機密ログとして出力 (Perl hako-turn.cgi:4626 は logEvent)
+      // Perl hako-turn.cgi:4626 (logEvent)
       ctx.logEvent(
         {
           v: 1,
@@ -609,8 +609,6 @@ export function processQhakoDisastersAndEvents(
           island: island.name,
         },
         island.id,
-        0,
-        "secret",
       );
     }
     if (!handledInGrowth) {

@@ -3418,7 +3418,7 @@ describe("qhako 5.54 parity (rainForestGrowth & island-wide pollution logs)", ()
     resetSettingsToDefaults();
   });
 
-  it("emits rainForestGrowth as a secret log when rain/fog with whp<8 triggers forest nourishment (Perl hako-turn.cgi:4624-4627)", async () => {
+  it("emits rainForestGrowth as a public log when rain/fog with whp<8 triggers forest nourishment (Perl hako-turn.cgi:4624-4627)", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const res = await createNewIsland(hako, {
@@ -3449,19 +3449,8 @@ describe("qhako 5.54 parity (rainForestGrowth & island-wide pollution logs)", ()
       random: (n) => (n === 4 ? 0 : n === 2 ? 0 : Math.max(0, n - 1)),
     });
 
-    const publicRainLogs = hako.logData
-      .getIslandLogs(isl.id, false, 0)
-      .map((entry) => parseLogEvent(entry.log))
-      .filter(
-        (ev): ev is Extract<LogEvent, { kind: "qhako.event" }> =>
-          ev !== null &&
-          ev.kind === "qhako.event" &&
-          ev.eventKey === "rainForestGrowth",
-      );
-    expect(publicRainLogs.length).toBe(0);
-
     const rainLogs = hako.logData
-      .getIslandLogs(isl.id, true, 0)
+      .getIslandLogs(isl.id, false, 0)
       .map((entry) => parseLogEvent(entry.log))
       .filter(
         (ev): ev is Extract<LogEvent, { kind: "qhako.event" }> =>
@@ -3484,7 +3473,7 @@ describe("qhako 5.54 parity (rainForestGrowth & island-wide pollution logs)", ()
       });
     expect(rawRain).toBeDefined();
     if (!rawRain) throw new Error("missing rainForestGrowth log");
-    expect(rawRain.secret).toBe(true);
+    expect(rawRain.secret).toBe(false);
     expect(formatLogText(rawRain.log, getLocale("ja"))).toContain(
       "雨のおかげで、木々が潤いました。",
     );

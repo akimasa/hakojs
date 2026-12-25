@@ -340,7 +340,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(repo.getSchemaVersion()).toBe(99);
   });
 
-  it("migrates v5 to v6 by marking only rainForestGrowth qhako.event logs as secret", () => {
+  it("migrates v5 to v6 without hiding public rainForestGrowth logs", () => {
     const repo = openMemoryRepo();
     // Simulate a v5 database before v6 ran
     repo.driver.run("DELETE FROM schema_version WHERE version = 6");
@@ -400,7 +400,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
       "SELECT turn, secret FROM logs ORDER BY turn ASC",
     );
     expect(rows).toEqual([
-      { turn: 10, secret: 1 },
+      { turn: 10, secret: 0 },
       { turn: 11, secret: 0 },
       { turn: 12, secret: 0 },
       { turn: 13, secret: 1 },

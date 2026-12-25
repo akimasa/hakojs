@@ -528,7 +528,7 @@ export function processEachHex(
       preHexEvents.handledInGrowth = true;
       pollutionActive = preHexEvents.pollution;
       if (wFlags?.rainForestGrowth) {
-        // hakojs 仕様: 公開ログではなく機密ログとして出力 (Perl hako-turn.cgi:4626 は logEvent)
+        // Perl hako-turn.cgi:4626 (logEvent)
         ctx.logEvent(
           {
             v: 1,
@@ -537,8 +537,6 @@ export function processEachHex(
             island: name,
           },
           id,
-          0,
-          "secret",
         );
         preHexEvents.rainForestGrowthLogged = true;
       }
