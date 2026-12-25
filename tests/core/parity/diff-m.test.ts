@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import sampleSettings from "../../../settings.sample.json";
 import {
@@ -23,8 +25,22 @@ import settings, {
   type Settings,
 } from "../../../src/core/settings";
 import { ja } from "../../../src/i18n/locales/ja";
+import {
+  type ApiRoutesOptions,
+  createApiRoutes,
+} from "../../../src/server/api";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
+import {
+  SiteFooterView,
+  type SiteInfo,
+} from "../../../src/web/components/SiteFooter";
+import {
+  type CpuTime,
+  getCpuTime,
+  recordCpuTime,
+  resetCpuTime,
+} from "../../../src/web/lib/cpuTime";
 import {
   getProtectionMark,
   isMonsterTournamentGameMode,
@@ -340,5 +356,76 @@ describe("[I16] 資源取引所の設定 (Perl exchange.cgi:24-60)", () => {
       expect((await postSettings(app, { exchange })).status).toBe(400);
     }
     expect(getExchangeSettings(hako).delTurns).toBe(12);
+  });
+});
+
+describe("[I15] ページ下部の管理者名・連絡先と CPU 時間 (Perl hako-main.cgi:2520-2551)", () => {
+  const render = (info: SiteInfo | null, cpu: CpuTime | null) =>
+    renderToStaticMarkup(
+      createElement(SiteFooterView, { info, cpu, adminLabel: "管理者：" }),
+    );
+
+  it("未設定なら何も出さず、設定した項目だけを出す", () => {
+    expect(render(null, null)).toBe("");
+    expect(render({ adminName: "", adminEmail: "" }, null)).toBe("");
+    expect(
+      render({ adminName: "管理人", adminEmail: "admin@example.com" }, null),
+    ).toContain(
+      '管理者：管理人(<a href="mailto:admin@example.com">admin@example.com</a>)',
+    );
+    expect(render({ adminName: "管理人", adminEmail: "" }, null)).toContain(
+      "管理者：管理人</div>",
+    );
+    expect(
+      render({ adminName: "", adminEmail: "" }, { user: 0.25, system: 0.5 }),
+    ).toContain("CPU(0.750) : user(0.250) system(0.500)");
+  });
+
+  it("連絡先は既定で空で、メンテナンス中も返し、アクセス記録を増やさない", async () => {
+    const { app, hako } = setupServer();
+    const get = async () => {
+      const res = await app.request("/api/site-info");
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await get()).toEqual({ adminName: "", adminEmail: "" });
+    applySettingsOverrides({
+      adminName: "管理人",
+      adminEmail: " admin@example.com ",
+    });
+    hako.community.maintenanceLock = true;
+    expect(await get()).toEqual({
+      adminName: "管理人",
+      adminEmail: "admin@example.com",
+    });
+    expect(hako.community.accessStats.total).toBe(0);
+  });
+
+  it("CPU 時間は、設定が有効で計測できるときだけ返す", async () => {
+    let calls = 0;
+    const cpuUsage = () => ({ user: calls * 250_000, system: calls++ * 1000 });
+    const header = async (options: ApiRoutesOptions) => {
+      const repo = openNodeRepository(":memory:");
+      const api = createApiRoutes(new Hakojima(), repo, options);
+      return (await api.request("/api/islands")).headers.get("X-Cpu-Time");
+    };
+    expect(await header({ cpuUsage })).toBe("0.250;0.001");
+    expect(await header({})).toBeNull(); // Cloudflare Workers
+    settings.performance = 0;
+    expect(await header({ cpuUsage })).toBeNull();
+    applyRuleset("classic", { performance: 1 });
+    expect(await header({ cpuUsage })).toBeNull();
+  });
+
+  it("画面ごとに、受け取った CPU 時間を合計する", () => {
+    resetCpuTime();
+    recordCpuTime(null);
+    expect(getCpuTime()).toBeNull();
+    recordCpuTime("0.250;0.001");
+    recordCpuTime("0.250;0.002");
+    expect(getCpuTime()?.user).toBeCloseTo(0.5);
+    expect(getCpuTime()?.system).toBeCloseTo(0.003);
+    resetCpuTime();
+    expect(getCpuTime()).toBeNull();
   });
 });

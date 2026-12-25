@@ -95,6 +95,10 @@ cp settings.sample.json settings.json
 - `useLbbs` / `lbbsMax`: ローカル掲示板の有効化・最大件数
 - `backupTurn` / `backupTimes`: 自動バックアップを行うターン間隔と保持世代数
 - `debug`: デバッグモードの有効化（`1` で有効、`0` で無効）
+- `adminName` / `adminEmail`: 全ページの下部に出す管理者名とメールアドレス（誰でも見られます。省略すると出しません）
+- `performance`: ページ下部に CPU 時間を出すか（`1` で有効、`0` で無効。Cloudflare Workers では計測できないため出ません）
+- `warFlg` / `survFlg` / `tournamentMode`: 戦争・簡易サバイバル・簡易トーナメント（`tournamentMode` は `2` で怪獣付き）。組み合わせて指定できます
+- `exchangeDelTurns` / `exchangeRates` / `exchangeMerchantPercents` / `exchangeAutoMode` / `exchangePenaltySwitch` / `exchangePenaltyAttack`: 資源取引所の期限・倍率・商人の出現率・自動処理・制裁
 
 > [!WARNING]
 > 公開環境で運用する場合は、`settings.json` の `masterPassword` および `specialPassword` を初期値から変更し、`debug` を `0` に設定してください。

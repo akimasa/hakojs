@@ -1356,7 +1356,15 @@ export interface ApiRoutesOptions {
    * Cloudflare Durable Objects SQLite Point-in-Time Recovery (PITR) コントローラ。
    */
   pitr?: PitrController;
+  /**
+   * プロセスの累計 CPU 時間 (マイクロ秒)。計測できない環境 (Cloudflare Workers) では省略し、
+   * その場合は CPU 時間を返さない。
+   */
+  cpuUsage?: () => { user: number; system: number };
 }
+
+/** リクエスト1件の CPU 時間「user;system」(秒)。Perl hako-main.cgi:2534-2551 の表示用 */
+const CPU_TIME_HEADER = "X-Cpu-Time";
 
 export function validatePitrTimestampMs(
   timestampMs: number,
@@ -1417,6 +1425,31 @@ export function createApiRoutes(
   return (
     new Hono()
       .basePath("/api")
+      // ページ下部の管理者名・連絡先。Perl の tempFooter はメンテナンス中も出るので、
+      // 下のロック判定・アクセス記録・ターン更新より前で返す
+      .get("/site-info", (c) =>
+        c.json(
+          {
+            adminName: settings.adminName?.trim() ?? "",
+            adminEmail: settings.adminEmail?.trim() ?? "",
+          },
+          200,
+        ),
+      )
+      .use("*", async (c, next) => {
+        const cpuUsage = options?.cpuUsage;
+        if (!cpuUsage || !isQhakoRuleset() || !settings.performance) {
+          return next();
+        }
+        const start = cpuUsage();
+        await next();
+        const end = cpuUsage();
+        const seconds = (us: number) => (us / 1_000_000).toFixed(3);
+        c.header(
+          CPU_TIME_HEADER,
+          `${seconds(end.user - start.user)};${seconds(end.system - start.system)}`,
+        );
+      })
       .use("*", async (c, next) => {
         const reqPath = c.req.path;
         const referer = c.req.header("referer") ?? undefined;

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { RULESET_PRESETS } from "../../core/settings";
 import { useI18n } from "../i18n/I18nContext";
+import { trackedFetch } from "../lib/cpuTime";
 
 export interface AdminSettingsPayload {
   debug: number;
@@ -682,7 +683,7 @@ export function RulesPage() {
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/rules")
+    trackedFetch("/api/rules")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: RulesPayload | null) => {
         if (data) setRules(data);

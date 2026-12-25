@@ -14,7 +14,10 @@ export function createApp(
   options?: ApiRoutesOptions,
 ): Hono {
   const app = new Hono();
-  const api = createApiRoutes(hako, repo, options);
+  const api = createApiRoutes(hako, repo, {
+    cpuUsage: () => process.cpuUsage(),
+    ...options,
+  });
 
   // PBKDF2 等の非同期処理中に複数リクエストが競合して不整合や SQLite ロックを起こさないよう、
   // /api 以下のリクエストを FIFO キューで単一直列化する（worker.ts の HakojimaWorld と同等の排他制御）。

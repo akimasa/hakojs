@@ -6,6 +6,7 @@ import {
 import type { PetMonster } from "../../core/Island";
 import type { LocaleBundle, PublicMoney } from "../../i18n";
 import type { AppType } from "../../server/api";
+import { trackedFetch } from "./cpuTime";
 
 export const DEFAULT_ISLAND_ID_STORAGE_KEY = "islandid";
 export const DEFAULT_ISLAND_ID_HEADER = "x-default-island-id";
@@ -58,6 +59,7 @@ export function getDefaultIslandHeaders(): Record<string, string> {
 
 export function createApiClient(baseUrl = "/", options?: ClientRequestOptions) {
   return hc<AppType>(baseUrl, {
+    fetch: trackedFetch,
     ...options,
     headers: async () => {
       const extraHeaders =

@@ -69,6 +69,10 @@ export interface Settings {
   /** 他人から資金を見えなくするか（0: 見えない / 1: 見える / 2: 100の位で四捨五入） */
   hideMoneyMode: number;
   debug: number; // デバッグモード（1だと「ターンを進める」ボタンが使用できる）
+  // ページ下部の表示 (Perl hako-main.cgi:2520-2551)。管理者名と連絡先は誰でも見られる
+  adminName?: string; // 管理者名 ($adminName)。未設定なら表示しない
+  adminEmail?: string; // 管理者のメールアドレス ($email)。未設定なら表示しない
+  performance?: number; // CPU時間の表示 (0:しない, 1:する) ($Hperformance)
 
   // 遅延コマンドの遅延ターン数 ($HcomcolonyTurn / $HcomSSendMonsterTurn / $HcomSendMonsterTurn)
   colonyDelayTurns: number; // コロニー落し遅延ターン数
@@ -636,6 +640,7 @@ export const QHAKO_CONFIG_DEFAULTS: Partial<Settings> = {
   lbbsMax: 10, // $HlbbsMax
   debug: 0, // Perl は 1。公開範囲が違うため hakojs は無効を既定とする
   initialFood: 100, // $HinitialFood
+  performance: 1, // $Hperformance
   // init-game.cgi
   topLogTurn: 12, // $HtopLogTurn
   logMax: 12, // $HlogMax

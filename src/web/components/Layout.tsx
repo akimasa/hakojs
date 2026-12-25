@@ -8,6 +8,7 @@ import {
   type SkinKey,
   writeSkin,
 } from "../lib/skinPrefs";
+import { SiteFooter } from "./SiteFooter";
 
 interface LayoutProps {
   children: ReactNode;
@@ -107,6 +108,7 @@ export function Layout({ children }: LayoutProps) {
       </div>
       <hr />
       {children}
+      <SiteFooter />
     </div>
   );
 }
