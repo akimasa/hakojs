@@ -66,6 +66,7 @@ import { getTournamentSetting } from "../lib/gameModeFlags";
 import {
   buildIslandSelectOptions,
   formatIslandOptionLabel,
+  resolveInitialTargetId,
 } from "../lib/islandList";
 import {
   getLandMeta,
@@ -523,7 +524,8 @@ export function LoginPage() {
         };
         const directOpp = islExt.fightId ?? islExt.tournamentOpponentId ?? null;
         setTournamentOpponentId(directOpp && directOpp > 0 ? directOpp : null);
-        if (getTournamentSetting(loadedSettings) > 0) {
+        const isTournament = getTournamentSetting(loadedSettings) > 0;
+        if (isTournament) {
           void apiClient.api.tournament.fights
             .$get()
             .then(async (tRes) => {
@@ -540,7 +542,16 @@ export function LoginPage() {
                   pair.islandAId === payload.island.id
                     ? pair.islandBId
                     : pair.islandAId;
-                if (oppId > 0) setTournamentOpponentId(oppId);
+                if (oppId > 0) {
+                  setTournamentOpponentId(oppId);
+                  // 応答を待つ間に選び直した目標は変えない
+                  const ownId = payload.island.id;
+                  setTarget((prev) =>
+                    prev === ownId
+                      ? resolveInitialTargetId(ownId, oppId, names, true)
+                      : prev,
+                  );
+                }
               }
             })
             .catch(() => {});
@@ -565,7 +576,14 @@ export function LoginPage() {
         }
         setTurn(payload.turn);
         setOwnerLogs(payload.logs);
-        setTarget(payload.island.id);
+        setTarget(
+          resolveInitialTargetId(
+            payload.island.id,
+            directOpp,
+            names,
+            isTournament,
+          ),
+        );
         setSlotNumber(1);
         setPopupAnchor(null);
         setQtyPopup(null);

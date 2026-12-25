@@ -81,6 +81,24 @@ export function formatIslandOptionLabel(
 }
 
 /**
+ * 開発画面を開いたときに選ばれる目標の島。
+ * Perl hako-map.cgi:247-257: トーナメントで対戦相手がいるとき、選択肢は対戦相手・自島の順で SELECTED が無いので、
+ * 先頭の対戦相手が選ばれる。それ以外は自島 (hako-io.cgi:63)。
+ */
+export function resolveInitialTargetId(
+  ownId: number,
+  opponentId: number | null | undefined,
+  islands: ReadonlyArray<{ id: number }>,
+  isTournament: boolean,
+): number {
+  return isTournament &&
+    opponentId &&
+    islands.some((item) => item.id === opponentId)
+    ? opponentId
+    : ownId;
+}
+
+/**
  * Perl hako-io.cgi `getIslandList` 準拠の島選択リストを生成する。
  * 通常島 (`id <= 90` かつ `!isBattleField`) を元の順序のまま先頭に並べ、
  * Battle Field 島 (`id > 90` または `isBattleField`) を末尾に分離する。

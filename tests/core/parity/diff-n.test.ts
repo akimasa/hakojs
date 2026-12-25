@@ -20,6 +20,7 @@ import {
   POPUP_QHAKO_DEVELOP_IDS,
   shouldStoreCoord2,
 } from "../../../src/web/lib/commandEditor";
+import { resolveInitialTargetId } from "../../../src/web/lib/islandList";
 import {
   MONSTER_SPECIAL_DESC_JA,
   SHIP_ROWS,
@@ -250,5 +251,13 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     const data = (await res.json()).island as OwnerLoginResponse["island"];
     expect(data.underground.map((s) => [s.no, s.x, s.y])).toEqual([[1, 3, 4]]);
     expect(island.underground).toHaveLength(3);
+  });
+
+  it("[A18] トーナメントでは対戦相手が最初の目標になる", () => {
+    const islands = [{ id: 1 }, { id: 2 }];
+    expect(resolveInitialTargetId(1, 2, islands, true)).toBe(2);
+    expect(resolveInitialTargetId(1, 2, islands, false)).toBe(1);
+    expect(resolveInitialTargetId(1, null, islands, true)).toBe(1);
+    expect(resolveInitialTargetId(1, 9, islands, true)).toBe(1);
   });
 });
