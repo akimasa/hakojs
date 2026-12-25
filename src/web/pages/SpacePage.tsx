@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router";
 import { lands as Lands } from "../../core/lands";
+import { LoadStatus } from "../components/LoadStatus";
 import type { BbsPostType } from "../components/LocalBbs";
 import { LogList } from "../components/LogList";
 import {
@@ -23,7 +24,9 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   getCachedSettings,
+  type LoadError,
   type LogEntryDto,
+  readLoadError,
   saveCachedSettings,
 } from "../lib/api";
 
@@ -127,6 +130,7 @@ export function SpacePage() {
   const isJa = localeCode === "ja";
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<SpaceData | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [summaryBaseLevelUp, setSummaryBaseLevelUp] = useState<
     number[] | undefined
   >(undefined);
@@ -196,6 +200,8 @@ export function SpacePage() {
         setRecentLogs(json.logs);
         return;
       }
+    } else {
+      setLoadError(await readLoadError(res));
     }
     if (logsRes.ok) {
       const lj = (await logsRes.json()) as { logs: LogEntryDto[] };
@@ -204,7 +210,7 @@ export function SpacePage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    load().catch(() => setLoadError({}));
   }, [load]);
 
   useEffect(() => {
@@ -338,7 +344,7 @@ export function SpacePage() {
   }
 
   if (!data || !spaceStats) {
-    return <div>{locale.ui.loading}</div>;
+    return <LoadStatus error={loadError} />;
   }
 
   const size = data.spaceMap.size;

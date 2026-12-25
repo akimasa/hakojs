@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { LoadStatus } from "../components/LoadStatus";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   ensureSettings,
   type IslandNameItem,
+  type LoadError,
+  readLoadError,
   type SummarySettings,
 } from "../lib/api";
 
@@ -529,6 +532,7 @@ export function RankingPage() {
   const [fights, setFights] = useState<TournamentFightData | null>(null);
   const [mapSettings, setMapSettings] = useState<SummarySettings | null>(null);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -538,6 +542,8 @@ export function RankingPage() {
       ]);
       if (res.ok) {
         setData((await res.json()) as RankingData);
+      } else {
+        setLoadError(await readLoadError(res));
       }
       if (namesRes.ok) {
         setIslands((await namesRes.json()) as IslandNameItem[]);
@@ -549,10 +555,10 @@ export function RankingPage() {
         setFights((await fightsRes.json()) as TournamentFightData);
       }
     }
-    void load();
+    load().catch(() => setLoadError({}));
   }, []);
 
-  if (!data) return <div>{locale.ui.loading}</div>;
+  if (!data) return <LoadStatus error={loadError} />;
 
   const islandNameOf = (id: number, fallbackName?: string) => {
     if (fallbackName) return locale.format.islandName(fallbackName);

@@ -283,6 +283,21 @@ export interface MonsterListItemDto {
   monster: ExtendedPetMonsterDto;
 }
 
+/** 画面のデータを取得できなかった理由。通信の失敗では空になる */
+export interface LoadError {
+  status?: number;
+  errCode?: string;
+  err?: string;
+}
+
+export async function readLoadError(res: {
+  status: number;
+  json(): Promise<unknown>;
+}): Promise<LoadError> {
+  const body = (await res.json().catch(() => null)) as LoadError | null;
+  return { status: res.status, errCode: body?.errCode, err: body?.err };
+}
+
 const SETTINGS_STORAGE_KEY = "hakojs_settings_v2";
 
 export function saveCachedSettings(settings: SummarySettings): void {

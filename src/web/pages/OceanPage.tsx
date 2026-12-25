@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Link, useNavigate } from "react-router";
 import { lands as Lands } from "../../core/lands";
+import { LoadStatus } from "../components/LoadStatus";
 import type { BbsPostType } from "../components/LocalBbs";
 import { LogList } from "../components/LogList";
 import { MapStatsTable } from "../components/MapStatsTable";
@@ -20,7 +21,9 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   getCachedSettings,
+  type LoadError,
   type LogEntryDto,
+  readLoadError,
   saveCachedSettings,
 } from "../lib/api";
 
@@ -54,6 +57,7 @@ export function OceanPage() {
   const { locale, localeCode, resolveApiError } = useI18n();
   const isJa = localeCode === "ja";
   const [data, setData] = useState<OceanData | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [recentLogs, setRecentLogs] = useState<LogEntryDto[]>([]);
   const [bbsName, setBbsName] = useState(
     () => localStorage.getItem("lbbs_name") ?? "",
@@ -106,6 +110,8 @@ export function OceanPage() {
         setRecentLogs(json.logs);
         return;
       }
+    } else {
+      setLoadError(await readLoadError(res));
     }
     if (logsRes.ok) {
       const lj = (await logsRes.json()) as { logs: LogEntryDto[] };
@@ -114,7 +120,7 @@ export function OceanPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    load().catch(() => setLoadError({}));
   }, [load]);
 
   useEffect(() => {
@@ -246,7 +252,7 @@ export function OceanPage() {
   }
 
   if (!data || !oceanSummary) {
-    return <div>{locale.ui.loading}</div>;
+    return <LoadStatus error={loadError} />;
   }
 
   const nameMap = new Map(data.islands.map((i) => [i.id, i.name]));

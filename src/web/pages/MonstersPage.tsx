@@ -3,8 +3,14 @@ import { Link } from "react-router";
 import type { PublicPetMonster } from "../../core/Island";
 import { sanitizePetImageUrl } from "../../core/lib";
 import { RULESET_PRESETS } from "../../core/settings";
+import { LoadStatus } from "../components/LoadStatus";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, type IslandNameItem } from "../lib/api";
+import {
+  apiClient,
+  type IslandNameItem,
+  type LoadError,
+  readLoadError,
+} from "../lib/api";
 
 export interface ExtendedPetMonster extends PublicPetMonster {
   loses?: number;
@@ -152,6 +158,7 @@ export function MonstersPage() {
   const [monsters, setMonsters] = useState<MonsterEntry[] | null>(null);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [turn, setTurn] = useState(1);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -166,16 +173,18 @@ export function MonstersPage() {
         };
         setMonsters(json.monsters);
         setTurn(json.turn);
+      } else {
+        setLoadError(await readLoadError(res));
       }
       if (namesRes.ok) {
         setIslands((await namesRes.json()) as IslandNameItem[]);
       }
     }
-    void load();
+    load().catch(() => setLoadError({}));
   }, []);
 
   if (!monsters) {
-    return <div>{locale.ui.loading}</div>;
+    return <LoadStatus error={loadError} />;
   }
 
   const islandNameMap = new Map(islands.map((i) => [i.id, i.name]));

@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
@@ -15,7 +17,13 @@ import {
 import { executeUndergroundCommand } from "../../../src/core/turn/underground";
 import { en } from "../../../src/i18n/locales/en";
 import { ja } from "../../../src/i18n/locales/ja";
-import type { SummarySettings } from "../../../src/web/lib/api";
+import { LoadStatus } from "../../../src/web/components/LoadStatus";
+import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import {
+  type LoadError,
+  readLoadError,
+  type SummarySettings,
+} from "../../../src/web/lib/api";
 import { getLandMeta } from "../../../src/web/lib/landMeta";
 import {
   getOceanCellMeta,
@@ -190,5 +198,25 @@ describe("qhako 差分 X: 画面の文言と案内", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("[Y18] 取得に失敗したら「読み込み中」の代わりに理由を出す", async () => {
+    const render = (error: LoadError | null) =>
+      renderToStaticMarkup(
+        createElement(I18nProvider, null, createElement(LoadStatus, { error })),
+      );
+    const fail = (status: number, body: string) =>
+      readLoadError(new Response(body, { status }));
+    expect(render(null)).toContain(ja.ui.loading);
+    // 通信の失敗、JSON でない応答
+    expect(render({})).toContain(ja.ui.home.fetchError);
+    expect(render(await fail(500, "oops"))).toContain(ja.ui.home.fetchError);
+    expect(render(await fail(403, '{"errCode":"FORBIDDEN"}'))).toContain(
+      ja.errors.FORBIDDEN,
+    );
+    // メンテナンス中の応答は FORBIDDEN と 503
+    expect(render(await fail(503, '{"errCode":"FORBIDDEN"}'))).toContain(
+      "メンテナンス中",
+    );
   });
 });
