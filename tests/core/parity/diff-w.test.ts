@@ -23,6 +23,7 @@ import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
 import { OwnerLinks } from "../../../src/web/components/OwnerLinks";
+import { SiteFooterView } from "../../../src/web/components/SiteFooter";
 import { formatCampResources } from "../../../src/web/pages/CampPage";
 import {
   showsIslandStatistics,
@@ -269,5 +270,31 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
       ["/camp?hq=3", "陣営画面へ"],
     ]);
     expect(hrefs({ ruleset: "classic" })).toEqual([]);
+  });
+
+  it("[Y5] ページ下部に版の番号と、改造元・画像の配布元を出す", async () => {
+    const render = (ruleset: string) =>
+      renderToStaticMarkup(
+        createElement(SiteFooterView, {
+          info: { adminName: "", adminEmail: "", ruleset },
+          cpu: null,
+          adminLabel: "管理者：",
+        }),
+      );
+    const html = render("qhako");
+    expect(html).toContain("究想の箱庭「みんなで歩む箱庭進化論」version5.54e");
+    expect([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "http://www8.plala.or.jp/nayupon/",
+      "http://t.pos.to/hako/",
+      "http://www.propel.ne.jp/~yysky/",
+      "http://www5b.biglobe.ne.jp/~k-e-i/i.html",
+      "http://www.qoonet.com/hakoniwa.html",
+      "http://color.2.pro.tok2.com/",
+    ]);
+    expect(html).not.toContain("管理者：");
+    expect(render("classic")).toBe("");
+    const app = setupApp(new Hakojima());
+    const info = await (await app.request("/api/site-info")).json();
+    expect(info.ruleset).toBe("qhako");
   });
 });

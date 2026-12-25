@@ -386,7 +386,11 @@ describe("[I15] ページ下部の管理者名・連絡先と CPU 時間 (Perl h
       expect(res.status).toBe(200);
       return res.json();
     };
-    expect(await get()).toEqual({ adminName: "", adminEmail: "" });
+    expect(await get()).toEqual({
+      adminName: "",
+      adminEmail: "",
+      ruleset: "qhako",
+    });
     applySettingsOverrides({
       adminName: "管理人",
       adminEmail: " admin@example.com ",
@@ -395,6 +399,7 @@ describe("[I15] ページ下部の管理者名・連絡先と CPU 時間 (Perl h
     expect(await get()).toEqual({
       adminName: "管理人",
       adminEmail: "admin@example.com",
+      ruleset: "qhako",
     });
     expect(hako.community.accessStats.total).toBe(0);
   });

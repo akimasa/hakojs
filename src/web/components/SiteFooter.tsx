@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient } from "../lib/api";
@@ -12,31 +12,85 @@ import {
 export interface SiteInfo {
   adminName: string;
   adminEmail: string;
+  ruleset?: string;
 }
 
-/** ページ下部の管理者名・連絡先と CPU 時間 (Perl hako-main.cgi:2520-2551)。無い項目は出さない */
+/** 移植元の版の番号 (Perl hako-main.cgi:11) */
+const QHAKO_VERSION = "version5.54e";
+
+/** 画像の配布元 (Perl hako-main.cgi:2528-2531) */
+const IMAGE_CREDITS = [
+  ["K.Y studio", "http://www.propel.ne.jp/~yysky/"],
+  ["Hakoniwa R.A.", "http://www5b.biglobe.ne.jp/~k-e-i/i.html"],
+  ["箱庭QooLand", "http://www.qoonet.com/hakoniwa.html"],
+  ["P L U S +", "http://color.2.pro.tok2.com/"],
+] as const;
+
+/** 改造元・配布元 (Perl hako-main.cgi:2526-2531) */
+function QhakoCredits({ isJa }: { isJa: boolean }) {
+  return (
+    <>
+      <div>
+        {isJa ? "改造元：究想の箱庭開発" : "Based on: 究想の箱庭開発"}(
+        <a href="http://www8.plala.or.jp/nayupon/">
+          http://www8.plala.or.jp/nayupon/
+        </a>
+        )
+      </div>
+      <div>
+        {isJa ? "箱庭諸島のページ" : "Hakoniwa Islands"}(
+        <a href="http://t.pos.to/hako/">http://t.pos.to/hako/</a>)
+      </div>
+      <div>
+        {isJa ? "画像配布元：" : "Images: "}
+        {IMAGE_CREDITS.map(([name, url], i) => (
+          <Fragment key={url}>
+            {i > 0 && "/"}
+            <a href={url}>{name}</a>
+          </Fragment>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/**
+ * ページ下部の管理者名・連絡先と CPU 時間 (Perl hako-main.cgi:2520-2551)。無い項目は出さない。
+ * qhako では版の番号と、改造元・画像の配布元も出す。
+ */
 export function SiteFooterView({
   info,
   cpu,
   adminLabel,
+  isJa = true,
 }: {
   info: SiteInfo | null;
   cpu: CpuTime | null;
   adminLabel: string;
+  isJa?: boolean;
 }) {
   const name = info?.adminName ?? "";
   const email = info?.adminEmail ?? "";
   const hasAdmin = name !== "" || email !== "";
-  if (!hasAdmin && !cpu) return null;
+  const isQhako = info?.ruleset === "qhako";
+  if (!hasAdmin && !cpu && !isQhako) return null;
   const mail = email && <a href={`mailto:${email}`}>{email}</a>;
   return (
     <>
       <hr />
-      {hasAdmin && (
+      {(hasAdmin || isQhako) && (
         <div id="LinkFoot">
-          {adminLabel}
-          {name}
-          {name && mail ? <>({mail})</> : mail}
+          {isQhako && (
+            <div>究想の箱庭「みんなで歩む箱庭進化論」{QHAKO_VERSION}</div>
+          )}
+          {hasAdmin && (
+            <div>
+              {adminLabel}
+              {name}
+              {name && mail ? <>({mail})</> : mail}
+            </div>
+          )}
+          {isQhako && <QhakoCredits isJa={isJa} />}
         </div>
       )}
       {cpu && (
@@ -75,6 +129,7 @@ export function SiteFooter() {
       info={info}
       cpu={cpu}
       adminLabel={localeCode === "ja" ? "管理者：" : "Administrator: "}
+      isJa={localeCode === "ja"}
     />
   );
 }

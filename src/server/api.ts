@@ -1505,6 +1505,7 @@ export function createApiRoutes(
           {
             adminName: settings.adminName?.trim() ?? "",
             adminEmail: settings.adminEmail?.trim() ?? "",
+            ruleset: settings.ruleset,
           },
           200,
         ),
