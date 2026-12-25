@@ -16,11 +16,14 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { turnMain } from "../../../src/core/turn/engine";
+import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
 import {
   processPriorityMonsters,
   processQhakoMonsters,
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
+import type { QhakoShipIslandExt } from "../../../src/core/turn/qhakoShips";
 import type { LogEvent } from "../../../src/i18n";
 import {
   makeEmptyLands,
@@ -207,5 +210,82 @@ describe("[B13] 先に動く怪獣が動けないとき、次の先移動の怪�
     expect(processPriorityMonsters(ctx, isl, rpx, rpy)).toBe(1);
     expect(isl.lands[2][2].kind).toBe(LandKind.Waste);
     expect(isl.lands[6][6].kind).toBe(LandKind.Monster);
+  });
+});
+
+describe("[S6] 出現の予約と操作の向きは、ターンの終わりに消える", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  type TurnScoped = QhakoShipIslandExt & {
+    manipulate?: number;
+    lastKInoraDamageId?: number;
+  };
+
+  it("SSS 発動中・凍結中に残った予約と向きを次のターンへ持ち越さない", async () => {
+    applyRuleset("qhako", { disPirate: 0, disTreasureS: 0, disMonster: 0 });
+    const hako = new Hakojima();
+    const idSss = await mustCreateIsland(hako, "SssIsland");
+    const idFrozen = await mustCreateIsland(hako, "FrozenIsland");
+    const sss = mustGetIsland(hako, idSss) as TurnScoped;
+    const frozen = mustGetIsland(hako, idFrozen) as TurnScoped;
+    for (const isl of [sss, frozen]) {
+      isl.lands = makeEmptyLands();
+      isl.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      isl.turnsu = 1000;
+      isl.evil = 100;
+      isl.food = 9000;
+    }
+    frozen.lands[6][6] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(1, 3),
+    };
+    frozen.predelete = true;
+    const random = (n: number) => n - 1;
+
+    setSss2ActiveTurn(sss, hako.islandTurn + 1);
+    sss.wingdragon = 1;
+    sss.icefloe = 1;
+    sss.couplerock = 1;
+    sss.piratesend = idFrozen;
+    frozen.ghost = 1;
+    frozen.piratesend = idSss;
+    frozen.manipulate = 1;
+    frozen.shipMoveM = 2;
+    frozen.shipMoveMt = idFrozen;
+    frozen.shipMoveMid = idFrozen;
+    frozen.shipMoveT = 3;
+    frozen.shipMoveTt = idFrozen;
+    frozen.shipMoveTid = idSss;
+    // B15 (実装しない): 究想いのらへの攻撃記録は残す
+    frozen.lastKInoraDamageId = idSss;
+    turnMain(hako, { random });
+
+    const keys = [
+      "wingdragon",
+      "icefloe",
+      "couplerock",
+      "ghost",
+      "piratesend",
+      "manipulate",
+      "shipMoveM",
+      "shipMoveMt",
+      "shipMoveMid",
+      "shipMoveT",
+      "shipMoveTt",
+      "shipMoveTid",
+    ] as const;
+    for (const isl of [sss, frozen]) {
+      for (const key of keys) {
+        expect(isl[key], `${isl.name}.${key}`).toBeUndefined();
+      }
+    }
+    expect(frozen.lastKInoraDamageId).toBe(idSss);
+
+    // SSS が切れた次のターンにも、予約されていた船は出ない
+    turnMain(hako, { random });
+    const ships = sss.lands.flat().filter((c) => c.kind > 100);
+    expect(ships).toEqual([]);
   });
 });

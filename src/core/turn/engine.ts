@@ -65,6 +65,7 @@ import {
   enqueueSpecialSppCommands,
   evacuateIslandShips,
   processQhakoShips,
+  type QhakoShipIslandExt,
 } from "./qhakoShips";
 import {
   oceanMente,
@@ -244,6 +245,27 @@ function isBattleFieldIsland(island: {
   isBattleField?: boolean;
 }): boolean {
   return Boolean(island.isBattleField) || island.id > 90;
+}
+
+/**
+ * 船の出現予約と、怪獣操作・船操作の向きを消す。
+ * Perl ではどれも島ファイルに保存されない (hako-main.cgi writeIsland) 1ターン限りの値で、
+ * SSS 発動中や凍結中で使われなかった分もターンの終わりに失われる。
+ */
+function clearTurnScopedReservations(island: Island.Island): void {
+  const ext = island as QhakoShipIslandExt & { manipulate?: number };
+  ext.piratesend = undefined;
+  ext.ghost = undefined;
+  ext.wingdragon = undefined;
+  ext.icefloe = undefined;
+  ext.couplerock = undefined;
+  ext.manipulate = undefined;
+  ext.shipMoveM = undefined;
+  ext.shipMoveMt = undefined;
+  ext.shipMoveMid = undefined;
+  ext.shipMoveT = undefined;
+  ext.shipMoveTt = undefined;
+  ext.shipMoveTid = undefined;
 }
 
 /**
@@ -762,6 +784,9 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
       if (qhakoMode && island.underground.length > 0) {
         cleanupOrphanedUndergroundSlots(island);
+      }
+      if (qhakoMode) {
+        clearTurnScopedReservations(island);
       }
     }
 
