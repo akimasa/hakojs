@@ -1209,7 +1209,7 @@ export function executeQhakoMissileUnified(
           ctx.logEvent(
             {
               v: 1,
-              kind: "command.cancel.noTarget",
+              kind: "command.cancel.noMonster",
               island: name,
               comId: kind,
             },

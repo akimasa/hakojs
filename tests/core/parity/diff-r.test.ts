@@ -585,3 +585,19 @@ describe("[L2] 兵器不足の中止", () => {
     ]);
   });
 });
+
+describe("[L3] 誘導弾の対象がいないとき", () => {
+  it("says that there is no suitable monster", async () => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    const { logs } = runCommand(
+      hako,
+      cmd(coms.coms.missileMGM.id, { target: beta.id, arg: 1 }),
+      alpha.id,
+      () => 0,
+    );
+    expect(logs.map((l) => textOf(l.event))).toEqual([
+      `Alpha島で予定されていた${ja.commands[coms.coms.missileMGM.id]}は、適当な怪獣がいなかったため中止されました。`,
+    ]);
+  });
+});

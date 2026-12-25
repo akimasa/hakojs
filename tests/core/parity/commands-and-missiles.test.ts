@@ -2856,7 +2856,7 @@ describe("qhako parity: UN protection unification, warp evil==0 guard, MGM KInor
     expect(hasKInora).toBe(true);
     expect(islA.money).toBeGreaterThanOrEqual(moneyBefore);
     const logs = hako.logData.getIslandLogs(idA, true, 0);
-    expect(logs.some((l) => l.log.includes('"command.cancel.noTarget"'))).toBe(
+    expect(logs.some((l) => l.log.includes('"command.cancel.noMonster"'))).toBe(
       true,
     );
   });
