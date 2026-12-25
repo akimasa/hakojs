@@ -1530,7 +1530,6 @@ export function processQhakoMonsters(
                   point: [x, y],
                 },
                 island.id,
-                picked.id,
               );
               ctx.logEvent(
                 {

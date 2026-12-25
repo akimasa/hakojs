@@ -1115,7 +1115,6 @@ function runShipActionStep(
               point: [pt.sx, pt.sy],
             },
             island.id,
-            ownerId,
           );
         } else {
           // 無所属海賊船: 沈没（1/20 で幽霊船化）(Perl hako-turn.cgi:10572-10580)

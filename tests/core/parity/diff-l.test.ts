@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
+import { encodeShipValue, stepHex } from "../../../src/core/hex";
 import type { Command } from "../../../src/core/Island";
 import { lands as LandKind } from "../../../src/core/lands";
 import settings, {
@@ -13,6 +14,11 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { processHexBank } from "../../../src/core/turn/qhakoEvents";
+import {
+  processQhakoMonsters,
+  spawnKInoraMultiHex,
+} from "../../../src/core/turn/qhakoMonsters";
+import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
 import {
   en,
   formatLogText,
@@ -27,7 +33,11 @@ import {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
-import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
+import {
+  makeEmptyLands,
+  mustCreateIsland,
+  mustGetIsland,
+} from "../../helpers/core";
 
 type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
 
@@ -72,6 +82,12 @@ function makeCtx(hako: Hakojima, random: (n: number) => number) {
   return { ctx, logs };
 }
 
+function orderedPoints(): [number[], number[]] {
+  const size = settings.islandSize;
+  const points = Array.from({ length: size ** 2 }, (_, i) => i);
+  return [points.map((i) => i % size), points.map((i) => Math.floor(i / size))];
+}
+
 /** 命令を1つ実行し、記録されたログを返す */
 function runCommand(
   hako: Hakojima,
@@ -80,13 +96,11 @@ function runCommand(
   random: (n: number) => number,
 ) {
   const { ctx, logs } = makeCtx(hako, random);
-  const points = Array.from({ length: settings.islandSize ** 2 }, (_, i) => i);
   const result = executeSingleCommand(
     ctx,
     mustGetIsland(hako, islandId),
     command,
-    points.map((i) => i % settings.islandSize),
-    points.map((i) => Math.floor(i / settings.islandSize)),
+    ...orderedPoints(),
   );
   return { logs, result };
 }
@@ -291,5 +305,93 @@ describe("[V5] トーナメントで敗れた島の地図", () => {
     const summary = await createApp(loaded, repo).request("/api/islands");
     expect(await summary.text()).not.toContain("loserMaps");
     expect((await app.request("/api/tournament/fight-map/2")).status).toBe(404);
+  });
+});
+
+describe("[V6] 相手の島の近況に出さないログ", () => {
+  async function setupPair() {
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Alpha");
+    const idB = await mustCreateIsland(hako, "Beta");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    for (const isl of [islA, islB]) {
+      isl.turnsu = 1000;
+      isl.evil = 1000;
+      isl.lands = makeEmptyLands();
+    }
+    return { hako, islA, islB };
+  }
+
+  it("records kinoraFly only for the island it left (Perl logEventP)", async () => {
+    const { hako, islA, islB } = await setupPair();
+    spawnKInoraMultiHex(islA, 3, 3, 0, 20);
+    const { ctx, logs } = makeCtx(hako, (n) =>
+      n === settings.islandSize ? 7 : n === hako.islands.length ? 1 : 0,
+    );
+    processQhakoMonsters(ctx, hako, islA, ...orderedPoints(), {
+      skipOverloadSpawn: true,
+    });
+    const find = (key: string) =>
+      logs.find((l) => "eventKey" in l.event && l.event.eventKey === key);
+    expect(find("kinoraFly")).toMatchObject({ id: islA.id, targetId: 0 });
+    expect(find("kinoraArrive")).toMatchObject({ id: islB.id, targetId: 0 });
+  });
+
+  it("records pirateHijack only for the island where it happened (Perl logShipDis)", async () => {
+    const { hako, islA, islB } = await setupPair();
+    const sea = { kind2: LandKind.Sea, value2: 0 };
+    islA.lands[8][2] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(1, 3, islB.id),
+      ...sea,
+    };
+    const victim = stepHex(8, 2, 1);
+    islA.lands[victim.sx][victim.sy] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(2, 1, islA.id),
+      ...sea,
+    };
+    const { ctx, logs } = makeCtx(hako, (n) => n - 1);
+    processQhakoShips(ctx, islA, ...orderedPoints());
+    const hijack = logs.find(
+      (l) => "eventKey" in l.event && l.event.eventKey === "pirateHijack",
+    );
+    expect(hijack).toMatchObject({ id: islA.id, targetId: 0 });
+  });
+
+  it("records a pet monster's retreat only for the retreating island (Perl logMonsEND)", async () => {
+    const { hako, islA, islB } = await setupPair();
+    const pet = {
+      imageUrl: "",
+      kind: 1,
+      special: 0,
+      stage: 1,
+      hp: 10,
+      maxHp: 40,
+      atk: 5,
+      def: 5,
+      spd: 5,
+      exp: 0,
+      wins: 0,
+    };
+    islA.petMonster = { ...pet, name: "P", away: true, targetId: islB.id };
+    islB.petMonster = { ...pet, name: "Q", away: false, targetId: islA.id };
+    const { logs } = runCommand(
+      hako,
+      { kind: coms.coms.monsTettai.id, target: islB.id, x: 0, y: 0, arg: 0 },
+      islA.id,
+      () => 0,
+    );
+    expect(
+      logs.map((l) => [
+        "eventKey" in l.event && l.event.eventKey,
+        l.id,
+        l.targetId,
+      ]),
+    ).toEqual([
+      ["flee", islA.id, 0],
+      ["win", islA.id, 0],
+    ]);
   });
 });

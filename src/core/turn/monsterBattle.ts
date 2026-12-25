@@ -449,6 +449,7 @@ export function executePetMonsterCommand(
     }
     const tIsland = pet.targetId ? ctx.getIsland(pet.targetId) : undefined;
     const tPet = tIsland?.petMonster as PetMonsterExt | null | undefined;
+    // Perl hako-turn.cgi:4383-4390: 2件とも撤退した側の島番号で記録し、相手の島の近況には出さない
     ctx.logEvent(
       {
         v: 1,
@@ -459,7 +460,6 @@ export function executePetMonsterCommand(
         monsterName: pet.name,
       },
       island.id,
-      tIsland?.id,
     );
     if (tIsland && tPet) {
       ctx.logEvent(
@@ -471,7 +471,6 @@ export function executePetMonsterCommand(
           eventKey: "win",
           monsterName: tPet.name,
         },
-        tIsland.id,
         island.id,
       );
     }
