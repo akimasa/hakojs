@@ -3,6 +3,7 @@ import { isQhakoRuleset } from "../../core/settings";
 import type {
   ErrorCode,
   LocaleBundle,
+  LogEvent,
   LogPart,
   Point,
   PublicMoney,
@@ -551,6 +552,49 @@ function missilePrefix(
     pName(`${fmtIsland(target)} ${fmtPoint(point)}`),
   ];
 }
+
+type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
+
+const qhakoPlace = (e: QhakoEvent): LogPart =>
+  pName(
+    `${fmtIsland(e.island)}${e.point === undefined ? "" : e.point === "hidden" ? " (?, ?)" : ` ${fmtPoint(e.point)}`}`,
+  );
+
+function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
+  if (e.comId === undefined) return null;
+  return [
+    "Planned ",
+    pCmd(e.detail === "rocket" ? "Rocket Launch" : getCmdName(e.comId)),
+    " on ",
+    pName(fmtIsland(e.island)),
+    " was cancelled because ",
+    ...reason,
+    ".",
+  ];
+}
+
+/** Per-event sentences. Returns null for old logs that lack the required values. */
+const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
+  weatherAbort: (e) =>
+    qhakoCancel(e, [
+      e.detail === "target" ? "of bad weather at the target" : "of bad weather",
+    ]),
+  noSpacePrize: (e) => qhakoCancel(e, ["of insufficient technology"]),
+  invalidSMonster: (e) => qhakoCancel(e, ["that monster cannot be built"]),
+  unProtected: (e) =>
+    e.target
+      ? qhakoCancel(e, [pName(fmtIsland(e.target)), " is under UN protection"])
+      : null,
+  noPresent: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          pCmd(getCmdName(e.comId)),
+          " at ",
+          qhakoPlace(e),
+          " was cancelled because there is no such present.",
+        ],
+};
 
 export const en = {
   code: "en",
@@ -2199,6 +2243,8 @@ export const en = {
           ".",
         ];
       }
+      const text = qhakoEventTexts[e.eventKey]?.(e);
+      if (text) return text;
       const punishLabel = e.eventKey.startsWith("punish_")
         ? legacyPunishNames[Number(e.eventKey.slice(7))]
         : undefined;

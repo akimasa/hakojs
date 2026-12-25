@@ -699,6 +699,13 @@ export type LogEvent =
       landKind?: number;
       landValue?: number;
       landOwner?: string;
+      /** 変化した後の地形 */
+      revertedLandKind?: number;
+      revertedLandValue?: number;
+      comId?: number;
+      monsterKind?: number;
+      /** 同じ eventKey の中で文を分ける種別 */
+      detail?: string;
       prevMonsterKind?: number;
       winReason?: "win" | "bye";
       tournamentStage?: "final" | "semifinal" | "round";

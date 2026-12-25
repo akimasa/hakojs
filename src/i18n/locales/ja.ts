@@ -3,6 +3,7 @@ import { isQhakoRuleset } from "../../core/settings";
 import type {
   ErrorCode,
   LocaleBundle,
+  LogEvent,
   LogPart,
   Point,
   PublicMoney,
@@ -553,6 +554,56 @@ function missilePrefix(
     pCmd(getCmdName(comId)),
   ];
 }
+
+type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
+
+const qhakoPlace = (e: QhakoEvent): LogPart =>
+  pName(
+    `${fmtIsland(e.island)}${e.point === undefined ? "" : e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)}`,
+  );
+
+function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
+  if (e.comId === undefined) return null;
+  return [
+    pName(fmtIsland(e.island)),
+    "で予定されていた",
+    // Perl hako-turn.cgi:1463: 記念碑・ロケット台の命令でも「ロケット打ち上げ」と書く
+    pCmd(e.detail === "rocket" ? "ロケット打ち上げ" : getCmdName(e.comId)),
+    "は、",
+    ...reason,
+    "ため中止されました。",
+  ];
+}
+
+/**
+ * 出来事ごとの文。必要な値が無い古いログでは null を返し、汎用の文を使う。
+ */
+const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
+  // Perl hako-turn.cgi:7667 (logMiss)
+  weatherAbort: (e) =>
+    qhakoCancel(e, [e.detail === "target" ? "標的が天候不順の" : "天候不順の"]),
+  noSpacePrize: (e) => qhakoCancel(e, ["技術不足の"]),
+  invalidSMonster: (e) => qhakoCancel(e, ["怪獣建造ができない怪獣の"]),
+  // Perl logUNMiss
+  unProtected: (e) =>
+    e.target
+      ? qhakoCancel(e, [
+          "目標の",
+          pName(fmtIsland(e.target)),
+          "が国連保護期間の",
+        ])
+      : null,
+  // Perl logNoPresent
+  noPresent: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "で",
+          pCmd(getCmdName(e.comId)),
+          "は該当のプレゼントが無い為、中止されました。",
+        ],
+};
 
 export const ja = {
   code: "ja",
@@ -2217,6 +2268,8 @@ export const ja = {
           "に発展しました。",
         ];
       }
+      const text = qhakoEventTexts[e.eventKey]?.(e);
+      if (text) return text;
       const punishLabel = e.eventKey.startsWith("punish_")
         ? legacyPunishNames[Number(e.eventKey.slice(7))]
         : undefined;
