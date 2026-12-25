@@ -21,6 +21,7 @@ import {
 } from "../../../src/web/lib/exchange";
 import { describeDeleteError } from "../../../src/web/pages/ExchangePage";
 import { padLbbsRows } from "../../../src/web/pages/LbbsListPage";
+import { getExchangeBidView } from "../../../src/web/pages/LoginPage";
 import {
   describeProfileSaveError,
   mergeProfileForm,
@@ -472,5 +473,19 @@ describe("X6: 取引所の説明と単位 (Perl exchange.cgi:36, 368-381)", () =
         formatExchangeAmount(format, r, 100),
       ),
     ).toEqual(["100億円", "10000トン", "100トン", "100万バレル", "100万トン"]);
+  });
+});
+
+describe("X7: 更新された取引情報の応募欄 (Perl exchange.cgi infoExchange2)", () => {
+  it("応募が無ければ数量0・島なし、あれば応募した島と数量を出す", () => {
+    // 応募前の bidAmount には希望数量が入っている
+    expect(getExchangeBidView({ bidderId: 0, bidAmount: 100 })).toEqual({
+      amount: 0,
+      bidderId: null,
+    });
+    expect(getExchangeBidView({ bidderId: 3, bidAmount: 120 })).toEqual({
+      amount: 120,
+      bidderId: 3,
+    });
   });
 });

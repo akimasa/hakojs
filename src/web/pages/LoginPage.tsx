@@ -62,6 +62,7 @@ import {
   COMMENT_LABEL_OPTIONS,
   COMMENT_LABEL_SPARE,
 } from "../lib/commentLabels";
+import { formatExchangeAmount } from "../lib/exchange";
 import { getTournamentSetting } from "../lib/gameModeFlags";
 import {
   buildIslandSelectOptions,
@@ -280,6 +281,15 @@ export function filterUpdatedExchangeOffers(
     if (rtime !== undefined && cmdtime > rtime) return false;
     return true;
   });
+}
+
+/** 応募の数量と島。応募がまだ無ければ 0 と空欄 (Perl exchange.cgi:216-276 infoExchange2) */
+export function getExchangeBidView(
+  offer: Pick<ExchangeOfferItem, "bidderId" | "bidAmount">,
+): { amount: number; bidderId: number | null } {
+  return offer.bidderId > 0
+    ? { amount: offer.bidAmount, bidderId: offer.bidderId }
+    : { amount: 0, bidderId: null };
 }
 
 export function formatMonthName(turn: number, isJa: boolean): string {
@@ -1276,25 +1286,41 @@ export function LoginPage() {
               <tbody>
                 {updatedExchangeOffers.map((offer) => {
                   const resDict = isJa ? EXCHANGE_RES_JA : EXCHANGE_RES_EN;
-                  const bidderLabel =
-                    offer.bidderId > 0
-                      ? getIslandDisplayName(offer.bidderId)
-                      : offer.npc
-                        ? offer.npc
-                        : "-";
+                  const bid = getExchangeBidView(offer);
                   return (
                     <tr key={`ex2-${offer.id}`}>
                       <td className="text-right">{offer.id}</td>
                       <td>
                         {resDict[offer.sellResource] ?? offer.sellResource}
                       </td>
-                      <td className="text-right">{offer.sellAmount}</td>
+                      <td className="text-right">
+                        {formatExchangeAmount(
+                          locale.format,
+                          offer.sellResource,
+                          offer.sellAmount,
+                        )}
+                      </td>
                       <td>
                         {resDict[offer.wantResource] ?? offer.wantResource}
                       </td>
-                      <td className="text-right">{offer.wantAmount}</td>
-                      <td className="text-right">{offer.bidAmount}</td>
-                      <td>{bidderLabel}</td>
+                      <td className="text-right">
+                        {formatExchangeAmount(
+                          locale.format,
+                          offer.wantResource,
+                          offer.wantAmount,
+                        )}
+                      </td>
+                      <td className="text-right">
+                        {formatExchangeAmount(
+                          locale.format,
+                          offer.wantResource,
+                          bid.amount,
+                        )}
+                      </td>
+                      <td>
+                        {bid.bidderId !== null &&
+                          getIslandDisplayName(bid.bidderId)}
+                      </td>
                     </tr>
                   );
                 })}
