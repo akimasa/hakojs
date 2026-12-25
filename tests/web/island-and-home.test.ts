@@ -721,16 +721,16 @@ describe("qhako parity: pet monster growth stage (skl) and imageUrl sanitization
     ).toBe("Elder");
   });
 
-  it("sanitizes pet imageUrl by enforcing http(s) scheme, stripping control chars, and capping length", () => {
-    expect(sanitizePetImageUrl("https://example.com/monster.png")).toBe(
-      "https://example.com/monster.png",
+  it("sanitizes pet imageUrl by enforcing the http:// scheme, stripping control chars, and capping length", () => {
+    expect(sanitizePetImageUrl("http://example.com/monster.png")).toBe(
+      "http://example.com/monster.png",
     );
-    expect(sanitizePetImageUrl("HTTP://example.com/m.gif?v=1")).toBe(
-      "HTTP://example.com/m.gif?v=1",
+    expect(sanitizePetImageUrl("  http://example.com/m.png\r\n\u0000  ")).toBe(
+      "http://example.com/m.png",
     );
-    expect(sanitizePetImageUrl("  https://example.com/m.png\r\n\u0000  ")).toBe(
-      "https://example.com/m.png",
-    );
+    // Perl hako-map.cgi:3213 (substr eq 'http://'): https:// と大文字は使わない
+    expect(sanitizePetImageUrl("https://example.com/monster.png")).toBe("");
+    expect(sanitizePetImageUrl("HTTP://example.com/m.gif?v=1")).toBe("");
     // 危険なスキームや相対パスは空文字にサニタイズ
     expect(sanitizePetImageUrl("javascript:alert(1)")).toBe("");
     expect(sanitizePetImageUrl("java\u0000script:alert(1)")).toBe("");
@@ -738,9 +738,9 @@ describe("qhako parity: pet monster growth stage (skl) and imageUrl sanitization
       sanitizePetImageUrl("data:image/svg+xml,<svg onload=alert(1)>"),
     ).toBe("");
     expect(sanitizePetImageUrl("/img/monster0.gif")).toBe("");
-    expect(sanitizePetImageUrl("https://")).toBe("");
+    expect(sanitizePetImageUrl("http://")).toBe("");
     // 長さ制限 (200文字)
-    const longUrl = `https://example.com/${"a".repeat(250)}`;
+    const longUrl = `http://example.com/${"a".repeat(250)}`;
     expect(sanitizePetImageUrl(longUrl)).toHaveLength(200);
   });
 });

@@ -26,7 +26,6 @@ import {
   recordAccessStat,
   SHIP_RANKING_POINTS,
   sanitizeCustomCss,
-  sanitizePetImageUrl,
   sanitizeSafeUrl,
   settleExchangeOffer,
 } from "../core/community";
@@ -1773,15 +1772,14 @@ export function createApiRoutes(
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
-          const cleanMonsterName = cutColumnEuc(
+          // Perl hako-main.cgi:1424-1429, hako-map.cgi:3370-3371:
+          // 空の名前も http:// 以外の URL もそのまま保存する（使えるかは表示側で判定）
+          island.petMonster.name = cutColumnEuc(
             sanitizeControlText(name).trim(),
             32,
           );
-          if (cleanMonsterName) {
-            island.petMonster.name = cleanMonsterName;
-          }
           island.petMonster.imageUrl = cutColumnEuc(
-            sanitizePetImageUrl(sanitizeControlText(imageUrl)),
+            sanitizeControlText(imageUrl).trim(),
             80,
           );
           repo.saveIslandAndHistory(hako, island);

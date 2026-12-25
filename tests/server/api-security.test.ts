@@ -12,6 +12,7 @@ import {
   recordShipSink,
   recordWorldStatsHistory,
   SHIP_RANKING_POINTS,
+  sanitizePetImageUrl,
   settleExchangeOffer,
 } from "../../src/core/community";
 import coms from "../../src/core/coms";
@@ -1016,9 +1017,11 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       }),
     });
     expect(badJs.status).toBe(200);
-    expect(isl.petMonster?.imageUrl).toBe("");
+    // Perl hako-map.cgi:3371 は値を検証せず保存し、表示時に http:// だけを使う
+    expect(isl.petMonster?.imageUrl).toBe("javascript:alert(1)");
+    expect(sanitizePetImageUrl(isl.petMonster?.imageUrl)).toBe("");
 
-    // data: スキームも空文字として保存される
+    // data: スキームも保存されるが、画像には使われない
     const badData = await app.request(`/api/island/${id}/monster/profile`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1029,9 +1032,9 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       }),
     });
     expect(badData.status).toBe(200);
-    expect(isl.petMonster?.imageUrl).toBe("");
+    expect(sanitizePetImageUrl(isl.petMonster?.imageUrl)).toBe("");
 
-    // 有効な https URL は制御文字除去のうえ保存され、Perl L1428 準拠で 80 カラム上限が適用される
+    // URL は制御文字除去のうえ保存され、Perl L1428 準拠で 80 カラム上限が適用される
     const okRes = await app.request(`/api/island/${id}/monster/profile`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

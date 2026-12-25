@@ -156,19 +156,20 @@ export function sanitizeControlText(raw: string): string {
 const PET_IMAGE_URL_MAX_LENGTH = 200;
 
 /**
- * Perl hako-map.cgi:3213,3222,3371 / hako-main.cgi:1427-1429 準拠:
- * 怪獣画像 URL の制御文字除去・http(s) スキーム検証・長さ制限を行う。
+ * Perl hako-map.cgi:3213,3222 / monsterlist.cgi:378,387 準拠:
+ * 怪獣画像 URL のうち、画像として使えるもの (先頭が小文字の http://) だけを返す。
+ * 保存時は検証せず、表示する側がこの関数を通す。
  */
 export function sanitizePetImageUrl(raw: string | null | undefined): string {
   if (!raw) return "";
   const cleaned = sanitizeControlText(raw).trim();
-  if (!/^https?:\/\//i.test(cleaned)) {
+  if (!cleaned.startsWith("http://")) {
     return "";
   }
   const sanitized = cleaned
     .replace(/[<>"'\s]/g, "")
     .slice(0, PET_IMAGE_URL_MAX_LENGTH);
-  return /^https?:\/\/.+$/i.test(sanitized) ? sanitized : "";
+  return /^http:\/\/.+$/.test(sanitized) ? sanitized : "";
 }
 
 /**

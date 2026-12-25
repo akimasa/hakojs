@@ -1737,11 +1737,11 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       // カスタムURLがある場合はそれを優先
       expect(
         resolvePetMonsterImageUrl(
-          { imageUrl: "https://example.com/pet.png", kind: 2, special: 3 },
+          { imageUrl: "http://example.com/pet.png", kind: 2, special: 3 },
           5,
           mockSettings,
         ),
-      ).toBe("https://example.com/pet.png");
+      ).toBe("http://example.com/pet.png");
       // カスタムURL未設定・偶数ターン -> 通常画像
       expect(
         resolvePetMonsterImageUrl(

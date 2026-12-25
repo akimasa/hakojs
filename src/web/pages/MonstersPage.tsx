@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { PetMonster } from "../../core/Island";
+import { sanitizePetImageUrl } from "../../core/lib";
 import { RULESET_PRESETS } from "../../core/settings";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type IslandNameItem } from "../lib/api";
@@ -152,8 +153,9 @@ const QHAKO_MONSTER_SPECIAL: readonly number[] =
   RULESET_PRESETS.qhako.monsterSpecial ?? [];
 
 function resolveMonsterImg(monster: ExtendedPetMonster, turn: number): string {
-  if (monster.imageUrl && /^https?:\/\//i.test(monster.imageUrl)) {
-    return monster.imageUrl;
+  const customUrl = sanitizePetImageUrl(monster.imageUrl);
+  if (customUrl) {
+    return customUrl;
   }
   const len = Math.max(1, QHAKO_MONSTER_IMAGES.length);
   const idx = Math.max(0, monster.kind) % len;
