@@ -1,6 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { normalizeCommandArgs } from "../core/commandArgs";
 import {
   type AccessLogStats,
   applyAdminPunish,
@@ -1991,7 +1992,7 @@ export function createApiRoutes(
           }
           try {
             await authIsland(hako, id, password);
-            const normalized = [...commands];
+            const normalized = normalizeCommandArgs(commands);
             // 空き枠は資金繰りで埋める
             while (normalized.length < settings.commandMax) {
               normalized.push({

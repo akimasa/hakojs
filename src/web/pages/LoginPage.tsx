@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { Link, useLocation } from "react-router";
+import { normalizeCommandArgs } from "../../core/commandArgs";
 import { CommandListPanel } from "../components/CommandListPanel";
 import {
   CommandPopupMenu,
@@ -669,7 +670,9 @@ export function LoginPage() {
 
   const commitEditResult = useCallback((result: CommandEditResult) => {
     setIslandData((prev) =>
-      prev ? { ...prev, commands: result.commands } : prev,
+      prev
+        ? { ...prev, commands: normalizeCommandArgs(result.commands) }
+        : prev,
     );
     setSlotNumber(result.nextIndex + 1);
     setCommandsDirty(true);
@@ -686,7 +689,7 @@ export function LoginPage() {
           param: { id: String(islandData.id) },
           json: {
             password,
-            commands: nextCommands,
+            commands: normalizeCommandArgs(nextCommands),
           },
         });
         if (res.ok) {
@@ -1044,7 +1047,7 @@ export function LoginPage() {
         param: { id: String(islandData.id) },
         json: {
           password,
-          commands: islandData.commands,
+          commands: normalizeCommandArgs(islandData.commands),
         },
       });
       if (res.ok) {
