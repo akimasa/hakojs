@@ -821,7 +821,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(legacyIsl?.winS).toBe(0);
     expect(legacyIsl?.possess).toBe(0);
 
-    // queries.ts: 正式フィールドが設定されていれば優先し、0 の場合はライブ占有マスへフォールバック
+    // queries.ts: winP/loseP は 0 でも保存値を出す (Perl hako-top.cgi:576-577)。possess だけは 0 の場合にライブ占有マスへフォールバック
     islB.lands[0][0].nation = islA.id;
     islB.lands[0][1].nation = islA.id;
     const summaries = getIslandsCamouflagedSummary(hako);
@@ -830,7 +830,7 @@ describe("GameRepository (SQLite with lands_json)", () => {
     expect(sumA?.winP).toBe(120);
     expect(sumA?.loseP).toBe(15);
     expect(sumA?.possess).toBe(140);
-    expect(sumB?.loseP).toBe(2);
+    expect(sumB?.loseP).toBe(0);
     expect(sumB?.possess).toBe(islB.lands.length * islB.lands.length - 2);
   });
 

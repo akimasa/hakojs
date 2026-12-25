@@ -26,7 +26,7 @@ import {
   buildPlayerRuleRows,
   type RulesPayload,
 } from "../../../src/web/pages/RulesPage";
-import { mustCreateIsland } from "../../helpers/core";
+import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 afterEach(() => {
   resetSettingsToDefaults();
@@ -135,5 +135,23 @@ describe("[Q8] 一覧の怪獣の数", () => {
     expect(getIslandsCamouflagedSummary(hako)[0].monsterCount).toBe(0);
     lands[1][0] = { kind: LandKind.Monster, value: 101 };
     expect(getIslandsCamouflagedSummary(hako)[0].monsterCount).toBe(1);
+  });
+});
+
+describe("[Q9] 勝P・負P", () => {
+  it("0 のときに、今占有しているマス数で埋めない", async () => {
+    applyRuleset("qhako");
+    const { hako } = setupServer();
+    const idA = await mustCreateIsland(hako, "WinA", "pw");
+    const idB = await mustCreateIsland(hako, "LoseB", "pw");
+    mustGetIsland(hako, idB).lands[0][0].nation = idA;
+    const rowOf = (id: number) =>
+      getIslandsCamouflagedSummary(hako).find((s) => s.id === id);
+    expect(rowOf(idA)).toMatchObject({ winP: 0, loseP: 0 });
+    expect(rowOf(idB)).toMatchObject({ winP: 0, loseP: 0 });
+    mustGetIsland(hako, idA).winP = 7;
+    mustGetIsland(hako, idB).loseP = 4;
+    expect(rowOf(idA)?.winP).toBe(7);
+    expect(rowOf(idB)?.loseP).toBe(4);
   });
 });

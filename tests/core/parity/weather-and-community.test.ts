@@ -1869,7 +1869,7 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     islA.allex = 420;
     (islA as unknown as { missileA: number }).missileA = 17;
 
-    // 占有: islB の 3 マスを islA が占有 -> islB.possess = totalCells - 3, islB.loseP = 3, islA.winP = 3
+    // 占有: islB の 3 マスを islA が占有 -> islB.possess = totalCells - 3。勝P・負Pは保存値のまま (Perl hako-top.cgi:576-577)
     islB.lands[0][0].nation = islA.id;
     islB.lands[0][1].nation = islA.id;
     islB.lands[0][2].nation = islA.id;
@@ -1880,8 +1880,8 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     if (!sumA || !sumB) return;
     expect(sumA.warExp).toBe(420);
     expect(sumA.allex).toBe(420);
-    expect(sumA.winP).toBe(3);
-    expect(sumB.loseP).toBe(3);
+    expect(sumA.winP).toBe(0);
+    expect(sumB.loseP).toBe(0);
     expect(sumB.possess).toBe(settings.islandSize * settings.islandSize - 3);
 
     // 観光画面の Warp/WarpR/MissileK/MissileA マスク

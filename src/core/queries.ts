@@ -341,23 +341,6 @@ export function getIslandsCamouflagedSummary(
     }
   }
 
-  // 全島の nation 占有マスを集計（winP/loseP 未設定時のライブフォールバック用）
-  const liveWinMap = new Map<number, number>();
-  for (const isl of hako.islands) {
-    for (let x = 0; x < settings.islandSize; x++) {
-      for (let y = 0; y < settings.islandSize; y++) {
-        const cell = isl.lands[x]?.[y];
-        if (
-          cell?.nation !== undefined &&
-          cell.nation > 0 &&
-          cell.nation !== isl.id
-        ) {
-          liveWinMap.set(cell.nation, (liveWinMap.get(cell.nation) ?? 0) + 1);
-        }
-      }
-    }
-  }
-
   // Perl hako-top.cgi:348-364: Battle Field (id > 90) を除いた通常島へ 1 始まり連番を割り当てる
   let bfCount = 0;
   return hako.islands.map((island, idx) => {
@@ -368,22 +351,15 @@ export function getIslandsCamouflagedSummary(
     const rank = isBf ? 0 : idx + 1 - bfCount;
     let monsterCount = 0;
     let selfPossessedCells = 0;
-    let occupiedByOthers = 0;
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = island.lands[x]?.[y];
         if (!cell) continue;
-        // Perl hako-turn.cgi:9793-9795, 9942 (monsfound): 究想いのらは数えない
+        // Perl hako-turn.cgi:9793-9795, 9941 (monsfound): 究想いのらは数えない
         if (cell.kind === Island.lands.Monster) {
           monsterCount++;
         }
-        if (
-          cell.nation !== undefined &&
-          cell.nation > 0 &&
-          cell.nation !== island.id
-        ) {
-          occupiedByOthers++;
-        } else {
+        if (!cell.nation || cell.nation < 0 || cell.nation === island.id) {
           // Perl hako-turn.cgi:9610, 9928: $LandCount{0} は自島未占有(自占有)マス数
           selfPossessedCells++;
         }
@@ -435,8 +411,9 @@ export function getIslandsCamouflagedSummary(
       turnsu: island.turnsu,
       oceanX: oceanPos ? oceanPos.x : -1,
       oceanY: oceanPos ? oceanPos.y : -1,
-      winP: island.winP > 0 ? island.winP : (liveWinMap.get(island.id) ?? 0),
-      loseP: island.loseP > 0 ? island.loseP : occupiedByOthers,
+      // Perl hako-top.cgi:576-577: 0 のときもそのまま出す
+      winP: island.winP,
+      loseP: island.loseP,
       possess: island.possess > 0 ? island.possess : selfPossessedCells,
       name: island.name,
       id: island.id,
