@@ -139,3 +139,22 @@ describe("[V1] API が返すログの内部値", () => {
     }
   });
 });
+
+describe("[V2] 森の自動伐採", () => {
+  it("does not expose the point and income of old saved logs", () => {
+    const old: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "autoTree",
+      island: "Alpha",
+      amount: 1000,
+      point: [3, 4],
+    };
+    expect(sanitize(old)).toEqual({
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "autoTree",
+      island: "Alpha",
+    });
+  });
+});

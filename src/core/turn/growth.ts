@@ -968,8 +968,6 @@ export function processEachHex(
             kind: "qhako.event",
             eventKey: "autoTree",
             island: name,
-            amount: gain,
-            point: [x, y],
           },
           id,
         );
