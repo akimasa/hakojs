@@ -631,6 +631,15 @@ function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
   ];
 }
 
+/** 宇宙の命令の中止理由 (Perl hako-turn.cgi:3829-3990) */
+const spaceAbortReasons: Record<string, string> = {
+  occupyTerrain: "占領できない地形の",
+  occupyCondition: "占領条件を満たさない",
+  notOwned: "所有以外の",
+  terrain: "建設できない地形の",
+  material: "資材不足の",
+};
+
 /**
  * 出来事ごとの文。必要な値が無い古いログでは null を返し、汎用の文を使う。
  */
@@ -649,6 +658,18 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
           "が国連保護期間の",
         ])
       : null,
+  // Perl logMissS
+  spaceAbort: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          pName(
+            `宇宙${e.point && e.point !== "hidden" ? fmtPoint(e.point) : ""}`,
+          ),
+          "で予定されていた",
+          pCmd(getCmdName(e.comId)),
+          `は、${spaceAbortReasons[e.detail ?? ""] ?? "実行できない"}ため中止されました。`,
+        ],
   // Perl logNoPresent
   noPresent: (e) =>
     e.comId === undefined
@@ -1144,6 +1165,16 @@ const submapEventTexts: Record<string, (e: SubmapEvent) => LogPart[] | null> = {
   // Perl hako-turn.cgi:3555-3559 (logMiss)
   noSpacePrize: (e) => submapCancel(e, "技術不足の"),
   solarWindAbort: (e) => submapCancel(e, "宇宙風が激しく吹き荒れている"),
+  // Perl logMissS2
+  occupyFailed: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          submapPlace(e),
+          "で予定されていた",
+          pCmd(getCmdName(e.comId)),
+          "は、抵抗勢力のため失敗しました。",
+        ],
   // Perl logSpaceEvent
   solarWindEnd: (e) => [submapPlace(e), "で太陽風が収まりました。"],
   // Perl logWideDamageSpace

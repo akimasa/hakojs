@@ -629,6 +629,14 @@ function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
   ];
 }
 
+const spaceAbortReasons: Record<string, string> = {
+  occupyTerrain: "that terrain cannot be occupied",
+  occupyCondition: "the conditions for occupation were not met",
+  notOwned: "it is owned by another island",
+  terrain: "nothing can be built on that terrain",
+  material: "of insufficient materials",
+};
+
 /** Per-event sentences. Returns null for old logs that lack the required values. */
 const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
   weatherAbort: (e) =>
@@ -641,6 +649,18 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     e.target
       ? qhakoCancel(e, [pName(fmtIsland(e.target)), " is under UN protection"])
       : null,
+  spaceAbort: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          "Planned ",
+          pCmd(getCmdName(e.comId)),
+          " at ",
+          pName(
+            `Space${e.point && e.point !== "hidden" ? ` ${fmtPoint(e.point)}` : ""}`,
+          ),
+          ` was cancelled because ${spaceAbortReasons[e.detail ?? ""] ?? "it is not possible"}.`,
+        ],
   noPresent: (e) =>
     e.comId === undefined
       ? null
@@ -1134,6 +1154,16 @@ const submapTrample = (e: SubmapEvent): LogPart[] | null =>
 const submapEventTexts: Record<string, (e: SubmapEvent) => LogPart[] | null> = {
   noSpacePrize: (e) => submapCancel(e, "of insufficient technology"),
   solarWindAbort: (e) => submapCancel(e, "the solar wind is raging"),
+  occupyFailed: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          "Planned ",
+          pCmd(getCmdName(e.comId)),
+          " at ",
+          submapPlace(e),
+          " failed because of resistance.",
+        ],
   solarWindEnd: (e) => ["The solar wind in ", submapPlace(e), " subsided."],
   wideDamageSpaceVoid: (e) =>
     submapLandIs(e, " turned into ", pBold("void"), " in an instant."),

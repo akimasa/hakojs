@@ -1136,6 +1136,23 @@ export function executeSpaceCommand(
   // 地球初期配置保証
   ensureSpaceEarth(space);
 
+  // Perl logMissS: 宇宙の最近の出来事には載らず、命令した島の公開ログだけに出る
+  const abort = (detail: string): number => {
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "spaceAbort",
+        island: island.name,
+        point: [x, y],
+        comId: kind,
+        detail,
+      },
+      island.id,
+    );
+    return 0;
+  };
+
   // Perl hako-turn.cgi:3553-3560: 宇宙賞必須 (bit 9 = 512) & 太陽風中は宇宙開発中止
   // (logMiss は自島の番号だけを付けるので、宇宙の近況には出ない)
   const isMissileOrBuild =
@@ -1603,7 +1620,7 @@ export function executeSpaceCommand(
           const adj = space.grid[pt.sx][pt.sy];
           if (adj.nation === dest.nation) {
             if (adj.kind === Island.lands.SpaceCity) {
-              return 0;
+              return abort("occupyCondition");
             }
             count++;
           }
@@ -1611,7 +1628,8 @@ export function executeSpaceCommand(
         count = Math.min(5, count);
       }
       island.money -= cost;
-      if (ctx.random(count) === 0) {
+      const occupied = ctx.random(count) === 0;
+      if (occupied) {
         dest.nation = island.id;
         setSpaceDisRaw(dest, getSpaceDis(dest) - 20);
       } else {
@@ -1622,15 +1640,16 @@ export function executeSpaceCommand(
           v: 1,
           kind: "qhako.spaceEvent",
           island: island.name,
-          eventKey: `cmd_${kind}`,
+          eventKey: occupied ? `cmd_${kind}` : "occupyFailed",
           point: [x, y],
+          ...(occupied ? {} : { comId: kind }),
         },
         island.id,
         SPACE_LOG_ID,
       );
       return 1;
     }
-    return 0;
+    return abort("occupyTerrain");
   }
 
   // 輸送・衛星制御（非建設コマンド）
@@ -1730,7 +1749,7 @@ export function executeSpaceCommand(
   // 以下、宇宙建設・撤去系: Perl hako-turn.cgi:3865: 他島所有セルは保護
   const dest = space.grid[x][y];
   if (dest.nation && dest.nation !== 0 && dest.nation !== island.id) {
-    return 0;
+    return abort("notOwned");
   }
 
   const isCompletedUnit =
@@ -1742,7 +1761,7 @@ export function executeSpaceCommand(
       dest.kind === Island.lands.SpaceEarth ||
       dest.kind === Island.lands.Monster
     ) {
-      return 0;
+      return abort("terrain");
     }
     const wasOwn = dest.nation === island.id;
     island.money -= cost;
@@ -1771,7 +1790,7 @@ export function executeSpaceCommand(
       dest.kind === Island.lands.SpaceEarth ||
       dest.kind === Island.lands.Monster
     ) {
-      return 0;
+      return abort("terrain");
     }
     if (dest.kind !== Island.lands.SpaceUnit) {
       // Perl hako-turn.cgi:3869-3880,3997-3999: 衛星上書き時は燃料ではなく不満度(getSpaceDis)から-30する
@@ -1807,7 +1826,7 @@ export function executeSpaceCommand(
       dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else {
-      return 0;
+      return abort("terrain");
     }
   } else if (kind === Commands.spaceFarm.id) {
     if (dest.kind === Island.lands.SpaceFarm) {
@@ -1822,7 +1841,7 @@ export function executeSpaceCommand(
         nation: island.id,
       };
     } else {
-      return 0;
+      return abort("terrain");
     }
   } else if (kind === Commands.spaceFactory.id) {
     if (dest.kind === Island.lands.SpaceFactory) {
@@ -1837,11 +1856,11 @@ export function executeSpaceCommand(
         nation: island.id,
       };
     } else {
-      return 0;
+      return abort("terrain");
     }
   } else if (kind === Commands.spaceBase.id) {
     if (!hadSpaceFactory(space, island)) {
-      return 0;
+      return abort("material");
     }
     if (dest.kind === Island.lands.SpaceBase) {
       const spaceBaseExpCap = getBaseExpCap(
@@ -1861,7 +1880,7 @@ export function executeSpaceCommand(
         nation: island.id,
       };
     } else {
-      return 0;
+      return abort("terrain");
     }
   } else if (kind === Commands.spaceDefence.id) {
     if (isBuildBase) {
@@ -1872,11 +1891,11 @@ export function executeSpaceCommand(
         nation: island.id,
       };
     } else {
-      return 0;
+      return abort("terrain");
     }
   } else if (kind >= Commands.satWeather.id && kind <= Commands.satDefence.id) {
     if (!hadSpaceFactory(space, island)) {
-      return 0;
+      return abort("material");
     }
     const satIdx = kind - Commands.satWeather.id;
     if (dest.kind === Island.lands.SpaceSatellite) {
@@ -1894,7 +1913,7 @@ export function executeSpaceCommand(
         nation: island.id,
       };
     } else {
-      return 0;
+      return abort("terrain");
     }
   } else {
     return 0;

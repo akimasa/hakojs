@@ -754,3 +754,70 @@ describe("[L13] 海域ミサイルの1発ごとのログ", () => {
     },
   );
 });
+
+describe("[L11] 宇宙の命令の中止理由", () => {
+  const C = coms.coms;
+  const other = { value2: 0, nation: 2 };
+  it.each([
+    [C.spaceOccupy.id, { kind: LandKind.Sea, value: 0 }, "占領できない地形の"],
+    [
+      C.spaceCity.id,
+      { kind: LandKind.SpaceUnit, value: 10, ...other },
+      "所有以外の",
+    ],
+    [
+      C.spaceFarm.id,
+      { kind: LandKind.SpaceUnit, value: 0 },
+      "建設できない地形の",
+    ],
+    [C.satWeather.id, { kind: LandKind.SpaceUnit, value: 10 }, "資材不足の"],
+    [C.spaceBase.id, { kind: LandKind.SpaceUnit, value: 10 }, "資材不足の"],
+  ] as Array<[number, Land, string]>)(
+    "logs why command %i was cancelled",
+    async (kind, land, reason) => {
+      const { hako, alpha } = await newHako();
+      alpha.prize = "512,0,0,";
+      hako.spaceMap.grid[3][3] = land;
+      const { ctx, logs } = makeCtx(hako, () => 0);
+      const command = cmd(kind, { x: 3, y: 3 });
+      expect(executeSpaceCommand(ctx, alpha, command, 100)).toBe(0);
+      expect(alpha.money).toBe(9000);
+      expect(logs.map((l) => [l.id, l.targetId, textOf(l.event)])).toEqual([
+        [
+          alpha.id,
+          0,
+          `宇宙(3, 3)で予定されていた${ja.commands[kind]}は、${reason}ため中止されました。`,
+        ],
+      ]);
+    },
+  );
+
+  it("distinguishes a failed occupation from a successful one", async () => {
+    const { hako, alpha } = await newHako();
+    alpha.prize = "512,0,0,";
+    hako.spaceMap.grid[3][3] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      ...other,
+    };
+    const near = stepHex(3, 3, 1);
+    hako.spaceMap.grid[near.sx][near.sy] = {
+      kind: LandKind.SpaceFarm,
+      value: 10,
+      ...other,
+    };
+    const command = cmd(C.spaceOccupy.id, { x: 3, y: 3 });
+    const run = (roll: number) => {
+      const { ctx, logs } = makeCtx(hako, () => roll);
+      executeSpaceCommand(ctx, alpha, command, 100);
+      return logs.map((l) => textOf(l.event));
+    };
+    const name = ja.commands[C.spaceOccupy.id];
+    expect(run(1)).toEqual([
+      `宇宙(3, 3)で予定されていた${name}は、抵抗勢力のため失敗しました。`,
+    ]);
+    expect(run(0)).toEqual([
+      `宇宙(3, 3)でAlpha島による${name}が行われました。`,
+    ]);
+  });
+});
