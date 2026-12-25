@@ -305,7 +305,8 @@ export function IslandPage() {
               className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
             >
               <div className="mb-1 text-center">
-                {isJa ? `地下${sIdx}` : `UG${sIdx}`}{" "}
+                {isJa ? "地下" : "UG"}
+                {slot.no ?? sIdx}{" "}
                 {slot.x < 0 ? "(?, ?)" : `(${slot.x}, ${slot.y})`}
               </div>
               {[0, 1, 2].map((ry) => (

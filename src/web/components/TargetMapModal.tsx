@@ -68,6 +68,22 @@ export async function fetchTargetMapIsland(
     : { error: (await res.json()) as { errCode?: string; err?: string } };
 }
 
+/** 宇宙・海域の地図を取る。取れないときは、エラーの応答でも通信の失敗でも error を返す */
+export async function fetchTargetSubmap(
+  tab: "space" | "ocean",
+): Promise<
+  | { data: unknown; error?: undefined }
+  | { data?: undefined; error: { errCode?: string; err?: string } }
+> {
+  try {
+    const res = await apiClient.api[tab].$get();
+    if (res.ok) return { data: await res.json() };
+    return { error: (await res.json()) as { errCode?: string; err?: string } };
+  } catch {
+    return { error: {} };
+  }
+}
+
 export function resolveTargetMapPick(
   x: number,
   y: number,
@@ -176,6 +192,7 @@ export function TargetMapModal({
   const [ownData, setOwnData] = useState<OwnerLoginResponse | null>(null);
   const [spaceData, setSpaceData] = useState<SpaceGridResponse | null>(null);
   const [oceanData, setOceanData] = useState<OceanGridResponse | null>(null);
+  const [submapError, setSubmapError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localXy1, setLocalXy1] = useState(true);
@@ -260,17 +277,32 @@ export function TargetMapModal({
   ]);
 
   useEffect(() => {
-    if (tab === "space" && !spaceData) {
-      void apiClient.api.space.$get().then(async (res) => {
-        if (res.ok) setSpaceData((await res.json()) as SpaceGridResponse);
-      });
-    }
-    if (tab === "ocean" && !oceanData) {
-      void apiClient.api.ocean.$get().then(async (res) => {
-        if (res.ok) setOceanData((await res.json()) as OceanGridResponse);
-      });
-    }
-  }, [oceanData, spaceData, tab]);
+    setSubmapError(null);
+    if (tab !== "space" && tab !== "ocean") return;
+    if (tab === "space" ? spaceData : oceanData) return;
+
+    let cancelled = false;
+    void fetchTargetSubmap(tab).then((result) => {
+      if (cancelled) return;
+      if (result.error) {
+        setSubmapError(
+          resolveApiError(
+            result.error,
+            isJa
+              ? "マップの読み込みに失敗しました。"
+              : "Failed to load the map.",
+          ),
+        );
+      } else if (tab === "space") {
+        setSpaceData(result.data as SpaceGridResponse);
+      } else {
+        setOceanData(result.data as OceanGridResponse);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isJa, oceanData, resolveApiError, spaceData, tab]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -475,9 +507,12 @@ export function TargetMapModal({
 
             {!loading && !error && displayIsland && (
               <div className="space-y-2">
-                <div className="flex justify-center">
-                  <IslandHeader island={displayIsland} settings={settings} />
-                </div>
+                {/* Perl hako-js.cgi:1748-1799: 目標の地図には島の情報 (人口・資金など) を出さない */}
+                {!isQhako && (
+                  <div className="flex justify-center">
+                    <IslandHeader island={displayIsland} settings={settings} />
+                  </div>
+                )}
                 <div className="flex justify-center">
                   <IslandMap
                     lands={displayIsland.lands}
@@ -547,6 +582,8 @@ export function TargetMapModal({
                     className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
                   >
                     <div className="mb-1 text-center font-mono">
+                      {isJa ? "地下" : "UG"}
+                      {slot.no ?? sIdx}{" "}
                       {slot.x < 0 ? "(?, ?)" : `(${slot.x}, ${slot.y})`}
                     </div>
                     {[0, 1, 2].map((ry) => (
@@ -613,6 +650,10 @@ export function TargetMapModal({
               <p className="text-sm">{locale.ui.noRecords}</p>
             ) : null}
           </div>
+        )}
+
+        {submapError && (tab === "space" || tab === "ocean") && (
+          <p className="err">{submapError}</p>
         )}
 
         {tab === "space" && spaceData && (

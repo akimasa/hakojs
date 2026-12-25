@@ -6,7 +6,7 @@ import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
 import * as Island from "../../../src/core/Island";
 import { createNewIsland } from "../../../src/core/islandActions";
-import { getIsland } from "../../../src/core/queries";
+import { getCamouflagedIsland, getIsland } from "../../../src/core/queries";
 import settings, {
   applyRuleset,
   resetSettingsToDefaults,
@@ -15,7 +15,10 @@ import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
 import { CommandListPanel } from "../../../src/web/components/CommandListPanel";
-import { fetchTargetMapIsland } from "../../../src/web/components/TargetMapModal";
+import {
+  fetchTargetMapIsland,
+  fetchTargetSubmap,
+} from "../../../src/web/components/TargetMapModal";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
 import type {
   CommandDefMap,
@@ -334,6 +337,39 @@ describe("qhako 差分 N: 開発画面と表示", () => {
       expect(failed.error?.errCode).toBe("FORBIDDEN");
       const remote = await fetchTargetMapIsland(island.id, null);
       expect(remote.remote?.island.lands[2][3].kind).toBe(Island.lands.Forest);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("[A37] 目標の地図: 他の島の地下にも番号を付け、宇宙・海域は失敗を知らせる", async () => {
+    const { hako, island } = await setup();
+    const grid = [0, 1, 2].map(() =>
+      [0, 1, 2].map(() => ({ kind: 0, value: 0 })),
+    );
+    island.underground = [
+      { x: -1, y: -1, grid },
+      { x: 3, y: 4, grid },
+    ];
+    island.lands[3][4] = { kind: Island.lands.Dokan, value: 0 };
+    const visible = getCamouflagedIsland(hako, island.id)?.underground ?? [];
+    expect(visible.map((s) => [s.no, s.x, s.y])).toEqual([[1, -1, -1]]);
+
+    const respond = vi.fn<() => Promise<Response>>();
+    vi.stubGlobal("fetch", respond);
+    try {
+      respond.mockResolvedValueOnce(
+        new Response(JSON.stringify({ errCode: "MAINTENANCE" }), {
+          status: 503,
+        }),
+      );
+      expect((await fetchTargetSubmap("space")).error?.errCode).toBe(
+        "MAINTENANCE",
+      );
+      respond.mockRejectedValueOnce(new Error("offline"));
+      expect((await fetchTargetSubmap("ocean")).error).toEqual({});
+      respond.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+      expect((await fetchTargetSubmap("ocean")).data).toEqual({});
     } finally {
       vi.unstubAllGlobals();
     }

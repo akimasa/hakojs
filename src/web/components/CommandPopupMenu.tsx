@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CommandDef } from "../../core/coms";
+import { lands as Lands } from "../../core/lands";
 import { useI18n } from "../i18n/I18nContext";
 import type { CommandDefMap } from "../lib/api";
 import {
@@ -41,6 +42,9 @@ interface CommandPopupMenuProps {
   onSelectAutoWaste?: (targetKind: number) => void;
   onClose: () => void;
 }
+
+// 気象(128)・観測・迎撃・軍事・防衛(132) の順。種類の番号は Perl の @HsEisei と同じ
+const FIRST_SATELLITE_COMMAND_ID = 128;
 
 export const POPUP_COMMANDS_MAX_LENGTH = 44;
 
@@ -175,6 +179,19 @@ export function CommandPopupMenu({
     return hint ? `${base} — ${hint}` : base;
   }
 
+  // Perl hako-js.cgi:1615-1643: 目標の地図のメニューは、名前の後に費用を常に出し、衛星は「宇宙気象衛星」などと出す
+  const isTargetMapMenu =
+    isQhako && (mode === "target" || mode === "space" || mode === "ocean");
+
+  function formatTargetMapLabel(def: CommandDef, label: string): string {
+    const satIdx = def.id - FIRST_SATELLITE_COMMAND_ID;
+    const name =
+      satIdx >= 0 && satIdx < 5
+        ? `${locale.code === "ja" ? "宇宙" : "Space "}${locale.lands.name(Lands.SpaceSatellite, satIdx * 1000)}`
+        : label;
+    return locale.format.commandWithCost(name, def.cost);
+  }
+
   function renderCmdButton(cmdId: number) {
     if (isPopupCommandHidden(cmdId, { disableBuyCommand })) return null;
     const def = defsById.get(cmdId);
@@ -190,7 +207,9 @@ export function CommandPopupMenu({
         onClick={() => onSelectCommand(cmdId)}
         className="popup-menu-item"
       >
-        <span>{label}</span>
+        <span>
+          {isTargetMapMenu ? formatTargetMapLabel(def, label) : label}
+        </span>
         {shortcut && <kbd className="popup-menu-kbd">{shortcut}</kbd>}
       </button>
     );

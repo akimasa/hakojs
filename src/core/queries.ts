@@ -275,6 +275,7 @@ export function getCamouflagedIsland(
     isBattleField: isBattleFieldIsland(island),
     // Perl hako-map.cgi:2746-2751: 地上マップに土管(Dokan)が存在するスロットのみ返却
     underground: island.underground
+      .map((slot, no) => ({ ...slot, no }))
       .filter(
         (slot) =>
           slot.x >= 0 &&
@@ -285,6 +286,7 @@ export function getCamouflagedIsland(
         x: isPrivilegedViewer ? slot.x : -1,
         y: isPrivilegedViewer ? slot.y : -1,
         grid: slot.grid,
+        no: slot.no,
       })),
     satellites: island.satellites,
     petMonster: island.petMonster,
