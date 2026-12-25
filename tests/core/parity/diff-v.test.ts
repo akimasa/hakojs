@@ -13,6 +13,8 @@ import {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import type { TurnContext } from "../../../src/core/turn/context";
+import { spaceEstimate } from "../../../src/core/turn/submaps";
 import { ja } from "../../../src/i18n/locales/ja";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
@@ -153,5 +155,74 @@ describe("[Q9] 勝P・負P", () => {
     mustGetIsland(hako, idB).loseP = 4;
     expect(rowOf(idA)?.winP).toBe(7);
     expect(rowOf(idB)?.loseP).toBe(4);
+  });
+});
+
+describe("[Q10] 宇宙資産の点数", () => {
+  async function scoresAfterTurn(solarWind: boolean) {
+    applyRuleset("qhako");
+    const { hako, app } = setupServer();
+    const base = await mustCreateIsland(hako, "Base", "pw");
+    const sat = await mustCreateIsland(hako, "Sat", "pw");
+    const tied = await mustCreateIsland(hako, "Tied", "pw");
+    for (const col of hako.spaceMap.grid) {
+      for (let y = 0; y < col.length; y++) {
+        col[y] = { kind: LandKind.Sea, value: 0 };
+      }
+    }
+    const { grid } = hako.spaceMap;
+    grid[0][0] = { kind: LandKind.SpaceBase, value: 0, nation: base };
+    grid[1][0] = { kind: LandKind.SpaceBase, value: 0, nation: tied };
+    grid[2][0] = {
+      kind: LandKind.SpaceSatellite,
+      value: 1,
+      value2: 100,
+      nation: sat,
+    };
+    hako.islandTurn = 200;
+    hako.spaceMap.solarWindTurn = solarWind ? 200 : 230;
+    const ctx: TurnContext = {
+      hako,
+      turn: 200,
+      logData: hako.logData,
+      islandMemo: {},
+      getIsland: (id) => hako.islands.find((i) => i.id === id),
+      random: (n) => n - 1,
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    spaceEstimate(ctx, hako, 0, ctx.random);
+    spaceEstimate(ctx, hako, 1, ctx.random);
+    // ターン末の並べ替えの後も、同点の順は集計したときのまま
+    hako.islands.reverse();
+    // 次のターンまでの間に宇宙が変わっても、点数は変わらない
+    grid[3][0] = { kind: LandKind.SpaceBase, value: 0, nation: sat };
+
+    const res = await app.request("/api/space");
+    const body = (await res.json()) as {
+      islands: Array<{ id: number; name: string; spaceScore?: number }>;
+      topIds: number[];
+    };
+    return body.topIds.map((id) => {
+      const island = body.islands.find((i) => i.id === id);
+      return [island?.name, island?.spaceScore];
+    });
+  }
+
+  it("ターンの開始時と終了時の点の合計を出す", async () => {
+    expect(await scoresAfterTurn(false)).toEqual([
+      ["Sat", 400],
+      ["Base", 300],
+      ["Tied", 300],
+    ]);
+  });
+
+  it("太陽風の間は衛星の点を入れない", async () => {
+    expect(await scoresAfterTurn(true)).toEqual([
+      ["Base", 300],
+      ["Tied", 300],
+    ]);
   });
 });

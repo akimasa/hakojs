@@ -253,7 +253,9 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
     expect(bodyOn.autoMode).toBe(true);
   });
 
-  it("2c. GET /api/space scores SpaceSatellite by fuel (value2 ?? 100) * 2 rather than satellite kind (value)", async () => {
+  it("2c. GET /api/space scores SpaceSatellite by fuel (value2 ?? 100) * 2 rather than satellite kind (value) in classic", async () => {
+    // qhako はターンで集計した点 (spa) を使う (tests/core/parity/diff-v.test.ts の Q10)
+    settings.ruleset = "classic";
     const { app, hako } = setupServer();
     const idA = await mustCreateIsland(hako, "SatIslA", "pw");
     const idB = await mustCreateIsland(hako, "SatIslB", "pw");

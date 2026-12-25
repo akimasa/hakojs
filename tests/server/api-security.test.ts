@@ -743,6 +743,9 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       nation: idA,
     };
 
+    islB.spa = 270; // ターンを進めないので、宇宙資産点を直接入れる
+    islA.spa = 20;
+
     const spaceRes = await app.request("/api/space");
     const spaceJson = (await spaceRes.json()) as { topIds: number[] };
     expect(spaceJson.topIds[0]).toBe(idB);

@@ -685,6 +685,24 @@ function formatAnalyzerResponse(
   };
 }
 
+/**
+ * 宇宙資産の点数。Perl (hako-turn.cgi:9112-9127, hako-map.cgi:914-943) が表示するのは今の宇宙の点数ではなく、
+ * ターンの開始時と終了時に数えて足した点 ($island->{'spa'})。太陽風の間に数えた回は衛星を含まない。
+ */
+function getSpaceAssetScore(hako: Hakojima, island: Island): number {
+  return isQhakoRuleset()
+    ? island.spa
+    : computeSpaceAssetScore(hako, island.id);
+}
+
+/** ターン末に保存した上位5島の ID ("ID,点数,…")。Perl は人口順に並べ直す前の順で同点の順位を決める。 */
+function getSavedSpaceTopIds(hako: Hakojima): number[] {
+  return String((hako.spaceMap as SpaceSubmapState).space ?? "")
+    .split(",")
+    .filter((_, i) => i % 2 === 0)
+    .map(Number);
+}
+
 function computeSpaceAssetScore(hako: Hakojima, islandId: number): number {
   let score = 0;
   const space = hako.spaceMap;
@@ -1662,11 +1680,17 @@ export function createApiRoutes(
         const scoredIslands = hako.islands.map((i) => ({
           id: i.id,
           name: i.name,
-          spaceScore: computeSpaceAssetScore(hako, i.id),
+          spaceScore: getSpaceAssetScore(hako, i),
         }));
+        const savedIds = getSavedSpaceTopIds(hako);
+        const orderOf = (id: number) =>
+          savedIds.includes(id) ? savedIds.indexOf(id) : savedIds.length;
         const topIds = [...scoredIslands]
           .filter((i) => i.spaceScore > 0)
-          .sort((a, b) => b.spaceScore - a.spaceScore)
+          .sort(
+            (a, b) =>
+              b.spaceScore - a.spaceScore || orderOf(a.id) - orderOf(b.id),
+          )
           .slice(0, 5)
           .map((i) => i.id);
         // Perl hako-map.cgi:873-942: 食料の収支と6位以下の宇宙資産は出さない
