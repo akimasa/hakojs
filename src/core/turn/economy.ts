@@ -41,6 +41,8 @@ export interface QhakoIncomeOptions {
   turn?: number;
   memo?: IslandMemo;
   logEvent?: TurnContext["logEvent"];
+  /** 収入処理より前の時点で数えた施設。省略時は今の地形から数える */
+  facilities?: ReturnType<typeof countBonusFacilities>;
 }
 
 const economyMetaStore = new WeakMap<Island.Island, QhakoEconomyMeta>();
@@ -77,7 +79,7 @@ function countActiveUndergroundResources(island: Island.Island): {
   return { ugOilFactory, ugBases };
 }
 
-function countBonusFacilities(island: Island.Island): {
+export function countBonusFacilities(island: Island.Island): {
   slumPop: number;
   windmillFarmBonus: number;
   fujiEventBonus: number;
@@ -162,7 +164,7 @@ export function applyQhakoIncome(
     hasTreasureShip,
     surfaceMissileK,
     yousyoku,
-  } = countBonusFacilities(island);
+  } = options?.facilities ?? countBonusFacilities(island);
 
   const { ugOilFactory, ugBases } = countActiveUndergroundResources(island);
   const missileK = surfaceMissileK + ugBases;

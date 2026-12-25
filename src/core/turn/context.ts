@@ -48,6 +48,8 @@ export interface IslandMemo {
   pendingPunish?: ForcedPunish;
   spawnedMonstersInGrowth?: Set<string>;
   spawnedShipsInGrowth?: Set<string>;
+  /** Perl hako-turn.cgi:9387-9397: 制裁9 (船の強制退避) を受け、このターンは島の船を1隻も数えない */
+  shipsUncounted?: boolean;
 }
 
 export interface TurnContext {

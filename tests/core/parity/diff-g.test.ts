@@ -4,6 +4,7 @@ import {
   bigMonsterSpec,
   encodeBigMonsterValue,
   encodeMonsterValue,
+  encodeShipValue,
   stepHex,
 } from "../../../src/core/hex";
 import { lands as LandKind } from "../../../src/core/Island";
@@ -16,14 +17,22 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { getQhakoEconomyMeta } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
-import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
+import {
+  getAegisPool,
+  setSss2ActiveTurn,
+} from "../../../src/core/turn/missile";
 import {
   processPriorityMonsters,
   processQhakoMonsters,
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
-import type { QhakoShipIslandExt } from "../../../src/core/turn/qhakoShips";
+import {
+  enqueueSpecialSppCommands,
+  processShipSpawns,
+  type QhakoShipIslandExt,
+} from "../../../src/core/turn/qhakoShips";
 import type { LogEvent } from "../../../src/i18n";
 import {
   makeEmptyLands,
@@ -287,5 +296,109 @@ describe("[S6] 出現の予約と操作の向きは、ターンの終わりに�
     turnMain(hako, { random });
     const ships = sss.lands.flat().filter((c) => c.kind > 100);
     expect(ships).toEqual([]);
+  });
+});
+
+describe("[S7] 船の強制退避を受けたターンは、島の船と船の下の地形を数えない", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("船の下から出てきた地形は次のターンから集計に入る", async () => {
+    applyRuleset("qhako", { disMonster: 0 });
+    const hako = new Hakojima();
+    const idHome = await mustCreateIsland(hako, "ShipOwner");
+    const id = await mustCreateIsland(hako, "Punished");
+    const home = mustGetIsland(hako, idHome);
+    const isl = mustGetIsland(hako, id);
+    for (const i of [home, isl]) {
+      i.lands = makeEmptyLands();
+      i.lands[1][1] = { kind: LandKind.Town, value: 100 };
+      i.turnsu = 1000;
+      i.evil = 100;
+      i.food = 9000;
+    }
+    // 凍結中の島はターン末の再集計が無く、開始時の集計がそのまま残る
+    isl.predelete = true;
+    isl.lands[5][5] = {
+      kind: LandKind.FishSShip,
+      value: encodeShipValue(1, 1, idHome),
+      kind2: LandKind.Oil,
+      value2: 50,
+    };
+    const random = (n: number) => n - 1;
+    hako.community.punishQueue = [
+      { turn: 0, islandId: id, kind: 9, x: 0, y: 0 },
+    ];
+    turnMain(hako, { random });
+    expect(isl.lands[5][5].kind).toBe(LandKind.Oil);
+    expect(isl.pop).toBe(100);
+
+    turnMain(hako, { random });
+    expect(isl.pop).toBe(150);
+  });
+
+  it("海底基地・無所属の宝船・帰ってきた自島のイージス艦を、そのターンは数えない", async () => {
+    applyRuleset("qhako", { disMonster: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PunishedOwn");
+    const isl = mustGetIsland(hako, id);
+    isl.lands = makeEmptyLands();
+    isl.lands[1][1] = { kind: LandKind.Town, value: 100 };
+    isl.turnsu = 1000;
+    isl.evil = 100;
+    isl.food = 9000;
+    isl.lands[5][5] = {
+      kind: LandKind.AegisShip,
+      value: encodeShipValue(0, 3, id),
+      kind2: LandKind.Sbase,
+      value2: 0,
+    };
+    isl.lands[8][8] = {
+      kind: LandKind.TreasureS,
+      value: encodeShipValue(1, 1, 0),
+      kind2: LandKind.Sea,
+      value2: 0,
+    };
+    hako.community.punishQueue = [
+      { turn: 0, islandId: id, kind: 9, x: 0, y: 0 },
+    ];
+    turnMain(hako, { random: (n) => n - 1 });
+    expect(isl.lands[5][5].kind).toBe(LandKind.Sbase);
+    const meta = getQhakoEconomyMeta(isl);
+    expect(meta?.missileK).toBe(0);
+    expect(meta?.hasTreasureShip).toBe(false);
+    expect(getAegisPool(isl, hako.islandTurn)).toBe(0);
+
+    turnMain(hako, { random: (n) => n - 1 });
+    expect(getQhakoEconomyMeta(isl)?.missileK).toBe(1);
+  });
+
+  it("無所属の海賊船は迎撃の対象にならず、宝船がいても宝船の出現判定をする", async () => {
+    applyRuleset("qhako", { disPirate: 0, disTreasureS: 1000 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PunishedNeutral");
+    const isl = mustGetIsland(hako, id);
+    isl.lands = makeEmptyLands();
+    isl.lands[4][4] = {
+      kind: LandKind.Pirate,
+      value: encodeShipValue(0, 3, 0),
+    };
+    isl.lands[6][6] = {
+      kind: LandKind.TreasureS,
+      value: encodeShipValue(1, 1, 0),
+    };
+    isl.commands = [];
+    expect(enqueueSpecialSppCommands(isl, true)).toBe(0);
+    expect(enqueueSpecialSppCommands(isl)).toBe(1);
+
+    const treasures = () =>
+      isl.lands.flat().filter((c) => c.kind === LandKind.TreasureS).length;
+    const { ctx } = makeCtx(hako, (n) => n - 1);
+    processShipSpawns(ctx, isl);
+    expect(treasures()).toBe(1);
+    ctx.islandMemo[id].shipsUncounted = true;
+    processShipSpawns(ctx, isl);
+    expect(treasures()).toBe(2);
   });
 });

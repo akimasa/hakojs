@@ -331,8 +331,12 @@ export function countMonsShipPool(island: Island.Island): number {
 /**
  * Perl hako-turn.cgi:9410-9422, 9483-9486 準拠:
  * 海獣掃討艇の発射プールを集計し、他所属海賊船・海獣に対し $HcomSpecialSPP(200) を先頭へ自動挿入する
+ * 制裁9 (船の強制退避) を受けた島では船を数えず、海獣だけを対象にする (L9387-9397)。
  */
-export function enqueueSpecialSppCommands(island: Island.Island): number {
+export function enqueueSpecialSppCommands(
+  island: Island.Island,
+  shipsUncounted = false,
+): number {
   const ext = island as QhakoShipIslandExt;
   const size = settings.islandSize;
   let monsship = 0;
@@ -354,6 +358,7 @@ export function enqueueSpecialSppCommands(island: Island.Island): number {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const cell = island.lands[x][y];
+      if (shipsUncounted && isShipKind(cell.kind)) continue;
       if (cell.kind === Island.lands.MonsShip) {
         const spec = shipSpec(cell.value);
         if (spec.order === 0 && spec.ownerId === island.id) {
@@ -1145,7 +1150,10 @@ function runShipActionStep(
         break;
       }
     }
-  } else if (shipKind === Island.lands.IceFloe) {
+  } else if (
+    shipKind === Island.lands.IceFloe &&
+    !ctx.islandMemo[island.id]?.shipsUncounted
+  ) {
     // 3. 流氷の隣接豪華客船沈没 (Perl hako-turn.cgi:10585-10600)
     for (let d = 1; d <= 6; d++) {
       const pt = stepHex(x, y, d);
@@ -1585,7 +1593,8 @@ export function processShipSpawns(
   let treasureCount = 0;
   let titanicCount = 0;
   let fishShipCount = 0;
-  for (let x = 0; x < size; x++) {
+  const shipsUncounted = ctx.islandMemo[island.id]?.shipsUncounted;
+  for (let x = 0; x < size && !shipsUncounted; x++) {
     for (let y = 0; y < size; y++) {
       const k = lands[x][y].kind;
       if (k === Island.lands.TreasureS) {

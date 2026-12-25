@@ -43,14 +43,14 @@ import {
   type TurnContext,
 } from "./context";
 import { processIslandDisastersAndPrizes } from "./disasters";
-import { applyQhakoIncome } from "./economy";
+import { applyQhakoIncome, countBonusFacilities } from "./economy";
 import { processEachHex } from "./growth";
 import {
   maintainFujiAround,
   maintainMegaAndHugeFacilities,
   maintainStartOfTurnMegaPairs,
 } from "./merge";
-import { clearTrumpCancelled } from "./missile";
+import { clearTrumpCancelled, setAegisPool } from "./missile";
 import { awardMonsterCup, processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory } from "./qhakoCombat";
 import { hasMyhome } from "./qhakoCommands";
@@ -415,10 +415,6 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 天候遷移は各島成長フェイズ (doEachHex) へ移動し1ターンずれを解消
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
-      // 制裁9: 船強制退避 (Perl hako-turn.cgi:9387-9396 estimateS 内)
-      if (punishByIsland.get(island.id)?.kind === 9) {
-        evacuateIslandShips(ctx, island);
-      }
       // 開始ターン未設定 (startTurn === 0) 時の自動補完 (Perl hako-turn.cgi:9367-9372 estimateS 暫定処理)
       if (island.startTurn === 0) {
         island.startTurn = Math.max(1, hako.islandTurn - island.turnsu * 3);
@@ -434,6 +430,21 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           !qhakoMode || isIslandFrozenForTurn(hako, island),
         restoreSeaBacking: false,
       });
+      // 制裁9: 船強制退避 (Perl hako-turn.cgi:9387-9397 estimateS 内)
+      // Perl は船のマスで退避と裏地形の復帰だけを行って次のマスへ進むため、出てきた地形も、
+      // 無所属の船・この島へ帰ってきた船も、このターンは数えない。集計を済ませてから退避させる。
+      let evacuatedFacilities:
+        | ReturnType<typeof countBonusFacilities>
+        | undefined;
+      if (punishByIsland.get(island.id)?.kind === 9) {
+        evacuatedFacilities = {
+          ...countBonusFacilities(island),
+          hasTreasureShip: false,
+        };
+        evacuateIslandShips(ctx, island);
+        islandMemo[island.id].shipsUncounted = true;
+        setAegisPool(island, hako.islandTurn, 0);
+      }
       // ターン開始前の人口・資金・食料・宇宙賞保有状態・怪獣存在フラグをメモる (収入処理前: Perl L76-79, L9485)
       islandMemo[island.id].oldPop = island.pop;
       if (qhakoMode) {
@@ -465,12 +476,13 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         island.turnsu++;
         // 海獣掃討艇の発射プール集計と他島海賊船・海獣への自動迎撃 ($HcomSpecialSPP) キュー先頭挿入
         // (Perl hako-turn.cgi:9410-9422, 9483-9486 estimateS 準拠)
-        enqueueSpecialSppCommands(island);
+        enqueueSpecialSppCommands(island, islandMemo[island.id].shipsUncounted);
         applyQhakoIncome(island, randomFn, {
           rankIndex: order[i],
           turn: hako.islandTurn,
           memo: islandMemo[island.id],
           logEvent: ctx.logEvent,
+          facilities: evacuatedFacilities,
         });
       } else {
         if (!isBattleFieldIsland(island)) {
