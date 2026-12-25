@@ -395,3 +395,63 @@ describe("[V6] 相手の島の近況に出さないログ", () => {
     ]);
   });
 });
+
+describe("[V9] 偵察の結果", () => {
+  it("names the terrain and what it really is (Perl logLandTruth)", async () => {
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Alpha");
+    const idB = await mustCreateIsland(hako, "Beta");
+    mustGetIsland(hako, idA).money = 100000;
+    const islB = mustGetIsland(hako, idB);
+    islB.evil = 1000;
+    islB.lands = makeEmptyLands();
+    const cells: Array<[LandKind, number, string, string]> = [
+      [LandKind.Forest, 77, "森はどうやら本物", "Forest"],
+      [LandKind.Defence, 3, "SS防衛施設はどうやら本物", "SS Defense Base"],
+      [LandKind.Bank, 88, "森はどうやら銀行", "Bank"],
+      [LandKind.Haribote, 0, "防衛施設はどうやらハリボテ", "Decoy"],
+      [LandKind.Haribote, 1, "防衛施設はどうやらハリボテいのら", "Inora"],
+      [LandKind.GhostShip, 5000, "海はどうやら幽霊船", "Ghost"],
+      [
+        LandKind.Pirate,
+        encodeShipValue(1, 3, idA),
+        "海賊船はどうやら海賊船(Alpha島所属)",
+        "Alpha",
+      ],
+    ];
+    cells.forEach(([kind, value], i) => {
+      const { sx, sy } = stepHex(5, 5, i);
+      islB.lands[sx][sy] = { kind, value };
+    });
+    const { logs } = runCommand(
+      hako,
+      { kind: coms.coms.recon.id, target: idB, x: 5, y: 5, arg: 0 },
+      idA,
+      () => 0,
+    );
+    cells.forEach(([, , jaText, enText], i) => {
+      const { sx, sy } = stepHex(5, 5, i);
+      const { event, mode } = logs[i];
+      expect(mode).toBe("secret");
+      // API を通しても文は変わらず、規模や木の数は残らない
+      const raw = sanitizeLogForApi(JSON.stringify(event), true);
+      expect(raw).not.toMatch(/77|88/);
+      expect(formatLogText(raw, ja)).toBe(
+        `Beta島(${sx}, ${sy})地点の${jaText}のようです。`,
+      );
+      expect(formatLogText(raw, en)).toContain(enText);
+    });
+    // 地形種別だけを持つ古いログも名前で出る
+    const old: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "reconSpot",
+      island: "Beta",
+      point: [5, 5],
+      amount: LandKind.Bank,
+    };
+    expect(formatLogText(JSON.stringify(old), ja)).toBe(
+      "Beta島(5, 5)地点の森はどうやら銀行のようです。",
+    );
+  });
+});

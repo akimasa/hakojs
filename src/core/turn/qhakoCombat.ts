@@ -12,6 +12,7 @@ import {
   HEX_RANGE_3,
   inBounds,
   isSeaKind,
+  resolveShipOwnerName,
   shipSpec,
   stepHex,
 } from "../hex";
@@ -406,6 +407,11 @@ export function executeQhakoCombatCommand(
         tL === Island.lands.GhostShip ||
         tL === Island.lands.Pirate
       ) {
+        const ownerName = resolveShipOwnerName(
+          tL,
+          cell.value,
+          (ownerId) => ctx.getIsland(ownerId)?.name,
+        );
         ctx.logEvent(
           {
             v: 1,
@@ -413,7 +419,9 @@ export function executeQhakoCombatCommand(
             eventKey: "reconSpot",
             island: tIsland.name,
             point: [sx, sy],
-            amount: tL,
+            landKind: tL,
+            landValue: cell.value,
+            ...(ownerName ? { landOwner: ownerName } : {}),
           },
           id,
           target,

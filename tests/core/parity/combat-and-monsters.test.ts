@@ -822,7 +822,7 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
           e.secret &&
           ev?.kind === "qhako.event" &&
           ev.eventKey === "reconSpot" &&
-          ev.amount === LandKind.Bank
+          ev.landKind === LandKind.Bank
         );
       }),
     ).toBe(true);

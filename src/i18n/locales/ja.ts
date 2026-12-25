@@ -1795,6 +1795,37 @@ export const ja = {
           `（経験値${e.amount ?? 0}）を発見しました。`,
         ];
       }
+      if (
+        (e.eventKey === "reconSpot" ||
+          e.eventKey === "reconHaribote" ||
+          e.eventKey === "reconHariboteInora") &&
+        e.point !== undefined
+      ) {
+        // Perl hako-turn.cgi:1973-1986, 7840-7843 (logLandTruth)。古い reconSpot は amount に地形種別を持つ
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const kind = e.landKind ?? e.amount ?? lands.Sea;
+        const landText = getLandName(kind, e.landValue ?? 0, e.landOwner);
+        const [seen, truth] =
+          e.eventKey === "reconHaribote"
+            ? [getLandName(lands.Defence, 0), getLandName(lands.Haribote, 0)]
+            : e.eventKey === "reconHariboteInora"
+              ? [getLandName(lands.Defence, 0), "ハリボテいのら"]
+              : kind === lands.Bank
+                ? [getLandName(lands.Forest, 0), landText]
+                : kind === lands.GhostShip
+                  ? [getLandName(lands.Sea, 0), landText]
+                  : kind === lands.Pirate
+                    ? [getLandName(lands.Pirate, 0), landText]
+                    : [landText, "本物"];
+        return [
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "地点の",
+          pBold(seen),
+          "はどうやら",
+          pBold(truth),
+          "のようです。",
+        ];
+      }
       if (e.eventKey === "redTideStart") {
         return [pName(fmtIsland(e.island)), "に", pDis("赤潮"), "発生！！"];
       }

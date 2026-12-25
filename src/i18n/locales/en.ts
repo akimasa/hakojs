@@ -1791,6 +1791,37 @@ export const en = {
           ".",
         ];
       }
+      if (
+        (e.eventKey === "reconSpot" ||
+          e.eventKey === "reconHaribote" ||
+          e.eventKey === "reconHariboteInora") &&
+        e.point !== undefined
+      ) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        const kind = e.landKind ?? e.amount ?? lands.Sea;
+        const landText = getLandName(kind, e.landValue ?? 0, e.landOwner);
+        const [seen, truth] =
+          e.eventKey === "reconHaribote"
+            ? [getLandName(lands.Defence, 0), getLandName(lands.Haribote, 0)]
+            : e.eventKey === "reconHariboteInora"
+              ? [getLandName(lands.Defence, 0), "Decoy Inora"]
+              : kind === lands.Bank
+                ? [getLandName(lands.Forest, 0), landText]
+                : kind === lands.GhostShip
+                  ? [getLandName(lands.Sea, 0), landText]
+                  : kind === lands.Pirate
+                    ? [getLandName(lands.Pirate, 0), landText]
+                    : [landText, "genuine"];
+        return [
+          "The ",
+          pBold(seen),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " appears to be ",
+          pBold(truth),
+          ".",
+        ];
+      }
       if (e.eventKey === "redTideStart") {
         return [
           "A ",
