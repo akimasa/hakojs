@@ -802,6 +802,18 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     pBold(getLandName(lands.Tower, 200)),
     ".",
   ],
+  tournament_lose: (e) => [
+    pName(fmtIsland(e.island)),
+    " was ",
+    pBold("eliminated"),
+    ".",
+  ],
+  tournament_lose_out: (e) => [
+    pName(fmtIsland(e.island)),
+    " ",
+    pBold("failed to qualify"),
+    ".",
+  ],
   tournament_warp_to_flower: (e) => [
     "The warp device at ",
     qhakoPlace(e),

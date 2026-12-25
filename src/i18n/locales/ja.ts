@@ -822,6 +822,20 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     pBold(getLandName(lands.Tower, 200)),
     "にレベルダウンしました。",
   ],
+  // Perl hako-turn.cgi:384
+  tournament_lose: (e) => [
+    pName(fmtIsland(e.island)),
+    "、",
+    pBold("敗退"),
+    "。",
+  ],
+  // Perl hako-turn.cgi:11108 (logLoseOut)
+  tournament_lose_out: (e) => [
+    pName(fmtIsland(e.island)),
+    "、",
+    pBold("予選落ち"),
+    "。",
+  ],
   // Perl hako-turn.cgi:5449
   tournament_warp_to_flower: (e) => [
     qhakoPlace(e),

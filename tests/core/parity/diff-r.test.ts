@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
+import { processGameModePreSort } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
 import {
   camouflageLands,
@@ -819,5 +820,55 @@ describe("[L11] 宇宙の命令の中止理由", () => {
     expect(run(0)).toEqual([
       `宇宙(3, 3)でAlpha島による${name}が行われました。`,
     ]);
+  });
+});
+
+describe("[L10] トーナメントの敗退", () => {
+  it("logs the defeat of every loser, including the revived one", async () => {
+    applyRuleset("qhako");
+    settings.gameMode = "tournament";
+    settings.yosenTurn = 10;
+    const hako = new Hakojima();
+    const ids: number[] = [];
+    for (const [name, pop] of [
+      ["Win1", 1000],
+      ["Lose1", 500],
+      ["Win2", 900],
+      ["Lose2", 600],
+      ["Win3", 800],
+      ["Lose3", 300],
+    ] as const) {
+      const id = await mustCreateIsland(hako, name);
+      mustGetIsland(hako, id).pop = pop;
+      ids.push(id);
+    }
+    hako.islandTurn = 60;
+    Object.assign(hako.community.tournament, {
+      phase: "battle",
+      round: 1,
+      pairs: [0, 2, 4].map((i) => ({
+        islandAId: ids[i],
+        islandBId: ids[i + 1],
+      })),
+    });
+    hako.logData.beginTurn();
+    processGameModePreSort(hako, () => 0);
+    hako.logData.flushTurn();
+    const texts = hako.logData.getLog().map((l) => formatLogText(l.log, ja));
+    for (const name of ["Lose1", "Lose2", "Lose3"]) {
+      expect(texts).toContain(`${name}島、敗退。`);
+    }
+    expect(texts).toContain("Lose2島、敗者復活！");
+  });
+
+  it("says that an island failed to qualify", () => {
+    expect(
+      textOf({
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "tournament_lose_out",
+        island: "Alpha",
+      }),
+    ).toBe("Alpha島、予選落ち。");
   });
 });

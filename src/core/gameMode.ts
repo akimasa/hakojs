@@ -790,6 +790,17 @@ export function processGameModePreSort(
           winner.id,
         );
       }
+      // Perl hako-turn.cgi:384: 決勝の敗者と、このあと復活する島にも出す
+      hako.logData.pushEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "tournament_lose",
+          island: loser.name,
+        },
+        hako.islandTurn,
+        loser.id,
+      );
 
       roundRecords.push({
         turn: hako.islandTurn,
