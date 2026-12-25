@@ -415,8 +415,6 @@ export function PitrRecoverySection(props: PitrRecoverySectionProps) {
 export interface AdminPresentPayload {
   password: string;
   islandId: number;
-  slot?: number;
-  count?: number;
   money?: number;
   food?: number;
   log?: string;
@@ -425,20 +423,16 @@ export interface AdminPresentPayload {
 export function buildAdminPresentPayload(params: {
   password: string;
   islandId: number;
-  slot: string;
-  count: string;
   money: string;
   food: string;
   log: string;
 }): AdminPresentPayload {
   const moneyVal = Number.parseInt(params.money, 10) || 0;
   const foodVal = Number.parseInt(params.food, 10) || 0;
-  const countVal = Number.parseInt(params.count, 10) || 0;
   const trimmedLog = params.log.trim();
   return {
     password: params.password,
     islandId: params.islandId,
-    ...(countVal > 0 ? { slot: Number(params.slot), count: countVal } : {}),
     ...(moneyVal !== 0 ? { money: moneyVal } : {}),
     ...(foodVal !== 0 ? { food: foodVal } : {}),
     ...(trimmedLog ? { log: trimmedLog } : {}),
@@ -534,8 +528,6 @@ export function MaintenancePage() {
   >([]);
   const [islandSize, setIslandSize] = useState(16);
   const [targetId, setTargetId] = useState("1");
-  const [presentSlot, setPresentSlot] = useState("0");
-  const [presentCount, setPresentCount] = useState("1");
   const [presentMoney, setPresentMoney] = useState("0");
   const [presentFood, setPresentFood] = useState("0");
   const [presentLog, setPresentLog] = useState("");
@@ -1444,8 +1436,8 @@ export function MaintenancePage() {
             <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2 text-xs">
               <div className="font-bold">
                 {isJa
-                  ? "管理人プレゼント（資金・食料＋任意ログ / 記念品）"
-                  : "Admin Present (Money / Food / Log & Memorial Slot)"}
+                  ? "管理人プレゼント（資金・食料＋任意ログ）"
+                  : "Admin Present (Money / Food / Log)"}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label>
@@ -1475,45 +1467,32 @@ export function MaintenancePage() {
                   }
                   className="w-48"
                 />
-                <select
-                  value={presentSlot}
-                  onChange={(e) => setPresentSlot(e.target.value)}
-                  aria-label={isJa ? "記念品スロット" : "Present slot"}
-                >
-                  {locale.ui.loginPage.presentNames.map((pName, idx) => (
-                    <option key={`mp-${idx}`} value={String(idx)}>
-                      {idx}: {pName}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  max={99}
-                  value={presentCount}
-                  onChange={(e) => setPresentCount(e.target.value)}
-                  className="w-16"
-                  aria-label={isJa ? "個数" : "Count"}
-                />
                 <button
                   type="button"
                   className="classic-btn"
                   disabled={busy}
                   onClick={async () => {
+                    const payload = buildAdminPresentPayload({
+                      password,
+                      islandId: Number(targetId),
+                      money: presentMoney,
+                      food: presentFood,
+                      log: presentLog,
+                    });
+                    if (!payload.money && !payload.food) {
+                      setMessage(null);
+                      setErrorMsg(
+                        isJa
+                          ? "プレゼントの内容がおかしいようです。"
+                          : "Enter an amount of money or food to send.",
+                      );
+                      return;
+                    }
+                    setErrorMsg(null);
                     const res = await fetch("/api/maintenance/present", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify(
-                        buildAdminPresentPayload({
-                          password,
-                          islandId: Number(targetId),
-                          slot: presentSlot,
-                          count: presentCount,
-                          money: presentMoney,
-                          food: presentFood,
-                          log: presentLog,
-                        }),
-                      ),
+                      body: JSON.stringify(payload),
                     });
                     setMessage(
                       res.ok

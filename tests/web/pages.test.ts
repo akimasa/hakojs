@@ -1211,13 +1211,11 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(jstPartsToMs(2024, 2, 29, 12, 0, 0)).not.toBeNull();
     });
 
-    it("builds /maintenance/present payload with log key and omits slot/count when count <= 0", () => {
-      // 資金・食料のみ贈呈（マイナス含む）＋任意ログ: slot/count を含めず log キーで送る
+    it("builds /maintenance/present payload with money, food and the log key only", () => {
+      // 資金・食料のみ贈呈（マイナス含む）＋任意ログを log キーで送る
       const resourceOnly = buildAdminPresentPayload({
         password: "spw",
         islandId: 3,
-        slot: "2",
-        count: "0",
         money: "500",
         food: "-200",
         log: " に援助が届きました。 ",
@@ -1229,45 +1227,16 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
         food: -200,
         log: "に援助が届きました。",
       });
-      expect("slot" in resourceOnly).toBe(false);
-      expect("count" in resourceOnly).toBe(false);
       expect("logMessage" in resourceOnly).toBe(false);
 
-      // 記念品のみ贈呈（count > 0、資金/食料=0、ログ空欄）
-      const slotOnly = buildAdminPresentPayload({
+      const empty = buildAdminPresentPayload({
         password: "spw",
         islandId: 4,
-        slot: "5",
-        count: "2",
         money: "0",
-        food: "0",
+        food: "",
         log: "   ",
       });
-      expect(slotOnly).toEqual({
-        password: "spw",
-        islandId: 4,
-        slot: 5,
-        count: 2,
-      });
-
-      // 記念品＋資金＋任意ログ同時贈呈
-      const combined = buildAdminPresentPayload({
-        password: "spw",
-        islandId: 7,
-        slot: "1",
-        count: "3",
-        money: "1000",
-        food: "0",
-        log: "へ記念品と資金を贈呈。",
-      });
-      expect(combined).toEqual({
-        password: "spw",
-        islandId: 7,
-        slot: 1,
-        count: 3,
-        money: 1000,
-        log: "へ記念品と資金を贈呈。",
-      });
+      expect(empty).toEqual({ password: "spw", islandId: 4 });
     });
 
     it("validates PITR target timestamps within the 30-day window and formats JST date/time", () => {

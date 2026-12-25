@@ -2376,6 +2376,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(resGiftNoLog.status).toBe(200);
     expect(hako.history.length).toBe(histBefore);
 
+    // 贈れるのは資金と食料だけ (Perl hako-make.cgi:871-894)
     const slotOnlyGift = await app.request("/api/maintenance/present", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2386,7 +2387,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
         count: 1,
       }),
     });
-    expect(slotOnlyGift.status).toBe(200);
+    expect(slotOnlyGift.status).toBe(400);
     expect(hako.history.length).toBe(histBefore);
 
     // 4) specialPassword + password mismatch on /island/:id/change does NOT max out money/food
@@ -2653,26 +2654,24 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       ok: boolean;
       money: number;
       food: number;
-      presents: number[];
     };
     expect(json.ok).toBe(true);
     expect(json.money).toBe(1500);
     expect(json.food).toBe(0);
-    expect(json.presents).toEqual(presentsBefore);
+    expect(islA.presents).toEqual(presentsBefore);
     expect(hako.history.at(-1)?.log).toBe(
       "GiftTarget島に特別な贈り物と調整が行われました。",
     );
 
-    // count: 0 を含めるとスキーマ検証で 400 になることを確認
+    // 資金・食料とも0なら 400
     const badRes = await app.request("/api/maintenance/present", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         password: settings.masterPassword,
         islandId: idA,
-        slot: 0,
-        count: 0,
-        money: 100,
+        money: 0,
+        food: 0,
       }),
     });
     expect(badRes.status).toBe(400);

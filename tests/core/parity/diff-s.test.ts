@@ -72,3 +72,27 @@ describe("[Z1][Z2][Z16] 制裁は予約だけで、一覧と取り消しを確�
     expect(await res.text()).not.toContain("punishQueue");
   });
 });
+
+describe("[Z3] プレゼントは資金と食料だけ (Perl hako-make.cgi:861-920)", () => {
+  it("記念品は付かず、資金・食料とも0ならエラーになる", async () => {
+    const { hako, post } = setupServer();
+    const id = await mustCreateIsland(hako, "Gift", "pw");
+    const island = mustGetIsland(hako, id);
+    island.money = 100;
+    const before = [...island.presents];
+    const send = (body: object) =>
+      post("/api/maintenance/present", {
+        password: settings.specialPassword,
+        islandId: id,
+        ...body,
+      });
+
+    expect((await send({ money: 50, slot: 0, count: 1 })).status).toBe(200);
+    expect(island.money).toBe(150);
+    expect(island.presents).toEqual(before);
+
+    expect((await send({ slot: 0, count: 1 })).status).toBe(400);
+    expect((await send({ money: 0, food: 0, log: "に" })).status).toBe(400);
+    expect(island.presents).toEqual(before);
+  });
+});

@@ -386,8 +386,6 @@ const adminOceanApplySchema = z.object({
 const adminPresentSchema = z.object({
   password: z.string(),
   islandId: z.number().int().min(1),
-  slot: z.number().int().min(0).max(13).optional(),
-  count: z.number().int().min(1).max(99).optional(),
   money: z.number().int().optional(),
   food: z.number().int().optional(),
   log: z.string().max(256).optional(),
@@ -3882,33 +3880,20 @@ export function createApiRoutes(
           }
           const isl = getIsland(hako, body.islandId);
           if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
-          const hasResourceGift =
-            body.money !== undefined || body.food !== undefined;
-          if (hasResourceGift) {
-            const deltaMoney = body.money ?? 0;
-            const deltaFood = body.food ?? 0;
-            if (
-              deltaMoney === 0 &&
-              deltaFood === 0 &&
-              body.slot === undefined
-            ) {
-              return c.json(apiErr("INVALID_COMMAND"), 400);
-            }
-            isl.money = Math.max(
-              0,
-              Math.min(settings.maxMoney, isl.money + deltaMoney),
-            );
-            isl.food = Math.max(
-              0,
-              Math.min(settings.maxFood, isl.food + deltaFood),
-            );
-          }
-          if (body.slot !== undefined) {
-            isl.presents[body.slot] =
-              (isl.presents[body.slot] ?? 0) + (body.count ?? 1);
-          } else if (!hasResourceGift) {
+          // Perl hako-make.cgi:871-894: 贈れるのは資金と食料だけ。両方0ならエラー
+          const deltaMoney = body.money ?? 0;
+          const deltaFood = body.food ?? 0;
+          if (deltaMoney === 0 && deltaFood === 0) {
             return c.json(apiErr("INVALID_COMMAND"), 400);
           }
+          isl.money = Math.max(
+            0,
+            Math.min(settings.maxMoney, isl.money + deltaMoney),
+          );
+          isl.food = Math.max(
+            0,
+            Math.min(settings.maxFood, isl.food + deltaFood),
+          );
           // Perl hako-make.cgi:2121-2124: $log が空文字の場合は logHistory に何も出力しない
           const customLog = sanitizeControlText(body.log ?? "").trim();
           if (customLog !== "") {
@@ -3920,7 +3905,6 @@ export function createApiRoutes(
               ok: true,
               money: isl.money,
               food: isl.food,
-              presents: isl.presents,
             },
             200,
           );
