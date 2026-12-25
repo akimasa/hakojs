@@ -275,3 +275,21 @@ describe("[V4] 工作員の失敗", () => {
     expect(sanitize(old)).not.toHaveProperty("amount");
   });
 });
+
+describe("[V5] トーナメントで敗れた島の地図", () => {
+  it("drops maps saved by older versions and does not serve them", async () => {
+    const { app, hako, repo } = setupServer();
+    await mustCreateIsland(hako, "Alpha");
+    Object.assign(hako.community.tournament, {
+      loserMaps: { 2: { islandName: "Beta", lands: [] } },
+    });
+    repo.saveAll(hako);
+    const loaded = new Hakojima();
+    repo.loadInto(loaded);
+    expect(loaded.community.tournament).not.toHaveProperty("loserMaps");
+
+    const summary = await createApp(loaded, repo).request("/api/islands");
+    expect(await summary.text()).not.toContain("loserMaps");
+    expect((await app.request("/api/tournament/fight-map/2")).status).toBe(404);
+  });
+});

@@ -2709,24 +2709,6 @@ export function createApiRoutes(
                       ? 99
                       : Math.max(1, t.round || 1),
             })),
-            loserMapIds: Object.keys(t.loserMaps ?? {}).map((k) => Number(k)),
-          },
-          200,
-        );
-      })
-      .get("/tournament/fight-map/:id", (c) => {
-        const id = Number(c.req.param("id"));
-        const snap = hako.community.tournament.loserMaps?.[id];
-        if (!snap) {
-          return c.json({ error: "FIGHT_MAP_NOT_FOUND" }, 404);
-        }
-        return c.json(
-          {
-            islandId: id,
-            islandName: snap.islandName,
-            turn: snap.turn,
-            phase: snap.phase,
-            lands: snap.lands,
           },
           200,
         );

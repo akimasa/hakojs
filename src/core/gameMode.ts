@@ -760,13 +760,6 @@ export function processGameModePreSort(
         winnerPop: winner.pop,
         loserPop: loser.pop,
       });
-      if (!tournament.loserMaps) tournament.loserMaps = {};
-      tournament.loserMaps[loser.id] = {
-        islandName: loser.name,
-        turn: hako.islandTurn,
-        phase: tournament.phase,
-        lands: loser.lands.map((col) => col.map((cell) => ({ ...cell }))),
-      };
     }
 
     // 敗者復活: 決勝以外で勝者数が奇数のとき、敗者の中で最大人口の島を復活

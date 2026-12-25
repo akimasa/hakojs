@@ -2097,10 +2097,8 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       const htmlJa = renderToStaticMarkup(
         createElement(FightViewMatchGroups, {
           matchRecords: records,
-          loserMapIds: [2, 3],
           isJa: true,
           formatIslandName: (name) => `${name}島`,
-          onSelectLoserMap: () => {},
         }),
       );
       expect(htmlJa).toContain("決勝戦");
@@ -2114,10 +2112,8 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       const htmlEn = renderToStaticMarkup(
         createElement(FightViewMatchGroups, {
           matchRecords: records,
-          loserMapIds: [],
           isJa: false,
           formatIslandName: (name) => name,
-          onSelectLoserMap: () => {},
         }),
       );
       expect(htmlEn).toContain("Final");
@@ -2168,10 +2164,8 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       const htmlJa = renderToStaticMarkup(
         createElement(FightViewMatchGroups, {
           matchRecords: records,
-          loserMapIds: [2],
           isJa: true,
           formatIslandName: (name) => `${name}島`,
-          onSelectLoserMap: () => {},
         }),
       );
       expect(htmlJa).toContain("勝者人口");

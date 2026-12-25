@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { Land } from "../../core/Island";
-import { IslandMap } from "../components/IslandMap";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -88,15 +86,6 @@ export interface TournamentFightData {
   round: number;
   logs: string[];
   matchRecords: TournamentMatchRecord[];
-  loserMapIds: number[];
-}
-
-interface FightMapSnap {
-  islandId: number;
-  islandName: string;
-  turn: number;
-  phase: string;
-  lands: Land[][];
 }
 
 const VPRIZE_NAMES_JA = [
@@ -425,18 +414,14 @@ export function groupMatchRecordsByRound(
 
 export function FightViewMatchGroups({
   matchRecords,
-  loserMapIds,
   isJa,
   formatIslandName,
   formatPop,
-  onSelectLoserMap,
 }: {
   matchRecords: TournamentMatchRecord[];
-  loserMapIds: number[];
   isJa: boolean;
   formatIslandName: (name: string) => string;
   formatPop?: (pop: number) => string;
-  onSelectLoserMap: (loserId: number) => void;
 }) {
   const groups = groupMatchRecordsByRound(matchRecords);
   const renderPop =
@@ -458,7 +443,7 @@ export function FightViewMatchGroups({
                 <th>{isJa ? "種別" : "Type"}</th>
                 <th>{isJa ? "勝者 / 対象" : "Winner / Island"}</th>
                 <th>{isJa ? "勝者人口" : "Winner Pop"}</th>
-                <th>{isJa ? "敗者（マップ閲覧）" : "Loser (View Map)"}</th>
+                <th>{isJa ? "敗者" : "Loser"}</th>
                 <th>{isJa ? "敗者人口" : "Loser Pop"}</th>
               </tr>
             </thead>
@@ -513,30 +498,17 @@ export function FightViewMatchGroups({
                     </td>
                     <td>{winnerPopText}</td>
                     <td>
-                      {isBye ? (
-                        isJa ? (
-                          "不戦勝"
-                        ) : (
-                          "Bye"
-                        )
-                      ) : isSunk ? (
-                        isJa ? (
-                          "沈没"
-                        ) : (
-                          "Sunk"
-                        )
-                      ) : m.loserId > 0 && loserMapIds.includes(m.loserId) ? (
-                        <button
-                          type="button"
-                          onClick={() => onSelectLoserMap(m.loserId)}
-                        >
-                          {formatIslandName(m.loserName)}
-                        </button>
-                      ) : m.loserName ? (
-                        formatIslandName(m.loserName)
-                      ) : (
-                        "-"
-                      )}
+                      {isBye
+                        ? isJa
+                          ? "不戦勝"
+                          : "Bye"
+                        : isSunk
+                          ? isJa
+                            ? "沈没"
+                            : "Sunk"
+                          : m.loserName
+                            ? formatIslandName(m.loserName)
+                            : "-"}
                     </td>
                     <td>{loserPopText}</td>
                   </tr>
@@ -555,7 +527,6 @@ export function RankingPage() {
   const isJa = localeCode === "ja";
   const [data, setData] = useState<RankingData | null>(null);
   const [fights, setFights] = useState<TournamentFightData | null>(null);
-  const [selectedMap, setSelectedMap] = useState<FightMapSnap | null>(null);
   const [mapSettings, setMapSettings] = useState<SummarySettings | null>(null);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
 
@@ -884,18 +855,9 @@ export function RankingPage() {
             {fights.matchRecords.length > 0 && (
               <FightViewMatchGroups
                 matchRecords={fights.matchRecords}
-                loserMapIds={fights.loserMapIds}
                 isJa={isJa}
                 formatIslandName={locale.format.islandName}
                 formatPop={locale.format.popWithUnit}
-                onSelectLoserMap={(loserId) => {
-                  fetch(`/api/tournament/fight-map/${loserId}`)
-                    .then((r) => (r.ok ? r.json() : null))
-                    .then((snap) => {
-                      if (snap) setSelectedMap(snap as FightMapSnap);
-                    })
-                    .catch(() => {});
-                }}
               />
             )}
 
@@ -924,17 +886,6 @@ export function RankingPage() {
                     );
                   })}
                 </ul>
-              </div>
-            )}
-
-            {selectedMap && mapSettings && (
-              <div style={{ marginTop: "1rem" }}>
-                <h3>
-                  {isJa
-                    ? `敗戦時マップ: ${selectedMap.islandName} (T${selectedMap.turn} / ${selectedMap.phase})`
-                    : `Defeat Map: ${selectedMap.islandName} (T${selectedMap.turn} / ${selectedMap.phase})`}
-                </h3>
-                <IslandMap lands={selectedMap.lands} settings={mapSettings} />
               </div>
             )}
           </div>

@@ -273,4 +273,6 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
         tournament: json.community.tournament ?? defaultCommunity.tournament,
       }
     : defaultCommunity;
+  // 以前の版が保存した敗戦時の地図は、誰でも見られたため引き継がない
+  delete (hako.community.tournament as { loserMaps?: unknown }).loserMaps;
 }

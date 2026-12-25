@@ -343,13 +343,6 @@ export interface TournamentMatchRecord {
   loserPop?: number;
 }
 
-export interface TournamentLoserMap {
-  islandName: string;
-  turn: number;
-  phase: TournamentPhase;
-  lands: Island.Land[][];
-}
-
 export interface TournamentState {
   phase: TournamentPhase;
   round: number;
@@ -359,7 +352,6 @@ export interface TournamentState {
   eliminatedIds: number[];
   logs: string[];
   matchRecords?: TournamentMatchRecord[];
-  loserMaps?: Record<number, TournamentLoserMap>;
 }
 
 export interface WorldCommunityState {
@@ -400,7 +392,6 @@ export function createDefaultTournamentState(
     eliminatedIds: [],
     logs: [],
     matchRecords: [],
-    loserMaps: {},
     ...overrides,
   };
 }

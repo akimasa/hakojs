@@ -914,7 +914,7 @@ describe("Hono API routes", () => {
     expect(sumJson.campSummary.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("serves /api/tournament/fights and /api/tournament/fight-map/:id for FightView", async () => {
+  it("serves /api/tournament/fights for FightView", async () => {
     const { app, hako } = setupServer();
     hako.community.tournament.matchRecords = [
       {
@@ -935,32 +935,14 @@ describe("Hono API routes", () => {
         loserName: "Beta",
       },
     ];
-    hako.community.tournament.loserMaps = {
-      2: {
-        islandName: "Beta",
-        turn: 10,
-        phase: "battle",
-        lands: [[{ kind: 0, value: 0 }]],
-      },
-    };
     const fightsRes = await app.request("/api/tournament/fights");
     expect(fightsRes.status).toBe(200);
     const fightsBody = (await fightsRes.json()) as {
       matchRecords: Array<{ loserId: number; round?: number }>;
-      loserMapIds: number[];
     };
     expect(fightsBody.matchRecords).toHaveLength(2);
     expect(fightsBody.matchRecords[0]?.round).toBe(99);
     expect(fightsBody.matchRecords[1]?.round).toBe(1);
-    expect(fightsBody.loserMapIds).toContain(2);
-
-    const mapRes = await app.request("/api/tournament/fight-map/2");
-    expect(mapRes.status).toBe(200);
-    const mapBody = (await mapRes.json()) as { islandName: string };
-    expect(mapBody.islandName).toBe("Beta");
-
-    const missingRes = await app.request("/api/tournament/fight-map/999");
-    expect(missingRes.status).toBe(404);
   });
 
   it("updates dynamic game settings via POST /api/maintenance/settings", async () => {

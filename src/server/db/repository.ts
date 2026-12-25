@@ -962,6 +962,10 @@ export class GameRepository {
     hako.community = commRow
       ? (JSON.parse(commRow.data_json) as WorldCommunityState)
       : createDefaultCommunityState();
+    // 以前の版が保存した敗戦時の地図は、誰でも見られたため引き継がない
+    if (hako.community.tournament) {
+      delete (hako.community.tournament as { loserMaps?: unknown }).loserMaps;
+    }
     const accessRow = this.driver.get<{ data_json: string }>(
       "SELECT data_json FROM submaps WHERE key = 'access_stats'",
     );
