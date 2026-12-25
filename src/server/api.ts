@@ -2736,7 +2736,8 @@ export function createApiRoutes(
             masterPassword !== "" &&
             (await verifyMasterPassword(masterPassword)));
         if (!isMaster) {
-          if (settings.ruleset === "qhako" && settings.allyFlg === 0) {
+          // Perl hako-make.cgi:1477-1497: 陣営は管理人が島データ変更で割り当てる
+          if (settings.ruleset === "qhako") {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
           try {

@@ -117,4 +117,19 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     expect(ok.status).toBe(200);
     expect(hako.islands.some((i) => i.id === islandId)).toBe(false);
   });
+
+  it("[W15] 無所属の島主は自分では陣営に入れず、管理人だけが割り当てる", async () => {
+    settings.allyFlg = 1;
+    const isl = await addIsland("Free");
+    const body = { islandId: isl.id, ally: 2 };
+    const own = await post("/api/camp/join", { ...body, password: "pw" });
+    expect(own.status).toBe(403);
+    expect(isl.ally).toBe(0);
+    const admin = await post("/api/camp/join", {
+      ...body,
+      password: settings.masterPassword,
+    });
+    expect(admin.status).toBe(200);
+    expect(isl.ally).toBe(2);
+  });
 });
