@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import coms from "../../src/core/coms";
+import { getProtectionMark } from "../../src/core/gameMode";
 import { encodeBigMonsterValue, encodeShipValue } from "../../src/core/hex";
 import { lands as Lands } from "../../src/core/lands";
 import { getLocale } from "../../src/i18n";
@@ -26,7 +27,6 @@ import {
   CAMP_MARKS,
   formatCampAlistTsv,
   getCampDisplay,
-  getProtectionMark,
 } from "../../src/web/pages/HomePage";
 
 const ja = getLocale("ja");

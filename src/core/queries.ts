@@ -12,6 +12,7 @@ import {
 import {
   getEffectiveMaxIsland,
   getEffectiveUnitTime,
+  getProtectionMark,
   getTournamentMode,
   isAllyDispEnabled,
   isAllyFeatureEnabled,
@@ -19,6 +20,7 @@ import {
   isTournamentBye,
   isTournamentMode,
   isWarMode,
+  type ProtectionMark,
   TOURNAMENT_TIME_DEVELOP,
   TOURNAMENT_TIME_FIGHT,
   TOURNAMENT_TIME_QUALIFYING,
@@ -48,6 +50,7 @@ export interface ExtendedIslandSummary extends Island.IslandSummary {
   turnsu: number;
   allex: number;
   fullComment?: string;
+  protectionMark: ProtectionMark;
 }
 
 export interface ExtendedCamouflagedIsland extends Island.CamouflagedIsland {
@@ -246,13 +249,20 @@ export function getCamouflagedIsland(
     bbs: maskedBbs,
     ownerName: island.ownerName,
     ally: island.ally,
-    evil: island.evil,
+    // 偽装した地形の数などが分かる値は、画面に出さないので観光者には返さない
+    ...(isPrivilegedViewer
+      ? {
+          evil: island.evil,
+          shipCount: metrics.shipCount,
+          forestRate: metrics.forestRate,
+          seaRate: metrics.seaRate,
+          bank: island.bank,
+          forest: island.forest,
+        }
+      : {}),
     fogActive: weatherFog || hasFogTile,
     militaryPower: canSeeSecretMilitary ? metrics.militaryPower : undefined,
-    shipCount: metrics.shipCount,
     spacePop: metrics.spacePop,
-    forestRate: metrics.forestRate,
-    seaRate: metrics.seaRate,
     profile: getPublicProfile(hako, island.id),
     ore: island.ore,
     oil: island.oil,
@@ -265,9 +275,7 @@ export function getCamouflagedIsland(
     yousyoku: countYousyoku(island),
     tower: island.tower,
     seisei: island.seisei,
-    bank: island.bank,
     port: island.port,
-    forest: island.forest,
     fireStation: island.fireStation,
     police: island.police,
     hospital: island.hospital,
@@ -444,9 +452,7 @@ export function getIslandsCamouflagedSummary(
       sfarm: island.sfarm,
       tower: island.tower,
       seisei: island.seisei,
-      bank: island.bank,
       port: island.port,
-      forest: island.forest,
       fireStation: island.fireStation,
       police: island.police,
       hospital: island.hospital,
@@ -455,7 +461,11 @@ export function getIslandsCamouflagedSummary(
       isBattleField: isBf,
       ownerName: island.ownerName,
       commentLabels: island.commentLabels,
-      evil: island.evil,
+      protectionMark: getProtectionMark(island, {
+        unProtectionTurns: settings.unProtectionTurns,
+        gameMode: settings.gameMode,
+        ...getSummaryModeFlags(hako),
+      }),
       predelete: island.predelete,
       tournamentBye: isTournamentBye(hako, island.id),
       ally: island.ally,
@@ -469,10 +479,7 @@ export function getIslandsCamouflagedSummary(
       tournamentOpponentName,
       militaryPower:
         settings.hideMoneyMode === 1 ? metrics.militaryPower : undefined,
-      shipCount: metrics.shipCount,
       spacePop: metrics.spacePop,
-      forestRate: metrics.forestRate,
-      seaRate: metrics.seaRate,
     };
   });
 }
@@ -490,7 +497,10 @@ function getSummaryModeFlags(hako: Hakojima): {
 
 export function getSummary(hako: Hakojima) {
   const islands = getIslandsCamouflagedSummary(hako);
-  const rawCampSummary = computeCampInfoList(hako);
+  // Perl hako-top.cgi:799-855: 陣営機能が無効のときは陣営表 (全島の合計) を出さない
+  const rawCampSummary = isAllyFeatureEnabled(hako)
+    ? computeCampInfoList(hako)
+    : [];
   const campHist = hako.community.campShareHistory;
   const prevCampEntry =
     campHist.length >= 2

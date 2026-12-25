@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
-import { encodeShipValue } from "../../../src/core/hex";
+import { encodeMonsterValue, encodeShipValue } from "../../../src/core/hex";
 import {
   type Island,
+  type Land,
   lands as LandKind,
   type PetMonster,
 } from "../../../src/core/Island";
@@ -180,6 +181,66 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     expect((await res.json()).island.lands[1][1]).toEqual({
       kind: LandKind.ProbeShip,
       value: ship,
+    });
+  });
+
+  it("[O1] 認証なしの応答に、画面で隠している値を含めない", async () => {
+    const isl = await addIsland("Leak");
+    isl.evil = 77;
+    isl.turnsu = 60;
+    isl.lands[1][1] = {
+      kind: LandKind.Haribote,
+      value: encodeMonsterValue(3, 5),
+    };
+    isl.lands[1][2] = { kind: LandKind.Bank, value: 5 };
+    hako.oceanMap.grid[0][0] = {
+      kind: LandKind.OceanPlayer,
+      value: isl.id,
+      value2: 3,
+    };
+    const hidden = ["bank", "forest", "forestRate", "seaRate", "shipCount"];
+
+    const summary = await (await app.request("/api/islands")).json();
+    const detail = (await (await app.request(`/api/island/${isl.id}`)).json())
+      .island;
+    for (const target of [summary.islands[0], detail]) {
+      for (const key of [...hidden, "evil"]) {
+        expect(target).not.toHaveProperty(key);
+      }
+    }
+    expect(summary.islands[0].protectionMark).toBe("○");
+    expect(summary.campSummary).toEqual([]);
+    expect(detail.lands[1][1]).toEqual({
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(3, 5),
+    });
+
+    const ocean = await (await app.request("/api/ocean")).json();
+    expect(JSON.stringify(ocean.oceanMap.grid)).not.toContain("value2");
+
+    const login = await post(`/api/island/${isl.id}/login`, { password: "pw" });
+    const owner = (await login.json()).island;
+    for (const key of [...hidden, "evil"]) expect(owner).toHaveProperty(key);
+    expect(owner.lands[1][1].kind).toBe(LandKind.Haribote);
+  });
+
+  it("[O1] 宇宙の不満度は画面の3段階だけを返し、衛星の EN は残す", async () => {
+    const cells: Array<[Land, Partial<Land>]> = [
+      [{ kind: LandKind.SpaceCity, value: 5, value2: 30 }, { value2: 0 }],
+      [{ kind: LandKind.SpaceCity, value: 5, value2: 40 }, { value2: 31 }],
+      [{ kind: LandKind.SpaceCity, value: 5, value2: 99 }, { value2: 46 }],
+      [{ kind: LandKind.SpaceCity, value: 5, value2: 180 }, { value2: 101 }],
+      [
+        { kind: LandKind.SpaceSatellite, value: 1, value2: 88, dis: 60 },
+        { value2: 88, dis: 46 },
+      ],
+    ];
+    cells.forEach(([cell], i) => {
+      hako.spaceMap.grid[0][i] = cell;
+    });
+    const { spaceMap } = await (await app.request("/api/space")).json();
+    cells.forEach(([, shown], i) => {
+      expect(spaceMap.grid[0][i]).toMatchObject(shown);
     });
   });
 });

@@ -11,6 +11,7 @@ import {
 } from "../../../src/core/community";
 import {
   getGameModeFlags,
+  getProtectionMark,
   toGameModeFlags,
   toRepresentativeGameMode,
 } from "../../../src/core/gameMode";
@@ -41,10 +42,7 @@ import {
   recordCpuTime,
   resetCpuTime,
 } from "../../../src/web/lib/cpuTime";
-import {
-  getProtectionMark,
-  isMonsterTournamentGameMode,
-} from "../../../src/web/pages/HomePage";
+import { isMonsterTournamentGameMode } from "../../../src/web/pages/HomePage";
 import {
   buildPlayerRuleRows,
   type RulesPayload,

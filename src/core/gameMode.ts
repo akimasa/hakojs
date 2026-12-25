@@ -130,6 +130,29 @@ export function isTournamentMode(hako?: Hakojima): boolean {
   return getTournamentMode(hako) > 0;
 }
 
+export type ProtectionMark = "○" | "△" | "×";
+
+/**
+ * Perl hako-top.cgi:391-397: 国連保護の印。好戦度の実数は公開せず、この印だけを返す。
+ */
+export function getProtectionMark(
+  island: { evil?: number; turnsu?: number },
+  opts: { unProtectionTurns: number; gameMode?: string; warFlg?: number },
+): ProtectionMark {
+  const evil = island.evil ?? 0;
+  const turnsu = island.turnsu ?? 0;
+  const unProt = opts.unProtectionTurns;
+  if (turnsu + evil < unProt || evil === 0) {
+    return "×";
+  }
+  const isWar =
+    opts.warFlg !== undefined ? opts.warFlg > 0 : opts.gameMode === "war";
+  if (evil < unProt && !isWar) {
+    return "△";
+  }
+  return "○";
+}
+
 /**
  * Perl hako-init.cgi:124: トーナメント時は $Hallyflg を強制無効化する。
  */

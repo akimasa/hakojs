@@ -25,11 +25,7 @@ import {
   COMMENT_LABEL_OPTIONS,
   COMMENT_LABEL_SPARE,
 } from "../lib/commentLabels";
-import {
-  type GameModeSettings,
-  getTournamentSetting,
-  isWarSettings,
-} from "../lib/gameModeFlags";
+import { getTournamentSetting, isWarSettings } from "../lib/gameModeFlags";
 import {
   type BuildIslandListOptions,
   buildIslandSelectOptions,
@@ -212,23 +208,6 @@ export function getCampDisplay(
     (isJa ? CAMP_NAMES_JA[ally] : CAMP_NAMES_EN[ally]) ??
     (isJa ? `陣営 #${ally}` : `Camp #${ally}`);
   return { mark, name };
-}
-
-export function getProtectionMark(
-  island: { evil?: number; turnsu?: number },
-  settings: { unProtectionTurns: number } & GameModeSettings,
-): "○" | "△" | "×" {
-  const evil = island.evil ?? 0;
-  const turnsu = island.turnsu ?? 0;
-  const unProt = settings.unProtectionTurns;
-  const isWar = isWarSettings(settings);
-  if (turnsu + evil < unProt || evil === 0) {
-    return "×";
-  }
-  if (evil < unProt && !isWar) {
-    return "△";
-  }
-  return "○";
 }
 
 export function formatCampAlistTsv(
@@ -1407,9 +1386,7 @@ export function HomePage() {
         loseP?: number;
         possess?: number;
       };
-      const protMark = summary
-        ? getProtectionMark(islandExt, summary.settings)
-        : "○";
+      const protMark = island.protectionMark;
       const campMark =
         allyEnabled && (island.ally ?? 0) > 0
           ? (CAMP_MARKS[island.ally ?? 0] ?? "")

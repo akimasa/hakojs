@@ -1114,6 +1114,14 @@ export function camouflageLands(
           cell.kind = Island.lands.Waste;
           cell.value = 0;
         }
+        if (
+          isQhakoRuleset() &&
+          cell.kind === Island.lands.Haribote &&
+          cell.value > 0
+        ) {
+          // Perl hako-map.cgi:1298-1311, 1616-1638: ハリボテいのらは怪獣と同じ表示なので種別も揃える
+          cell.kind = Island.lands.Monster;
+        }
         if (cell.kind === Island.lands.Forest) {
           // 観光者の場合は木の本数隠す
           cell.value = 0;

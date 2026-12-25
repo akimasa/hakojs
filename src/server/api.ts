@@ -62,7 +62,7 @@ import {
   monsterSpec,
   replaceLandPreservingNation,
 } from "../core/hex";
-import { type Island, lands as LandKind } from "../core/Island";
+import { type Island, type Land, lands as LandKind } from "../core/Island";
 import {
   canViewBbsEntry,
   changeIslandInfo,
@@ -1084,6 +1084,34 @@ function toApiLogs(entries: LogData[]): LogData[] {
   });
 }
 
+// 海域のシールド残り回数 (value2) は Perl のどの画面にも出ないため公開しない
+function toPublicOceanGrid(grid: Land[][]): Land[][] {
+  return grid.map((col) =>
+    col.map(({ kind, value, nation }) => ({
+      kind,
+      value,
+      ...(nation !== undefined ? { nation } : {}),
+    })),
+  );
+}
+
+// Perl hako-map.cgi:1780-1789: 不満度は3段階 (>30, >45, >100) の文言だけなので、各段階の下限値に丸めて返す
+function toPublicSpaceGrid(grid: Land[][]): Land[][] {
+  const roundDis = (dis = 0) =>
+    dis > 100 ? 101 : dis > 45 ? 46 : dis > 30 ? 31 : 0;
+  return grid.map((col) =>
+    col.map(({ kind, value, value2, nation, dis }) => ({
+      kind,
+      value,
+      // 衛星だけは value2 が画面に出る EN で、不満度は dis に入る
+      ...(kind === LandKind.SpaceSatellite
+        ? { value2, dis: roundDis(dis) }
+        : { value2: roundDis(value2) }),
+      ...(nation !== undefined ? { nation } : {}),
+    })),
+  );
+}
+
 function getSubmapRecentLogs(
   hako: Hakojima,
   submap: "ocean" | "space",
@@ -1580,6 +1608,7 @@ export function createApiRoutes(
           {
             oceanMap: {
               ...hako.oceanMap,
+              grid: toPublicOceanGrid(hako.oceanMap.grid),
               bbs: maskSubmapBbs(hako.oceanMap.bbs),
             },
             islands: getIslandNames(hako),
@@ -1634,6 +1663,7 @@ export function createApiRoutes(
           {
             spaceMap: {
               ...hako.spaceMap,
+              grid: toPublicSpaceGrid(hako.spaceMap.grid),
               bbs: maskSubmapBbs(hako.spaceMap.bbs),
             },
             solarFlareTurn: hako.spaceMap.solarWindTurn,

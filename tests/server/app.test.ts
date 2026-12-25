@@ -901,7 +901,8 @@ describe("Hono API routes", () => {
     expect(profJson.profile.customCss).not.toContain("@import");
     expect(profJson.profile.bestWebsites).toEqual(["https://example.org"]);
 
-    // Top summary includes seasonMonth, solarWind, disasterHalfLife, campSummary
+    // Top summary includes seasonMonth, solarWind, disasterHalfLife, campSummary (陣営機能が有効のときだけ)
+    settings.allyFlg = 1;
     const sumRes = await app.request("/api/islands");
     const sumJson = (await sumRes.json()) as {
       seasonMonth: number;
