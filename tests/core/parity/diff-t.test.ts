@@ -14,6 +14,7 @@ import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
 import { SubmapBbsSection } from "../../../src/web/components/SubmapBbsSection";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import { describeDeleteError } from "../../../src/web/pages/ExchangePage";
 import { padLbbsRows } from "../../../src/web/pages/LbbsListPage";
 import {
   describeProfileSaveError,
@@ -381,5 +382,55 @@ describe("F4: プロフィールの欄の長さ (Perl profile.cgi:788-835, 897-9
       address: "あ".repeat(80),
     });
     expect(legacy.status).toBe(200);
+  });
+});
+
+describe("X5: 取引の応募と削除 (Perl exchange.cgi:727-774, 960-966)", () => {
+  it("他島の取引と、もう無い取引を分けて返す", async () => {
+    const server = setupServer();
+    const seller = await mustCreate(server, "SellIsl", "sell-pw");
+    const other = await mustCreate(server, "OtherIsl", "other-pw");
+    const created = await server.post("/api/exchange/offer", {
+      islandId: seller.id,
+      password: "sell-pw",
+      sellResource: "ore",
+      sellAmount: 50,
+      wantResource: "money",
+      wantAmount: 100,
+    });
+    const { offer } = (await created.json()) as { offer: { id: number } };
+    const del = async (islandId: number, password: string) => {
+      const res = await server.post("/api/exchange/delete", {
+        offerId: offer.id,
+        islandId,
+        password,
+      });
+      const body = (await res.json()) as { reason?: string };
+      return { status: res.status, reason: body.reason };
+    };
+
+    const notOwner = await del(other.id, "other-pw");
+    expect(notOwner).toEqual({ status: 403, reason: "NOT_OWNER" });
+    expect(describeDeleteError(notOwner.reason, true)).toBe(
+      "これは他島の依頼した取引です。",
+    );
+    expect(server.hako.community.offers).toHaveLength(1);
+
+    const wrongPw = await del(seller.id, "wrong");
+    expect(wrongPw).toEqual({ status: 403, reason: undefined });
+    expect(describeDeleteError(wrongPw.reason, true)).toContain("パスワード");
+
+    expect((await del(seller.id, "sell-pw")).status).toBe(200);
+    const gone = await del(seller.id, "sell-pw");
+    expect(gone).toEqual({ status: 404, reason: "OFFER_NOT_FOUND" });
+    expect(describeDeleteError(gone.reason, true)).toBeNull();
+
+    const bid = await server.post("/api/exchange/bid", {
+      offerId: offer.id,
+      islandId: other.id,
+      password: "other-pw",
+      bidAmount: 105,
+    });
+    expect(await bid.json()).toMatchObject({ reason: "OFFER_NOT_FOUND" });
   });
 });

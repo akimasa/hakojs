@@ -2589,7 +2589,7 @@ export function createApiRoutes(
             hako,
             bidOffer?.wantResource ?? "money",
           );
-          if (body.bidAmount % bidRate !== 0) {
+          if (bidOffer && body.bidAmount % bidRate !== 0) {
             return c.json(
               { ok: false, reason: `AMOUNT_MUST_BE_MULTIPLE_OF_${bidRate}` },
               400,
@@ -2651,13 +2651,19 @@ export function createApiRoutes(
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
-          const deleted = deleteExchangeOffer(
-            hako,
-            body.offerId,
-            body.islandId,
-          );
+          if (!deleteExchangeOffer(hako, body.offerId, body.islandId)) {
+            // 他島の取引と、もう無い取引を分ける (Perl exchange.cgi:760-774)
+            const exists = hako.community.offers.some(
+              (o) =>
+                o.id === body.offerId &&
+                o.sellerId !== EXCHANGE_PENALTY_SELLER_ID,
+            );
+            return exists
+              ? c.json({ ok: false, reason: "NOT_OWNER" }, 403)
+              : c.json({ ok: false, reason: "OFFER_NOT_FOUND" }, 404);
+          }
           repo.saveCommunity(hako);
-          return c.json({ ok: deleted }, deleted ? 200 : 404);
+          return c.json({ ok: true }, 200);
         },
       )
       // 陣営・同盟 (/camp)

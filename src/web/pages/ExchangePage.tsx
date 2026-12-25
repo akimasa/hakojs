@@ -6,13 +6,28 @@ import { buildIslandSelectOptions } from "../lib/islandList";
 
 const RESOURCE_KEYS: ResourceKey[] = ["money", "food", "ore", "oil", "weapon"];
 
+/** 取り消せなかった理由の文。取引がもう無いときは何も知らせない (Perl exchange.cgi:760-774, 960-966) */
+export function describeDeleteError(
+  reason: string | undefined,
+  isJa: boolean,
+): string | null {
+  if (reason === "OFFER_NOT_FOUND") return null;
+  if (reason === "NOT_OWNER") {
+    return isJa
+      ? "これは他島の依頼した取引です。"
+      : "This offer was made by another island.";
+  }
+  return isJa
+    ? "取り消しに失敗しました（パスワードを確認してください）。"
+    : "Cancel failed (check your password).";
+}
+
 export function ExchangePage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
   const [offers, setOffers] = useState<ExchangeOffer[]>([]);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [turn, setTurn] = useState(1);
-  const [rates, setRates] = useState<number[]>([]);
   const [islandId, setIslandId] = useState(
     () => localStorage.getItem("islandid") ?? "1",
   );
@@ -58,9 +73,7 @@ export function ExchangePage() {
       const json = (await res.json()) as {
         offers: ExchangeOffer[];
         turn: number;
-        rates: number[];
       };
-      setRates(json.rates);
       setOffers(json.offers);
       setTurn(json.turn);
     }
@@ -78,14 +91,17 @@ export function ExchangePage() {
     return found ? locale.format.islandName(found.name) : `#${id}`;
   };
 
-  function defaultBidAmount(offer: ExchangeOffer): number {
-    if (offer.bidStage === 0) return offer.wantAmount;
-    const rate = rates[RESOURCE_KEYS.indexOf(offer.wantResource)] ?? 10;
-    return offer.bidAmount + rate;
+  // 応募数量は0から選び直す (Perl exchange.cgi:289-306)
+  function getBidInputValue(offer: ExchangeOffer): string {
+    return bidInputs[offer.id] ?? "0";
   }
 
-  function getBidInputValue(offer: ExchangeOffer): string {
-    return bidInputs[offer.id] ?? String(defaultBidAmount(offer));
+  // 取引がもう無いときは何も知らせず、一覧を出し直すだけ (Perl exchange.cgi:727-774)
+  async function isOfferGone(res: Response): Promise<boolean> {
+    const body = (await res.json().catch(() => null)) as {
+      reason?: string;
+    } | null;
+    return body?.reason === "OFFER_NOT_FOUND";
   }
 
   async function handleOffer(e: FormEvent) {
@@ -138,6 +154,13 @@ export function ExchangePage() {
       },
     });
     setPendingBid(null);
+    if (res.ok) {
+      setBidInputs({});
+    } else if (await isOfferGone(res)) {
+      setMessage(null);
+      await load();
+      return;
+    }
     setMessage(
       res.ok
         ? isJa
@@ -154,15 +177,14 @@ export function ExchangePage() {
     const res = await apiClient.api.exchange.delete.$post({
       json: { offerId, islandId: Number(islandId), password },
     });
-    setMessage(
-      res.ok
-        ? isJa
-          ? "出品を取り消しました。"
-          : "Offer cancelled."
-        : isJa
-          ? "取り消しに失敗しました。"
-          : "Cancel failed.",
-    );
+    if (res.ok) {
+      setMessage(isJa ? "出品を取り消しました。" : "Offer cancelled.");
+    } else {
+      const body = (await res.json().catch(() => null)) as {
+        reason?: string;
+      } | null;
+      setMessage(describeDeleteError(body?.reason, isJa));
+    }
     await load();
   }
 
@@ -320,7 +342,7 @@ export function ExchangePage() {
                 <td className="whitespace-nowrap space-x-1">
                   <input
                     type="number"
-                    min={1}
+                    min={0}
                     value={getBidInputValue(o)}
                     onChange={(e) =>
                       setBidInputs((prev) => ({
@@ -338,15 +360,13 @@ export function ExchangePage() {
                   >
                     {isJa ? "入札" : "Bid"}
                   </button>
-                  {!o.npc && String(o.sellerId) === islandId && (
-                    <button
-                      type="button"
-                      className="classic-btn"
-                      onClick={() => handleDelete(o.id)}
-                    >
-                      {isJa ? "取消" : "Cancel"}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="classic-btn"
+                    onClick={() => handleDelete(o.id)}
+                  >
+                    {isJa ? "取消" : "Cancel"}
+                  </button>
                 </td>
               </tr>
             ))}
