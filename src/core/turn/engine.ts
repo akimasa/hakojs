@@ -552,7 +552,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         island,
         rpx,
         rpy,
-        punishEntry?.kind === 11
+        // 工作員の地震は制裁の予約を上書きする (Perl hako-turn.cgi:4581-4583) ので、火災の制裁は消える
+        punishEntry?.kind === 11 && !islandMemo[island.id].pendingPunish
           ? { x: punishEntry.x, y: punishEntry.y }
           : undefined,
       );

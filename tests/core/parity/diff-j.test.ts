@@ -282,3 +282,34 @@ describe("[G9] 向きや区画の値が範囲外の巨大施設は通常の施�
     expect(isl.lands[8][8]).toEqual({ kind: LandKind.Farm, value: 50 });
   });
 });
+
+describe("[G10] 工作員の地震は、同じターンの制裁「火災」を上書きする (Perl hako-turn.cgi:4581-4583, 5677-5679)", () => {
+  async function runPunishTurn(withSpy: boolean): Promise<Island.Island> {
+    const { hako, isl } = await setup();
+    const spyId = await mustCreateIsland(hako, "SpyIsle");
+    isl.lands[1][1] = { kind: LandKind.Town, value: 100 };
+    hako.community.punishQueue = [
+      { turn: hako.islandTurn, islandId: isl.id, kind: 11, x: 1, y: 1 },
+    ];
+    if (withSpy) {
+      hako.delayedCommands = [
+        {
+          executeTurn: hako.islandTurn + 1,
+          islandId: spyId,
+          kind: coms.coms.spyAgent.id,
+          target: isl.id,
+          x: 10,
+          y: 10,
+          arg: 0,
+        },
+      ];
+    }
+    turnMain(hako, { random: highRandom });
+    return isl;
+  }
+
+  it("地震が重なると、制裁の火災は起きない", async () => {
+    expect((await runPunishTurn(false)).lands[1][1].kind).toBe(LandKind.Waste);
+    expect((await runPunishTurn(true)).lands[1][1].kind).toBe(LandKind.Town);
+  });
+});
