@@ -10,6 +10,7 @@ import {
 } from "../../core/settings";
 import type { LocaleBundle } from "../../i18n";
 import type { LandCell, SummarySettings } from "./api";
+import { monsterTraitSuffix } from "./monsterSpecial";
 
 export interface LandMeta {
   image: string;
@@ -454,9 +455,12 @@ export function getLandMeta(
       // Perl hako-map.cgi:1298-1310: オーナー画面のハリボテいのら(kind=26含む)は怪獣名(体力HP)を表示し荒地擬態しない
       const name =
         locale.monsters[monsterKind] ?? settings.monsterName[monsterKind] ?? "";
+      const trait = options?.tourist
+        ? monsterTraitSuffix(monsterKind, special, isJa)
+        : "";
       return {
         image: `/img/${imgFile}`,
-        alt: locale.format.monsterAlt(name, hp),
+        alt: `${locale.format.monsterAlt(name, hp)}${trait}`,
         symbol,
         tileClass: "bg-[#66bb99] text-[#003322] border-[#449977]",
       };
@@ -554,9 +558,13 @@ export function getLandMeta(
     }
     const name =
       locale.monsters[monsterKind] ?? settings.monsterName[monsterKind] ?? "";
+    const trait =
+      options?.tourist && settings.ruleset === "qhako"
+        ? monsterTraitSuffix(monsterKind, special, isJa)
+        : "";
     return {
       image: `/img/${imgFile}`,
-      alt: locale.format.monsterAlt(name, hp),
+      alt: `${locale.format.monsterAlt(name, hp)}${trait}`,
       symbol,
       tileClass: "bg-[#cc2222] text-[#ffffff] border-[#991111]",
     };

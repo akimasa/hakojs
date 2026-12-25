@@ -36,10 +36,8 @@ import {
   formatPlanIslandName,
   resolveInitialTargetId,
 } from "../../../src/web/lib/islandList";
-import {
-  MONSTER_SPECIAL_DESC_JA,
-  SHIP_ROWS,
-} from "../../../src/web/pages/HelpPage";
+import { MONSTER_SPECIAL_DESC_JA } from "../../../src/web/lib/monsterSpecial";
+import { SHIP_ROWS } from "../../../src/web/pages/HelpPage";
 import { formatMonsterFound } from "../../../src/web/pages/HomePage";
 
 const C = coms.coms;

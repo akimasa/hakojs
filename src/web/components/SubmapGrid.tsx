@@ -81,6 +81,8 @@ interface SubmapGridProps {
   turn?: number;
   baseLevelUp?: number[];
   sBaseLevelUp?: number[];
+  /** 海域の怪獣に特徴の説明を付ける(Perl は観光用の海域マップだけ) */
+  showMonsterTraits?: boolean;
 }
 
 const EMPTY_NAME_MAP: ReadonlyMap<number, string> = new Map();
@@ -99,6 +101,7 @@ export function SubmapGrid({
   turn,
   baseLevelUp,
   sBaseLevelUp,
+  showMonsterTraits = false,
 }: SubmapGridProps) {
   const { locale } = useI18n();
   const [naviText, setNaviText] = useState("");
@@ -195,7 +198,13 @@ export function SubmapGrid({
                       baseLevelUp,
                       sBaseLevelUp,
                     })
-                  : getOceanCellMeta(cell, islandNameMap, locale, turn);
+                  : getOceanCellMeta(
+                      cell,
+                      islandNameMap,
+                      locale,
+                      turn,
+                      showMonsterTraits,
+                    );
                 const tooltip = `(${x}, ${y}) ${meta.alt}`;
                 const clickable =
                   Boolean(onSelectCell) &&

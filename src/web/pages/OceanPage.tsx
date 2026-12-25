@@ -285,6 +285,7 @@ export function OceanPage() {
         turn={data.turn}
         grid={data.oceanMap.grid}
         islandNameMap={nameMap}
+        showMonsterTraits={true}
         isCellClickable={(cell) => cell.kind === Lands.OceanPlayer}
         onSelectCell={(_, __, cell) => {
           if (cell.kind === Lands.OceanPlayer) {

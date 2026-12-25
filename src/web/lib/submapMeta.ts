@@ -1,6 +1,7 @@
 import { expToLevel, lands as Lands } from "../../core/lands";
 import settings, { RULESET_PRESETS } from "../../core/settings";
 import type { LocaleBundle } from "../../i18n";
+import { monsterTraitSuffix } from "./monsterSpecial";
 
 export interface SubmapCell {
   kind: number;
@@ -69,6 +70,7 @@ export function getOceanCellMeta(
   islandNameMap: ReadonlyMap<number, string>,
   locale: LocaleBundle,
   turn?: number,
+  showMonsterTraits = false,
 ): SubmapCellMeta {
   const { kind, value } = cell;
 
@@ -127,9 +129,12 @@ export function getOceanCellMeta(
       locale.monsters[mKind] ??
       monsterNames[mKind] ??
       locale.lands.name(kind, value);
+    const trait = showMonsterTraits
+      ? monsterTraitSuffix(mKind, special, locale.code === "ja")
+      : "";
     return {
       image: `/img/${imgFile}`,
-      alt: locale.format.monsterAlt(name, hp),
+      alt: `${locale.format.monsterAlt(name, hp)}${trait}`,
       symbol: `K(${hp})`,
       tileClass: "bg-[#cc3333] text-white font-bold border-[#991111]",
     };

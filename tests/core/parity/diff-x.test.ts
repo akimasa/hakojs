@@ -16,6 +16,7 @@ import { executeUndergroundCommand } from "../../../src/core/turn/underground";
 import { ja } from "../../../src/i18n/locales/ja";
 import type { SummarySettings } from "../../../src/web/lib/api";
 import { getLandMeta } from "../../../src/web/lib/landMeta";
+import { getOceanCellMeta } from "../../../src/web/lib/submapMeta";
 
 const Lands = Island.lands;
 
@@ -115,5 +116,28 @@ describe("qhako 差分 X: 画面の文言と案内", () => {
     expect(landText(Lands.Tower, 5, { tourist: true }).alt).toBe(
       "商業(5000人規模)",
     );
+  });
+
+  it("[Y8] 観光画面と海域の地図だけ、Perl が説明を出す怪獣に特徴を付ける", () => {
+    const alt = (kind: number, value: number, tourist: boolean) =>
+      landText(kind, value, { tourist }).alt;
+    expect(alt(Lands.Monster, 3, true)).toMatch(/\(体力3\) - 人造怪獣$/);
+    expect(alt(Lands.Monster, 203, true)).toMatch(/ - 奇数ターン硬化$/);
+    expect(alt(Lands.Monster, 403, true)).toMatch(/ - 足が速い（最大2歩）$/);
+    expect(alt(Lands.Monster, 503, true)).toMatch(/ - 足がとても速い$/);
+    expect(alt(Lands.Monster, 603, true)).toMatch(/ - 偶数ターン硬化$/);
+    // ハリボテは本物と同じ文言にし、見分けられないようにする
+    expect(alt(Lands.Haribote, 203, true)).toBe(alt(Lands.Monster, 203, true));
+    // Perl に説明が無い怪獣は、特殊能力があっても出さない。迷彩いのらは荒地のまま
+    expect(alt(Lands.Monster, 1103, true)).toMatch(/\(体力3\)$/);
+    expect(alt(Lands.Monster, 2603, true)).toBe("荒地");
+    // 開発画面には出さない
+    expect(alt(Lands.Monster, 203, false)).toMatch(/\(体力3\)$/);
+
+    const whale = { kind: Lands.OceanMonster, value: 605 };
+    expect(getOceanCellMeta(whale, new Map(), ja, 1, true).alt).toMatch(
+      / - 偶数ターン硬化$/,
+    );
+    expect(getOceanCellMeta(whale, new Map(), ja, 1).alt).toMatch(/\(体力5\)$/);
   });
 });
