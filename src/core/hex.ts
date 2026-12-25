@@ -361,8 +361,8 @@ export function stepHex(
 ): { sx: number; sy: number } {
   let sx = x + AX[dirIndex];
   const sy = y + AY[dirIndex];
-  // 行による位置調整
-  if (sy % 2 === 0 && y % 2 === 1) {
+  // 行による位置調整 (Perl の % は負の y でも 1 を返すため、-1 % 2 === -1 の JS では !== 0 で判定する)
+  if (sy % 2 === 0 && y % 2 !== 0) {
     sx--;
   }
   return { sx, sy };
