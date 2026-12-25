@@ -373,6 +373,10 @@ export interface WorldCommunityState {
     turn: number;
     shares: Record<number, number>;
     pops?: Record<number, number>;
+    islandCounts?: Record<number, number>;
+    areas?: Record<number, number>;
+    moneys?: Record<number, number>; // 総経済力
+    militaries?: Record<number, number>; // 総軍事力
   }>;
   worldStatsHistory?: WorldStatsSnapshot[];
   settingsOverrides?: PersistedGameSettings;
@@ -2416,15 +2420,33 @@ export function computeCampInfoList(hako: Hakojima): CampInfoEntry[] {
 
 export const CAMP_SHARE_HISTORY_MAX = 200;
 
+// Perl hako-turn.cgi:480-511: 人口のある陣営の 島数・総人口・総領土・総経済力・総軍事力・占有率
 export function recordCampShareHistory(hako: Hakojima): void {
   const camps = computeCampInfoList(hako);
   const shares: Record<number, number> = {};
   const pops: Record<number, number> = {};
+  const islandCounts: Record<number, number> = {};
+  const areas: Record<number, number> = {};
+  const moneys: Record<number, number> = {};
+  const militaries: Record<number, number> = {};
   for (const c of camps) {
+    if (c.totalPop <= 0) continue;
     shares[c.ally] = c.sharePercent;
     pops[c.ally] = c.totalPop;
+    islandCounts[c.ally] = c.islandCount;
+    areas[c.ally] = c.totalArea;
+    moneys[c.ally] = c.totalMoney;
+    militaries[c.ally] = c.totalMilitary;
   }
-  hako.community.campShareHistory.push({ turn: hako.islandTurn, shares, pops });
+  hako.community.campShareHistory.push({
+    turn: hako.islandTurn,
+    shares,
+    pops,
+    islandCounts,
+    areas,
+    moneys,
+    militaries,
+  });
   if (hako.community.campShareHistory.length > CAMP_SHARE_HISTORY_MAX) {
     hako.community.campShareHistory = hako.community.campShareHistory.slice(
       hako.community.campShareHistory.length - CAMP_SHARE_HISTORY_MAX,

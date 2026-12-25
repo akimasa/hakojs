@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  computeCampInfoList,
   recordMonsterKill,
   recordPrizeMoney,
   recordWorldStatsHistory,
@@ -291,5 +292,30 @@ describe("[R4] 箱庭諸島統計の時点と対象 (Perl hako-turn.cgi:167-182,
       recordWorldStatsHistory(hako);
     }
     expect(hako.community.worldStatsHistory).toHaveLength(120);
+  });
+});
+
+describe("[R6] 陣営の統計履歴 (Perl hako-turn.cgi:479-511)", () => {
+  it("陣営機能が無効なら記録せず、有効なら島数・領土・経済力・軍事力も残す", async () => {
+    const { hako, islands } = await setupPrizeTurn(["One", "Two"]);
+    for (const isl of islands) isl.ally = 1;
+    settings.allyFlg = 0;
+    turnMain(hako, { random: highRandom });
+    expect(hako.community.campShareHistory).toHaveLength(0);
+
+    settings.allyFlg = 1;
+    turnMain(hako, { random: highRandom });
+    const camp = computeCampInfoList(hako)[0];
+    expect(hako.community.campShareHistory).toEqual([
+      {
+        turn: hako.islandTurn,
+        shares: { 1: 100 },
+        pops: { 1: camp.totalPop },
+        islandCounts: { 1: 2 },
+        areas: { 1: 2 },
+        moneys: { 1: camp.totalMoney },
+        militaries: { 1: camp.totalMilitary },
+      },
+    ]);
   });
 });

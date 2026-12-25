@@ -16,6 +16,7 @@ import {
 } from "../community";
 import {
   getEffectiveUnitTime,
+  isAllyFeatureEnabled,
   isIslandFrozenForTurn,
   isTournamentMode,
   isTurnStopped,
@@ -796,8 +797,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 8-6. トーナメント予選落ち削除・対戦決定 / サバイバル最下位削除 / 終了ターン判定 (Perl hako-turn.cgi:439-477)
     processGameModePostSort(hako, randomFn, tournamentHandledPreSort);
 
-    // 8-7. 陣営統計履歴記録 (Perl hako-turn.cgi:480-: 削除された島を除外して集計)
-    if (qhakoMode) {
+    // 8-7. 陣営統計履歴記録 (Perl hako-turn.cgi:480-: 陣営機能が有効なときだけ、削除された島を除外して集計)
+    if (qhakoMode && isAllyFeatureEnabled(hako)) {
       recordCampShareHistory(hako);
     }
 

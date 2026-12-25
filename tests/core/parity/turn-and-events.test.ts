@@ -3303,6 +3303,7 @@ describe("turnMain end-of-turn phase ordering (Perl hako-turn.cgi:176-485, w2_02
       survivalStartTurn: 94,
       survivalInterval: 6,
       turnPrizeUnit: 100,
+      allyFlg: 1, // 陣営の履歴は陣営機能が有効なときだけ残る (Perl hako-turn.cgi:480)
     });
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "SurvOrderA");
