@@ -2329,6 +2329,18 @@ export function LoginPage() {
             />
           </div>
         </form>
+        {settings.ruleset === "qhako" && (
+          <div className="max-w-2xl mx-auto mt-2 text-xs space-y-2">
+            {locale.ui.loginPage.orderFlagHelp.map((help) => (
+              <div key={help.title}>
+                <div className="font-bold">{help.title}</div>
+                {help.lines.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {((orderFlags & 256) === 0 || lightweightExpanded) &&

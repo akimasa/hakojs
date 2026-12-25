@@ -13,6 +13,7 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { executeUndergroundCommand } from "../../../src/core/turn/underground";
+import { en } from "../../../src/i18n/locales/en";
 import { ja } from "../../../src/i18n/locales/ja";
 import type { SummarySettings } from "../../../src/web/lib/api";
 import { getLandMeta } from "../../../src/web/lib/landMeta";
@@ -158,6 +159,19 @@ describe("qhako 差分 X: 画面の文言と案内", () => {
     );
     expect(space(Lands.SpaceBase, 60, 1, 50)).toBe(
       "宇宙ミサイル基地 (レベル 3/経験値 60)(甲島)(不満)",
+    );
+  });
+
+  it("[Y14] 固有設定の説明に、命令が実行されない・切れる場合の注意を入れる", () => {
+    const text = ja.ui.loginPage.orderFlagHelp
+      .flatMap((h) => h.lines)
+      .join("\n");
+    expect(text).toContain("本来の1番目の命令は実行されません");
+    expect(text).toContain("ただし10回まで");
+    expect(text).toContain("自動放棄");
+    expect(text).toContain("命令が満杯だと、後ろの命令が切れます");
+    expect(en.ui.loginPage.orderFlagHelp.map((h) => h.lines.length)).toEqual(
+      ja.ui.loginPage.orderFlagHelp.map((h) => h.lines.length),
     );
   });
 });

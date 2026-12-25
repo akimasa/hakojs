@@ -3022,7 +3022,7 @@ export const en = {
       commentLabelsLabel: "Labels (comma-separated)",
       orderFlagLabels: [
         "Hide Updated Exchange Notice",
-        "Auto Monster Guided Missile",
+        "Auto Monster Guided Missile (forced launch while a monster is present)",
         "Mines Produce Money (OFF: Ore)",
         "Show Visitor BBS Before Logs",
         "Factories Produce Money (OFF: Weapons)",
@@ -3030,6 +3030,31 @@ export const en = {
         "Keep Weather-Aborted Commands (Max 10)",
         "Fire Station Auto-Recovery",
         "Oilfields Produce Money (OFF: Oil)",
+      ],
+      orderFlagHelp: [
+        {
+          title: "Auto Monster Guided Missile",
+          lines: [
+            "If at least one monster is on your island when the turn starts, a monster guided missile launch is forced in as the first command.",
+            "When it launches, your original first command is not executed (domestic commands still are).",
+            "If the monster is already gone, a cancellation is logged and your original first command is executed.",
+          ],
+        },
+        {
+          title: "Keep Weather-Aborted Commands",
+          lines: [
+            "Undersea city construction, rocket launches and colony drops stay in your plan when bad weather aborts them, up to 10 times (with 11 undersea cities in a row, the 11th is dropped).",
+            "This can leave a turn with no action. After the set number of idle turns, abandoning the island overwrites the first command even if you have commands planned.",
+          ],
+        },
+        {
+          title: "Fire Station Auto-Recovery",
+          lines: [
+            "On the turn a fire station burns down, a command to rebuild it at the same point is placed at the top (with leveling first on land).",
+            "If your plan is full, the last commands are cut off.",
+            "The commands are placed at the top even during a war.",
+          ],
+        },
       ],
       categoryMissile: "Missiles",
       categoryMonster: "Pet Monster",

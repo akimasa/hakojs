@@ -1228,6 +1228,7 @@ export interface LocaleBundle {
       ownerNameLabel: string;
       commentLabelsLabel: string;
       orderFlagLabels: readonly string[];
+      orderFlagHelp: readonly { title: string; lines: readonly string[] }[];
       categoryMissile: string;
       categoryMonster: string;
       categorySpace: string;
