@@ -13,6 +13,7 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
+import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
 import { cleanupOrphanedUndergroundSlots } from "../../../src/core/turn/underground";
 import type { LogEvent } from "../../../src/i18n";
 import {
@@ -179,5 +180,36 @@ describe("qhako Perl diff parity: group C (C6, K1, K3, K4, K8)", () => {
     isl.commands = [{ ...myhome }];
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(isl.lands[5][5].kind).toBe(LandKind.Myhome);
+  });
+
+  it("[K3] blocks own resource sales while own SSS2 is active and consumes the turn", async () => {
+    const { hako, isl } = await setupIsland("Sss2Sell");
+    isl.ore = 10;
+    isl.oil = 10;
+    isl.weapon = 10;
+    const sells = [
+      coms.coms.sellOre.id,
+      coms.coms.sellOil.id,
+      coms.coms.sellWeapon.id,
+    ];
+    const { ctx, events } = makeCtx(hako);
+    setSss2ActiveTurn(isl, ctx.turn);
+    for (const kind of sells) {
+      const command: Command = { kind, target: 0, x: 0, y: 0, arg: 5 };
+      expect(executeSingleCommand(ctx, isl, command, [], [])).toBe(1);
+    }
+    expect([isl.ore, isl.oil, isl.weapon, isl.money]).toEqual([
+      10, 10, 10, 50000,
+    ]);
+    expect(
+      events.map((e) => (e.kind === "qhako.event" ? e.eventKey : e.kind)),
+    ).toEqual(["sss2Blocked", "sss2Blocked", "sss2Blocked"]);
+
+    // 発動していないターンは売却できる
+    setSss2ActiveTurn(isl, ctx.turn - 1);
+    const sellOre: Command = { kind: sells[0], target: 0, x: 0, y: 0, arg: 5 };
+    expect(executeSingleCommand(ctx, isl, sellOre, [], [])).toBe(0);
+    expect(isl.ore).toBe(5);
+    expect(isl.money).toBe(50005);
   });
 });

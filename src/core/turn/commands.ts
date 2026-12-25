@@ -176,6 +176,14 @@ function isTargetCommand(kind: number): boolean {
   );
 }
 
+// Perl の資源売却は援助と同じ命令 (HcomOreSell..HcomWeponSell = 101..103) で、目標が自島のもの
+function isResourceSellCommand(kind: number): boolean {
+  const C = coms.coms;
+  return (
+    kind === C.sellOre.id || kind === C.sellOil.id || kind === C.sellWeapon.id
+  );
+}
+
 // Perl hako-turn.cgi:906-918: Battle Field に対して許可されるコマンド (kind < 50 / 通常・PPミサイル / 怪獣派遣 / 移民)
 function isBattleFieldAllowedCommand(kind: number): boolean {
   const C = coms.coms;
@@ -487,8 +495,9 @@ export function executeSingleCommand(
       return 0;
     }
 
-    if (isTargetCommand(kind) && target > 0) {
-      const tIsland = ctx.getIsland(target);
+    const isSell = isResourceSellCommand(kind);
+    if (isSell || (isTargetCommand(kind) && target > 0)) {
+      const tIsland = isSell ? island : ctx.getIsland(target);
       if (tIsland && isSss2ActiveTurn(tIsland, turn)) {
         // Perl hako-turn.cgi:903: logOut(実行島名・コマンド名・目標SSS2, $id, $target)
         ctx.logEvent(
