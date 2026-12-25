@@ -382,7 +382,7 @@ describe("[D1] 読み込み直しても人口などの集計値が変わらな�
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: isl.id,
         x: 1,
         y: 1,
