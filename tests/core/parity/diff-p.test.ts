@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
+import { encodeShipValue } from "../../../src/core/hex";
 import {
   type Island,
   lands as LandKind,
@@ -160,5 +161,25 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     const owner = (await login.json()).island;
     expect(owner.lands[1][1]).toEqual({ kind: LandKind.Base, value: 30 });
     expect(owner.bbs[0]).toContain("secret text");
+  });
+
+  it("[O3] 他島にいる自分の船の下の地形は認証観光でも返さない", async () => {
+    const own = await addIsland("Sailor");
+    const host = await addIsland("Host");
+    const ship = encodeShipValue(1, 3, own.id);
+    host.lands[1][1] = {
+      kind: LandKind.ProbeShip,
+      value: ship,
+      kind2: LandKind.Sbase,
+      value2: 77,
+    };
+    const res = await post(`/api/island/${host.id}/visit`, {
+      viewerIslandId: own.id,
+      password: "pw",
+    });
+    expect((await res.json()).island.lands[1][1]).toEqual({
+      kind: LandKind.ProbeShip,
+      value: ship,
+    });
   });
 });

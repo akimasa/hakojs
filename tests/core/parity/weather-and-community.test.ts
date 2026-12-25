@@ -2448,7 +2448,7 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
       ownerId: 0,
     });
 
-    // C島からの観光 API (getCamouflagedIsland): B島船は ownerId=0 にマスク、C島自身の船は ownerId と kind2 を保持
+    // C島からの観光 API (getCamouflagedIsland): B島船は ownerId=0 にマスク、C島自身の船は ownerId だけを保持 (Perl は船の下の地形を出さない)
     const viewForC = getCamouflagedIsland(hako, rA.id, {
       viewerIslandId: rC.id,
     });
@@ -2465,8 +2465,8 @@ describe("Agent-06 Group 2: rankings / worldStats / camp / exchange / admin / an
       hp: 3,
       ownerId: rC.id,
     });
-    expect(viewForC.lands[1][2].kind2).toBe(Island.lands.Sea);
-    expect(viewForC.lands[1][2].value2).toBe(1);
+    expect(viewForC.lands[1][2].kind2).toBeUndefined();
+    expect(viewForC.lands[1][2].value2).toBeUndefined();
   });
 
   it("supports Perl admin present (money/food + custom history) and queued admin punish (coords/landfall/ship-evac/KInora)", async () => {

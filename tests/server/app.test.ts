@@ -545,7 +545,8 @@ describe("Hono API routes", () => {
       island: { lands: Array<Array<{ kind: number; kind2?: number }>> };
     };
     expect(authJson.island.lands[0][0].kind).toBe(LandKind.GhostShip);
-    expect(authJson.island.lands[0][0].kind2).toBe(LandKind.Oil);
+    // Perl hako-map.cgi:1211-1217: 船の下の地形は返さない
+    expect(authJson.island.lands[0][0].kind2).toBeUndefined();
   });
 
   it("serves /api/ocean, /api/space, and /api/monsters endpoints", async () => {

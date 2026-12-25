@@ -486,7 +486,7 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
       (isl.lands[0][0].kind === LandKind.Sea && isl.lands[0][0].value === 1);
     expect(builtOrMoved).toBe(true);
 
-    // 幽霊船は他島観光では海へ隠蔽され、自島認証観光では透過表示される (Perl準拠)
+    // 幽霊船は他島観光では海へ隠蔽され、自島の開発画面では船の下の地形を持つ (Perl準拠)
     isl.lands[1][1] = {
       kind: LandKind.GhostShip,
       value: encodeShipValue(1, 3, id),
@@ -495,7 +495,10 @@ describe("Phase 3: advanced missiles, 36 monsters & KInora, 14 ships, possess vi
     };
     const publicCamo = camouflageLands(isl.lands, { viewerIslandId: 0 });
     expect(publicCamo[1][1].kind).toBe(LandKind.Sea);
-    const ownerCamo = camouflageLands(isl.lands, { viewerIslandId: id });
+    const ownerCamo = camouflageLands(isl.lands, {
+      viewerIslandId: id,
+      isOwner: true,
+    });
     expect(ownerCamo[1][1].kind).toBe(LandKind.GhostShip);
     expect(ownerCamo[1][1].kind2).toBe(LandKind.Oil);
 

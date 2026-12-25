@@ -1151,10 +1151,12 @@ export function camouflageLands(
             cell.kind = Island.lands.Sea;
             cell.value = 0;
           } else if (viewerIslandId > 0 && spec.ownerId === viewerIslandId) {
-            if (raw.kind2 !== undefined) {
+            // Perl hako-map.cgi:1211-1217, 1597-1615 は船の下の地形を出さない。
+            // 自島の開発画面だけは残し、他島にいる自島船の下は隠す
+            if (isOwner && raw.kind2 !== undefined) {
               cell.kind2 = raw.kind2;
             }
-            if (raw.value2 !== undefined) {
+            if (isOwner && raw.value2 !== undefined) {
               cell.value2 = raw.value2;
             }
           } else {
