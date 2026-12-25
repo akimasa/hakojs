@@ -1211,6 +1211,8 @@ export function processExchangePenalties(
   ctx?: TurnContext,
 ): number {
   const { penaltySwitch, penaltyAttack } = getExchangeSettings(hako);
+  // Perl exchange.cgi:391-392: 制裁を「行わない」間は予約を残し、「行う」に戻した次のターンに実行する
+  if (!penaltySwitch) return 0;
   const penalties = hako.community.offers.filter(
     (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
   );
@@ -1219,7 +1221,6 @@ export function processExchangePenalties(
   hako.community.offers = hako.community.offers.filter(
     (o) => o.sellerId !== EXCHANGE_PENALTY_SELLER_ID,
   );
-  if (!penaltySwitch) return 0;
 
   let executed = 0;
   const size = settings.islandSize;
