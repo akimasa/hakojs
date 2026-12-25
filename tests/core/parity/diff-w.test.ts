@@ -15,9 +15,11 @@ import {
   OCEAN_LOG_ID,
   SPACE_LOG_ID,
 } from "../../../src/core/turn/submaps";
+import { ja } from "../../../src/i18n/locales/ja";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import { formatCampResources } from "../../../src/web/pages/CampPage";
 import {
   showsIslandStatistics,
   sortDelayedCommands,
@@ -223,5 +225,14 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
     expect(showsIslandStatistics({ ruleset: "qhako" })).toBe(false);
     expect(showsIslandStatistics({ ruleset: "classic" })).toBe(true);
     expect(showsIslandStatistics(null)).toBe(false);
+  });
+
+  it("[Q34] 作戦本部の資源に単位を付ける", () => {
+    expect(
+      formatCampResources(
+        { money: 1234, food: 1234, ore: 5, oil: 6, weapon: 7 },
+        ja.format,
+      ).map(([, text]) => text),
+    ).toEqual(["1234億円", "123400トン", "5トン", "6万バレル", "7万トン"]);
   });
 });

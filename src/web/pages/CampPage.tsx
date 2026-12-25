@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
+import type { LocaleBundle } from "../../i18n";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -116,6 +117,23 @@ export function formatCampMissileText(ally: {
     return String(ally.missileCount);
   }
   return "-";
+}
+
+/** Perl hako-camp.cgi:158-162: 資金・食料・鉱石・原油・兵器に単位を付ける */
+export function formatCampResources(
+  ally: Pick<HqAllyItem, "money" | "food" | "ore" | "oil" | "weapon">,
+  format: Pick<
+    LocaleBundle["format"],
+    "money" | "food" | "ore" | "oil" | "arms"
+  >,
+): Array<[key: string, text: string]> {
+  return [
+    ["money", format.money(ally.money)],
+    ["food", format.food(ally.food)],
+    ["ore", format.ore(ally.ore)],
+    ["oil", format.oil(ally.oil)],
+    ["weapon", format.arms(ally.weapon)],
+  ];
 }
 
 /**
@@ -461,11 +479,11 @@ export function CampPage() {
                         )}
                       </td>
                       <td className="text-xs">{a.ownerName || "-"}</td>
-                      <td>{a.money}</td>
-                      <td>{a.food}</td>
-                      <td>{a.ore}</td>
-                      <td>{a.oil}</td>
-                      <td>{a.weapon}</td>
+                      {formatCampResources(a, locale.format).map(
+                        ([key, text]) => (
+                          <td key={key}>{text}</td>
+                        ),
+                      )}
                       <td className="text-xs font-mono">{missileText}</td>
                     </tr>
                   );
