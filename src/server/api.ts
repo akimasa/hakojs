@@ -938,9 +938,13 @@ export function checkEditLandValue(kind: number, value: number): boolean {
   }
 }
 
+// Perl hako-make.cgi:1991-1997 (timeToString): 年と秒は出さない
 function formatJstScheduleTime(epochSec: number): string {
   const d = new Date((epochSec + 9 * 3600) * 1000);
-  return `${d.getUTCFullYear()}年 ${d.getUTCMonth() + 1}月 ${d.getUTCDate()}日 ${d.getUTCHours()}時 ${d.getUTCMinutes()}分 ${d.getUTCSeconds()}秒`;
+  const text = `${d.getUTCMonth() + 1}月 ${d.getUTCDate()}日 ${d.getUTCHours()}時 ${d.getUTCMinutes()}分`;
+  return isQhakoRuleset()
+    ? text
+    : `${d.getUTCFullYear()}年 ${text} ${d.getUTCSeconds()}秒`;
 }
 
 // Perl hako-make.cgi:1748-1795 トーナメント更新時間早見表 (ALIST)
@@ -973,7 +977,10 @@ function _buildTournamentSchedule(hako: Hakojima): {
 
   let turn = Math.max(1, hako.islandTurn);
   let lastTimeSec = Math.floor((hako.islandLastTime || Date.now()) / 1000);
-  let islandNumber = hako.islands.filter((i) => !isBattleFieldIsland(i)).length;
+  // Perl hako-make.cgi:1749 ($HislandNumber): 実際の進行と同じく Battle Field も1島と数える
+  let islandNumber = isQhakoRuleset()
+    ? hako.islands.length
+    : hako.islands.filter((i) => !isBattleFieldIsland(i)).length;
   if (islandNumber <= 1) {
     return { rows: [], alistText: "" };
   }

@@ -1978,27 +1978,27 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(body.allyDisp).toBe(0);
     expect(body.tournamentSchedule.length).toBeGreaterThan(0);
 
-    // Turn 55 (開発, turnCount=1 -> +0h): 2030年 1月 1日 0時 0分 0秒
+    // Turn 55 (開発, turnCount=1 -> +0h): 1月 1日 0時 0分
     expect(body.tournamentSchedule[0]).toEqual({
       turn: 55,
       islandCount: 10,
       phase: "開発",
-      time: "2030年 1月 1日 0時 0分 0秒",
+      time: "1月 1日 0時 0分",
     });
-    // Turn 56 (開発→戦闘, 決勝以外 -> +interTime(20h) + tmTime3[0](8h) = +28h): 2030年 1月 2日 4時 0分 0秒
+    // Turn 56 (開発→戦闘, 決勝以外 -> +interTime(20h) + tmTime3[0](8h) = +28h): 1月 2日 4時 0分
     expect(body.tournamentSchedule[1]).toEqual({
       turn: 56,
       islandCount: 10,
       phase: "戦闘♪",
-      time: "2030年 1月 2日 4時 0分 0秒",
+      time: "1月 2日 4時 0分",
     });
-    // Turn 62 (戦闘→開発 -> +interTime2(2h) + tmTime2[0](4h) = +6h, 10->5->敗者復活で6島): 2030年 1月 3日 2時 0分 0秒
+    // Turn 62 (戦闘→開発 -> +interTime2(2h) + tmTime2[0](4h) = +6h, 10->5->敗者復活で6島): 1月 3日 2時 0分
     const round2Start = body.tournamentSchedule.find((r) => r.turn === 62);
     expect(round2Start).toEqual({
       turn: 62,
       islandCount: 6,
       phase: "開発",
-      time: "2030年 1月 3日 2時 0分 0秒",
+      time: "1月 3日 2時 0分",
     });
 
     // 敗者復活無効時は 10 -> 5 島のまま
@@ -2025,7 +2025,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       extSettings.consolationMatch = prevConsolation;
     }
 
-    // 既に戦闘中 (phase="battle", turnCount=1) から開始時は interTime を重複加算せず tmTime3[1]=0h で開始（秒精度も確認）
+    // 既に戦闘中 (phase="battle", turnCount=1) から開始時は interTime を重複加算せず tmTime3[1]=0h で開始
     hako.islandTurn = 57;
     hako.islandLastTime = baseMs + 45 * 1000;
     hako.community.tournament.phase = "battle";
@@ -2045,7 +2045,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       turn: 57,
       islandCount: 10,
       phase: "戦闘♪",
-      time: "2030年 1月 1日 0時 0分 45秒",
+      time: "1月 1日 0時 0分",
     });
 
     // 決勝 (2島) では開発→戦闘切替時に interTime(20h) を加算せず tmTime3[0](8h) のみ
@@ -2069,7 +2069,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       turn: 56,
       islandCount: 2,
       phase: "戦闘♪",
-      time: "2030年 1月 1日 8時 0分 0秒",
+      time: "1月 1日 8時 0分",
     });
   });
 
