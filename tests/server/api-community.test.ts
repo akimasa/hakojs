@@ -2405,7 +2405,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(islA.food).toBe(foodBefore);
   });
 
-  it("maps index 36 to 究想いのら (not 32), excludes ST-missile prize-only kills when monsterKillDetails tracking exists, rejects wrong masterPassword with 403 on /api/lbbs, and hides masked secret metadata", async () => {
+  it("maps index 36 to 究想いのら (not 32), excludes ST-missile prize-only kills when monsterKillDetails tracking exists, masks secrets for a wrong masterPassword on /api/lbbs, and hides masked secret metadata", async () => {
     const { hako, app } = setupServer();
     hako.islandTurn = 50;
     const idA = await mustCreateIsland(hako, "RankA", "pwA");
@@ -2439,13 +2439,13 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(rowB?.count).toBe(0);
     expect(rowB?.points).toBe(0);
 
-    // 2. /api/lbbs: 誤った masterPassword が明示送信された場合は 403
+    // 2. /api/lbbs: masterPassword が違っても断らず、極秘を伏せた一覧を返す (Perl lbbslist.cgi:390-393)
     const badMasterRes = await app.request("/api/lbbs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ masterPassword: "wrong-master-password" }),
     });
-    expect(badMasterRes.status).toBe(403);
+    expect(badMasterRes.status).toBe(200);
 
     // 3. /api/lbbs: 未認証ユーザーに対するマスク済み極秘投稿は turn / isRecent / postType(secret vs ally_secret) を露出しない
     islA.ally = 1;

@@ -184,12 +184,7 @@ export function LbbsListPage() {
   const [flatPostTarget, setFlatPostTarget] = useState<string>("space");
 
   const load = useCallback(
-    async (opts?: {
-      mp?: string;
-      vid?: string;
-      pw?: string;
-      fallbackPublicOn403?: boolean;
-    }) => {
+    async (opts?: { mp?: string; vid?: string; pw?: string }) => {
       setError(null);
       const vidNum = opts?.vid ? Number.parseInt(opts.vid, 10) : Number.NaN;
       const payload: {
@@ -206,18 +201,11 @@ export function LbbsListPage() {
       if (res.ok) {
         const j = (await res.json()) as { entries: LbbsEntry[] };
         setEntries(sortLbbsEntriesSpaceFirst(j.entries));
-      } else if (res.status === 403 && opts?.fallbackPublicOn403) {
-        // 初回ロード時に保存済みパスワードが無効だった場合は公開モードへフォールバック
-        const pubRes = await apiClient.api.lbbs.$post({ json: {} });
-        if (pubRes.ok) {
-          const j = (await pubRes.json()) as { entries: LbbsEntry[] };
-          setEntries(sortLbbsEntriesSpaceFirst(j.entries));
-        }
       } else {
         setError(
           isJa
-            ? "認証に失敗しました（パスワードを確認してください）。"
-            : "Authentication failed (please check your password).",
+            ? "一覧を読み込めませんでした。"
+            : "Failed to load the message list.",
         );
       }
     },
@@ -227,11 +215,7 @@ export function LbbsListPage() {
   useEffect(() => {
     const savedVid = localStorage.getItem("islandid") ?? "";
     const savedPw = localStorage.getItem("password") ?? "";
-    void load({
-      vid: savedVid,
-      pw: savedPw,
-      fallbackPublicOn403: true,
-    });
+    void load({ vid: savedVid, pw: savedPw });
     void Promise.all([
       apiClient.api.islands.names.$get(),
       apiClient.api.islands.$get(),

@@ -3555,13 +3555,11 @@ export function createApiRoutes(
       .post("/lbbs", zValidator("json", lbbsQuerySchema), async (c) => {
         const { masterPassword, viewerIslandId, password } =
           c.req.valid("json");
-        let isMaster = false;
-        if (masterPassword !== undefined && masterPassword !== "") {
-          isMaster = await verifyMasterPassword(masterPassword);
-          if (!isMaster) {
-            return c.json(apiErr("FORBIDDEN"), 403);
-          }
-        }
+        // パスワードが違っても断らず、極秘を伏せた一覧を返す (Perl lbbslist.cgi:390-393)
+        const isMaster =
+          masterPassword !== undefined && masterPassword !== ""
+            ? await verifyMasterPassword(masterPassword)
+            : false;
         let verifiedViewerId: number | undefined;
         let viewerAlly: number | undefined;
         if (viewerIslandId !== undefined && password) {
@@ -3570,7 +3568,7 @@ export function createApiRoutes(
             verifiedViewerId = viewerIslandId;
             viewerAlly = getIsland(hako, viewerIslandId)?.ally;
           } catch {
-            return c.json(apiErr("FORBIDDEN"), 403);
+            verifiedViewerId = undefined;
           }
         }
         const recentThreshold = Math.max(1, hako.islandTurn - 30);

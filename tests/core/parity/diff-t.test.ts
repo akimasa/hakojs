@@ -161,3 +161,59 @@ describe("J22: 宇宙の掲示板の島選択欄に付く陣営の印 (Perl hako
     expect(html).toContain("＋ CampIsl島");
   });
 });
+
+type LbbsBody = {
+  entries: Array<{
+    source: string;
+    turn: number;
+    isRecent: boolean;
+    masked?: boolean;
+    postType?: string;
+    speakerName?: string;
+    raw: string;
+  }>;
+};
+
+describe("J17: 横断掲示板のパスワード違い (Perl lbbslist.cgi:277-281, 390-393)", () => {
+  it("管理人・島のどちらのパスワードが違っても、極秘を伏せた一覧を返す", async () => {
+    settings.masterPassword = "master-pw";
+    const server = setupServer();
+    const isl = await mustCreate(server, "SecretIsl", "own-pw");
+    isl.bbs = [
+      `1<SecretIsl,${isl.id}<0>1：送信者>秘密の本文`,
+      "0<<0>1：客>公開の本文",
+    ];
+    server.hako.spaceMap.bbs = [`1<SecretIsl,${isl.id}<0>1：送信者>宇宙の秘密`];
+
+    for (const body of [
+      { masterPassword: "wrong" },
+      { viewerIslandId: isl.id, password: "wrong" },
+      { masterPassword: "wrong", viewerIslandId: isl.id, password: "wrong" },
+    ]) {
+      const res = await server.post("/api/lbbs", body);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("公開の本文");
+      expect(text).not.toContain("秘密の本文");
+      expect(text).not.toContain("宇宙の秘密");
+      expect(text).not.toContain("送信者");
+      const masked = (JSON.parse(text) as LbbsBody).entries.filter(
+        (e) => e.masked,
+      );
+      expect(masked).toHaveLength(2);
+      for (const e of masked) {
+        expect(e.speakerName).toBeUndefined();
+        expect(e.postType).toBeUndefined();
+        expect(e.turn).toBe(0);
+      }
+    }
+
+    // 島のパスワードが違っても、管理人パスワードが正しければ全部見える
+    const master = await server.post("/api/lbbs", {
+      masterPassword: "master-pw",
+      viewerIslandId: isl.id,
+      password: "wrong",
+    });
+    expect(await master.text()).toContain("秘密の本文");
+  });
+});
