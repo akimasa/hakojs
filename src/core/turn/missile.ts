@@ -733,6 +733,14 @@ function distributeRefugees(
 
 export interface QhakoMissileOptions {
   specialSpp?: boolean;
+  /**
+   * 資源取引の制裁 (Perl hako-turn.cgi:41 penaltyExchange)。集計 (estimateS, spaceEstimate) より前に撃つので、
+   * イージス艦・防衛衛星・防衛施設・病院は無いものとして扱う。撃つのは実在しない島なので占有もしない。
+   */
+  exchangeSanction?: {
+    /** Perl $tIsland->{'trump'}: 集計前なので、このターンの制裁でめくった番号だけが入る */
+    trumpNumbers: Set<number>;
+  };
 }
 
 // 統一 qhako ミサイル処理（全14種 + 海獣掃討艇 SpecialSPP）
@@ -756,6 +764,7 @@ export function executeQhakoMissileUnified(
   const turn = ctx.turn;
   const totalPoints = settings.islandSize * settings.islandSize;
   const specialSpp = Boolean(options?.specialSpp);
+  const sanction = options?.exchangeSanction;
   const shipExt = island as Island.Island & { monsship?: number };
 
   let kind = initialKind;
@@ -1297,7 +1306,7 @@ export function executeQhakoMissileUnified(
         }
 
         // イージス艦迎撃（ターン内共有プール・1隻5回・1/3 & 資金100消費）
-        if (id !== target) {
+        if (id !== target && !sanction) {
           const curAegis = getAegisPool(tIsland, turn);
           if (curAegis > 0) {
             setAegisPool(tIsland, turn, curAegis - 1);
@@ -1312,6 +1321,7 @@ export function executeQhakoMissileUnified(
         // 防衛衛星 (satellites[4] = eis4) 1/2迎撃。燃料は spaceHex でまとめて消費する
         if (
           id !== target &&
+          !sanction &&
           (tIsland.satellites[4] ?? 0) > 0 &&
           ctx.random(2) === 0
         ) {
@@ -1353,7 +1363,7 @@ export function executeQhakoMissileUnified(
         ctx.islandMemo[tIsland.id]?.foilHexes?.has(`${tx},${ty}`) ?? false;
       let defence = 0;
 
-      if (kind !== Commands.missileMGM.id) {
+      if (kind !== Commands.missileMGM.id && !sanction) {
         if (
           tL === Island.lands.Defence ||
           (tL === Island.lands.Oil && tLv === 5)
@@ -1954,8 +1964,10 @@ export function executeQhakoMissileUnified(
           }
         } else if (tL === Island.lands.Town) {
           const hasHospital =
-            tIsland.hospital > 0 ||
-            countAround(tLand, tx, ty, Island.lands.Hospital, HEX_RANGE_2) > 0;
+            !sanction &&
+            (tIsland.hospital > 0 ||
+              countAround(tLand, tx, ty, Island.lands.Hospital, HEX_RANGE_2) >
+                0);
           const p = hasHospital ? 80 : 100;
           nextVal -= p * mult;
           if (nextVal < 1) {
@@ -2256,7 +2268,9 @@ export function executeQhakoMissileUnified(
 
           if (!replaced) {
             const shipNextNation =
-              !isStealth && id !== target ? id : tLand[tx][ty].nation;
+              !isStealth && id !== target && !sanction
+                ? id
+                : tLand[tx][ty].nation;
             tLand[tx][ty] = {
               ...replaceLandPreservingNation(
                 tLand[tx][ty],
@@ -2441,7 +2455,9 @@ export function executeQhakoMissileUnified(
         if (
           !isTrumpCancelled(tIsland, turn) &&
           tNumber <= 13 &&
-          findTrumpPair(tLand, tNumber, tx, ty)
+          (sanction
+            ? sanction.trumpNumbers.has(tNumber)
+            : findTrumpPair(tLand, tNumber, tx, ty))
         ) {
           if (tNumber < 6) {
             island.money += 10000;
@@ -2521,8 +2537,14 @@ export function executeQhakoMissileUnified(
           );
           ctx.islandMemo[id].monstersend2 =
             (ctx.islandMemo[id].monstersend2 ?? 0) + 1;
+        } else {
+          sanction?.trumpNumbers.add(tNumber);
         }
         continue;
+      }
+      if (tL === Island.lands.Trump) {
+        // Perl hako-turn.cgi:3090: めくったトランプが壊れたら番号の記録も消す
+        sanction?.trumpNumbers.delete(tLv);
       }
 
       // 破壊完了後の経験値・難民・銀行報酬・占有・地形更新 (Perl L3092-3143)
@@ -2543,7 +2565,7 @@ export function executeQhakoMissileUnified(
       }
 
       const nextNation =
-        !isStealth && tL !== Island.lands.Waste && id !== target
+        !isStealth && tL !== Island.lands.Waste && id !== target && !sanction
           ? id
           : tLand[tx][ty].nation;
 

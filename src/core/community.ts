@@ -1,20 +1,16 @@
-import { isIslandFrozenForTurn } from "./gameMode";
+import coms from "./coms";
+import { isIslandFrozenForTurn, isTournamentMode, isWarMode } from "./gameMode";
 import type Hakojima from "./Hakojima";
 import {
-  bigMonsterSpec,
-  chkAroundEX,
-  countAround,
-  encodeBigMonsterValue,
   encodeMonsterValue,
-  encodeShipValue,
   expToLevel,
-  HEX_RANGE_2,
+  getBaseExpCap,
   inBounds,
   isRestoredCell,
   isSeaKind,
-  monsterSpec,
+  makeNewLand,
+  replaceLandPreservingNation,
   shipSpec,
-  stepHex,
   wideDamage,
 } from "./hex";
 import * as Island from "./Island";
@@ -30,10 +26,9 @@ import {
 import { processIslandDisastersAndPrizes } from "./turn/disasters";
 import { triggerHexFire } from "./turn/growth";
 import {
-  getAegisPool,
+  executeQhakoMissileUnified,
   isSss1ActiveTurn,
   isSss2ActiveTurn,
-  setAegisPool,
 } from "./turn/missile";
 import { evacuateIslandShips } from "./turn/qhakoShips";
 
@@ -1257,6 +1252,116 @@ export function cleanupExchangeForRemovedIslands(
   return changed;
 }
 
+/** 制裁ミサイルを撃つ委員会の島の ID (Perl exchange.cgi:840)。実在する島の ID (1〜99) とは重ならない */
+const EXCHANGE_COMMITTEE_ISLAND_ID = 255;
+
+/**
+ * 制裁ミサイルを撃つ仮の島を作る (Perl exchange.cgi:838-867 makeComIsland)。
+ * 開始ターンと天気は Perl では未設定 (0) なので、開始ターン 0・晴天として扱う。
+ */
+function createExchangeCommitteeIsland(
+  random: (n: number) => number,
+  warMode: boolean,
+): Island.Island {
+  const island = new Island.Island();
+  island.id = EXCHANGE_COMMITTEE_ISLAND_ID;
+  island.name = "箱庭資源取引委員会の";
+  island.prize = "0,0,";
+  island.money = 0x7fffffff;
+  island.food = 0x7fffffff;
+  island.weapon = 0x7fffffff;
+  island.startTurn = 0;
+  island.weather = 0;
+  island.lands = makeNewLand(random);
+  // 海を経験値が上限のミサイル基地に変える (20箇所まで)
+  let bases = 0;
+  for (let y = 0; y < settings.islandSize && bases < 20; y++) {
+    for (let x = 0; x < settings.islandSize && bases < 20; x++) {
+      if (island.lands[x][y].kind !== Island.lands.Sea) continue;
+      island.lands[x][y] = {
+        kind: Island.lands.Base,
+        value: getBaseExpCap(Island.lands.Base, warMode),
+      };
+      bases++;
+    }
+  }
+  return island;
+}
+
+/** 制裁の通常ミサイルを5発ずつ撃つ。着弾の処理は通常のミサイルと同じものを使う */
+function fireExchangeSanctionMissiles(
+  hako: Hakojima,
+  targetIsland: Island.Island,
+  salvos: number,
+  random: (n: number) => number,
+  ctx: TurnContext | undefined,
+  points: { rpx: number[]; rpy: number[] } | undefined,
+  trumpNumbersByIsland: Map<number, Set<number>>,
+): void {
+  const turnCtx = ctx ?? createPunishTurnContext(hako, random);
+  const warMode = isWarMode(hako);
+  const committee = createExchangeCommitteeIsland(random, warMode);
+  const sanctionCtx: TurnContext = {
+    ...turnCtx,
+    hako,
+    warMode,
+    random,
+    islandMemo: {
+      ...turnCtx.islandMemo,
+      [committee.id]: createIslandMemo(),
+    },
+  };
+  const { rpx, rpy } = points ?? randomPointArray();
+  const missile = coms.coms.missileNM;
+  const cost = coms.getEffectiveCommandCost(missile, warMode);
+  // Perl hako-turn.cgi:779-784: 簡易トーナメント中は対戦相手のいない委員会の島自身が目標になり、
+  // その島は一覧に無いので中止になる
+  const target = isTournamentMode(hako) ? committee.id : targetIsland.id;
+  const trumpNumbers =
+    trumpNumbersByIsland.get(targetIsland.id) ?? new Set<number>();
+  trumpNumbersByIsland.set(targetIsland.id, trumpNumbers);
+  const span = Math.max(1, settings.islandSize - 2);
+  const pickInnerCoord = () => (Math.abs(Math.trunc(random(span))) % span) + 1;
+
+  for (let i = 0; i < salvos; i++) {
+    const x = pickInnerCoord();
+    const y = pickInnerCoord();
+    // Perl hako-turn.cgi:886-891: 委員会の島の開始ターンは 0 なので、ゲーム開始から $Hatkturn ターンは撃たない
+    if (
+      target !== committee.id &&
+      settings.attackRestrictTurn > 0 &&
+      hako.islandTurn - committee.startTurn <= settings.attackRestrictTurn
+    ) {
+      sanctionCtx.logEvent(
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "attackRestricted",
+          island: committee.name,
+          amount: settings.attackRestrictTurn,
+          landKind: missile.id,
+        },
+        committee.id,
+      );
+      continue;
+    }
+    executeQhakoMissileUnified(
+      sanctionCtx,
+      committee,
+      missile.id,
+      target,
+      x,
+      y,
+      5,
+      cost,
+      rpx,
+      rpy,
+      0,
+      { exchangeSanction: { trumpNumbers } },
+    );
+  }
+}
+
 /**
  * Perl exchange.cgi:388-436 準拠: 遅延予約 (-99999) による箱庭資源取引委員会制裁を実行する。
  * $HexchangePenaltyAttack: 0=通常ミサイル(最大16×5発), 1=人造怪獣(最大16匹), 2=記念碑(最大8個), 3=ランダム
@@ -1265,6 +1370,7 @@ export function processExchangePenalties(
   hako: Hakojima,
   random: (n: number) => number = (n) => Math.floor(Math.random() * n),
   ctx?: TurnContext,
+  points?: { rpx: number[]; rpy: number[] },
 ): number {
   const { penaltySwitch, penaltyAttack } = getExchangeSettings(hako);
   // Perl exchange.cgi:391-392: 制裁を「行わない」間は予約を残し、「行う」に戻した次のターンに実行する
@@ -1287,6 +1393,8 @@ export function processExchangePenalties(
   let resolvedPenaltyAttack: 0 | 1 | 2 | undefined =
     penaltyAttack === 3 ? undefined : penaltyAttack;
 
+  const trumpNumbersByIsland = new Map<number, Set<number>>();
+
   for (const record of penalties) {
     const targetIsland = hako.islands.find((i) => i.id === record.bidderId);
     if (isIslandDeadForExchange(targetIsland) || !targetIsland) {
@@ -1298,277 +1406,20 @@ export function processExchangePenalties(
     }
     const mode = resolvedPenaltyAttack;
 
-    const innerSpan = Math.max(1, size - 2);
-    const pickInnerCoord = () => (size > 2 ? randInt(innerSpan) + 1 : 0);
     const sssBlocked =
       isSss1ActiveTurn(targetIsland, hako.islandTurn) ||
       isSss2ActiveTurn(targetIsland, hako.islandTurn);
 
     if (mode === 0) {
-      // 通常ミサイル: 最大16回 × 5発 = 80発 (Perl exchange.cgi:409-420, 870-876: 内側座標 1..size-2、誤差2hex、正規着弾ルール)
-      const salvos = Math.min(16, rawPenalty);
-      let hits = 0;
-      if (!sssBlocked) {
-        const tLands = targetIsland.lands;
-        for (let salvo = 0; salvo < salvos; salvo++) {
-          const ax = pickInnerCoord();
-          const ay = pickInnerCoord();
-          for (let shot = 0; shot < 5; shot++) {
-            const errIdx = randInt(HEX_RANGE_2);
-            const landed = stepHex(ax, ay, errIdx);
-            const tx = landed.sx;
-            const ty = landed.sy;
-
-            // イージス艦迎撃 (ターン内共有プール・1/3 & 資金100消費)
-            const curAegis = getAegisPool(targetIsland, hako.islandTurn);
-            if (curAegis > 0) {
-              setAegisPool(targetIsland, hako.islandTurn, curAegis - 1);
-              if (randInt(3) === 0 && targetIsland.money > 100) {
-                targetIsland.money -= 100;
-                continue;
-              }
-            }
-
-            if (!inBounds(tx, ty)) continue;
-            const cell = tLands[tx]?.[ty];
-            if (!cell) continue;
-            const tL = cell.kind;
-            const tLv = cell.value;
-
-            // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定 (直撃降格・2hex圏迎撃)
-            if (
-              tL === Island.lands.Defence ||
-              (tL === Island.lands.Oil && tLv === 5)
-            ) {
-              if (tL === Island.lands.Defence) {
-                if (tLv === 2) {
-                  cell.value = 0;
-                  continue;
-                }
-                if (tLv === 3) {
-                  cell.value = 2;
-                  continue;
-                }
-                if (tLv === 11) {
-                  cell.value = 10;
-                  continue;
-                }
-                if (tLv === 21) {
-                  cell.value = 20;
-                  continue;
-                }
-              }
-            } else if (
-              countAround(tLands, tx, ty, Island.lands.Defence, HEX_RANGE_2) >
-                0 ||
-              chkAroundEX(tLands, tx, ty, Island.lands.Oil, 5, HEX_RANGE_2)
-            ) {
-              continue;
-            }
-
-            // 転移装置は弾を逸らすため破壊しない
-            if (tL === Island.lands.Warp) {
-              continue;
-            }
-
-            // 効果なし・保護地形 (Perl hako-turn.cgi:2608-2617 + 超巨大都市・富士山)
-            if (
-              (tL === Island.lands.Sea && tLv <= 1) ||
-              tL === Island.lands.Osen ||
-              tL === Island.lands.Monument ||
-              tL === Island.lands.SMonument ||
-              tL === Island.lands.Sbase ||
-              tL === Island.lands.Mountain ||
-              tL === Island.lands.Hugecity ||
-              tL === Island.lands.Fuji
-            ) {
-              continue;
-            }
-
-            if (tL === Island.lands.Waste && tLv <= 1) {
-              tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
-              continue;
-            }
-
-            // 怪獣: 硬化判定・HPダメージ・撃退 (Perl hako-turn.cgi:2678-2785)
-            if (tL === Island.lands.Monster) {
-              const mSpec = monsterSpec(tLv);
-              const special = settings.monsterSpecial[mSpec.kind] ?? 0;
-              if (
-                (special === 3 && hako.islandTurn % 2 === 1) ||
-                (special === 4 && hako.islandTurn % 2 === 0) ||
-                (special === 5 && randInt(4) !== 0)
-              ) {
-                continue;
-              }
-              hits++;
-              if (mSpec.hp > 1) {
-                cell.value = tLv - 1;
-                continue;
-              }
-              const bounty = settings.monsterValue[mSpec.kind] ?? 0;
-              if (bounty > 0) {
-                targetIsland.money = Math.min(
-                  settings.maxMoney,
-                  targetIsland.money + bounty,
-                );
-              }
-              if (mSpec.kind === 31) {
-                tLands[tx][ty] = { kind: Island.lands.Monument, value: 9 };
-              } else {
-                tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
-              }
-              continue;
-            }
-
-            // 究想いのら: 通常弾は破壊せずHP蓄積 (Perl hako-turn.cgi:3001-3023)
-            if (tL === Island.lands.KInora) {
-              const bSpec = bigMonsterSpec(tLv);
-              if (bSpec.hp < 100) {
-                cell.value = encodeBigMonsterValue(
-                  bSpec.limit,
-                  bSpec.hp + 1,
-                  bSpec.landKind,
-                  bSpec.pos,
-                );
-              }
-              hits++;
-              continue;
-            }
-
-            // マイホーム耐久: 増築段階(3刻み)を1段階減衰、段階0で破壊
-            if (tL === Island.lands.Myhome) {
-              hits++;
-              if (tLv >= 3) {
-                cell.value = tLv - 3;
-              } else {
-                tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
-              }
-              continue;
-            }
-
-            // 施設耐久 (Perl hako-turn.cgi:2786-2849)
-            if (
-              tL === Island.lands.Town ||
-              tL === Island.lands.Tower ||
-              tL === Island.lands.Factory ||
-              tL === Island.lands.Port ||
-              tL === Island.lands.Farm ||
-              tL === Island.lands.Base
-            ) {
-              let nextVal = tLv;
-              let broken = false;
-              if (tL === Island.lands.Farm) {
-                nextVal -= 5;
-                if (nextVal < 10) broken = true;
-              } else if (tL === Island.lands.Base) {
-                nextVal -= 50;
-                if (nextVal < 0) broken = true;
-              } else if (tL === Island.lands.Port) {
-                nextVal -= 40;
-                if (nextVal < 40) broken = true;
-              } else if (tL === Island.lands.Town) {
-                const hasHospital =
-                  targetIsland.hospital > 0 ||
-                  countAround(
-                    tLands,
-                    tx,
-                    ty,
-                    Island.lands.Hospital,
-                    HEX_RANGE_2,
-                  ) > 0;
-                nextVal -= hasHospital ? 80 : 100;
-                if (nextVal < 1) broken = true;
-              } else {
-                // Factory / Tower
-                nextVal -= 10;
-                if (nextVal < 30) broken = true;
-              }
-              hits++;
-              if (!broken) {
-                cell.value = nextVal;
-              } else {
-                tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
-              }
-              continue;
-            }
-
-            // 巨大地形の通常施設降格 (Perl hako-turn.cgi:2850-2887)
-            if (
-              tL === Island.lands.Megacity ||
-              tL === Island.lands.MegaFarm ||
-              tL === Island.lands.MegaFact ||
-              tL === Island.lands.Megatower
-            ) {
-              if (tL === Island.lands.MegaFact) {
-                tLands[tx][ty] = { kind: Island.lands.Factory, value: 90 };
-              } else if (tL === Island.lands.MegaFarm) {
-                tLands[tx][ty] = { kind: Island.lands.Farm, value: 50 };
-              } else if (tL === Island.lands.Megacity) {
-                tLands[tx][ty] = { kind: Island.lands.Town, value: 190 };
-              } else {
-                tLands[tx][ty] = { kind: Island.lands.Tower, value: 190 };
-              }
-              hits++;
-              continue;
-            }
-
-            // 艦船命中・HP減衰・撃沈 (Perl hako-turn.cgi:2888-3000)
-            if (tL >= 101 && tL <= 116) {
-              const sSpec = shipSpec(tLv);
-              hits++;
-              if (sSpec.hp > 1 && tL !== Island.lands.BalloonS) {
-                cell.value = encodeShipValue(
-                  sSpec.order,
-                  sSpec.hp - 1,
-                  sSpec.ownerId,
-                );
-              } else {
-                tLands[tx][ty] = { kind: Island.lands.Sea, value: 0 };
-              }
-              continue;
-            }
-
-            // トランプめくり
-            if (tL === Island.lands.Trump && tLv === 0) {
-              cell.value = randInt(14) + 1;
-              hits++;
-              continue;
-            }
-
-            // 海底油田・海底都市・海底防衛直撃 -> 深海
-            if (tL === Island.lands.Oil) {
-              tLands[tx][ty] = { kind: Island.lands.Sea, value: 0 };
-              hits++;
-              continue;
-            }
-
-            // 養殖場・防波堤 -> 浅瀬
-            if (
-              (tL === Island.lands.Sea && tLv >= 10) ||
-              (tL === Island.lands.Breakwater && tLv >= 1)
-            ) {
-              tLands[tx][ty] = { kind: Island.lands.Sea, value: 1 };
-              hits++;
-              continue;
-            }
-
-            // その他陸地は荒地(着弾跡 lv=1)
-            tLands[tx][ty] = { kind: Island.lands.Waste, value: 1 };
-            hits++;
-          }
-        }
-      }
-      hako.logData.pushEvent(
-        {
-          v: 1,
-          kind: "qhako.event",
-          eventKey: "exchangePenaltyMissile",
-          island: targetIsland.name,
-          amount: hits,
-        },
-        hako.islandTurn,
-        targetIsland.id,
+      // 通常ミサイル: 最大16回 × 5発 = 80発 (Perl exchange.cgi:409-420)
+      fireExchangeSanctionMissiles(
+        hako,
+        targetIsland,
+        Math.min(16, rawPenalty),
+        random,
+        ctx,
+        points,
+        trumpNumbersByIsland,
       );
     } else if (mode === 1) {
       // 人造怪獣: 最大16匹 (Perl exchange.cgi:421-425: $island->{'monstersend'} += $penalty)
@@ -1610,10 +1461,11 @@ export function processExchangePenalties(
             const pickIdx = randInt(candidates.length);
             const pos = candidates.splice(pickIdx, 1)[0];
             if (!pos) break;
-            targetIsland.lands[pos.x][pos.y] = {
-              kind: Island.lands.Monster,
-              value: encodeMonsterValue(0, bhp + (dhp > 0 ? randInt(dhp) : 0)),
-            };
+            targetIsland.lands[pos.x][pos.y] = replaceLandPreservingNation(
+              targetIsland.lands[pos.x][pos.y],
+              Island.lands.Monster,
+              encodeMonsterValue(0, bhp + (dhp > 0 ? randInt(dhp) : 0)),
+            );
             amount++;
           }
         }

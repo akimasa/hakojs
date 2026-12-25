@@ -3201,12 +3201,12 @@ describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalY
   });
 });
 
-describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SSS intercept, Mountain protection, random monster)", () => {
+describe("qhako Wave 6 parity (exchange penalties inner coords, no Defence/Aegis intercept, Mountain protection, random monster)", () => {
   afterEach(() => {
     resetSettingsToDefaults();
   });
 
-  it("applies inner coords (1..size-2), Defence/Aegis/SSS intercept, Mountain protection on missile penalty, and random monster placement", async () => {
+  it("applies inner coords (1..size-2), no Defence/Aegis intercept, Mountain protection on missile penalty, and random monster placement", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const res = await createNewIsland(hako, {
@@ -3228,6 +3228,8 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     }
     isl.pop = 500;
     isl.money = 10000;
+    isl.evil = 100; // 国連保護中は撃たれない (Perl hako-turn.cgi:2200)
+    hako.islandTurn = 31;
     // 外周 (0,0) と 内側 (1,1) に平地/山を配置
     isl.lands[0][0] = { kind: Island.lands.Town, value: 50 };
     isl.lands[1][1] = { kind: Island.lands.Mountain, value: 0 };
@@ -3258,23 +3260,16 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     expect(isl.lands[0][0].kind).toBe(Island.lands.Town);
     expect(isl.lands[1][1].kind).toBe(Island.lands.Mountain);
 
-    // 2) 防衛施設 2hex 圏内は迎撃される
+    // 2) 防衛施設 2hex 圏内でも、集計 (estimateS) より前に撃つので迎撃されない (Perl hako-turn.cgi:41, 2462)
     isl.lands[1][1] = { kind: Island.lands.Plains, value: 0 };
     isl.lands[2][1] = { kind: Island.lands.Defence, value: 0 };
     pushPenalty(0, 1);
     expect(processExchangePenalties(hako, () => 0)).toBe(1);
-    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Waste);
 
-    // 3) SSS1 発動中は完全に遮断される
+    // 3) イージス艦も迎撃しない (Perl hako-turn.cgi:2433: aegis は集計前なので 0)
     isl.lands[2][1] = { kind: Island.lands.Sea, value: 0 };
-    setSss1Active(isl, true, hako.islandTurn);
-    pushPenalty(0, 1);
-    expect(processExchangePenalties(hako, () => 0)).toBe(1);
-    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
-    setSss1Active(isl, false);
-
-    // 4) イージス艦迎撃 (random(3)===0 & money > 100 で迎撃・資金100消費)
-    hako.islandTurn = 31;
+    isl.lands[1][1] = { kind: Island.lands.Plains, value: 0 };
     isl.lands[4][4] = {
       kind: Island.lands.AegisShip,
       value: encodeShipValue(0, 3, isl.id),
@@ -3282,12 +3277,12 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
       value2: 0,
     };
     const moneyBeforeAegis = isl.money;
-    pushPenalty(0, 1); // 5発 -> 全てイージス艦(1隻5回プール)で迎撃
+    pushPenalty(0, 1);
     expect(processExchangePenalties(hako, () => 0)).toBe(1);
-    expect(isl.lands[1][1].kind).toBe(Island.lands.Plains);
-    expect(isl.money).toBe(moneyBeforeAegis - 500);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Waste);
+    expect(isl.money).toBe(moneyBeforeAegis);
 
-    // 5) 怪獣制裁 (mode=1) はランダム座標配置 (random(len) -> len-1 で末尾候補が選ばれる)
+    // 4) 怪獣制裁 (mode=1) はランダム座標配置 (random(len) -> len-1 で末尾候補が選ばれる)
     isl.lands[4][4] = { kind: Island.lands.Sea, value: 0 };
     isl.lands[8][8] = { kind: Island.lands.Plains, value: 0 };
     pushPenalty(1, 1);
@@ -3341,6 +3336,7 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     clearSea();
     isl.pop = 1000;
     isl.money = 5000;
+    isl.evil = 100; // 国連保護中は撃たれない (Perl hako-turn.cgi:2200)
 
     // 1) mode=0: 究想いのらは破壊されずHP蓄積 (5発命中 -> hp +5)
     isl.lands[1][1] = {
@@ -3352,43 +3348,17 @@ describe("qhako Wave 6 parity (exchange penalties inner coords, Defence/Aegis/SS
     expect(isl.lands[1][1].kind).toBe(Island.lands.KInora);
     expect(bigMonsterSpec(isl.lands[1][1].value).hp).toBe(6);
 
-    // 2) mode=0: 富士山は通常ペナルティミサイルから保護される
+    // 2) mode=0: 富士山は通常のミサイルと同じく荒地になる (Perl hako-turn.cgi:3082-3143)
     isl.lands[1][1] = { kind: Island.lands.Fuji, value: 0 };
     pushPenalty(0, 1);
     expect(processExchangePenalties(hako, () => 0)).toBe(1);
-    expect(isl.lands[1][1].kind).toBe(Island.lands.Fuji);
+    expect(isl.lands[1][1].kind).toBe(Island.lands.Waste);
 
-    // 3) mode=0: マイホームは耐久減衰 (value=12 -> 5発のうち4発で0、5発目で荒地)
-    isl.lands[1][1] = { kind: Island.lands.Myhome, value: 12 };
-    // 1発目〜3発目相当ではなく1回5発: 12->9->6->3->0->Waste
+    // 3) mode=0: マイホームは増築していても1発で荒地になる (Perl hako-turn.cgi:3082-3143)
+    isl.lands[1][1] = { kind: Island.lands.Myhome, value: 18 };
     pushPenalty(0, 1);
     expect(processExchangePenalties(hako, () => 0)).toBe(1);
     expect(isl.lands[1][1].kind).toBe(Island.lands.Waste);
-    // value=15(仮想テスト)または4発迎撃+1発命中で段階減衰を確認
-    isl.lands[1][1] = { kind: Island.lands.Myhome, value: 9 };
-    isl.lands[4][4] = {
-      kind: Island.lands.AegisShip,
-      value: encodeShipValue(0, 3, isl.id),
-      kind2: Island.lands.Sea,
-      value2: 0,
-    };
-    // 1隻5回プールのうち4回だけ迎撃させたいが、別ターンで2発のみ通すため random を制御
-    hako.islandTurn = 41;
-    let aegisCalls = 0;
-    pushPenalty(0, 1);
-    expect(
-      processExchangePenalties(hako, (n) => {
-        if (n === 3) {
-          aegisCalls++;
-          // 最初の3発をイージス迎撃 (0)、残り2発を貫通 (1)
-          return aegisCalls <= 3 ? 0 : 1;
-        }
-        return 0;
-      }),
-    ).toBe(1);
-    expect(isl.lands[1][1].kind).toBe(Island.lands.Myhome);
-    expect(isl.lands[1][1].value).toBe(3); // 9 - 3 - 3 = 3
-    isl.lands[4][4] = { kind: Island.lands.Sea, value: 0 };
 
     // 4) mode=0: 怪獣HPダメージ（HP=7 -> 5発でHP=2、撃退されず生存）＆撃退（HP=3 -> 5発以内に撃退し荒地化）
     isl.lands[1][1] = {
