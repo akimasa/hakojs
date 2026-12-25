@@ -215,9 +215,11 @@ describe("Phase 4: underground (4a), ocean map (4b), space & satellites (4c), an
       islA.petMonster.spd = 10;
       islB.petMonster.spd = 1;
       (islA.petMonster as { winh?: number }).winh = 2;
-      islA.petMonster.away = true;
+      // 防衛側の勝ち星は島の処理順によらず今期に入る (Perl hako-turn.cgi:310-316, 6527-6563)
+      islA.petMonster.targetId = idB;
       islB.petMonster.hp = 5;
       islB.petMonster.away = true;
+      islB.petMonster.targetId = idA;
     }
     hako.islandTurn = 99;
     turnMain(hako, { random: safeRandom });
