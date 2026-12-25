@@ -34,7 +34,7 @@ export interface Settings {
   gameMode: GameMode; // ゲームモード
   survivalStartTurn: number; // 簡易サバイバル開始ターン ($Hsstartturn)
   survivalInterval: number; // 簡易サバイバル沈没間隔ターン ($Hsurvivalturn)
-  survivalPrize: number; // 簡易サバイバル優勝賞金
+  survivalPrize: number; // 簡易サバイバル優勝賞金 (qhako では優勝判定が無く使わない)
   maxIsland: number; // 島の最大数
   topLogTurn: number; // トップページに表示するログのターン数
   logMax: number; // ログ保持ターン数

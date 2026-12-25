@@ -9,7 +9,7 @@ import type Hakojima from "./Hakojima";
 import { replaceLandPreservingNation } from "./hex";
 import * as Island from "./Island";
 import { pushHistoryEvent } from "./queries";
-import settings from "./settings";
+import settings, { isQhakoRuleset } from "./settings";
 import { oceanMente } from "./turn/submaps";
 
 // 簡易トーナメント Perl qhako 5.54 デフォルト定数 (hako-init.cgi:131-148)
@@ -1028,7 +1028,8 @@ export function processGameModePostSort(
       const remaining = hako.islands.filter(
         (isl) => !isl.isBattleField && !isl.predelete,
       );
-      if (remaining.length === 1) {
+      // Perl hako-turn.cgi:462-474: 最後の1島になっても優勝や賞金は無く、ゲームは続く
+      if (!isQhakoRuleset() && remaining.length === 1) {
         const winner = remaining[0];
         const prize = settings.survivalPrize ?? 0;
         if (prize > 0) {

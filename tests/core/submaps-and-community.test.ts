@@ -314,7 +314,7 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
       false,
     );
 
-    // 簡易サバイバル: 最下位沈没・残り1島優勝
+    // 簡易サバイバル: 最下位沈没。残り1島になっても優勝・賞金は無く続く (Perl hako-turn.cgi:462-474)
     resetSettingsToDefaults();
     applyRuleset("qhako", {
       gameMode: "survival",
@@ -334,8 +334,8 @@ describe("Phase 5: exchange, default sanction, camp, rankings, and admin punish"
     survHako.islandTurn = 1; // 次のターンで Turn=2 になり沈没判定
     turnMain(survHako, { random: (n) => (n > 0 ? n - 1 : 0) });
     expect(survHako.islands).toHaveLength(1);
-    expect(survHako.community.gameEnded).toBe(true);
-    expect(survHako.community.gameWinnerName).toBe("Surv1");
+    expect(survHako.islands[0].name).toBe("Surv1");
+    expect(isGameEnded(survHako)).toBe(false);
 
     // 簡易トーナメント: フェーズ進行
     resetSettingsToDefaults();

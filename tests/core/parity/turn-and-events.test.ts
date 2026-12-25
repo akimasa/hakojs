@@ -265,12 +265,12 @@ describe("qhako 5.54 parity (agent-01: settings, lands, gameMode, islandActions,
     processGameModeTurnEnd(hako, () => 0);
     expect(hako.islands).toHaveLength(2);
 
-    // 100 + 6 = 106ターン目で最下位が沈没して決着
+    // 100 + 6 = 106ターン目で最下位が沈没する。優勝は決めない (Perl hako-turn.cgi:462-474)
     hako.islandTurn = 106;
     processGameModeTurnEnd(hako, () => 0);
     expect(hako.islands).toHaveLength(1);
-    expect(hako.community.gameEnded).toBe(true);
-    expect(hako.community.gameWinnerName).toBe("SurvA");
+    expect(hako.islands[0].name).toBe("SurvA");
+    expect(hako.community.gameEnded).toBe(false);
   });
 
   it("runs Perl-parity tournament phases, 1st-vs-last pairing, bye freeze, actual pop resolution, and logs", async () => {

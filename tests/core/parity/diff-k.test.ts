@@ -4,6 +4,10 @@ import {
   processExchangePenalties,
 } from "../../../src/core/community";
 import coms from "../../../src/core/coms";
+import {
+  isGameEnded,
+  processGameModePostSort,
+} from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
 import {
   applyRuleset,
@@ -99,4 +103,41 @@ describe("[E2] 資源の援助を自島に向けると売却になる (Perl hako
       ).toBe(true);
     },
   );
+});
+
+describe("[T4] サバイバルは最後の1島になっても続く (Perl hako-turn.cgi:462-474)", () => {
+  const survive = async (ruleset: "qhako" | "classic") => {
+    applyRuleset(ruleset, {
+      gameMode: "survival",
+      survivalStartTurn: 100,
+      survivalInterval: 6,
+      survivalPrize: 20000,
+    });
+    const hako = new Hakojima();
+    const top = mustGetIsland(hako, await mustCreateIsland(hako, "Top"));
+    await mustCreateIsland(hako, "Low");
+    top.money = 100;
+    hako.islandTurn = 106;
+    processGameModePostSort(hako, () => 0);
+    expect(hako.islands).toEqual([top]);
+    return { hako, top };
+  };
+
+  it("優勝ログも賞金も出さず、次の削除の回も最後の島は残る", async () => {
+    const { hako, top } = await survive("qhako");
+    expect(isGameEnded(hako)).toBe(false);
+    expect(top.money).toBe(100);
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes("survival_win")),
+    ).toBe(false);
+    hako.islandTurn = 112;
+    processGameModePostSort(hako, () => 0);
+    expect(hako.islands).toEqual([top]);
+  });
+
+  it("classic の優勝と賞金は変えない", async () => {
+    const { hako, top } = await survive("classic");
+    expect(isGameEnded(hako)).toBe(true);
+    expect(top.money).toBeGreaterThan(100);
+  });
 });

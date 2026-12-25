@@ -635,7 +635,10 @@ export function buildPlayerRuleRows(
     [labels.winFood, rules.winFood ?? 99999],
     [labels.winWeapon, rules.winWeapon ?? 9999],
     ["survivalInterval", rules.survivalInterval],
-    ["survivalPrize", rules.survivalPrize],
+    // Perl には優勝賞金が無い (qhako では使わない)
+    ...(rules.ruleset === "qhako"
+      ? []
+      : ([["survivalPrize", rules.survivalPrize]] as Array<[string, number]>)),
     ["aidMinPop", aidMinPopStr],
     ["attackRestrictTurn", rules.attackRestrictTurn],
     ["turnPrizeUnit", rules.turnPrizeUnit],
