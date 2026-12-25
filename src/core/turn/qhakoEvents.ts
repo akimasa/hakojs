@@ -38,7 +38,6 @@ import {
   processQhakoRedTide,
 } from "./disasters";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
-import { isSolarWindActive } from "./submaps";
 
 const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
 
@@ -1006,35 +1005,6 @@ export function evaluateDepartmentPrizes(
     }
   }
 
-  // 宇宙王重み付きスコア spa (Perl spaceEstimate:9024-9068: 太陽風中は宇宙衛星を除外)
-  const solarWind = isSolarWindActive(hako.spaceMap);
-  const computeSpaceScore = (islId: number): number => {
-    let spa = 0;
-    for (let sx = 0; sx < hako.spaceMap.size; sx++) {
-      for (let sy = 0; sy < hako.spaceMap.size; sy++) {
-        const sc = hako.spaceMap.grid[sx]?.[sy];
-        if (!sc || sc.nation !== islId) continue;
-        if (sc.kind === Island.lands.SpaceCity) {
-          spa += sc.value + 20;
-        } else if (sc.kind === Island.lands.SpaceUnit) {
-          spa += 20;
-        } else if (sc.kind === Island.lands.SpaceFarm) {
-          spa += sc.value * 5;
-        } else if (sc.kind === Island.lands.SpaceFactory) {
-          spa += sc.value * 5;
-        } else if (sc.kind === Island.lands.SpaceSatellite && !solarWind) {
-          const satEn = sc.value >= 1000 ? sc.value % 1000 : (sc.value2 ?? 100);
-          spa += satEn * 2;
-        } else if (sc.kind === Island.lands.SpaceBase) {
-          spa += 150;
-        } else if (sc.kind === Island.lands.SpaceDefence) {
-          spa += 120;
-        }
-      }
-    }
-    return spa;
-  };
-
   // Perl hako-turn.cgi:184-308, 6990-6994: BF島および凍結島 (predelete/不戦勝) を部門賞候補から除外
   const eligibleIslands = hako.islands.filter(
     (isl) =>
@@ -1064,7 +1034,7 @@ export function evaluateDepartmentPrizes(
     (i) => Math.max(0, i.score), // 9: 災害王 (Vprize10: Perl L270 準拠で累計人口減少 score2 > 0 のみ)
     (i) => ownedShipCounts.get(i.id) ?? 0, // 10: 船舶王 (Vprize11: 自島所有稼働船数)
     (i) => terrain.get(i.id)?.monument ?? 0, // 11: 記念碑王 (Vprize12)
-    (i) => computeSpaceScore(i.id), // 12: 宇宙王 (Vprize13: 重み付きスコア spa)
+    (i) => i.spa, // 12: 宇宙王 (Vprize13: spaceEstimate がターンの開始時と終了時に足した宇宙資産点)
     (i) => terrain.get(i.id)?.flower ?? 0, // 13: 園芸王 (Vprize14: 花の数)
   ];
 

@@ -12,7 +12,13 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
+import { evaluateDepartmentPrizes } from "../../../src/core/turn/qhakoEvents";
+import { spaceEstimate } from "../../../src/core/turn/submaps";
 import {
   makeEmptyLands,
   mustCreateIsland,
@@ -133,5 +139,46 @@ describe("[R1] 部門賞の採点基準 (Perl hako-turn.cgi:212-307, 9633-9693)"
     expect(hako.islands).not.toContain(quit);
     expect(away.vprizes[10]).toBe(1);
     expect(home.vprizes[10]).toBe(0);
+  });
+});
+
+describe("[R2] 宇宙王はターンの開始時と終了時の宇宙資産点の合計で競う (Perl hako-turn.cgi:9024-9127, 9590)", () => {
+  it("終了時だけなら負ける島が、合計で勝てば受賞する", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Lost", "Grown"]);
+    const [lost, grown] = islands;
+    hako.islandTurn = settings.turnPrizeVarious;
+    hako.spaceMap.solarWindTurn = 1000;
+    const setBases = (owners: Island[]) => {
+      for (let i = 0; i < 4; i++) {
+        hako.spaceMap.grid[i][0] = owners[i]
+          ? { kind: LandKind.SpaceBase, value: 0, nation: owners[i].id }
+          : { kind: LandKind.Sea, value: 0 };
+      }
+    };
+    const ctx: TurnContext = {
+      hako,
+      turn: hako.islandTurn,
+      logData: hako.logData,
+      islandMemo: {
+        [lost.id]: createIslandMemo(),
+        [grown.id]: createIslandMemo(),
+      },
+      getIsland: (id) => hako.islands.find((i) => i.id === id),
+      random: highRandom,
+      logEvent: () => {},
+      pushHistoryEvent: () => {},
+      logPrize: () => {},
+      enqueueDelayedCommand: () => {},
+    };
+    setBases([lost, lost, lost, grown]);
+    spaceEstimate(ctx, hako, 0, highRandom);
+    setBases([lost, grown, grown]);
+    spaceEstimate(ctx, hako, 1, highRandom);
+    evaluateDepartmentPrizes(ctx, hako);
+
+    expect(lost.spa).toBe(450 + 150);
+    expect(grown.spa).toBe(150 + 300);
+    expect(lost.vprizes[12]).toBe(1);
+    expect(grown.vprizes[12]).toBe(0);
   });
 });

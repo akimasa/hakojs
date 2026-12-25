@@ -135,6 +135,7 @@ describe("hako_turn_audit 塊C: ターン末集計・部門賞・ターン杯/�
       value: 50,
       nation: idNormal,
     };
+    normal.spa = 70; // spaceEstimate を通さないので、宇宙資産点を直接入れる
 
     // 過去の累計 vprizes が多数あっても、現サイクル status のみが calcMegaMergeDenom に効く
     normal.evil = 0;
@@ -172,6 +173,7 @@ describe("hako_turn_audit 塊C: ターン末集計・部門賞・ターン杯/�
     // 次サイクル(40T)で条件が消えると status がリセットされる
     normal.farm = 0;
     hako.spaceMap.grid[0][0] = { kind: LandKind.Sea, value: 0, nation: 0 };
+    normal.spa = 0;
     hako.islandTurn = 40;
     const ctx2 = makeTurnCtx(hako);
     evaluateDepartmentPrizes(ctx2, hako);

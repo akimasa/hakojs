@@ -4170,6 +4170,7 @@ describe("qhako 5.54 parity (survival departmental prize +2000 Space King exclus
         value2: 0,
         nation: idSpace,
       };
+      islSpace.spa = 21; // spaceEstimate を通さないので、宇宙資産点を直接入れる
       // MonsterOnly: 通常怪獣を1体配置して怪獣王(prizeIdx=7)のみ獲得
       islMonster.lands[2][2] = { kind: lands.Monster, value: 0 };
 

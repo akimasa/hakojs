@@ -2007,9 +2007,9 @@ export function spaceEstimate(
       isl.satellites = [0, 0, 0, 0, 0];
     }
   } else {
+    // 宇宙資産点 spa は消さない。Perl では estimateS (hako-turn.cgi:9590) でだけ0に戻り、開始時と終了時の合計になる
     for (const isl of hako.islands) {
       const ext = isl as SpaceIslandExt;
-      ext.spa = 0;
       ext.popspace = 0;
       isl.satellites = [0, 0, 0, 0, 0];
     }

@@ -781,8 +781,9 @@ describe("Agent-05: Group 1 - Space map Perl parity (submaps.ts)", () => {
     expect(isSolarWindActive(hako.spaceMap)).toBe(false);
     expect(isl.satellites[0]).toBe(1);
     spaceEstimate(ctxEnd, hako, 1, () => 0);
+    // 宇宙資産点は開始時 200 + 終了時 200 の合計 (Perl hako-turn.cgi:9024-9068, 9590)
     expect(String((hako.spaceMap as SpaceSubmapState).space)).toContain(
-      `${id},200`,
+      `${id},400`,
     );
   });
 
