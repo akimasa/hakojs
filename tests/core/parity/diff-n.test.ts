@@ -2,16 +2,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { normalizeCommandArgs } from "../../../src/core/commandArgs";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
+import * as Island from "../../../src/core/Island";
 import { createNewIsland } from "../../../src/core/islandActions";
 import { getIsland } from "../../../src/core/queries";
-import {
+import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
-import { shouldStoreCoord2 } from "../../../src/web/lib/commandEditor";
+import type { OwnerLoginResponse } from "../../../src/web/lib/api";
+import {
+  applyAutoWasteCommand,
+  shouldStoreCoord2,
+} from "../../../src/web/lib/commandEditor";
 
 const C = coms.coms;
 
@@ -100,5 +105,42 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     expect(island.commands.slice(0, 5).map((c) => c.arg)).toEqual([
       0, 5, 6, 6, 20,
     ]);
+  });
+
+  it("[A8] 霧で隠れた荒地と迷彩いのらも自動整地の対象に入る", async () => {
+    const { island, post } = await setup();
+    const L = Island.lands;
+    for (const col of island.lands) {
+      for (let y = 0; y < col.length; y++)
+        col[y] = { kind: L.Plains, value: 0 };
+    }
+    const fogKind = settings.monsterSpecial.indexOf(8);
+    island.lands[5][6] = { kind: L.Monster, value: fogKind * 100 + 5 };
+    island.lands[4][6] = { kind: L.Waste, value: 1 };
+    island.lands[6][6] = { kind: L.Monster, value: 2603 };
+    // 霧の中でも温泉は対象外、霧の外の荒地は地図から拾う
+    island.lands[5][5] = { kind: L.Waste, value: 10 };
+    island.lands[0][0] = { kind: L.Waste, value: 0 };
+
+    const res = await post("login", {});
+    const data = (await res.json()).island as OwnerLoginResponse["island"];
+    expect(data.lands[4][6]).toMatchObject({ kind: L.Plains, fog: true });
+    expect(data.foggedWaste).toEqual([
+      { x: 4, y: 6 },
+      { x: 6, y: 6 },
+    ]);
+    const result = applyAutoWasteCommand(
+      data.commands,
+      0,
+      data.lands,
+      settings.islandSize,
+      C.prepare.id,
+      () => 0,
+      { foggedWaste: data.foggedWaste },
+    );
+    const points = result.commands
+      .filter((c) => c.kind === C.prepare.id)
+      .map((c) => `${c.x},${c.y}`);
+    expect(points.sort()).toEqual(["0,0", "4,6", "6,6"]);
   });
 });

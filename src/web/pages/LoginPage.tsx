@@ -728,6 +728,8 @@ export function LoginPage() {
           islandData.lands,
           settings.islandSize,
           targetKind,
+          Math.random,
+          { foggedWaste: islandData.foggedWaste },
         );
       } else if (
         "autoCut" in commandsMap &&

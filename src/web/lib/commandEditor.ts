@@ -830,11 +830,15 @@ export function applyAutoWasteCommand(
   islandSize: number,
   targetKind: number,
   random: () => number = Math.random,
+  options: { foggedWaste?: ReadonlyArray<{ x: number; y: number }> } = {},
 ): CommandEditResult {
   if (commands.length === 0) return { commands: [], nextIndex: 0 };
   const idx = clampSlotIndex(index, commands.length);
 
-  const wastePoints: Array<{ x: number; y: number }> = [];
+  // 霧で隠れたマス (lands では平地に見える) のうち対象になるものは、サーバーから座標を受け取る
+  const wastePoints: Array<{ x: number; y: number }> = [
+    ...(options.foggedWaste ?? []),
+  ];
   for (let px = 0; px < islandSize; px++) {
     for (let py = 0; py < islandSize; py++) {
       const cell = lands[px]?.[py];

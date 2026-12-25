@@ -60,6 +60,7 @@ import {
   computeIslandMetrics,
   countYousyoku,
   estimateIsland,
+  monsterSpec,
   replaceLandPreservingNation,
 } from "../core/hex";
 import { type Island, lands as LandKind } from "../core/Island";
@@ -531,6 +532,19 @@ function toOwnerIsland(
     islandId: island.id,
   });
   const fogActive = lands.some((col) => col.some((cell) => cell.fog));
+  // Perl hako-map.cgi:389-407: 自動整地・自動地ならしは偽装前の地形を調べる。
+  // 霧で「平地」に変えて送るマスのうち対象になるもの (荒地 lv<=1 と迷彩いのら) は座標だけ別に渡す
+  const foggedWaste = lands.flatMap((col, x) =>
+    col.flatMap((cell, y) => {
+      if (!cell.fog) return [];
+      const raw = island.lands[x][y];
+      const isTarget =
+        raw.kind === LandKind.Monster
+          ? monsterSpec(raw.value).kind === 26
+          : raw.kind === LandKind.Waste && raw.value <= 1;
+      return isTarget ? [{ x, y }] : [];
+    }),
+  );
   const solarWindActive = getSolarWindForecast(
     hako.islandTurn,
     hako.spaceMap.solarWindTurn,
@@ -554,6 +568,7 @@ function toOwnerIsland(
     bbs: visibleBbs,
     lands,
     fogActive,
+    foggedWaste,
     solarWindActive,
     rank,
     ...metrics,
