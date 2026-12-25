@@ -60,6 +60,8 @@ export interface TurnContext {
   readonly spaceMap?: Island.SubmapState;
   /** Perl hako-turn.cgi:98-101, 4689-4696: BF用究想いのら出現フラグ（1体出現で消費し全BFで共有） */
   kinoraFlg?: boolean;
+  /** Perl hako-turn.cgi:7084-7086: このターンに移動・出現済みの究想いのら中心 (`島ID:x,y`、全島で共有) */
+  kinoraMoved?: Set<string>;
   getAllIslands?(): Island.Island[];
   getIsland(id: number): Island.Island | undefined;
   random(i: number): number;

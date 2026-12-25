@@ -1233,6 +1233,15 @@ export function processQhakoMonsters(
 
   const underUnProtection = isUnderUnProtection(island);
 
+  // Perl hako-turn.cgi:7084-7086: 究想いのらの移動済みフラグは全島共通のため、飛来先でも再移動しない
+  // (Perl は座標だけで判定し他島の別個体も止めるが、不具合とみられるため島IDを含めて個体を区別する)
+  if (!ctx.kinoraMoved) {
+    ctx.kinoraMoved = new Set<string>();
+  }
+  const kinoraMoved = ctx.kinoraMoved;
+  const kinoraKey = (id: number, x: number, y: number): string =>
+    `${id}:${x},${y}`;
+
   // 1. ミサイル過多 (MissileK >= 30) 特殊怪獣6種の出現判定
   // turnMain 経路では disasters.ts が通常怪獣と同一乱数 r を共有して実行する (skipOverloadSpawn: true)
   if (!isBf && !options?.skipOverloadSpawn && settings.disMonster > 0) {
@@ -1259,6 +1268,8 @@ export function processQhakoMonsters(
         const prevValue = cell.value;
         ctx.kinoraFlg = false;
         spawnKInoraMultiHex(island, px, py, 5, 40 + ctx.random(60));
+        // Perl hako-turn.cgi:4689-4700: 走査中のマスに出現するため、移動は次のターンから
+        kinoraMoved.add(kinoraKey(island.id, px, py));
         ctx.logEvent(
           {
             v: 1,
@@ -1403,7 +1414,6 @@ export function processQhakoMonsters(
   }
 
   // パス2: 通常怪獣および究想いのら
-  const kinoraTickedCenters = new Set<string>();
   for (let i = 0; i < totalPoints; i++) {
     const x = rpx[i];
     const y = rpy[i];
@@ -1460,8 +1470,8 @@ export function processQhakoMonsters(
         continue;
       }
 
-      if (kinoraTickedCenters.has(`${x},${y}`)) continue;
-      kinoraTickedCenters.add(`${x},${y}`);
+      if (kinoraMoved.has(kinoraKey(island.id, x, y))) continue;
+      kinoraMoved.add(kinoraKey(island.id, x, y));
 
       // 周囲6ヘクスの外周ダメージ合算（Perl hako-turn.cgi:10095-10105）
       let outerDamage = 0;
@@ -1533,9 +1543,7 @@ export function processQhakoMonsters(
                 picked.id,
               );
               spawnKInoraMultiHex(picked, jx, jy, 5, remainHp);
-              if (picked.id === island.id) {
-                kinoraTickedCenters.add(`${jx},${jy}`);
-              }
+              kinoraMoved.add(kinoraKey(picked.id, jx, jy));
               continue;
             }
           }
@@ -1555,7 +1563,7 @@ export function processQhakoMonsters(
             island.id,
           );
           spawnKInoraMultiHex(island, jx, jy, nextLimit, remainHp);
-          kinoraTickedCenters.add(`${jx},${jy}`);
+          kinoraMoved.add(kinoraKey(island.id, jx, jy));
         } else {
           // 周囲7ヘクスに別の究想いのらがいる場合は元の位置に留まる (Perl L10168-10174)
           spawnKInoraMultiHex(island, x, y, bSpec.limit, remainHp);
@@ -1587,6 +1595,7 @@ export function processQhakoMonsters(
             const nextIsland = eligible[ctx.random(eligible.length)];
             clearKInoraMultiHex(island);
             spawnKInoraMultiHex(nextIsland, x, y, 5, remainHp);
+            kinoraMoved.add(kinoraKey(nextIsland.id, x, y));
             continue;
           }
         }

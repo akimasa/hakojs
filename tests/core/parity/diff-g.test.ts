@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it } from "vitest";
+import Hakojima from "../../../src/core/Hakojima";
+import { bigMonsterSpec, encodeBigMonsterValue } from "../../../src/core/hex";
+import { lands as LandKind } from "../../../src/core/Island";
+import { createBattleField } from "../../../src/core/islandActions";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import {
+  processQhakoMonsters,
+  spawnKInoraMultiHex,
+} from "../../../src/core/turn/qhakoMonsters";
+import type { LogEvent } from "../../../src/i18n";
+import {
+  makeEmptyLands,
+  mustCreateIsland,
+  mustGetIsland,
+} from "../../helpers/core";
+
+function makeOrderedGrid(): { rpx: number[]; rpy: number[] } {
+  const rpx: number[] = [];
+  const rpy: number[] = [];
+  for (let y = 0; y < settings.islandSize; y++) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      rpx.push(x);
+      rpy.push(y);
+    }
+  }
+  return { rpx, rpy };
+}
+
+function makeCtx(
+  hako: Hakojima,
+  random: (n: number) => number,
+): { ctx: TurnContext; events: LogEvent[] } {
+  const events: LogEvent[] = [];
+  const islandMemo: TurnContext["islandMemo"] = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+  }
+  const ctx: TurnContext = {
+    hako,
+    turn: hako.islandTurn,
+    warMode: false,
+    logData: hako.logData,
+    islandMemo,
+    getAllIslands: () => hako.islands,
+    getIsland: (id: number) => hako.islands.find((i) => i.id === id),
+    random,
+    logEvent: (event) => {
+      events.push(event);
+    },
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
+  return { ctx, events };
+}
+
+function countEvents(events: LogEvent[], eventKey: string): number {
+  return events.filter((e) => "eventKey" in e && e.eventKey === eventKey)
+    .length;
+}
+
+function kinoraCenters(
+  island: ReturnType<typeof mustGetIsland>,
+): { x: number; y: number; limit: number }[] {
+  const found: { x: number; y: number; limit: number }[] = [];
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const cell = island.lands[x][y];
+      if (cell.kind !== LandKind.KInora) continue;
+      const spec = bigMonsterSpec(cell.value);
+      if (spec.pos === 0 && cell.value > 0) {
+        found.push({ x, y, limit: spec.limit });
+      }
+    }
+  }
+  return found;
+}
+
+describe("[B7] 究想いのらは同じターンに2度動かない", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("後から処理される島へ飛来した個体は動かず、同じ座標の別個体は動く", async () => {
+    applyRuleset("qhako", { unProtectionTurns: 0, disMonster: 0 });
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "KinoraFrom");
+    const idB = await mustCreateIsland(hako, "KinoraTo");
+    const idC = await mustCreateIsland(hako, "KinoraOther");
+    for (const id of [idA, idB, idC]) {
+      const isl = mustGetIsland(hako, id);
+      isl.lands = makeEmptyLands();
+      isl.turnsu = 100;
+      isl.evil = 100;
+    }
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    const islC = mustGetIsland(hako, idC);
+    // limit 0 = 他島へ飛ぶ
+    spawnKInoraMultiHex(islA, 3, 3, 0, 50);
+    // 別の島の、飛来先と同じ座標にいる別個体
+    spawnKInoraMultiHex(islC, 8, 8, 5, 50);
+
+    const pickB = hako.islands.findIndex((isl) => isl.id === idB);
+    let jump = 8;
+    const { ctx, events } = makeCtx(hako, (n) => {
+      if (n === settings.islandSize) return jump;
+      if (n === hako.islands.length) return pickB;
+      return n - 1;
+    });
+    const { rpx, rpy } = makeOrderedGrid();
+    const opts = { skipOverloadSpawn: true };
+    processQhakoMonsters(ctx, hako, islA, rpx, rpy, opts);
+    expect(countEvents(events, "kinoraFly")).toBe(1);
+
+    jump = 4;
+    processQhakoMonsters(ctx, hako, islB, rpx, rpy, opts);
+    expect(countEvents(events, "kinoraJump")).toBe(0);
+    expect(kinoraCenters(islB)).toEqual([{ x: 8, y: 8, limit: 5 }]);
+
+    processQhakoMonsters(ctx, hako, islC, rpx, rpy, opts);
+    expect(countEvents(events, "kinoraJump")).toBe(1);
+    expect(kinoraCenters(islC)).toEqual([{ x: 4, y: 4, limit: 5 }]);
+
+    // 次のターンには動く
+    const { ctx: next, events: nextEvents } = makeCtx(hako, (n) =>
+      n === settings.islandSize ? 4 : n - 1,
+    );
+    processQhakoMonsters(next, hako, islB, rpx, rpy, opts);
+    expect(countEvents(nextEvents, "kinoraJump")).toBe(1);
+  });
+
+  it("Battle Field に出現したターンはジャンプしない", async () => {
+    applyRuleset("qhako", { disMonster: 0 });
+    const hako = new Hakojima();
+    await mustCreateIsland(hako, "Owner");
+    hako.islandTurn = 300;
+    const created = createBattleField(hako, "KinoraBF");
+    if (!created.ok) throw new Error("Battle Field の作成に失敗");
+    const bf = mustGetIsland(hako, created.id);
+    bf.lands = makeEmptyLands();
+    const { ctx, events } = makeCtx(hako, (n) =>
+      n === settings.islandSize ? 8 : 0,
+    );
+    const { rpx, rpy } = makeOrderedGrid();
+    processQhakoMonsters(ctx, hako, bf, rpx, rpy, { skipOverloadSpawn: true });
+    expect(events.map((e) => e.kind)).toEqual(["disaster.monsterAppear"]);
+    expect(kinoraCenters(bf)).toEqual([{ x: rpx[0], y: rpy[0], limit: 5 }]);
+    expect(bf.lands[rpx[0]][rpy[0]].value).toBe(
+      encodeBigMonsterValue(5, 40, 0, 0),
+    );
+  });
+});
