@@ -637,8 +637,9 @@ export function LoginPage() {
       filterCommandsByCategory(commandList, category, {
         disableBuyCommand: settings?.disableBuyCommand,
         excludeAutoCut: true,
+        ruleset: settings?.ruleset,
       }),
-    [category, commandList, settings?.disableBuyCommand],
+    [category, commandList, settings?.disableBuyCommand, settings?.ruleset],
   );
 
   function resolveFeedback(fb: ApiFeedback | null): string | null {
@@ -1348,6 +1349,7 @@ export function LoginPage() {
                     {
                       disableBuyCommand: settings.disableBuyCommand,
                       excludeAutoCut: true,
+                      ruleset: settings.ruleset,
                     },
                   );
                   if (

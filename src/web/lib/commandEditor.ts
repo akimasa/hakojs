@@ -29,13 +29,14 @@ export const POPUP_DEVELOP_IDS = [1, 2, 3, 4, 5] as const;
 export const POPUP_BUILD_IDS = [11, 12, 13, 14, 15, 16, 17, 18, 19] as const;
 export const POPUP_ATTACK_IDS = [31, 32, 33, 34, 35] as const;
 
-// Perl hako-js.cgi:74-108 / init-game.cgi:782-840 準拠の開発・建設ポップアップ分類
+// Perl hako-js.cgi:62-113 / init-game.cgi:780-790 準拠の開発・建設ポップアップ分類
+// (銀行投資は「開発,0,17」、造船は「建設,18,49」の範囲に入る)
 export const POPUP_QHAKO_DEVELOP_IDS = [
-  1, 2, 3, 6, 4, 7, 8, 5, 11, 9, 12, 13, 14, 40, 80, 81, 10,
+  1, 2, 3, 6, 4, 7, 8, 5, 11, 21, 9, 12, 13, 14, 40, 81, 10,
 ] as const;
 
 export const POPUP_QHAKO_BUILD_IDS = [
-  49, 15, 16, 17, 18, 38, 48, 21, 29, 30, 22, 25, 28, 23, 24, 27, 36, 37, 47,
+  49, 15, 16, 17, 18, 38, 48, 80, 29, 30, 22, 25, 28, 23, 24, 27, 36, 37, 47,
   85,
 ] as const;
 
@@ -115,9 +116,20 @@ export function resolveShortcutCommandId(
   return available ? mappedId : null;
 }
 
+// Perl init-game.cgi:780-790 (@HcommandDivido) で「開発」(0〜17) に入る、番号の並びが違う命令:
+// 植林・農場整備・工場建設・採掘場整備・プレゼント建設・銀行投資
+const QHAKO_DEVELOP_CATEGORY_IDS = new Set([11, 12, 13, 14, 20, 21]);
+// 移民と船売却は「運営」(90〜109)
+const QHAKO_MANAGE_CATEGORY_IDS = new Set([10, 83]);
+
 export function getCommandCategory(
   cmdId: number,
+  ruleset = "qhako",
 ): Exclude<CommandCategory, "all"> {
+  if (ruleset === "qhako") {
+    if (QHAKO_DEVELOP_CATEGORY_IDS.has(cmdId)) return "develop";
+    if (QHAKO_MANAGE_CATEGORY_IDS.has(cmdId)) return "manage";
+  }
   if (cmdId >= 1 && cmdId <= 10) return "develop";
   if (
     (cmdId >= 11 && cmdId <= 30) ||
@@ -162,7 +174,11 @@ export function getAutoCommandOptions(
 export function filterCommandsByCategory(
   commands: CommandDef[],
   category: CommandCategory,
-  options?: { disableBuyCommand?: boolean; excludeAutoCut?: boolean },
+  options?: {
+    disableBuyCommand?: boolean;
+    excludeAutoCut?: boolean;
+    ruleset?: string;
+  },
 ): CommandDef[] {
   const base = commands.filter((cmd) => {
     if (options?.disableBuyCommand && BUY_COMMAND_IDS.has(cmd.id)) return false;
@@ -170,7 +186,9 @@ export function filterCommandsByCategory(
     return true;
   });
   if (category === "all") return base;
-  return base.filter((cmd) => getCommandCategory(cmd.id) === category);
+  return base.filter(
+    (cmd) => getCommandCategory(cmd.id, options?.ruleset) === category,
+  );
 }
 
 // Perl hako-map.cgi:44-153 ($HcomMsg) 準拠のコマンド解説文

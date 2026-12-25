@@ -15,6 +15,9 @@ import type { GameRepository } from "../../../src/server/db/repository";
 import type { OwnerLoginResponse } from "../../../src/web/lib/api";
 import {
   applyAutoWasteCommand,
+  getCommandCategory,
+  POPUP_QHAKO_BUILD_IDS,
+  POPUP_QHAKO_DEVELOP_IDS,
   shouldStoreCoord2,
 } from "../../../src/web/lib/commandEditor";
 
@@ -162,5 +165,22 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     expect(run(2, "qhako")).toEqual([farm, farm, farm]);
     expect(run(1, "qhako")).toEqual([farm, prepare2, farm]);
     expect(run(2, "classic")).toEqual([farm, farm, prepare2]);
+  });
+
+  it("[I8] 命令の分類は Perl の番号の範囲と同じ", () => {
+    const develop = [C.plant, C.farm, C.factory, C.mountain, C.bank];
+    for (const { id } of [...develop, C.buildPresent]) {
+      expect(getCommandCategory(id)).toBe("develop");
+      expect(getCommandCategory(id, "classic")).toBe("build");
+    }
+    expect(getCommandCategory(C.emigration.id)).toBe("manage");
+    expect(getCommandCategory(C.shipSell.id)).toBe("manage");
+    expect(getCommandCategory(C.shipBuild.id)).toBe("build");
+    for (const { id } of [...develop, C.emigration]) {
+      expect(POPUP_QHAKO_DEVELOP_IDS).toContain(id);
+      expect(POPUP_QHAKO_BUILD_IDS).not.toContain(id);
+    }
+    expect(POPUP_QHAKO_BUILD_IDS).toContain(C.shipBuild.id);
+    expect(POPUP_QHAKO_DEVELOP_IDS).not.toContain(C.shipBuild.id);
   });
 });

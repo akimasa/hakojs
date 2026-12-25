@@ -52,7 +52,8 @@ describe("commandEditor", () => {
   it("classifies and filters commands across qhako 8 categories + auto", () => {
     const all = Object.values(coms.coms);
     expect(getCommandCategory(coms.coms.prepare.id)).toBe("develop");
-    expect(getCommandCategory(coms.coms.plant.id)).toBe("build");
+    // Perl init-game.cgi:780-790: 植林(11)は「開発,0,17」
+    expect(getCommandCategory(coms.coms.plant.id)).toBe("develop");
     expect(getCommandCategory(coms.coms.dokan.id)).toBe("build");
     expect(getCommandCategory(coms.coms.missilePP.id)).toBe("missile");
     expect(getCommandCategory(coms.coms.missileNCM.id)).toBe("missile");
@@ -67,7 +68,7 @@ describe("commandEditor", () => {
 
     expect(filterCommandsByCategory(all, "all")).toHaveLength(all.length);
     expect(filterCommandsByCategory(all, "develop").map((c) => c.id)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 20, 21,
     ]);
     expect(filterCommandsByCategory(all, "missile").map((c) => c.id)).toEqual([
       31, 32, 33, 34, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
@@ -84,8 +85,8 @@ describe("commandEditor", () => {
 
   it("includes qhako commands in popup lists", () => {
     expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.reclaim2.id);
-    expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.shipBuild.id);
-    expect(POPUP_QHAKO_BUILD_IDS).toContain(coms.coms.bank.id);
+    expect(POPUP_QHAKO_BUILD_IDS).toContain(coms.coms.shipBuild.id);
+    expect(POPUP_QHAKO_DEVELOP_IDS).toContain(coms.coms.bank.id);
     expect(POPUP_QHAKO_BUILD_IDS).toContain(coms.coms.dokan.id);
     expect(POPUP_QHAKO_MISSILE_IDS).toContain(coms.coms.missileSPP.id);
     expect(POPUP_QHAKO_ATTACK_IDS).toContain(coms.coms.colonyDrop.id);
