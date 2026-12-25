@@ -8,6 +8,7 @@ import {
 import {
   type BbsPostType,
   formatBbsSpeakerName,
+  isSpeakerIslandAlive,
   parseBbsLine,
 } from "./LocalBbs";
 
@@ -116,6 +117,7 @@ export function SubmapBbsSection({
   const effectivePostType: BbsPostType =
     visibility.showAnonOption && bbsPostType === "anon" ? "anon" : "public";
 
+  const existingIslandIds = new Set(islands.map((isl) => isl.id));
   const formattedBbs = bbs
     .map((line, idx) => ({ raw: line, parsed: parseBbsLine(line), idx }))
     .filter((item) => item.raw && item.raw !== "0>>");
@@ -241,7 +243,10 @@ export function SubmapBbsSection({
                   {visibility.showSpeaker && parsed.speakerName && (
                     <span className="ml-1.5 text-xs text-[#666666]">
                       (
-                      {parsed.speakerIslandId > 0 ? (
+                      {isSpeakerIslandAlive(
+                        parsed.speakerIslandId,
+                        existingIslandIds,
+                      ) ? (
                         <Link
                           to={`/island/${parsed.speakerIslandId}`}
                           className="underline"

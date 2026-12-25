@@ -2447,7 +2447,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(badMasterRes.status).toBe(200);
 
-    // 3. /api/lbbs: 未認証ユーザーに対するマスク済み極秘投稿は turn / isRecent / postType(secret vs ally_secret) を露出しない
+    // 3. /api/lbbs: 未認証ユーザーに対するマスク済み極秘投稿は turn / postType(secret vs ally_secret) を露出しない。直近30ターンの記帳かどうかだけは伝える (Perl lbbslist.cgi:432-437, 459)
     islA.ally = 1;
     islA.bbs = [
       "2<RankA,1<1>49：A主>陣営極秘本文",
@@ -2478,7 +2478,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       expect(entry.masked).toBe(true);
       expect(entry.secret).toBe(true);
       expect(entry.turn).toBe(0);
-      expect(entry.isRecent).toBe(false);
+      expect(entry.isRecent).toBe(true);
       expect(entry.postType).toBeUndefined();
       expect(entry.raw).toBe("1<<0>->- 極秘 -");
     }

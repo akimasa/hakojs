@@ -6,7 +6,11 @@ import {
   useState,
 } from "react";
 import { Link } from "react-router";
-import { formatBbsSpeakerName, parseBbsLine } from "../components/LocalBbs";
+import {
+  formatBbsSpeakerName,
+  isSpeakerIslandAlive,
+  parseBbsLine,
+} from "../components/LocalBbs";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -147,6 +151,17 @@ export function parseDirectPostTarget(
   return null;
 }
 
+/**
+ * Perl lbbslist.cgi:425-467: 記帳の無い行も番号を付けて出し、常に lbbsMax 行にする。
+ */
+export function padLbbsRows(
+  items: readonly LbbsEntry[],
+  lbbsMax: number,
+): Array<LbbsEntry | null> {
+  const blanks = Math.max(0, lbbsMax - items.length);
+  return [...items, ...Array.from({ length: blanks }, () => null)];
+}
+
 interface IslandBoardMeta {
   id: number;
   name: string;
@@ -159,6 +174,7 @@ export function LbbsListPage() {
   const isJa = locale.code === "ja";
   const [entries, setEntries] = useState<LbbsEntry[]>([]);
   const [currentTurn, setCurrentTurn] = useState(1);
+  const [lbbsMax, setLbbsMax] = useState(0);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [islandMetas, setIslandMetas] = useState<IslandBoardMeta[]>([]);
   const [viewerIslandId, setViewerIslandId] = useState(
@@ -226,6 +242,7 @@ export function LbbsListPage() {
       if (summaryRes.ok) {
         const sum = await summaryRes.json();
         setCurrentTurn(sum.islandTurn ?? 1);
+        setLbbsMax(sum.settings?.lbbsMax ?? 0);
         setIslandMetas(
           sum.islands.map(
             (
@@ -339,6 +356,11 @@ export function LbbsListPage() {
   const filteredEntries = useMemo(
     () => filterLbbsEntries(entries, sourceFilter, visibilityFilter),
     [entries, sourceFilter, visibilityFilter],
+  );
+
+  const existingIslandIds = useMemo(
+    () => new Set(islands.map((isl) => isl.id)),
+    [islands],
   );
 
   const groupedBoards = useMemo(() => {
@@ -522,7 +544,7 @@ export function LbbsListPage() {
         {speakerName && (
           <span className="ml-1.5 text-xs text-[#666666]">
             {!isOwner && "("}
-            {speakerId && speakerId > 0 ? (
+            {isSpeakerIslandAlive(speakerId, existingIslandIds) ? (
               <Link to={`/island/${speakerId}`} className="underline">
                 {formatBbsSpeakerName(
                   { speakerName, speakerIslandId: speakerId },
@@ -711,7 +733,9 @@ export function LbbsListPage() {
                 </div>
               )}
 
-              {board.items.length === 0 ? (
+              {/* 公開区分で絞り込んだときは番号が元の行とずれるので、空の行は足さない */}
+              {board.items.length === 0 &&
+              (visibilityFilter !== "all" || lbbsMax === 0) ? (
                 <div className="text-xs text-[#666666] py-1">
                   {locale.ui.bbs.emptyEntry}
                 </div>
@@ -725,10 +749,15 @@ export function LbbsListPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {board.items.map((e, idx) => {
-                      const recent =
-                        !e.masked &&
-                        (e.isRecent || isRecentLbbsTurn(e.turn, currentTurn));
+                    {padLbbsRows(
+                      board.items,
+                      visibilityFilter === "all" ? lbbsMax : 0,
+                    ).map((e, idx) => {
+                      // 伏せた極秘も、直近の記帳なら強調する (Perl lbbslist.cgi:432-437, 459)。
+                      // 空の行はターン0として比べるので、30ターン目まで強調される。
+                      const recent = e
+                        ? e.isRecent || isRecentLbbsTurn(e.turn, currentTurn)
+                        : currentTurn <= 30;
                       return (
                         <tr
                           key={`lbbs-grp-${board.key}-${idx}`}
@@ -738,9 +767,9 @@ export function LbbsListPage() {
                             {idx + 1}
                           </td>
                           <td className="center whitespace-nowrap text-xs">
-                            {renderTypeBadge(e)}
+                            {e && renderTypeBadge(e)}
                           </td>
-                          <td>{renderMessageCell(e)}</td>
+                          <td>{e ? renderMessageCell(e) : " > "}</td>
                         </tr>
                       );
                     })}
@@ -832,8 +861,7 @@ export function LbbsListPage() {
               <tbody>
                 {filteredEntries.map((e, idx) => {
                   const recent =
-                    !e.masked &&
-                    (e.isRecent || isRecentLbbsTurn(e.turn, currentTurn));
+                    e.isRecent || isRecentLbbsTurn(e.turn, currentTurn);
                   return (
                     <tr
                       key={`lbbs-all-${idx}`}

@@ -3606,7 +3606,7 @@ export function createApiRoutes(
                 source: isl.name,
                 sourceIslandId: isl.id,
                 turn: 0,
-                isRecent: false,
+                isRecent: parsed.turn >= recentThreshold,
                 secret: true,
                 masked: true,
                 raw: "1<<0>->- 極秘 -",
@@ -3652,7 +3652,7 @@ export function createApiRoutes(
             entries.push({
               source: "Space",
               turn: 0,
-              isRecent: false,
+              isRecent: parsed.turn >= recentThreshold,
               secret: true,
               masked: true,
               raw: "1<<0>->- 極秘 -",
@@ -3696,7 +3696,7 @@ export function createApiRoutes(
             entries.push({
               source: "Ocean",
               turn: 0,
-              isRecent: false,
+              isRecent: parsed.turn >= recentThreshold,
               secret: true,
               masked: true,
               raw: "1<<0>->- 極秘 -",

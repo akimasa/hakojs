@@ -14,6 +14,7 @@ import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
 import { SubmapBbsSection } from "../../../src/web/components/SubmapBbsSection";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import { padLbbsRows } from "../../../src/web/pages/LbbsListPage";
 
 const repos: GameRepository[] = [];
 
@@ -244,5 +245,51 @@ describe("J16: 横断掲示板からのゲスト用パスワードでの記帳 (
     expect(body.entries.filter((e) => e.speakerName === "GUEST")).toHaveLength(
       2,
     );
+  });
+});
+
+describe("J20: 横断掲示板の表示 (Perl lbbslist.cgi:424-468)", () => {
+  it("伏せた極秘は、直近30ターンの記帳かどうかだけを伝える", async () => {
+    const server = setupServer();
+    server.hako.islandTurn = 100;
+    const isl = await mustCreate(server, "SecretIsl", "own-pw");
+    isl.bbs = [
+      `1<SecretIsl,${isl.id}<0>70：送信者>新しい秘密`,
+      `1<SecretIsl,${isl.id}<0>69：送信者>古い秘密`,
+    ];
+    server.hako.spaceMap.bbs = [`1<SecretIsl,${isl.id}<0>70：送信者>宇宙`];
+    server.hako.oceanMap.bbs = [`1<SecretIsl,${isl.id}<0>69：送信者>海域`];
+    const res = await server.post("/api/lbbs", {});
+    const { entries } = (await res.json()) as LbbsBody;
+    expect(entries.map((e) => [e.masked, e.turn, e.isRecent])).toEqual([
+      [true, 0, true],
+      [true, 0, false],
+      [true, 0, true],
+      [true, 0, false],
+    ]);
+  });
+
+  it("記帳の無い行を足して、いつも lbbsMax 行にする", () => {
+    const entry = {
+      source: "A",
+      turn: 1,
+      isRecent: true,
+      secret: false,
+      raw: "0<<0>1：客>本文",
+    };
+    expect(padLbbsRows([entry], 3)).toEqual([entry, null, null]);
+    expect(padLbbsRows([], 2)).toEqual([null, null]);
+    expect(padLbbsRows([entry, entry], 1)).toEqual([entry, entry]);
+  });
+
+  it("宇宙・海域の掲示板で、もう無い島の発言者名をリンクにしない", () => {
+    const html = renderSpaceBbs({
+      bbs: ["0<現存島,1<0>5：A>本文1", "0<消滅島,2<0>5：B>本文2"],
+      islands: [{ id: 1, name: "現存" }],
+      settings: { useLbbs: 1, lbbsAuth: 1, lbbsAnon: 0, lbbsSpeaker: 1 },
+    });
+    expect(html).toContain('href="/island/1"');
+    expect(html).not.toContain('href="/island/2"');
+    expect(html).toContain("消滅島");
   });
 });
