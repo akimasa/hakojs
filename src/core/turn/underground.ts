@@ -1,3 +1,4 @@
+import type { LandSuccessLabelKey } from "../../i18n/types";
 import coms from "../coms";
 import {
   inBounds,
@@ -18,6 +19,15 @@ const UG_GRID_SIZE = 3;
 export function undergroundSlotNo(index: number): number {
   return MAX_UG_SLOTS - 1 - index;
 }
+
+/** 地下建設の数量 (0〜4) ごとの施設 */
+const UG_BUILD_LABELS: readonly LandSuccessLabelKey[] = [
+  "ugCity",
+  "ugFarm",
+  "ugFactory",
+  "ugBase",
+  "ugOilFactory",
+];
 
 export interface UndergroundOptions {
   strictPerl?: boolean;
@@ -232,7 +242,9 @@ export function executeUndergroundCommand(
       id: island.id,
       name: island.name,
       comId: kind,
-      point: "hidden",
+      point: [x, y],
+      undergroundPoint: [ux, uy],
+      labelKey: UG_BUILD_LABELS[Math.max(0, Math.min(4, arg))],
       turn: ctx.turn,
       secret: true,
     });

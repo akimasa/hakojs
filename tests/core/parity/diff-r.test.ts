@@ -354,3 +354,83 @@ describe("[C8] ミサイル", () => {
     ]);
   });
 });
+
+describe("[C8] 工作員・コロニー・地下・ダミー命令", () => {
+  it("names the kind of the successful spy operation only in the secret log", async () => {
+    const { hako, alpha, beta } = await newHako();
+    const { logs } = runCommand(
+      hako,
+      cmd(coms.coms.spyAgent.id, { target: beta.id, arg: 1 }),
+      alpha.id,
+      (n) => n - 1,
+    );
+    expect(textsOf(logs, "spyAgent")).toEqual([
+      "Alpha島がBeta島に工作員派遣：アルミ箔散布(5, 5)を行い見事成功しました。",
+    ]);
+    expect(logs.every(({ mode }) => mode === "secret")).toBe(true);
+  });
+
+  it("names the target of a failed spy operation", async () => {
+    const { hako, alpha, beta } = await newHako();
+    const { logs } = runCommand(
+      hako,
+      cmd(coms.coms.spyAgent.id, { target: beta.id, arg: 1 }),
+      alpha.id,
+      () => 0,
+    );
+    expect(textsOf(logs, "spyFail")).toEqual([
+      "Alpha島がBeta島に工作員派遣をしましたが、失敗して捕らえられました。",
+    ]);
+  });
+
+  it("names the disguised command of a dummy order", async () => {
+    const { hako, alpha } = await newHako();
+    const { logs } = runCommand(
+      hako,
+      cmd(coms.coms.dummyOrder.id, { arg: 2 }),
+      alpha.id,
+      () => 0,
+    );
+    expect(textsOf(logs, "dummyOrder")).toEqual([
+      "Alpha島(5, 5)の埋め立てはダミー命令です。",
+    ]);
+  });
+
+  it("names the island hit by the colony and the S monster, not the kind", () => {
+    const base = {
+      v: 1,
+      kind: "qhako.event",
+      island: "Alpha",
+      target: "Beta",
+    } as const;
+    expect(textOf({ ...base, eventKey: "colonyDrop" })).toBe(
+      "Alpha島が、降下させたスペースコロニーが遂にBeta島へ墜落しました。",
+    );
+    expect(textOf({ ...base, eventKey: "sendSMonsterArrive" })).toBe(
+      "Alpha島が、送り込んだ怪獣がBeta島に到着した模様！！",
+    );
+  });
+
+  it("logs the underground facility and both coordinates in the secret log", async () => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    runCommand(hako, cmd(coms.coms.dokan.id), alpha.id, () => 0);
+    hako.logData.beginTurn();
+    runCommand(
+      hako,
+      cmd(coms.coms.ugBuild.id, { arg: 1, tx: 0, ty: 1 }),
+      alpha.id,
+      () => 0,
+    );
+    hako.logData.flushTurn();
+    const texts = hako.logData
+      .getLog()
+      .filter((l) => l.secret)
+      .map((l) => formatLogText(l.log, ja));
+    expect(texts).toContain(
+      "Alpha島(5, 5)の(0, 1)で地下農場建設が行われました。",
+    );
+    const publicLogs = hako.logData.getLog().filter((l) => !l.secret);
+    expect(JSON.stringify(publicLogs)).not.toContain("undergroundPoint");
+  });
+});

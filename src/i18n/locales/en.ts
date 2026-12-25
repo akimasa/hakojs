@@ -879,6 +879,97 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     pName(fmtIsland(e.island)),
     ", but the island seems to have refused them.",
   ],
+  dummyOrder: (e) =>
+    e.comId === undefined
+      ? null
+      : [
+          pCmd(getCmdName(e.comId)),
+          " at ",
+          qhakoPlace(e),
+          " is a dummy order.",
+        ],
+  aidPresent: (e) =>
+    e.target
+      ? [
+          pName(fmtIsland(e.island)),
+          " gave a present to ",
+          pName(fmtIsland(e.target)),
+          ".",
+        ]
+      : null,
+  spyFail: (e) =>
+    e.target && e.comId !== undefined
+      ? [
+          pName(fmtIsland(e.island)),
+          " attempted ",
+          pCmd(getCmdName(e.comId)),
+          " on ",
+          pName(fmtIsland(e.target)),
+          ", but failed and the agent was caught.",
+        ]
+      : null,
+  spyAgent: (e) => {
+    if (!e.target) return null;
+    const work =
+      e.amount === undefined || e.amount <= 0
+        ? "earthquake"
+        : e.amount === 1
+          ? `chaff dispersal${e.point && e.point !== "hidden" ? ` at ${fmtPoint(e.point)}` : ""}`
+          : "food arson";
+    return [
+      pName(fmtIsland(e.island)),
+      " successfully carried out ",
+      pCmd(`spy operation: ${work}`),
+      " on ",
+      pName(fmtIsland(e.target)),
+      ".",
+    ];
+  },
+  spyFoil: (e) => [
+    "A large amount of chaff is drifting at ",
+    qhakoPlace(e),
+    "! Missiles cannot be intercepted within 2 hexes.",
+  ],
+  sss1: (e) => [
+    pName(fmtIsland(e.island)),
+    " activated the ",
+    pBold("Super Shield System"),
+    "!",
+  ],
+  sss2: (e) => [
+    pName(fmtIsland(e.island)),
+    " activated the ",
+    pBold("Super Shield System 2"),
+    "!",
+  ],
+  colonyDrop: (e) =>
+    e.target
+      ? [
+          "The ",
+          pBold("space colony"),
+          " dropped by ",
+          pName(fmtIsland(e.island)),
+          " finally crashed into ",
+          pName(fmtIsland(e.target)),
+          ".",
+        ]
+      : null,
+  sendSMonsterArrive: (e) =>
+    e.target
+      ? [
+          "The monster sent by ",
+          pName(fmtIsland(e.island)),
+          " seems to have arrived at ",
+          pName(fmtIsland(e.target)),
+          "!",
+        ]
+      : null,
+  possessDisarm: (e) => [
+    pName(fmtIsland(e.island)),
+    " disarmed and came under ",
+    pBold("UN protection"),
+    ".",
+  ],
 };
 
 export const en = {
@@ -1012,7 +1103,7 @@ export const en = {
         e.point === "hidden"
           ? " (?, ?)"
           : e.point !== undefined
-            ? ` ${fmtPoint(e.point)}`
+            ? ` ${fmtPoint(e.point)}${e.undergroundPoint ? ` underground ${fmtPoint(e.undergroundPoint)}` : ""}`
             : "";
       const labelMap: Record<string, string> = {
         autoCut: "Auto-Logging",
@@ -1023,6 +1114,11 @@ export const en = {
         underseaFireStation: "Undersea Fire Station Construction",
         rocketPad: "Rocket Pad Construction",
         underseaDeathtrap: "Undersea Deathtrap Construction",
+        ugCity: "Underground City Construction",
+        ugFarm: "Underground Farm Construction",
+        ugFactory: "Underground Factory Construction",
+        ugBase: "Underground Missile Base Construction",
+        ugOilFactory: "Underground Synthetic Oil Factory Construction",
       };
       const cmdLabel =
         (e.labelKey ? labelMap[e.labelKey] : undefined) ?? getCmdName(e.comId);

@@ -50,7 +50,12 @@ export type LandSuccessLabelKey =
   | "warpDest"
   | "underseaFireStation"
   | "rocketPad"
-  | "underseaDeathtrap";
+  | "underseaDeathtrap"
+  | "ugCity"
+  | "ugFarm"
+  | "ugFactory"
+  | "ugBase"
+  | "ugOilFactory";
 
 export type SearchResultOutcome =
   | "gold"
@@ -121,6 +126,8 @@ export type LogEvent =
       island: string;
       comId: number;
       point?: Point | "hidden";
+      /** 地下マップの座標 */
+      undergroundPoint?: Point;
       labelKey?: LandSuccessLabelKey;
     }
   | {

@@ -872,6 +872,99 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     pName(fmtIsland(e.island)),
     "は受け入れを拒絶したようです。",
   ],
+  // Perl logDummy
+  dummyOrder: (e) =>
+    e.comId === undefined
+      ? null
+      : [qhakoPlace(e), "の", pCmd(getCmdName(e.comId)), "はダミー命令です。"],
+  // Perl logPresent
+  aidPresent: (e) =>
+    e.target
+      ? [
+          pName(fmtIsland(e.island)),
+          "がプレゼントを",
+          pName(fmtIsland(e.target)),
+          "へ譲渡しました。",
+        ]
+      : null,
+  // Perl logSpyF
+  spyFail: (e) =>
+    e.target && e.comId !== undefined
+      ? [
+          pName(fmtIsland(e.island)),
+          "が",
+          pName(fmtIsland(e.target)),
+          "に",
+          pCmd(getCmdName(e.comId)),
+          "をしましたが、失敗して捕らえられました。",
+        ]
+      : null,
+  // Perl hako-turn.cgi:1933-1947
+  spyAgent: (e) => {
+    if (!e.target) return null;
+    const work =
+      e.amount === undefined || e.amount <= 0
+        ? "地震"
+        : e.amount === 1
+          ? `アルミ箔散布${e.point && e.point !== "hidden" ? fmtPoint(e.point) : ""}`
+          : "食料焼き討ち";
+    return [
+      pName(fmtIsland(e.island)),
+      "が",
+      pName(fmtIsland(e.target)),
+      "に",
+      pCmd(`工作員派遣：${work}`),
+      "を行い見事成功しました。",
+    ];
+  },
+  // Perl hako-turn.cgi:4585
+  spyFoil: (e) => [
+    qhakoPlace(e),
+    "で大量のアルミ箔が舞っている模様！！２ヘクスでミサイル防衛不可。",
+  ],
+  // Perl hako-turn.cgi:2074
+  sss1: (e) => [
+    pName(fmtIsland(e.island)),
+    "が、",
+    pBold("スーパーシールドシステム"),
+    "を発動！！",
+  ],
+  // Perl hako-turn.cgi:4599
+  sss2: (e) => [
+    pName(fmtIsland(e.island)),
+    "が、",
+    pBold("スーパーシールドシステム２"),
+    "を発動！！",
+  ],
+  // Perl hako-turn.cgi:4607
+  colonyDrop: (e) =>
+    e.target
+      ? [
+          pName(fmtIsland(e.island)),
+          "が、降下させた",
+          pBold("スペースコロニー"),
+          "が遂に",
+          pName(fmtIsland(e.target)),
+          "へ墜落しました。",
+        ]
+      : null,
+  // Perl hako-turn.cgi:4577
+  sendSMonsterArrive: (e) =>
+    e.target
+      ? [
+          pName(fmtIsland(e.island)),
+          "が、送り込んだ怪獣が",
+          pName(fmtIsland(e.target)),
+          "に到着した模様！！",
+        ]
+      : null,
+  // Perl hako-turn.cgi:9918
+  possessDisarm: (e) => [
+    pName(fmtIsland(e.island)),
+    "は、武装放棄し",
+    pBold("国連保護化"),
+    "になりました。",
+  ],
 };
 
 export const ja = {
@@ -1007,7 +1100,7 @@ export const ja = {
         e.point === "hidden"
           ? "(?, ?)"
           : e.point !== undefined
-            ? fmtPoint(e.point)
+            ? `${fmtPoint(e.point)}${e.undergroundPoint ? `の${fmtPoint(e.undergroundPoint)}` : ""}`
             : "";
       const labelMap: Record<string, string> = {
         autoCut: "自動伐採",
@@ -1018,6 +1111,11 @@ export const ja = {
         underseaFireStation: "海底消防署建設",
         rocketPad: "ロケット台建設",
         underseaDeathtrap: "海底デストラップ建設",
+        ugCity: "地下都市建設",
+        ugFarm: "地下農場建設",
+        ugFactory: "地下工場建設",
+        ugBase: "地下ミサイル基地",
+        ugOilFactory: "地下合成石油工場建設",
       };
       const cmdLabel =
         (e.labelKey ? labelMap[e.labelKey] : undefined) ?? getCmdName(e.comId);

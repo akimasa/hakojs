@@ -283,7 +283,14 @@ describe("[V4] 工作員の失敗", () => {
         () => 0,
       );
       expect(logs.map((l) => l.event)).toEqual([
-        { v: 1, kind: "qhako.event", eventKey: "spyFail", island: "Alpha" },
+        {
+          v: 1,
+          kind: "qhako.event",
+          eventKey: "spyFail",
+          island: "Alpha",
+          target: "Beta",
+          comId: coms.coms.spyAgent.id,
+        },
       ]);
     }
     const old: LogEvent = {

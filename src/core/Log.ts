@@ -242,6 +242,7 @@ export default class Log {
     turn: number;
     secret?: boolean;
     labelKey?: LandSuccessLabelKey;
+    undergroundPoint?: Point;
   }): void {
     this.pushEvent(
       {
@@ -250,6 +251,9 @@ export default class Log {
         island: obj.name,
         comId: obj.comId,
         point: obj.point,
+        ...(obj.undergroundPoint
+          ? { undergroundPoint: obj.undergroundPoint }
+          : {}),
         ...(obj.labelKey ? { labelKey: obj.labelKey } : {}),
       },
       obj.turn,
