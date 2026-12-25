@@ -1383,8 +1383,8 @@ export function executeQhakoMissileUnified(
                   // Perl hako-turn.cgi:2478-2481: 擬装防衛施設 (lv=11->10) は座標秘匿 "(?, ?)"
                   point: tLv === 11 ? "hidden" : targetPoint,
                 },
-                isStealth ? target : id,
-                isStealth ? undefined : target,
+                id,
+                target,
               );
             }
           }
@@ -1447,8 +1447,8 @@ export function executeQhakoMissileUnified(
                   // Perl hako-turn.cgi:2537-2539: 擬装防衛施設 (lv=10->11) は座標秘匿 "(?, ?)"
                   point: prevLv === 10 ? "hidden" : [pt.sx, pt.sy],
                 },
-                isStealth ? target : id,
-                isStealth ? undefined : target,
+                id,
+                target,
               );
               break;
             }
@@ -1467,8 +1467,8 @@ export function executeQhakoMissileUnified(
             island: tIsland.name,
             point: targetPoint,
           },
-          isStealth ? target : id,
-          isStealth ? undefined : target,
+          id,
+          target,
         );
         const warped = resolveWarpProjectileTarget(ctx, tLv, rpx, rpy);
         if (warped) {
@@ -1807,8 +1807,8 @@ export function executeQhakoMissileUnified(
                 island: tIsland.name,
                 point: targetPoint,
               },
-              isStealth ? target : id,
-              isStealth ? undefined : target,
+              id,
+              target,
             );
             continue;
           }

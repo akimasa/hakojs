@@ -581,3 +581,51 @@ describe("[V10] 宇宙ミサイルの戦果", () => {
     expect(logs[0]).toMatchObject({ id: idA, targetId: 0 });
   });
 });
+
+describe("[V11] ST ミサイルで起きた変化", () => {
+  it("records them for both the shooter and the target (Perl logDefenceD / logDefenceS / logMonsRei)", async () => {
+    const hako = new Hakojima();
+    const idA = await mustCreateIsland(hako, "Alpha");
+    const idB = await mustCreateIsland(hako, "Beta");
+    const islA = mustGetIsland(hako, idA);
+    const islB = mustGetIsland(hako, idB);
+    for (const isl of [islA, islB]) {
+      isl.turnsu = 1000;
+      isl.evil = 1000;
+      isl.money = 100000;
+    }
+    const shoot = (kind: LandKind, value: number) => {
+      islA.lands = makeEmptyLands();
+      islA.lands[1][1] = { kind: LandKind.Base, value: 200 };
+      islB.lands = makeEmptyLands();
+      islB.lands[5][5] = { kind, value };
+      if (kind === LandKind.Town) {
+        const { sx, sy } = stepHex(5, 5, 1);
+        islB.lands[sx][sy] = { kind: LandKind.Defence, value: 0 };
+      }
+      const st = coms.coms.missileST.id;
+      return runCommand(
+        hako,
+        { kind: st, target: idB, x: 5, y: 5, arg: 1 },
+        idA,
+        () => 0,
+      ).logs;
+    };
+    const cases: Array<[string, LandKind, number]> = [
+      ["defenceDowngrade", LandKind.Defence, 2],
+      ["defenceUpgrade", LandKind.Town, 100],
+      ["warpMissile", LandKind.Warp, idA],
+      ["monsterMutateJibakurei", LandKind.Monster, encodeMonsterValue(5, 1)],
+    ];
+    for (const [key, kind, value] of cases) {
+      const log = shoot(kind, value).find(
+        (l) => "eventKey" in l.event && l.event.eventKey === key,
+      );
+      expect(log, key).toMatchObject({
+        id: idA,
+        targetId: idB,
+        mode: "public",
+      });
+    }
+  });
+});
