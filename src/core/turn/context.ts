@@ -55,6 +55,8 @@ export interface IslandMemo {
   spawnedShipsInGrowth?: Set<string>;
   /** ターン開始時の集計。qhako のターン処理でだけ入る。読むときは getTurnStart を使う */
   start?: TurnStartStats;
+  /** ターン末の集計 (Perl estimateE) の時点の海底の割合と人口。後から落ちた隕石などでは変わらない */
+  endSea?: { seaRate: number; popSea: number };
 }
 
 export interface TurnContext {

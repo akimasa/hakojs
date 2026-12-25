@@ -376,6 +376,23 @@ export function triggerHexFire(
   }
 }
 
+/**
+ * 船と怪獣の処理。Perl の doEachHex と同じく、成長と同じ1周の中でマスに来た順に呼ぶ。
+ * visit は、Perl が next でこのマスの残りの判定を飛ばすときに true を返す。
+ */
+export interface HexMovers {
+  visit: (x: number, y: number) => boolean;
+  spawnBattleFieldKInora: (x: number, y: number) => boolean;
+}
+
+function isMoverTerrain(kind: Island.lands): boolean {
+  return (
+    isShipKind(kind) ||
+    kind === Island.lands.Monster ||
+    kind === Island.lands.KInora
+  );
+}
+
 // 成長および単ヘックス災害
 export function processEachHex(
   ctx: TurnContext,
@@ -383,13 +400,14 @@ export function processEachHex(
   rpx: number[],
   rpy: number[],
   forcedFirePoint?: { x: number; y: number },
+  movers?: HexMovers,
 ): void {
   const [name, id] = [island.name, island.id];
   const qhakoMode = isQhakoRuleset();
 
   // Perl hako-turn.cgi:4643-4703: Battle Field ($id > 90) 専用 doEachHex 処理
   // 通常島の成長・スラム化・保水力/洪水/日照り・火災等を通らず専用ブロックで早期リターンする
-  // （究想いのらの出現・移動は直後の processQhakoMonsters と二重にならないよう委譲）
+  // （究想いのらの出現・移動は movers に任せる）
   if (qhakoMode && (Boolean(island.isBattleField) || id > 90)) {
     const BF_MONSTER_L3 = [1, 2, 3, 4, 5, 6, 7] as const;
     const memo = ctx.islandMemo[id];
@@ -470,6 +488,10 @@ export function processEachHex(
             0,
           );
         }
+      } else if (landKind === Island.lands.Sea) {
+        movers?.spawnBattleFieldKInora(x, y);
+      } else if (landKind === Island.lands.KInora) {
+        movers?.visit(x, y);
       }
     }
     return;
@@ -603,17 +625,57 @@ export function processEachHex(
 
   // Perl hako-turn.cgi:4712: 油田の残数カウンタ（最後の1油田で一括加算・1行ログ出力）
   let oilFieldCount = 0;
+  let oilPoint: [number, number] = [0, 0];
   if (qhakoMode) {
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = island.lands[x]?.[y];
         if (cell && cell.kind === Island.lands.Oil && cell.value === 0) {
           oilFieldCount++;
+          oilPoint = [x, y];
         }
       }
     }
   }
   let oilFlag = oilFieldCount;
+  const payOilIncome = (x: number, y: number): void => {
+    const point: [number, number] = [x, y];
+    const landKind = Island.lands.Oil;
+    const landValue = 0;
+    if ((island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0) {
+      const totalMoney = oilFieldCount * settings.oilMoney * 2;
+      island.money += totalMoney;
+      ctx.addPrizeMoney?.(id, totalMoney, "onsen");
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "growth.oilIncome",
+          island: name,
+          point,
+          landKind,
+          landValue,
+          amount: totalMoney,
+        },
+        id,
+      );
+    } else {
+      const totalOil = oilFieldCount * settings.oilMoney;
+      island.oil += totalOil;
+      ctx.logEvent(
+        {
+          v: 1,
+          kind: "growth.oilIncome",
+          island: name,
+          point,
+          landKind,
+          landValue,
+          amount: totalOil,
+          unit: "oil",
+        },
+        id,
+      );
+    }
+  };
   let goldMonumentCount = 0;
 
   // ループ
@@ -940,6 +1002,11 @@ export function processEachHex(
       } else {
         island.lands[x][y].value = 200;
       }
+    } else if (qhakoMode && movers && isMoverTerrain(landKind)) {
+      // 船・怪獣・究想いのら (Perl hako-turn.cgi:5056-5142, 5384-5435)。去った後のマスには以下の判定を続ける
+      if (movers.visit(x, y)) {
+        continue;
+      }
     } else if (qhakoMode && isShipKind(landKind)) {
       // 自島滞在船の維持費 (Perl hako-turn.cgi:5113-5117: 単一ヘクスループ内で0クランプせず減算し、後続マスの施設維持費不足判定へ波及させる)
       const sSpec = shipSpec(lv);
@@ -1146,9 +1213,9 @@ export function processEachHex(
           Island.lands.Sea,
           0,
         );
-        continue;
+      } else {
+        island.money -= 5;
       }
-      island.money -= 5;
     } else if (landKind === Island.lands.Oil && (!qhakoMode || lv === 0)) {
       if (qhakoMode) {
         // 海底油田 (Perl hako-turn.cgi:5273-5297):
@@ -1176,38 +1243,8 @@ export function processEachHex(
         if (oilFlag > 0) {
           continue;
         }
-        if ((island.orderFlags & ORDER_FLAG_OIL_MONEY) !== 0) {
-          const totalMoney = oilFieldCount * settings.oilMoney * 2;
-          island.money += totalMoney;
-          ctx.addPrizeMoney?.(id, totalMoney, "onsen");
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "growth.oilIncome",
-              island: name,
-              point: [x, y],
-              landKind,
-              landValue: lv,
-              amount: totalMoney,
-            },
-            id,
-          );
-        } else {
-          const totalOil = oilFieldCount * settings.oilMoney;
-          island.oil += totalOil;
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "growth.oilIncome",
-              island: name,
-              point: [x, y],
-              landKind,
-              landValue: lv,
-              amount: totalOil,
-              unit: "oil",
-            },
-            id,
-          );
+        if (oilFlag === 0) {
+          payOilIncome(x, y);
         }
       } else {
         // classic: 各油田ごとに資金加算＋枯渇判定
@@ -1356,12 +1393,12 @@ export function processEachHex(
             Island.lands.Waste,
             0,
           );
-          continue;
-        }
-        island.money -= 3;
-        if (lv < 10 && ctx.random(100) < 1) {
-          island.lands[x][y].value = 10;
-          lv = 10;
+        } else {
+          island.money -= 3;
+          if (lv < 10 && ctx.random(100) < 1) {
+            island.lands[x][y].value = 10;
+            lv = 10;
+          }
         }
       } else if (
         landKind === Island.lands.Windmill ||
@@ -1375,9 +1412,9 @@ export function processEachHex(
             Island.lands.Waste,
             0,
           );
-          continue;
+        } else {
+          island.money -= 5;
         }
-        island.money -= 5;
       } else if (landKind === Island.lands.Tower && lv >= 200) {
         // MAX商業ビル → 商業都市発展 (Perl L5350-5359)
         if (
@@ -1618,11 +1655,18 @@ export function processEachHex(
     }
 
     // 最新の地形状態を再取得して火災判定 (Perl hako-turn.cgi:5664-5747)
+    // 海底探査船が噴火の予約を入れた後は、火災の制裁は消える (10765-10770)
     const isForcedFire =
       forcedFirePoint !== undefined &&
+      !ctx.islandMemo[id]?.pendingPunish &&
       forcedFirePoint.x === x &&
       forcedFirePoint.y === y;
     triggerHexFire(ctx, island, x, y, isForcedFire);
+  }
+
+  // 船や怪獣に覆われるなどして巡回できなかった油田があっても、収入は必ず1回入れる
+  if (oilFlag > 0) {
+    payOilIncome(...oilPoint);
   }
 
   // Perl hako-turn.cgi:5209, 6891-6893, 8412-8415: 純金の碑の300億収入をターン末に一括公開ログ出力

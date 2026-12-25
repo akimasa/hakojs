@@ -914,12 +914,13 @@ export function checkPossessVictory(
   ctx: TurnContext,
   hako: Hakojima,
   terrain?: ReadonlyMap<number, TurnEndTerrain>,
+  defenders: readonly Island.Island[] = hako.islands,
 ): void {
   const possessThreshold = getEffectivePossessThreshold(hako);
   if (possessThreshold <= 0) return;
   const totalPoints = settings.islandSize * settings.islandSize;
 
-  for (const defender of hako.islands) {
+  for (const defender of defenders) {
     // Perl hako-turn.cgi:124, 5777-5810: Battle Field (id > 90) および凍結島は占有勝敗対象外
     if (
       defender.isBattleField ||

@@ -859,6 +859,26 @@ export function processQhakoDisastersAndEvents(
   }
 }
 
+/** 海底系の割合 (%) と海底の人口を数える (Perl estimateE, hako-turn.cgi:9631, 9865, 9938)。 */
+export function countEndSea(island: Island.Island): {
+  seaRate: number;
+  popSea: number;
+} {
+  let popSea = 0;
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const c = island.lands[x][y];
+      if (isRestoredCell(island, x, y)) continue;
+      if (c.kind === Island.lands.Sea && c.kind2 === Island.lands.Town) {
+        popSea += c.value2 ?? 0;
+      } else if (c.kind === Island.lands.Oil && c.value >= 35) {
+        popSea += c.value;
+      }
+    }
+  }
+  return { seaRate: computeIslandMetrics(island).seaRate, popSea };
+}
+
 /**
  * Perl hako-turn.cgi:6902-7043 (doIslandProcess2) 相当:
  * qhako災害・ペット怪獣戦・資源取引精算後の最終確定値で、
@@ -870,7 +890,6 @@ export function finalizeQhakoIslandTurn(
   island: Island.Island,
   options?: { includePrizes?: boolean },
 ): void {
-  const lands = island.lands;
   const memo = ctx.islandMemo[island.id];
   const processedToday =
     processedWeatherTodayStore.get(island) ??
@@ -891,21 +910,8 @@ export function finalizeQhakoIslandTurn(
   // Perl hako-turn.cgi:6914-6941: $po/$mo/$fo 算出後にあふれ換金・上限クランプを実行
   capAndConvertResources(island);
 
-  // 最新地形の海底系割合・森割合・海底人口過剰 (kaiteipop) を算出 (Perl hako-turn.cgi:9865)
-  const metrics = computeIslandMetrics(island);
-  const kaiteiRate = metrics.seaRate;
-  let popSea = 0;
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const c = lands[x][y];
-      if (isRestoredCell(island, x, y)) continue;
-      if (c.kind === Island.lands.Sea && c.kind2 === Island.lands.Town) {
-        popSea += c.value2 ?? 0;
-      } else if (c.kind === Island.lands.Oil && c.value >= 35) {
-        popSea += c.value;
-      }
-    }
-  }
+  // ターン末の集計の値で海底系割合・海底人口過剰 (kaiteipop) を出す (Perl hako-turn.cgi:9865)
+  const { seaRate: kaiteiRate, popSea } = memo?.endSea ?? countEndSea(island);
   // Perl の $island->{'kaiteipop'} はターンの開始時か終了時に海底の人口が多ければ立つ (hako-turn.cgi:9561, 9865)。
   // $island->{'forest'} は開始時 (9581) の値のまま変わらない
   const start = getTurnStart(ctx, island);

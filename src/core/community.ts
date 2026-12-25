@@ -2179,11 +2179,12 @@ export function countAllTurnEndTerrain(
 
 /**
  * 箱庭諸島統計 (Perl estimateE, hako-turn.cgi:9951-9959)。人口に宇宙人口を含まない。
- * ターン処理では、取引・換金の前、死滅島を除く前に呼ぶ。
+ * ターン処理では、島ごとの集計の中で1島ずつ渡し、addWorldStats で合計する。
  */
 export function computeWorldStatsSnapshot(
   hako: Hakojima,
   terrain?: ReadonlyMap<number, TurnEndTerrain>,
+  islands: readonly Island.Island[] = hako.islands,
 ): WorldStatsSnapshot {
   let totalPop = 0;
   let totalMoney = 0;
@@ -2196,7 +2197,7 @@ export function computeWorldStatsSnapshot(
   let totalYousyoku = 0;
   let totalForest = 0;
 
-  for (const isl of hako.islands) {
+  for (const isl of islands) {
     // Perl hako-turn.cgi:124, 5777-5810: 管理人あずかり・トーナメント不戦勝・Battle Field 島は統計集計対象外
     const isTournamentBye =
       hako.community.tournament.phase !== "finished" &&
@@ -2241,6 +2242,23 @@ export function computeWorldStatsSnapshot(
     totalForest,
     islandCount: hako.islands.length,
   };
+}
+
+/** 島ごとに数えた統計を total に足す。 */
+export function addWorldStats(
+  total: WorldStatsSnapshot,
+  part: WorldStatsSnapshot,
+): void {
+  total.totalPop += part.totalPop;
+  total.totalMoney += part.totalMoney;
+  total.totalArea += part.totalArea;
+  total.totalBank += part.totalBank;
+  total.totalMissileA += part.totalMissileA;
+  total.totalFarm += part.totalFarm;
+  total.totalTower += part.totalTower;
+  total.totalIndustry += part.totalIndustry;
+  total.totalYousyoku += part.totalYousyoku;
+  total.totalForest += part.totalForest;
 }
 
 export function recordWorldStatsHistory(

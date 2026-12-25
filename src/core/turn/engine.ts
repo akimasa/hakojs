@@ -1,5 +1,6 @@
 import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
+  addWorldStats,
   cleanupExchangeForRemovedIslands,
   computeWorldStatsSnapshot,
   countTurnEndTerrain,
@@ -55,20 +56,22 @@ import {
   maintainStartOfTurnMegaPairs,
 } from "./merge";
 import { clearTrumpCancelled, setAegisPool } from "./missile";
-import { awardMonsterCup, processPetMonsterBattles } from "./monsterBattle";
+import { awardMonsterCup, createPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory } from "./qhakoCombat";
 import { hasMyhome } from "./qhakoCommands";
 import {
+  countEndSea,
   evaluateDepartmentPrizes,
   finalizeQhakoIslandTurn,
   processQhakoDisastersAndEvents,
   recordTurnStartBalance,
 } from "./qhakoEvents";
-import { processPriorityMonsters, processQhakoMonsters } from "./qhakoMonsters";
+import { createMonsterVisitor, processPriorityMonsters } from "./qhakoMonsters";
 import {
+  createShipVisitor,
   enqueueSpecialSppCommands,
   evacuateIslandShips,
-  processQhakoShips,
+  isShipKind,
   type QhakoShipIslandExt,
 } from "./qhakoShips";
 import {
@@ -561,6 +564,14 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         advanceWeather(island, randomFn, islandMemo[island.id].start);
       }
       const punishEntry = punishByIsland.get(island.id);
+      // 船と怪獣は成長と同じ1周の中で、マスに来た順に動かす (Perl hako-turn.cgi:4888-5749)
+      const ships =
+        qhakoMode && !isBf
+          ? createShipVisitor(ctx, island, rpx, rpy)
+          : undefined;
+      const monsters = qhakoMode
+        ? createMonsterVisitor(ctx, hako, island, rpx, rpy)
+        : undefined;
       processEachHex(
         ctx,
         island,
@@ -570,22 +581,50 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         punishEntry?.kind === 11 && !islandMemo[island.id].pendingPunish
           ? { x: punishEntry.x, y: punishEntry.y }
           : undefined,
+        monsters && {
+          visit: (x, y) =>
+            isShipKind(island.lands[x][y].kind)
+              ? (ships?.visit(x, y) ?? false)
+              : monsters.visit(x, y),
+          spawnBattleFieldKInora: monsters.spawnBattleFieldKInora,
+        },
       );
-      if (qhakoMode) {
-        if (!isBf) {
-          processQhakoShips(ctx, island, rpx, rpy, {
-            skipUpkeep: true,
-            skipSpawns: true,
-          });
-        }
-        processQhakoMonsters(ctx, hako, island, rpx, rpy, {
-          skipOverloadSpawn: true,
-        });
-      }
+      ships?.finish();
+      monsters?.finish();
     }
 
     // 6. 島全体処理および死滅判定 (Perl hako-turn.cgi:122-140)
-    // 6-1. 各島の災害フェーズおよび qhako 災害・イベント (doIslandProcess 前半)
+    // qhako は島ごとに「災害 → 怪獣バトル → 集計 (estimateE) → 降伏 → 死滅判定」まで続けてから次の島へ進む。
+    // 怪獣杯の授与は Perl L310-316 準拠で死滅判定・部門賞の後
+    const petBattles = qhakoMode
+      ? createPetMonsterBattles(ctx, hako, randomFn, order)
+      : undefined;
+    const turnEndTerrain = new Map<number, TurnEndTerrain>();
+    const worldStats = computeWorldStatsSnapshot(hako, turnEndTerrain, []);
+    // 死滅判定（Battle Field は人口0でも消滅しない）
+    const judgeIslandDeath = (island: Island.Island, isBf: boolean): void => {
+      const memo = islandMemo[island.id];
+      if (memo.dead === 1) {
+        // qhako では下の統計に人口を数えてから、死滅島の除外で -100 にする
+        if (!qhakoMode) island.pop = 0;
+      } else if (!isBf && island.pop === 0) {
+        memo.dead = 1;
+        // 死滅メッセージ
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "island.dead",
+            island: island.name,
+          },
+          island.id,
+        );
+        ctx.pushHistoryEvent({
+          v: 1,
+          kind: "history.dead",
+          island: island.name,
+        });
+      }
+    };
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
@@ -630,28 +669,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         // Perl hako-turn.cgi:5777-5810: BF 毎ターンステータス強制リセット
         resetBattleFieldStatus(island);
       }
-    }
+      if (!qhakoMode) continue;
 
-    // 6-2. 育成怪獣バトル (Perl hako-turn.cgi:6495-6896: 最終 estimateE・死滅判定前に実行し難民500人ボーナスを反映)
-    // 怪獣杯授与は Perl L310-316 準拠で死滅判定・部門賞後へ遅延する
-    const monsterCupChampionId = qhakoMode
-      ? processPetMonsterBattles(ctx, hako, randomFn, order, {
-          deferCupAward: true,
-        })
-      : null;
-
-    // 6-3. qhako 災害・ペット怪獣戦後の最終再集計 (estimateE) および死滅判定
-    // 部門賞用の集計。Perl estimateE と同じく、海の裏地形の復帰と降伏による武装放棄より前に数える
-    const turnEndTerrain = new Map<number, TurnEndTerrain>();
-    for (let i = 0; i < hako.islands.length; i++) {
-      const island = hako.islands[order[i]];
-      if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
-        continue;
-      }
-      const isBf = qhakoMode && isBattleFieldIsland(island);
-      if (qhakoMode && !isBf) {
-        // Perl hako-turn.cgi:9622-9630, 9669, 9689-9864 (estimateE):
-        // 災害・ペット怪獣戦後の巨大施設・超巨大都市・富士山維持崩壊チェック、地下経済処理、最終集計を一括実行
+      if (!isBf) {
+        petBattles?.processIsland(island);
+        // Perl estimateE (hako-turn.cgi:9594-9960): 部門賞用の集計は、海の裏地形の復帰と
+        // 降伏による武装放棄より前に数える。この後に他島から落ちた隕石などは次のターンの数字に出る
         maintainFujiAround(island.lands);
         const terrain = countTurnEndTerrain(hako, island);
         turnEndTerrain.set(island.id, terrain);
@@ -659,48 +682,32 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           missileK: terrain.missileK,
           yousyoku: terrain.yousyoku,
         };
+        // 9622-9630, 9669, 9689-9864: 巨大施設・超巨大都市・富士山維持崩壊チェック、地下経済処理、最終集計
         maintainMegaAndHugeFacilities(island, ctx);
         processUndergroundEconomy(ctx, island);
         // Perl hako-main.cgi:1280-1288 (writeIsland): 災害等で土管を失った地下スロットの出口座標をクリア
         cleanupOrphanedUndergroundSlots(island);
         estimateIsland(island, { settleSlum: true });
-      }
-
-      // 死滅判定（Battle Field は人口0でも消滅しない）
-      const memo = islandMemo[island.id];
-      if (memo.dead === 1) {
-        // qhako では下の統計に人口を数えてから、死滅島の除外で -100 にする
-        if (!qhakoMode) island.pop = 0;
-      } else if (!isBf && island.pop === 0) {
-        memo.dead = 1;
-        // 死滅メッセージ
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "island.dead",
-            island: island.name,
-          },
-          island.id,
-        );
-        ctx.pushHistoryEvent({
-          v: 1,
-          kind: "history.dead",
-          island: island.name,
+        islandMemo[island.id].endSea = countEndSea(island);
+        // 9610-9618, 9875-9925: ターン杯占有清算 -> 降伏判定 -> ターン杯占有クリア
+        settleTurnPrizeOccupation(hako, {
+          clearNation: false,
+          islands: [island],
         });
+        checkPossessVictory(ctx, hako, turnEndTerrain, [island]);
+        clearTurnPrizeOccupation(hako, [island]);
+        // 9951-9959: 統計は取引・換金・宇宙人口の加算より前の値で、死滅島も含む
+        addWorldStats(
+          worldStats,
+          computeWorldStatsSnapshot(hako, turnEndTerrain, [island]),
+        );
       }
+      judgeIslandDeath(island, isBf);
     }
-
-    // Perl hako-turn.cgi:9951-9959 (estimateE 内): 統計は取引・換金・宇宙人口の加算より前の値で、死滅島も含む
-    const worldStats = qhakoMode
-      ? computeWorldStatsSnapshot(hako, turnEndTerrain)
-      : null;
-
-    // Perl hako-turn.cgi:9610-9618, 9875-9925 (estimateE 内):
-    // 死滅島除外前に ターン杯占有清算 -> 降伏判定 -> ターン杯占有クリア の順で実行
-    if (qhakoMode) {
-      settleTurnPrizeOccupation(hako, { clearNation: false });
-      checkPossessVictory(ctx, hako, turnEndTerrain);
-      clearTurnPrizeOccupation(hako);
+    if (!qhakoMode) {
+      for (let i = 0; i < hako.islands.length; i++) {
+        judgeIslandDeath(hako.islands[order[i]], false);
+      }
     }
 
     // Perl hako-turn.cgi:150-165: doIslandProcess2 と宇宙人口加算は order 順で実行する
@@ -760,7 +767,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     // 8. ターン終盤フェイズ (Perl hako-turn.cgi:167-485 準拠)
     // 8-0. 毎ターンの「箱庭諸島統計」全体公開ログおよび部門賞ターンの統計履歴記録 (Perl hako-turn.cgi:167-182)
-    if (worldStats) {
+    if (qhakoMode) {
       hako.logData.logWorldStats({
         turn: hako.islandTurn,
         pop: worldStats.totalPop,
@@ -775,6 +782,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     if (qhakoMode) {
       evaluateDepartmentPrizes(ctx, hako, turnEndTerrain);
       // Perl hako-turn.cgi:310-316: 死滅判定・部門賞後に怪獣杯を授与 (logPrize 歴史ログ込み)
+      const monsterCupChampionId = petBattles?.getChampionId() ?? null;
       if (monsterCupChampionId !== null) {
         awardMonsterCup(ctx, hako, monsterCupChampionId);
       }
@@ -847,7 +855,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 // Perl hako-turn.cgi:9611-9618 (estimateE): ターン杯ターンに占有マス (cell.nation) を集計・クリアする
 export function settleTurnPrizeOccupation(
   hako: Hakojima,
-  options?: { clearNation?: boolean },
+  options?: { clearNation?: boolean; islands?: readonly Island.Island[] },
 ): void {
   if (
     hako.islandTurn <= 0 ||
@@ -861,7 +869,7 @@ export function settleTurnPrizeOccupation(
   for (const island of hako.islands) {
     islandById.set(island.id, island);
   }
-  for (const island of hako.islands) {
+  for (const island of options?.islands ?? hako.islands) {
     // Perl hako-turn.cgi:124, 5777-5810, 6896 (doIslandProcess -> estimateE):
     // Battle Field (id > 90) および凍結島 (predelete / トーナメント不戦勝) は estimateE を通らないため対象外
     if (isBattleFieldIsland(island) || isIslandFrozenForTurn(hako, island)) {
@@ -891,7 +899,10 @@ export function settleTurnPrizeOccupation(
   }
 }
 
-function clearTurnPrizeOccupation(hako: Hakojima): void {
+function clearTurnPrizeOccupation(
+  hako: Hakojima,
+  islands: readonly Island.Island[],
+): void {
   if (
     hako.islandTurn <= 0 ||
     settings.turnPrizeUnit <= 0 ||
@@ -899,7 +910,7 @@ function clearTurnPrizeOccupation(hako: Hakojima): void {
   ) {
     return;
   }
-  for (const island of hako.islands) {
+  for (const island of islands) {
     if (isBattleFieldIsland(island) || isIslandFrozenForTurn(hako, island)) {
       continue;
     }

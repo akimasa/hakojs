@@ -1705,9 +1705,32 @@ export function processQhakoShips(
   rpy: number[],
   options?: ProcessQhakoShipsOptions,
 ): void {
+  const { visit, finish } = createShipVisitor(ctx, island, rpx, rpy, options);
+  const totalPoints = settings.islandSize * settings.islandSize;
+  for (let i = 0; i < totalPoints; i++) {
+    visit(rpx[i], rpy[i]);
+  }
+
+  // 単体呼び出し後方互換: engine.ts 経由では disasters.ts (doIslandProcess) から processShipSpawns を呼ぶ
+  if (!options?.skipSpawns) {
+    processShipSpawns(ctx, island);
+  }
+  finish();
+}
+
+/**
+ * 1島分の船の処理を、マスごとに呼べる形で返す (Perl hako-turn.cgi:5056-5142)。
+ * visit は、Perl が next でこのマスの残りの判定を飛ばすときに true を返す。
+ */
+export function createShipVisitor(
+  ctx: TurnContext,
+  island: Island.Island,
+  rpx: number[],
+  rpy: number[],
+  options?: Pick<ProcessQhakoShipsOptions, "skipUpkeep">,
+): { visit: (x: number, y: number) => boolean; finish: () => void } {
   const lands = island.lands;
   const size = settings.islandSize;
-  const totalPoints = size * size;
   const shipMove: number[][] = Array.from({ length: size }, () =>
     Array<number>(size).fill(0),
   );
@@ -1725,26 +1748,23 @@ export function processQhakoShips(
     spawnedShips.clear();
   }
   const ext = island as QhakoShipIslandExt;
-  const underUnProtection = isUnderUnProtection(island);
 
-  // 1. 既存艦船の毎ターン処理（Perl hako-turn.cgi:5056-5142 準拠）
-  for (let i = 0; i < totalPoints; i++) {
-    const x = rpx[i];
-    const y = rpy[i];
-    const moveState = shipMove[x][y];
-    if (moveState === 2) continue;
+  // 既存艦船の毎ターン処理（Perl hako-turn.cgi:5056-5142 準拠）
+  const visit = (x: number, y: number): boolean => {
     const cell = lands[x][y];
-    if (!isShipKind(cell.kind)) continue;
+    if (!isShipKind(cell.kind)) return false;
+    const moveState = shipMove[x][y];
+    if (moveState === 2) return true;
 
     const shipKind = cell.kind;
     const meta = getShipMeta(shipKind);
-    if (!meta) continue;
+    if (!meta) return false;
 
     // 国連保護による海賊船・幽霊船の成敗（evil == 0 含む）
     if (
       (shipKind === Island.lands.Pirate ||
         shipKind === Island.lands.GhostShip) &&
-      underUnProtection
+      isUnderUnProtection(island)
     ) {
       restoreUnderTerrain(lands, x, y);
       ctx.logEvent(
@@ -1758,7 +1778,7 @@ export function processQhakoShips(
         },
         island.id,
       );
-      continue;
+      return true;
     }
 
     let spec = shipSpec(cell.value);
@@ -1777,7 +1797,7 @@ export function processQhakoShips(
         },
         island.id,
       );
-      continue;
+      return true;
     }
 
     // 自動回復 (HshipKAI: Perl hako-turn.cgi:5089-5095 準拠で初回行動時のみ)
@@ -1802,7 +1822,7 @@ export function processQhakoShips(
     }
 
     // 維持費 (Perl hako-turn.cgi:5113-5117: 自島滞在時・初回行動時のみ、資金・食料とも0クランプしない)
-    // engine.ts 経由では processEachHex 内の単一ヘクスループで減算済みのため skipUpkeep=true で二重減算を防止
+    // processEachHex が減算済みのときは skipUpkeep=true で二重減算を防止
     if (!options?.skipUpkeep && spec.ownerId === island.id && moveState === 0) {
       if (meta.moneyCost > 0) {
         island.money -= meta.moneyCost;
@@ -1818,12 +1838,12 @@ export function processQhakoShips(
         cell.value = encodeShipValue(2, spec.hp + 1, spec.ownerId);
       }
       shipMove[x][y] = 2;
-      continue;
+      return true;
     }
 
     // 行動・移動（Perl hako-turn.cgi:5127-5142: $shipMove 配列による速力制御）
     const nextPos = runShipActionStep(ctx, island, x, y, rpx, rpy);
-    if (!nextPos) continue;
+    if (!nextPos) return false;
     if (meta.sp === 2) {
       // とても早い船（幽霊船・宝船・翼竜）: 残り走査で再踏破される限り連続行動可能
       shipMove[nextPos.nx][nextPos.ny] = 1;
@@ -1834,18 +1854,17 @@ export function processQhakoShips(
       // 普通の船: 1歩で終了
       shipMove[nextPos.nx][nextPos.ny] = 2;
     }
-  }
-
-  // 単体呼び出し後方互換: engine.ts 経由では disasters.ts (doIslandProcess) から processShipSpawns を呼ぶ
-  if (!options?.skipSpawns) {
-    processShipSpawns(ctx, island);
-  }
+    return false;
+  };
 
   // ターン終了時に船操作の一時指令をリセット
-  ext.shipMoveM = undefined;
-  ext.shipMoveMt = undefined;
-  ext.shipMoveMid = undefined;
-  ext.shipMoveT = undefined;
-  ext.shipMoveTt = undefined;
-  ext.shipMoveTid = undefined;
+  const finish = (): void => {
+    ext.shipMoveM = undefined;
+    ext.shipMoveMt = undefined;
+    ext.shipMoveMid = undefined;
+    ext.shipMoveT = undefined;
+    ext.shipMoveTt = undefined;
+    ext.shipMoveTid = undefined;
+  };
+  return { visit, finish };
 }
