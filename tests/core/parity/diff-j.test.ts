@@ -171,3 +171,17 @@ describe("[G3] 元に戻った巨大農場は、そのターンの合体の起�
     expect(isl.lands[3][4]).toEqual({ kind: LandKind.Farm, value: 50 });
   });
 });
+
+describe("[G4] 公害の連鎖が止まれば合体の確率も戻る (Perl hako-turn.cgi:4906-4908, 5500-5503)", () => {
+  it("連鎖が止まった後のマスは通常の確率 (1/30) で合体する", async () => {
+    const { hako, isl } = await setup();
+    isl.pop = 3000;
+    (isl as Island.Island & { Pollution?: number }).Pollution = 1;
+    isl.lands[0][0] = { kind: LandKind.Town, value: 50 };
+    isl.lands[4][4] = { kind: LandKind.Farm, value: 50 };
+    isl.lands[5][4] = { kind: LandKind.Farm, value: 50 };
+    grow(hako, isl, (n) => (n === 30 ? 0 : highRandom(n)));
+    expect(isl.lands[0][0].kind).toBe(LandKind.Osen);
+    expect(isl.lands[4][4].kind).toBe(LandKind.MegaFarm);
+  });
+});

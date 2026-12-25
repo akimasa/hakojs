@@ -504,7 +504,17 @@ export function processEachHex(
   let ecoMeta: ReturnType<typeof getQhakoEconomyMeta>;
   let pollutionActive = false;
   let kaiteiRate = 0;
-  let mergeDenom = 30;
+  // Perl hako-turn.cgi:5494-5523: 合体の判定ごとに計算するので、公害の連鎖が止まれば確率が戻る
+  const currentMergeDenom = () =>
+    calcMegaMergeDenom(island, {
+      ctx,
+      propaganda: ctx.islandMemo[id]?.propaganda === 1,
+      eventBonus: Boolean(preHexEvents?.event),
+      crime: Boolean(preHexEvents?.crime),
+      pollution: pollutionActive,
+      flood: Boolean(wFlags?.floodTriggered),
+      drought: Boolean(wFlags?.droughtTriggered),
+    });
 
   if (qhakoMode) {
     ctx.islandMemo[id]?.spawnedMonstersInGrowth?.clear();
@@ -535,15 +545,6 @@ export function processEachHex(
     }
     ecoMeta = getQhakoEconomyMeta(island);
     kaiteiRate = computeIslandMetrics(island, undefined, true).seaRate;
-    mergeDenom = calcMegaMergeDenom(island, {
-      ctx,
-      propaganda: ctx.islandMemo[id]?.propaganda === 1,
-      eventBonus: Boolean(preHexEvents?.event),
-      crime: Boolean(preHexEvents?.crime),
-      pollution: Boolean(preHexEvents?.pollution),
-      flood: Boolean(wFlags?.floodTriggered),
-      drought: Boolean(wFlags?.droughtTriggered),
-    });
     // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
     // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
     if (wFlags?.floodTriggered) {
@@ -1573,7 +1574,7 @@ export function processEachHex(
 
     // Perl hako-turn.cgi:5478-5663: 2マス巨大合体 -> 汚染拡散/精製場汚染 -> 雨森増殖 -> 温泉地盤沈下 -> 再噴火 -> シーいのら -> 埋立いのら/海風船
     if (qhakoMode) {
-      tryMergeGiantPairAtHex(island, x, y, preClampValue, mergeDenom, {
+      tryMergeGiantPairAtHex(island, x, y, preClampValue, currentMergeDenom(), {
         ctx,
         random: ctx.random,
       });
