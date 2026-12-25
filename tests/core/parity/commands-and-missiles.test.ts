@@ -2021,7 +2021,7 @@ describe("qhako parity: undersea city/farm protection (destroy, destroy2, dbase,
         kind: LandKind.Sea,
         value: 0,
         kind2: LandKind.Town,
-        value2: 35,
+        value2: 100, // 人口が減っても海に戻らない規模にする
       };
       isl.lands[neighbors[4].sx][neighbors[4].sy] = {
         kind: LandKind.Sea,
