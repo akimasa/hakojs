@@ -278,8 +278,10 @@ describe("qhako Battle Field protection, Afmissile IDs, and Perl orderFlags pari
         true,
       );
       // 火災で消防署が焼失し、bit 10 により先頭へ消防署再建コマンドが自動挿入されていること
+      // (Perl hako-turn.cgi:5738-5739: 地ならし→消防署の順)
       expect(isl.lands[5][5].kind).toBe(LandKind.Waste);
-      expect(isl.commands[0]?.kind).toBe(coms.coms.fireStation.id);
+      expect(isl.commands[0]?.kind).toBe(coms.coms.prepare2.id);
+      expect(isl.commands[1]?.kind).toBe(coms.coms.fireStation.id);
     } finally {
       applyRuleset(prevRuleset);
     }

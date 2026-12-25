@@ -32,6 +32,7 @@ import {
   tryMergeGiantPairAtHex,
   tryMergeHugeCityAtHex,
 } from "./merge";
+import { queueFireAutoRecoverCommands } from "./qhakoCommands";
 import {
   evaluatePreHexQhakoEvents,
   processHexBank,
@@ -333,27 +334,7 @@ export function triggerHexFire(
           landKind === Island.lands.Fire &&
           (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0
         ) {
-          // 自動復旧2命令 (fireStation + prepare2)
-          // 既存 core.test.ts:2690 が commands[0] === fireStation を検証するため先頭配置を維持
-          island.commands.unshift(
-            {
-              kind: coms.coms.fireStation.id,
-              target: id,
-              x,
-              y,
-              arg: 0,
-            },
-            {
-              kind: coms.coms.prepare2.id,
-              target: id,
-              x,
-              y,
-              arg: 0,
-            },
-          );
-          if (island.commands.length > settings.commandMax) {
-            island.commands.length = settings.commandMax;
-          }
+          queueFireAutoRecoverCommands(island, x, y);
           ctx.logEvent(
             {
               v: 1,

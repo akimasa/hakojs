@@ -457,7 +457,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       // 周囲に S消防署(3hex以内) がある町(80) -> 消火費50億で助かる
       isl.lands[5][5] = { kind: LandKind.Town, value: 80 };
       isl.lands[8][5] = { kind: LandKind.Fire, value: 10 };
-      // 孤立消防署 -> 焼失して fireStation + prepare2 の2命令が挿入される
+      // 孤立消防署 -> 焼失して prepare2 + fireStation の2命令が挿入される (Perl hako-turn.cgi:5738-5739)
       isl.lands[12][12] = { kind: LandKind.Fire, value: 5 };
 
       const { rpx, rpy } = makeAllPointArrays();
@@ -470,8 +470,8 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
 
       expect(isl.lands[5][5].kind).toBe(LandKind.Town);
       expect(isl.lands[12][12].kind).toBe(LandKind.Waste);
-      expect(isl.commands[0]?.kind).toBe(coms.coms.fireStation.id);
-      expect(isl.commands[1]?.kind).toBe(coms.coms.prepare2.id);
+      expect(isl.commands[0]?.kind).toBe(coms.coms.prepare2.id);
+      expect(isl.commands[1]?.kind).toBe(coms.coms.fireStation.id);
       expect(
         hako.logData
           .getLog()
@@ -1191,7 +1191,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       expect(isl.commands[0]?.kind).toBe(coms.coms.prepare2.id);
       expect(isl.commands[1]?.kind).toBe(coms.coms.fireStation.id);
 
-      // 仮に [fireStation, prepare2] 逆順で積まれていても executeCommand が正規化して1Tで復旧する
+      // 手入力の [fireStation, prepare2] は入れ替えない: 荒地への建設に失敗し、平地になるだけ (Perl hako-turn.cgi:1223-1248)
       isl.money = 1000;
       isl.orderFlags = ORDER_FLAG_FIRE_AUTO_RECOVER;
       isl.commands[0] = {
@@ -1208,9 +1208,10 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
         y: 5,
         arg: 0,
       };
+      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(0); // fireStation (失敗)
+      expect(isl.lands[5][5].kind).toBe(LandKind.Waste);
       expect(executeCommand(ctx, isl, rpx, rpy)).toBe(0); // prepare2
-      expect(executeCommand(ctx, isl, rpx, rpy)).toBe(1); // fireStation
-      expect(isl.lands[5][5].kind).toBe(LandKind.Fire);
+      expect(isl.lands[5][5].kind).toBe(LandKind.Plains);
     });
   });
 

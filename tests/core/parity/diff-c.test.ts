@@ -7,12 +7,17 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
-import { executeSingleCommand } from "../../../src/core/turn/commands";
+import {
+  executeCommand,
+  executeSingleCommand,
+} from "../../../src/core/turn/commands";
 import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
+import { processEachHex } from "../../../src/core/turn/growth";
 import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
 import { cleanupOrphanedUndergroundSlots } from "../../../src/core/turn/underground";
 import type { LogEvent } from "../../../src/i18n";
@@ -211,5 +216,37 @@ describe("qhako Perl diff parity: group C (C6, K1, K3, K4, K8)", () => {
     expect(executeSingleCommand(ctx, isl, sellOre, [], [])).toBe(0);
     expect(isl.ore).toBe(5);
     expect(isl.money).toBe(50005);
+  });
+
+  it("[K4] rebuilds a burnt Fire station even if the cell was already leveled, without destroying it again", async () => {
+    const { hako, id, isl } = await setupIsland("FireRecover");
+    isl.orderFlags = ORDER_FLAG_FIRE_AUTO_RECOVER;
+    isl.lands[5][5] = { kind: LandKind.Fire, value: 0 };
+    const { ctx } = makeCtx(hako, (n) =>
+      n === 500 || n === 1000 ? 0 : n > 0 ? n - 1 : 0,
+    );
+    const size = settings.islandSize;
+    const cells = Array.from({ length: size * size }, (_, i) => i);
+    processEachHex(
+      ctx,
+      isl,
+      cells.map((i) => i % size),
+      cells.map((i) => Math.floor(i / size)),
+    );
+    expect(isl.lands[5][5].kind).toBe(LandKind.Waste);
+    expect(isl.commands.slice(0, 2)).toEqual([
+      { kind: coms.coms.prepare2.id, target: id, x: 5, y: 5, arg: 0 },
+      { kind: coms.coms.fireStation.id, target: id, x: 5, y: 5, arg: 0 },
+    ]);
+
+    // 先に全荒地の地ならしなどで平地になっていても、消防署が建って終わる
+    isl.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    const { ctx: ctx2 } = makeCtx(hako);
+    expect(executeCommand(ctx2, isl, [], [])).toBe(0);
+    expect(executeCommand(ctx2, isl, [], [])).toBe(1);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Fire);
+    expect(isl.commands.some((c) => c.kind === coms.coms.prepare2.id)).toBe(
+      false,
+    );
   });
 });

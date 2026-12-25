@@ -20,10 +20,7 @@ import { formatPrize, parsePrize } from "../prize";
 import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import { recordSeichiLog, type TurnContext } from "./context";
-import {
-  ORDER_FLAG_AUTO_MONSTER_MISSILE,
-  ORDER_FLAG_FIRE_AUTO_RECOVER,
-} from "./economy";
+import { ORDER_FLAG_AUTO_MONSTER_MISSILE } from "./economy";
 import { executeMissileCommand, isSss2ActiveTurn } from "./missile";
 import { executePetMonsterCommand } from "./monsterBattle";
 import { executeQhakoCombatCommand } from "./qhakoCombat";
@@ -267,29 +264,6 @@ export function executeCommand(
   }
   if (cNo < 0) {
     return 1;
-  }
-
-  // Perl hako-turn.cgi:5737-5740 整合: 火災自動復旧が [fireStation, prepare2] 順で積まれた場合、
-  // 荒地(lv<=1)に対して prepare2 -> fireStation の順で実行できるよう正規化
-  if (
-    isQhakoRuleset() &&
-    (island.orderFlags & ORDER_FLAG_FIRE_AUTO_RECOVER) !== 0 &&
-    cNo + 1 < island.commands.length
-  ) {
-    const first = island.commands[cNo];
-    const second = island.commands[cNo + 1];
-    if (
-      first.kind === Commands.fireStation.id &&
-      second.kind === Commands.prepare2.id &&
-      first.x === second.x &&
-      first.y === second.y &&
-      inBounds(first.x, first.y) &&
-      island.lands[first.x][first.y].kind === Island.lands.Waste &&
-      island.lands[first.x][first.y].value <= 1
-    ) {
-      island.commands[cNo] = second;
-      island.commands[cNo + 1] = first;
-    }
   }
 
   const peeked = island.commands[cNo];
