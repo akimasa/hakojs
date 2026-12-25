@@ -2527,6 +2527,8 @@ export function createApiRoutes(
             turn: hako.islandTurn,
             rates: getExchangeSettings(hako).rates,
             autoMode: getExchangeSettings(hako).autoMode,
+            delTurns: getExchangeSettings(hako).delTurns,
+            penaltySwitch: getExchangeSettings(hako).penaltySwitch,
           },
           200,
         );

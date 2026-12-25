@@ -1,7 +1,16 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import type { ExchangeOffer, ResourceKey } from "../../core/community";
+import type {
+  ExchangeOffer,
+  ExchangeSettings,
+  ResourceKey,
+} from "../../core/community";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, getCachedSettings, type IslandNameItem } from "../lib/api";
+import {
+  buildExchangeNotes,
+  type ExchangeNote,
+  formatExchangeAmount,
+} from "../lib/exchange";
 import { buildIslandSelectOptions } from "../lib/islandList";
 
 const RESOURCE_KEYS: ResourceKey[] = ["money", "food", "ore", "oil", "weapon"];
@@ -28,6 +37,10 @@ export function ExchangePage() {
   const [offers, setOffers] = useState<ExchangeOffer[]>([]);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [turn, setTurn] = useState(1);
+  const [exchangeSettings, setExchangeSettings] = useState<Pick<
+    ExchangeSettings,
+    "delTurns" | "autoMode" | "penaltySwitch" | "rates"
+  > | null>(null);
   const [islandId, setIslandId] = useState(
     () => localStorage.getItem("islandid") ?? "1",
   );
@@ -64,6 +77,21 @@ export function ExchangePage() {
     return map[key];
   };
 
+  const amountLabel = (key: ResourceKey, amount: number): string =>
+    formatExchangeAmount(locale.format, key, amount);
+
+  // 選択肢に数量の最小単位を添える (Perl exchange.cgi:284 「食料 (1000トン)」)
+  const optionLabel = (key: ResourceKey): string => {
+    const rate = exchangeSettings?.rates[RESOURCE_KEYS.indexOf(key)];
+    return rate === undefined
+      ? resLabel(key)
+      : `${resLabel(key)} (${amountLabel(key, rate)})`;
+  };
+
+  const notes: ExchangeNote[] = exchangeSettings
+    ? buildExchangeNotes(exchangeSettings, isJa)
+    : [];
+
   const load = useCallback(async () => {
     const [res, namesRes] = await Promise.all([
       apiClient.api.exchange.$get(),
@@ -73,7 +101,11 @@ export function ExchangePage() {
       const json = (await res.json()) as {
         offers: ExchangeOffer[];
         turn: number;
-      };
+      } & Pick<
+        ExchangeSettings,
+        "delTurns" | "autoMode" | "penaltySwitch" | "rates"
+      >;
+      setExchangeSettings(json);
       setOffers(json.offers);
       setTurn(json.turn);
     }
@@ -164,8 +196,8 @@ export function ExchangePage() {
     setMessage(
       res.ok
         ? isJa
-          ? `出品 #${offer.id} に ${resLabel(offer.wantResource)} ${amount} で入札しました。`
-          : `Bid placed on #${offer.id} (${resLabel(offer.wantResource)} ${amount}).`
+          ? `出品 #${offer.id} に ${resLabel(offer.wantResource)} ${amountLabel(offer.wantResource, amount)} で入札しました。`
+          : `Bid placed on #${offer.id} (${resLabel(offer.wantResource)} ${amountLabel(offer.wantResource, amount)}).`
         : isJa
           ? "入札に失敗しました（入札額やパスワードを確認してください）。"
           : "Bid failed (check amount and password).",
@@ -193,6 +225,13 @@ export function ExchangePage() {
       <h1>
         {locale.ui.layout.exchange} (Turn {turn})
       </h1>
+      <ul className="my-1 text-sm">
+        {notes.map((note) => (
+          <li key={note.text} className={note.warning ? "text-red-700" : ""}>
+            ・{note.text}
+          </li>
+        ))}
+      </ul>
       {message && <p className="font-bold my-1">{message}</p>}
 
       {pendingBid && (
@@ -202,8 +241,8 @@ export function ExchangePage() {
           </div>
           <div>
             {isJa
-              ? `出品 #${pendingBid.offer.id}（${pendingBid.offer.npc ?? islandNameOf(pendingBid.offer.sellerId)}）: ${resLabel(pendingBid.offer.sellResource)} ${pendingBid.offer.sellAmount} に対し、${islandNameOf(Number(islandId))} から ${resLabel(pendingBid.offer.wantResource)} ${pendingBid.amount} で入札しますか？`
-              : `Place a bid from ${islandNameOf(Number(islandId))} of ${resLabel(pendingBid.offer.wantResource)} ${pendingBid.amount} for Offer #${pendingBid.offer.id} (${resLabel(pendingBid.offer.sellResource)} ${pendingBid.offer.sellAmount})?`}
+              ? `出品 #${pendingBid.offer.id}（${pendingBid.offer.npc ?? islandNameOf(pendingBid.offer.sellerId)}）: ${resLabel(pendingBid.offer.sellResource)} ${amountLabel(pendingBid.offer.sellResource, pendingBid.offer.sellAmount)} に対し、${islandNameOf(Number(islandId))} から ${resLabel(pendingBid.offer.wantResource)} ${amountLabel(pendingBid.offer.wantResource, pendingBid.amount)} で入札しますか？`
+              : `Place a bid from ${islandNameOf(Number(islandId))} of ${resLabel(pendingBid.offer.wantResource)} ${amountLabel(pendingBid.offer.wantResource, pendingBid.amount)} for Offer #${pendingBid.offer.id} (${resLabel(pendingBid.offer.sellResource)} ${amountLabel(pendingBid.offer.sellResource, pendingBid.offer.sellAmount)})?`}
           </div>
           <div className="space-x-2">
             <button
@@ -263,7 +302,7 @@ export function ExchangePage() {
         >
           {RESOURCE_KEYS.map((k) => (
             <option key={`sell-${k}`} value={k}>
-              {resLabel(k)}
+              {optionLabel(k)}
             </option>
           ))}
         </select>
@@ -274,6 +313,7 @@ export function ExchangePage() {
           onChange={(e) => setSellAmount(Number(e.target.value))}
           className="w-20"
         />
+        <span>({amountLabel(sellResource, sellAmount)})</span>
         <span>→</span>
         <select
           value={wantResource}
@@ -281,7 +321,7 @@ export function ExchangePage() {
         >
           {RESOURCE_KEYS.map((k) => (
             <option key={`want-${k}`} value={k}>
-              {resLabel(k)}
+              {optionLabel(k)}
             </option>
           ))}
         </select>
@@ -292,6 +332,7 @@ export function ExchangePage() {
           onChange={(e) => setWantAmount(Number(e.target.value))}
           className="w-20"
         />
+        <span>({amountLabel(wantResource, wantAmount)})</span>
         <button type="submit" className="classic-btn">
           {isJa ? "出品する" : "Create Offer"}
         </button>
@@ -322,14 +363,16 @@ export function ExchangePage() {
                 <td>{o.turn !== undefined ? `T${o.turn}` : "-"}</td>
                 <td>{o.npc ?? islandNameOf(o.sellerId)}</td>
                 <td>
-                  {resLabel(o.sellResource)} {o.sellAmount}
+                  {resLabel(o.sellResource)}{" "}
+                  {amountLabel(o.sellResource, o.sellAmount)}
                 </td>
                 <td>
-                  {resLabel(o.wantResource)} {o.wantAmount}
+                  {resLabel(o.wantResource)}{" "}
+                  {amountLabel(o.wantResource, o.wantAmount)}
                 </td>
                 <td>
                   {o.bidStage > 0
-                    ? `${resLabel(o.wantResource)} ${o.bidAmount}`
+                    ? `${resLabel(o.wantResource)} ${amountLabel(o.wantResource, o.bidAmount)}`
                     : "-"}
                 </td>
                 <td>
@@ -353,6 +396,14 @@ export function ExchangePage() {
                     className="w-20 text-xs"
                     aria-label={isJa ? "入札額" : "Bid amount"}
                   />
+                  <span>
+                    (
+                    {amountLabel(
+                      o.wantResource,
+                      Number.parseInt(getBidInputValue(o), 10) || 0,
+                    )}
+                    )
+                  </span>
                   <button
                     type="button"
                     className="classic-btn"

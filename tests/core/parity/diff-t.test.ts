@@ -9,11 +9,16 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { getLocale } from "../../../src/i18n";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
 import { SubmapBbsSection } from "../../../src/web/components/SubmapBbsSection";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import {
+  buildExchangeNotes,
+  formatExchangeAmount,
+} from "../../../src/web/lib/exchange";
 import { describeDeleteError } from "../../../src/web/pages/ExchangePage";
 import { padLbbsRows } from "../../../src/web/pages/LbbsListPage";
 import {
@@ -432,5 +437,40 @@ describe("X5: 取引の応募と削除 (Perl exchange.cgi:727-774, 960-966)", ()
       bidAmount: 105,
     });
     expect(await bid.json()).toMatchObject({ reason: "OFFER_NOT_FOUND" });
+  });
+});
+
+describe("X6: 取引所の説明と単位 (Perl exchange.cgi:36, 368-381)", () => {
+  type Info = { delTurns: number; autoMode: boolean; penaltySwitch: boolean };
+
+  it("期限・自動処理・制裁の有無を、いまの設定から説明する", async () => {
+    const server = setupServer();
+    const notesNow = async () => {
+      const res = await server.app.request("/api/exchange");
+      return buildExchangeNotes((await res.json()) as Info, true);
+    };
+    const byDefault = await notesNow();
+    expect(byDefault.map((n) => n.text).join("\n")).toContain("12 ターン");
+    expect(byDefault.filter((n) => n.warning).map((n) => n.text)).toEqual([
+      "不足があると制裁が行われます。",
+    ]);
+
+    settings.exchangeDelTurns = 5;
+    settings.exchangeAutoMode = false;
+    settings.exchangePenaltySwitch = false;
+    const changed = await notesNow();
+    expect(changed.map((n) => n.text).join("\n")).toContain("5 ターン");
+    expect(changed.filter((n) => n.warning).map((n) => n.text)).toEqual([
+      "取引が成立したら責任を持って取引を実行してください。自動では実行されません。",
+    ]);
+  });
+
+  it("数量に単位を付ける", () => {
+    const { format } = getLocale("ja");
+    expect(
+      ["money", "food", "ore", "oil", "weapon"].map((r) =>
+        formatExchangeAmount(format, r, 100),
+      ),
+    ).toEqual(["100億円", "10000トン", "100トン", "100万バレル", "100万トン"]);
   });
 });
