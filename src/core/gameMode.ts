@@ -9,7 +9,7 @@ import type Hakojima from "./Hakojima";
 import { replaceLandPreservingNation } from "./hex";
 import * as Island from "./Island";
 import { pushHistoryEvent } from "./queries";
-import settings, { isQhakoRuleset } from "./settings";
+import settings, { type GameMode, isQhakoRuleset } from "./settings";
 import { oceanMente } from "./turn/submaps";
 
 // 簡易トーナメント Perl qhako 5.54 デフォルト定数 (hako-init.cgi:131-148)
@@ -92,6 +92,26 @@ export function setGameModeFlags(flags: GameModeFlags | undefined): void {
   } else {
     ext.gameModeFlags = { ...flags };
   }
+}
+
+/** 単一の gameMode が表す独立フラグ */
+export function toGameModeFlags(mode: GameMode): Required<GameModeFlags> {
+  return {
+    war: mode === "war",
+    survival: mode === "survival",
+    tournament:
+      mode === "tournament_monster" ? 2 : mode === "tournament" ? 1 : 0,
+  };
+}
+
+/** 独立フラグを代表する gameMode。必ず有効なモードを返す (組み合わせはフラグ側で判定する) */
+export function toRepresentativeGameMode(
+  flags: Required<GameModeFlags>,
+): GameMode {
+  if (flags.tournament === 2) return "tournament_monster";
+  if (flags.tournament === 1) return "tournament";
+  if (flags.war) return "war";
+  return flags.survival ? "survival" : "normal";
 }
 
 export function isWarMode(hako?: Hakojima): boolean {

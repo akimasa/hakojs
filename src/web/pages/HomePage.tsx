@@ -26,6 +26,11 @@ import {
   COMMENT_LABEL_SPARE,
 } from "../lib/commentLabels";
 import {
+  type GameModeSettings,
+  getTournamentSetting,
+  isWarSettings,
+} from "../lib/gameModeFlags";
+import {
   type BuildIslandListOptions,
   buildIslandSelectOptions,
   CAMP_MARKS,
@@ -201,12 +206,12 @@ export function getCampDisplay(
 
 export function getProtectionMark(
   island: { evil?: number; turnsu?: number },
-  settings: { unProtectionTurns: number; gameMode?: string },
+  settings: { unProtectionTurns: number } & GameModeSettings,
 ): "○" | "△" | "×" {
   const evil = island.evil ?? 0;
   const turnsu = island.turnsu ?? 0;
   const unProt = settings.unProtectionTurns;
-  const isWar = settings.gameMode === "war";
+  const isWar = isWarSettings(settings);
   if (turnsu + evil < unProt || evil === 0) {
     return "×";
   }
@@ -571,8 +576,11 @@ export function getTournamentOpponentLabel(
   return isJa ? "- 未定 -" : "- TBD -";
 }
 
-export function isMonsterTournamentGameMode(gameMode?: string): boolean {
-  return gameMode === "tournament_monster";
+export function isMonsterTournamentGameMode(
+  gameMode?: string,
+  tournamentMode?: number,
+): boolean {
+  return getTournamentSetting({ gameMode, tournamentMode }) === 2;
 }
 
 export function getTournamentMonsterSelectOptions(
@@ -1143,6 +1151,7 @@ export function HomePage() {
           password2: newPassword2,
           isMonsterTournament: isMonsterTournamentGameMode(
             summary?.settings.gameMode,
+            summary?.settings.tournamentMode,
           ),
           tournamentMonsterId: newTournamentMonsterId,
         }),
@@ -1270,9 +1279,10 @@ export function HomePage() {
   );
   const isDetail = homeMode === "detail";
   const isQhako = summary.settings.ruleset === "qhako";
-  const isWar = summary.settings.gameMode === "war";
+  const isWar = isWarSettings(summary.settings);
   const isMonsterTournament = isMonsterTournamentGameMode(
     summary.settings.gameMode,
+    summary.settings.tournamentMode,
   );
   const tournamentMonsterOptions = isMonsterTournament
     ? getTournamentMonsterSelectOptions(
@@ -1280,8 +1290,7 @@ export function HomePage() {
         locale.monsters,
       )
     : [];
-  const isTournamentMode =
-    summary.settings.gameMode === "tournament" || isMonsterTournament;
+  const isTournamentMode = getTournamentSetting(summary.settings) > 0;
   const tableColumns = getHomeTableColumns({
     isQhako,
     isDetail,
@@ -1292,9 +1301,7 @@ export function HomePage() {
   const detailColCount = tableColumns.length;
 
   const settingsExt = summary.settings;
-  const isTournament =
-    summary.settings.gameMode === "tournament" ||
-    summary.settings.gameMode === "tournament_monster";
+  const isTournament = isTournamentMode;
   const allyEnabled = (settingsExt.allyFlg ?? 0) > 0 && !isTournament;
   const loginIslandSelectOptions = buildLoginIslandSelectOptions(
     summary.islands,

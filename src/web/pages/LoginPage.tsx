@@ -60,6 +60,7 @@ import {
   COMMENT_LABEL_OPTIONS,
   COMMENT_LABEL_SPARE,
 } from "../lib/commentLabels";
+import { getTournamentSetting } from "../lib/gameModeFlags";
 import {
   buildIslandSelectOptions,
   formatIslandOptionLabel,
@@ -520,10 +521,7 @@ export function LoginPage() {
         };
         const directOpp = islExt.fightId ?? islExt.tournamentOpponentId ?? null;
         setTournamentOpponentId(directOpp && directOpp > 0 ? directOpp : null);
-        if (
-          loadedSettings.gameMode === "tournament" ||
-          loadedSettings.gameMode === "tournament_monster"
-        ) {
+        if (getTournamentSetting(loadedSettings) > 0) {
           void apiClient.api.tournament.fights
             .$get()
             .then(async (tRes) => {
@@ -1168,9 +1166,7 @@ export function LoginPage() {
   const isJa = localeCode === "ja";
   const formattedIslandName = locale.format.islandName(islandData.name);
   const monthName = formatMonthName(turn, isJa);
-  const isTournamentMode =
-    settings.gameMode === "tournament" ||
-    settings.gameMode === "tournament_monster";
+  const isTournamentMode = getTournamentSetting(settings) > 0;
   const showAllyMarks =
     ((settings as { allyFlg?: number }).allyFlg ?? 0) > 0 && !isTournamentMode;
 

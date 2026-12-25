@@ -31,11 +31,13 @@ import coms, { type CommandDef } from "../core/coms";
 import {
   getEffectivePossessThreshold,
   getEffectiveUnitTime,
+  getGameModeFlags,
   getTournamentMode,
   isSurvivalMode,
   isTournamentEntryClosed,
   isTournamentMode,
   isWarMode,
+  setGameModeFlags,
   TOURNAMENT_DEVELOP_TURNS,
   TOURNAMENT_FIGHT_TURNS,
   TOURNAMENT_FINAL_TURNS,
@@ -46,6 +48,8 @@ import {
   TOURNAMENT_TIME_DEVELOP,
   TOURNAMENT_TIME_FIGHT,
   TOURNAMENT_TIME_QUALIFYING,
+  toGameModeFlags,
+  toRepresentativeGameMode,
 } from "../core/gameMode";
 import type Hakojima from "../core/Hakojima";
 import {
@@ -432,6 +436,14 @@ const adminGameSettingsSchema = z.object({
   maxIsland: z.number().int().min(1).max(100).optional(),
   gameMode: z
     .enum(["normal", "war", "survival", "tournament", "tournament_monster"])
+    .optional(),
+  // 戦争・サバイバル・トーナメントの組み合わせ。gameMode より優先する
+  gameModeFlags: z
+    .object({
+      war: z.boolean(),
+      survival: z.boolean(),
+      tournament: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+    })
     .optional(),
   possessThreshold: z.number().int().min(0).max(10000).optional(),
   debug: z.number().int().min(0).max(1).optional(),
@@ -2181,6 +2193,7 @@ export function createApiRoutes(
                 repeatTurn: settings.repeatTurn,
                 maxIsland: settings.maxIsland,
                 gameMode: settings.gameMode,
+                gameModeFlags: getGameModeFlags(hako),
                 possessThreshold: settings.possessThreshold,
                 debug: settings.debug,
                 topLogTurn: settings.topLogTurn,
@@ -3965,9 +3978,23 @@ export function createApiRoutes(
             settings.maxIsland = body.maxIsland;
             overrides.maxIsland = body.maxIsland;
           }
-          if (body.gameMode !== undefined) {
-            settings.gameMode = body.gameMode;
-            overrides.gameMode = body.gameMode;
+          const nextGameMode = body.gameModeFlags
+            ? toRepresentativeGameMode(body.gameModeFlags)
+            : body.gameMode;
+          if (nextGameMode !== undefined) {
+            const flags = body.gameModeFlags ?? toGameModeFlags(nextGameMode);
+            settings.gameMode = nextGameMode;
+            overrides.gameMode = nextGameMode;
+            const current = getGameModeFlags(hako);
+            if (
+              current.war !== flags.war ||
+              current.survival !== flags.survival ||
+              current.tournament !== flags.tournament
+            ) {
+              // gameMode だけでは表せない組み合わせと、前に指定されたフラグの解除
+              setGameModeFlags(flags);
+              overrides.gameModeFlags = flags;
+            }
           }
           if (body.possessThreshold !== undefined) {
             settings.possessThreshold = body.possessThreshold;
@@ -3996,6 +4023,7 @@ export function createApiRoutes(
                 repeatTurn: settings.repeatTurn,
                 maxIsland: settings.maxIsland,
                 gameMode: settings.gameMode,
+                gameModeFlags: getGameModeFlags(hako),
                 possessThreshold: settings.possessThreshold,
                 debug: settings.debug,
                 topLogTurn: settings.topLogTurn,

@@ -583,9 +583,11 @@ export function MaintenancePage() {
   const [cfgLastTurn, setCfgLastTurn] = useState("0");
   const [cfgRepeatTurn, setCfgRepeatTurn] = useState("1");
   const [cfgMaxIsland, setCfgMaxIsland] = useState("20");
-  const [cfgGameMode, setCfgGameMode] = useState<
-    "normal" | "war" | "survival" | "tournament" | "tournament_monster"
-  >("normal");
+  const [cfgModeFlags, setCfgModeFlags] = useState<{
+    war: boolean;
+    survival: boolean;
+    tournament: 0 | 1 | 2;
+  }>({ war: false, survival: false, tournament: 0 });
   const [cfgPossess, setCfgPossess] = useState("70");
   const [cfgDebug, setCfgDebug] = useState("0");
   const [cfgTopLogTurn, setCfgTopLogTurn] = useState("12");
@@ -666,7 +668,7 @@ export function MaintenancePage() {
       if (body.gameSettings.maxIsland !== undefined) {
         setCfgMaxIsland(String(body.gameSettings.maxIsland));
       }
-      setCfgGameMode(body.gameSettings.gameMode);
+      setCfgModeFlags(body.gameSettings.gameModeFlags);
       setCfgPossess(String(body.gameSettings.possessThreshold));
       setCfgDebug(String(body.gameSettings.debug));
       setCfgTopLogTurn(String(body.gameSettings.topLogTurn));
@@ -1972,26 +1974,40 @@ export function MaintenancePage() {
                   />
                 </label>
                 <label>
-                  {isJa ? "モード" : "Mode"}{" "}
+                  <input
+                    type="checkbox"
+                    checked={cfgModeFlags.war}
+                    onChange={(e) => {
+                      const war = e.target.checked;
+                      setCfgModeFlags((prev) => ({ ...prev, war }));
+                    }}
+                  />{" "}
+                  {isJa ? "戦争" : "War"}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfgModeFlags.survival}
+                    onChange={(e) => {
+                      const survival = e.target.checked;
+                      setCfgModeFlags((prev) => ({ ...prev, survival }));
+                    }}
+                  />{" "}
+                  {isJa ? "サバイバル" : "Survival"}
+                </label>
+                <label>
+                  {isJa ? "トーナメント" : "Tournament"}{" "}
                   <select
-                    value={cfgGameMode}
-                    onChange={(e) =>
-                      setCfgGameMode(
-                        e.target.value as
-                          | "normal"
-                          | "war"
-                          | "survival"
-                          | "tournament"
-                          | "tournament_monster",
-                      )
-                    }
+                    value={cfgModeFlags.tournament}
+                    onChange={(e) => {
+                      const tournament = Number(e.target.value) as 0 | 1 | 2;
+                      setCfgModeFlags((prev) => ({ ...prev, tournament }));
+                    }}
                   >
-                    <option value="normal">normal</option>
-                    <option value="war">war</option>
-                    <option value="survival">survival</option>
-                    <option value="tournament">tournament</option>
-                    <option value="tournament_monster">
-                      tournament_monster
+                    <option value={0}>OFF</option>
+                    <option value={1}>ON</option>
+                    <option value={2}>
+                      {isJa ? "ON(怪獣付き)" : "ON (with monsters)"}
                     </option>
                   </select>
                 </label>
@@ -2048,7 +2064,7 @@ export function MaintenancePage() {
                         lastTurn: Number(cfgLastTurn),
                         repeatTurn: Number(cfgRepeatTurn),
                         maxIsland: Number(cfgMaxIsland),
-                        gameMode: cfgGameMode,
+                        gameModeFlags: cfgModeFlags,
                         possessThreshold: Number(cfgPossess),
                         debug: Number(cfgDebug),
                         topLogTurn: Number(cfgTopLogTurn),

@@ -36,6 +36,12 @@ export interface Settings {
   lastTurn: number; // 終了ターン上限 (0で無制限)
   repeatTurn: number; // 1回の更新で進めるターン数
   gameMode: GameMode; // ゲームモード
+  // 戦争・サバイバル・トーナメントは組み合わせられる (Perl hako-init.cgi の独立した3設定)。
+  // gameMode の代わりに書くか、gameModeFlags にまとめて書く (判定は core/gameMode.ts)
+  warFlg?: number | boolean; // 戦争モード ($HwarFlg)
+  survFlg?: number | boolean; // 簡易サバイバル ($HsurvFlg)
+  tournamentMode?: 0 | 1 | 2; // 簡易トーナメント (2:怪獣付き) ($Htournament)
+  gameModeFlags?: { war?: boolean; survival?: boolean; tournament?: 0 | 1 | 2 };
   survivalStartTurn: number; // 簡易サバイバル開始ターン ($Hsstartturn)
   survivalInterval: number; // 簡易サバイバル沈没間隔ターン ($Hsurvivalturn)
   survivalPrize: number; // 簡易サバイバル優勝賞金 (qhako では優勝判定が無く使わない)
@@ -797,6 +803,12 @@ export function getMaxSBaseLevel(
 }
 
 export function resetSettingsToDefaults(): void {
+  // 既定値に無い任意項目 (gameModeFlags など) が前の状態から残らないようにする
+  for (const key of Object.keys(settings) as Array<keyof Settings>) {
+    if (!(key in defaultSettings)) {
+      delete (settings as Partial<Settings>)[key];
+    }
+  }
   Object.assign(settings, structuredClone(defaultSettings));
 }
 

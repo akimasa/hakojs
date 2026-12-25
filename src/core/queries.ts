@@ -12,11 +12,13 @@ import {
 import {
   getEffectiveMaxIsland,
   getEffectiveUnitTime,
+  getTournamentMode,
   isAllyDispEnabled,
   isAllyFeatureEnabled,
   isGameEnded,
   isTournamentBye,
   isTournamentMode,
+  isWarMode,
   TOURNAMENT_TIME_DEVELOP,
   TOURNAMENT_TIME_FIGHT,
   TOURNAMENT_TIME_QUALIFYING,
@@ -472,6 +474,17 @@ export function getIslandsCamouflagedSummary(
   });
 }
 
+/** 画面が組み合わせを判定するための独立フラグ (古い保存済み設定には無いので任意) */
+function getSummaryModeFlags(hako: Hakojima): {
+  warFlg?: number;
+  tournamentMode?: number;
+} {
+  return {
+    warFlg: isWarMode(hako) ? 1 : 0,
+    tournamentMode: getTournamentMode(hako),
+  };
+}
+
 export function getSummary(hako: Hakojima) {
   const islands = getIslandsCamouflagedSummary(hako);
   const rawCampSummary = computeCampInfoList(hako);
@@ -558,6 +571,7 @@ export function getSummary(hako: Hakojima) {
     settings: {
       ruleset: settings.ruleset,
       gameMode: settings.gameMode,
+      ...getSummaryModeFlags(hako),
       lastTurn: settings.lastTurn,
       repeatTurn: settings.repeatTurn,
       survivalInterval: settings.survivalInterval,
