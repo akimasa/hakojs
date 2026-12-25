@@ -892,6 +892,8 @@ export function processPetMonsterBattles(
     (i) =>
       !paired.has(i.id) &&
       Boolean(i.petMonster?.away) &&
+      // 遠征先があるのに対戦できない怪獣は、遠征先の凍結が解けるまで待つ (Perl hako-turn.cgi:6527-6541)
+      !i.petMonster?.targetId &&
       (i.petMonster?.hp ?? 0) > 0,
   );
   for (let i = 0; i + 1 < freeFighters.length; i += 2) {

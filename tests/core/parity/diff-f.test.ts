@@ -259,3 +259,65 @@ describe("[B1] 倒した怪獣の餌はターン後半にストックへ入る (
     },
   );
 });
+
+const STRONG = { atk: 60, spd: 50, skl: 50 };
+const WEAK = { hp: 1, atk: 0, spd: 0, skl: 0 };
+
+/** 遠征命令の後と同じ状態にする（Perl hako-turn.cgi:4354-4373） */
+function startExpedition(
+  attacker: Island,
+  defender: Island,
+  attackerPet: Partial<PetExt>,
+  defenderPet: Partial<PetExt>,
+): { atk: PetExt; def: PetExt } {
+  const atk = makePet(`${attacker.name}Pet`, {
+    ...attackerPet,
+    away: true,
+    targetId: defender.id,
+  });
+  const def = makePet(`${defender.name}Pet`, {
+    ...defenderPet,
+    targetId: attacker.id,
+  });
+  attacker.petMonster = atk;
+  defender.petMonster = def;
+  return { atk, def };
+}
+
+describe("[B2] 遠征先が凍結中の怪獣は、凍結が解けるまで待つ (Perl hako-turn.cgi:6527-6541)", () => {
+  it("遠征先が凍結中の怪獣が2体いても、その2体は戦わない", async () => {
+    const { hako, islands } = await setup([
+      "AtkA",
+      "AtkB",
+      "FrozenA",
+      "FrozenB",
+    ]);
+    const [a, b, frozenA, frozenB] = islands;
+    const pairA = startExpedition(a, frozenA, STRONG, WEAK);
+    const pairB = startExpedition(b, frozenB, WEAK, WEAK);
+    frozenA.predelete = true;
+    frozenB.predelete = true;
+
+    const { ctx, eventKeys } = makeCtx(hako, 11);
+    processPetMonsterBattles(ctx, hako, () => 0);
+    expect(eventKeys).toEqual([]);
+    expect(pairA.atk).toMatchObject({
+      away: true,
+      targetId: frozenA.id,
+      wins: 0,
+    });
+    expect(pairB.atk).toMatchObject({
+      away: true,
+      targetId: frozenB.id,
+      hp: 1,
+      loses: 0,
+    });
+
+    // 凍結が解けたら、本来の相手と戦う
+    frozenA.predelete = false;
+    processPetMonsterBattles(ctx, hako, () => 0);
+    expect(pairA.atk).toMatchObject({ away: false, wins: 1 });
+    expect(pairA.def).toMatchObject({ targetId: undefined, loses: 1 });
+    expect(pairB.atk).toMatchObject({ away: true, targetId: frozenB.id });
+  });
+});
