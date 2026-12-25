@@ -43,6 +43,31 @@ export function resolveTargetMapRecentLogs(params: {
   return source.filter((entry) => !entry.secret);
 }
 
+/**
+ * 目標の地図 (島・地下) のデータを取る。
+ * Perl hako-main.cgi:150, 240-262 / hako-js.cgi:1580-1581, 1791-1797: 自島を目標にしたときも開くたびに読み直し、
+ * 島主向けの地図を出す。開発画面と同じ見え方にするため、自島は開発画面と同じ応答を使う。
+ */
+export async function fetchTargetMapIsland(
+  targetIslandId: number,
+  ownPassword: string | null,
+) {
+  const param = { id: String(targetIslandId) };
+  if (ownPassword !== null) {
+    const res = await apiClient.api.island[":id"].login.$post({
+      param,
+      json: { password: ownPassword },
+    });
+    return res.ok
+      ? { own: await res.json() }
+      : { error: (await res.json()) as { errCode?: string; err?: string } };
+  }
+  const res = await apiClient.api.island[":id"].$get({ param });
+  return res.ok
+    ? { remote: await res.json() }
+    : { error: (await res.json()) as { errCode?: string; err?: string } };
+}
+
 export function resolveTargetMapPick(
   x: number,
   y: number,
@@ -98,6 +123,7 @@ interface OceanGridResponse {
 interface TargetMapModalProps {
   targetIslandId: number;
   ownIsland: OwnerLoginResponse["island"];
+  ownPassword: string;
   ownLogs?: LogEntryDto[];
   ownTurn: number;
   settings: SummarySettings;
@@ -125,6 +151,7 @@ interface TargetMapModalProps {
 export function TargetMapModal({
   targetIslandId,
   ownIsland,
+  ownPassword,
   ownLogs,
   ownTurn,
   settings,
@@ -146,6 +173,7 @@ export function TargetMapModal({
   const [tab, setTab] = useState<TargetTab>(initialTab);
   const [remoteData, setRemoteData] =
     useState<CamouflagedIslandResponse | null>(null);
+  const [ownData, setOwnData] = useState<OwnerLoginResponse | null>(null);
   const [spaceData, setSpaceData] = useState<SpaceGridResponse | null>(null);
   const [oceanData, setOceanData] = useState<OceanGridResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -183,36 +211,28 @@ export function TargetMapModal({
     setPickedPoint(null);
     setAddedNotice(null);
     if (tab !== "island" && tab !== "underground") return;
-    if (isOwnIsland) {
-      setRemoteData(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
 
     let cancelled = false;
     setRemoteData(null);
+    setOwnData(null);
     setLoading(true);
     setError(null);
 
     async function loadTarget() {
       try {
-        const res = await apiClient.api.island[":id"].$get({
-          param: { id: String(targetIslandId) },
-        });
-        if (!res.ok) {
-          const errJson = (await res.json()) as {
-            errCode?: string;
-            err?: string;
-          };
-          if (!cancelled) {
-            setError(resolveApiError(errJson, locale.ui.islandPage.notFound));
-          }
-          return;
-        }
-        const payload = await res.json();
-        if (!cancelled) {
-          setRemoteData(payload);
+        const result = await fetchTargetMapIsland(
+          targetIslandId,
+          isOwnIsland ? ownPassword : null,
+        );
+        if (cancelled) return;
+        if (result.error) {
+          setError(
+            resolveApiError(result.error, locale.ui.islandPage.notFound),
+          );
+        } else if (result.own) {
+          setOwnData(result.own);
+        } else {
+          setRemoteData(result.remote);
         }
       } catch {
         if (!cancelled) {
@@ -233,6 +253,7 @@ export function TargetMapModal({
     isOwnIsland,
     locale.ui.islandPage.loadFailed,
     locale.ui.islandPage.notFound,
+    ownPassword,
     resolveApiError,
     tab,
     targetIslandId,
@@ -266,8 +287,11 @@ export function TargetMapModal({
     setPickedPoint(null);
   }, []);
 
-  const displayIsland = isOwnIsland ? ownIsland : remoteData?.island;
-  const displayTurn = isOwnIsland ? ownTurn : remoteData?.turn;
+  const freshOwnIsland = ownData?.island ?? ownIsland;
+  const displayIsland = isOwnIsland ? freshOwnIsland : remoteData?.island;
+  const displayTurn = isOwnIsland
+    ? (ownData?.turn ?? ownTurn)
+    : remoteData?.turn;
   const displayName = displayIsland
     ? locale.format.islandName(displayIsland.name)
     : `#${targetIslandId}`;
@@ -285,11 +309,8 @@ export function TargetMapModal({
     return map;
   }, [islandNameMap, oceanData]);
 
-  const undergroundSlots = isOwnIsland
-    ? ownIsland.underground
-    : !loading && !error
-      ? remoteData?.island.underground
-      : undefined;
+  const undergroundSlots =
+    !loading && !error ? displayIsland?.underground : undefined;
 
   const modalTitle =
     tab === "space"
@@ -354,7 +375,7 @@ export function TargetMapModal({
       resolveTargetMapRecentLogs({
         tab,
         isOwnIsland,
-        ownLogs,
+        ownLogs: ownData?.logs ?? ownLogs,
         remoteLogs: remoteData?.logs,
         spaceLogs: spaceData?.logs,
         oceanLogs: oceanData?.logs,
@@ -362,6 +383,7 @@ export function TargetMapModal({
     [
       isOwnIsland,
       oceanData?.logs,
+      ownData?.logs,
       ownLogs,
       remoteData?.logs,
       spaceData?.logs,
@@ -515,13 +537,9 @@ export function TargetMapModal({
                 ? `地下建設コスト: ${locale.format.money(ugBaseCost)}（地下合成石油工場は ${locale.format.money(ugBaseCost * 3)}）`
                 : `Underground build cost: ${locale.format.money(ugBaseCost)} (Underground Oil Plant: ${locale.format.money(ugBaseCost * 3)})`}
             </div>
-            {!isOwnIsland && loading && (
-              <div>{locale.ui.loginPage.targetMapLoading}</div>
-            )}
-            {!isOwnIsland && error && <p className="err">{error}</p>}
-            {(isOwnIsland || (!loading && !error)) &&
-            undergroundSlots &&
-            undergroundSlots.length > 0 ? (
+            {loading && <div>{locale.ui.loginPage.targetMapLoading}</div>}
+            {error && <p className="err">{error}</p>}
+            {undergroundSlots && undergroundSlots.length > 0 ? (
               <div className="flex flex-wrap justify-center gap-4">
                 {undergroundSlots.map((slot, sIdx) => (
                   <div
@@ -591,7 +609,7 @@ export function TargetMapModal({
                   </div>
                 ))}
               </div>
-            ) : isOwnIsland || (!loading && !error) ? (
+            ) : !loading && !error ? (
               <p className="text-sm">{locale.ui.noRecords}</p>
             ) : null}
           </div>

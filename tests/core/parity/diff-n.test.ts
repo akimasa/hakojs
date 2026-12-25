@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeCommandArgs } from "../../../src/core/commandArgs";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
@@ -15,6 +15,7 @@ import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
 import { CommandListPanel } from "../../../src/web/components/CommandListPanel";
+import { fetchTargetMapIsland } from "../../../src/web/components/TargetMapModal";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
 import type {
   CommandDefMap,
@@ -314,5 +315,27 @@ describe("qhako 差分 N: 開発画面と表示", () => {
         { formatName: (name) => `${name}島` },
       ),
     ).toBe("BF島");
+  });
+
+  it("[A36] 自島の目標の地図も、開くたびにサーバーから取り直す", async () => {
+    const { app, hako, island } = await setup();
+    vi.stubGlobal(
+      "fetch",
+      (input: RequestInfo | URL, init?: RequestInit) =>
+        app.request(String(input), init) as Promise<Response>,
+    );
+    try {
+      island.lands[2][3] = { kind: Island.lands.Base, value: 0 };
+      hako.islandTurn = 50;
+      const own = await fetchTargetMapIsland(island.id, "pw");
+      expect(own.own?.turn).toBe(50);
+      expect(own.own?.island.lands[2][3].kind).toBe(Island.lands.Base);
+      const failed = await fetchTargetMapIsland(island.id, "違う");
+      expect(failed.error?.errCode).toBe("FORBIDDEN");
+      const remote = await fetchTargetMapIsland(island.id, null);
+      expect(remote.remote?.island.lands[2][3].kind).toBe(Island.lands.Forest);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
