@@ -1162,6 +1162,19 @@ export const en = {
       pName(fmtIsland(e.island)),
       " was cancelled due to insufficient funds.",
     ],
+    "command.cancel.noWeapon": (e) => {
+      const purposes = {
+        missile: "to launch the missile",
+        colony: "to drop the colony",
+        monster: "to build the monster",
+      };
+      return [
+        pCmd(getCmdName(e.comId)),
+        " scheduled on ",
+        pName(fmtIsland(e.island)),
+        ` was cancelled due to insufficient weapons ${purposes[e.purpose]}.`,
+      ];
+    },
     "command.cancel.noFood": (e) => [
       pCmd(getCmdName(e.comId)),
       " scheduled on ",

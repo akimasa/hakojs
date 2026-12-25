@@ -1178,6 +1178,20 @@ export const ja = {
       pCmd(getCmdName(e.comId)),
       "は、資金不足のため中止されました。",
     ],
+    "command.cancel.noWeapon": (e) => {
+      // Perl hako-turn.cgi:2140, 2237, 3241
+      const purposes = {
+        missile: "ミサイル発射",
+        colony: "コロニー降下",
+        monster: "怪獣建造",
+      };
+      return [
+        pName(fmtIsland(e.island)),
+        "で予定されていた",
+        pCmd(getCmdName(e.comId)),
+        `は、${purposes[e.purpose]}に必要な兵器不足のため中止されました。`,
+      ];
+    },
     "command.cancel.noFood": (e) => [
       pName(fmtIsland(e.island)),
       "で予定されていた",

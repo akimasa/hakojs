@@ -1660,9 +1660,10 @@ export function executeSingleCommand(
           ctx.logEvent(
             {
               v: 1,
-              kind: "command.cancel.noMoney",
+              kind: "command.cancel.noWeapon",
               island: name,
               comId: kind,
+              purpose: "monster",
             },
             id,
           );

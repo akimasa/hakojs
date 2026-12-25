@@ -75,6 +75,13 @@ export type LogEvent =
     }
   | {
       v: 1;
+      kind: "command.cancel.noWeapon";
+      island: string;
+      comId: number;
+      purpose: "missile" | "colony" | "monster";
+    }
+  | {
+      v: 1;
       kind: "command.cancel.noFood";
       island: string;
       comId: number;

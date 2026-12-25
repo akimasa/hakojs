@@ -562,3 +562,26 @@ describe("[L1] ミサイルが当たった施設の状態", () => {
     expect(destroyed).toContain("に命中、一帯が壊滅しました。");
   });
 });
+
+describe("[L2] 兵器不足の中止", () => {
+  it.each([
+    ["ミサイル発射", coms.coms.missileLD.id, 1],
+    ["コロニー降下", coms.coms.colonyDrop.id, 0],
+    ["怪獣建造", coms.coms.sendSMonster.id, 1],
+    ["怪獣建造", coms.coms.sendmonster.id, 2],
+  ])("says that weapons are short for %s (%i)", async (label, kind, arg) => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.money = 99999;
+    alpha.weapon = 0;
+    alpha.prize = "512,0,0,";
+    const { logs } = runCommand(
+      hako,
+      cmd(kind, { target: beta.id, arg }),
+      alpha.id,
+      () => 0,
+    );
+    expect(logs.map((l) => textOf(l.event))).toEqual([
+      `Alpha島で予定されていた${ja.commands[kind]}は、${label}に必要な兵器不足のため中止されました。`,
+    ]);
+  });
+});

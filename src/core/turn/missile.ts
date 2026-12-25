@@ -818,9 +818,10 @@ export function executeQhakoMissileUnified(
       ctx.logEvent(
         {
           v: 1,
-          kind: "command.cancel.noMoney",
+          kind: "command.cancel.noWeapon",
           island: name,
           comId: kind,
+          purpose: "missile",
         },
         id,
       );
