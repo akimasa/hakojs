@@ -3196,7 +3196,7 @@ describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalY
     expect(getSummary(hako).settings.flexTime).toHaveLength(12);
     hako.community.tournament.phase = "battle";
     expect(getSummary(hako).settings.flexTime).toEqual([8, 0, 8, 0, 8, 0]);
-    hako.community.gameEnded = true;
+    hako.community.tournament.phase = "finished";
     expect(getSummary(hako).settings.flexTime).toEqual([]);
   });
 });

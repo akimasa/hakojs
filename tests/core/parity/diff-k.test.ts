@@ -5,6 +5,7 @@ import {
 } from "../../../src/core/community";
 import coms from "../../../src/core/coms";
 import {
+  getEffectiveUnitTime,
   isGameEnded,
   isIslandFrozenForTurn,
   processGameModePostSort,
@@ -13,11 +14,11 @@ import {
 import Hakojima from "../../../src/core/Hakojima";
 import type { Island } from "../../../src/core/Island";
 import { createBattleField } from "../../../src/core/islandActions";
-import {
+import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
-import { turnMain } from "../../../src/core/turn/engine";
+import { checkAndAdvanceTurn, turnMain } from "../../../src/core/turn/engine";
 import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 afterEach(() => {
@@ -278,5 +279,63 @@ describe("[T7] トーナメントの決着の細部 (Perl hako-turn.cgi:332-461)
     for (const loser of [d, e, f]) loser.pop = 1000;
     endTurn(hako, 62);
     expect(names(hako).sort()).toEqual(["A", "B", "C", "F"]);
+  });
+});
+
+describe("[T3] 決着後と終了ターンの後 (Perl hako-main.cgi:505-536)", () => {
+  const quiet = { random: (n: number) => Math.max(0, n - 1) };
+  const HOUR = 3600 * 1000;
+
+  it("トーナメントの決着後も通常の更新間隔で進み、画面には終了と出す", async () => {
+    applyRuleset("qhako", { gameMode: "tournament", unitTime: 6 * 3600 });
+    const hako = new Hakojima();
+    await makeIslands(hako, { A: 2000, B: 1000 });
+    hako.islandTurn = 67;
+    hako.islandLastTime = 1000;
+    const tournament = hako.community.tournament;
+    tournament.phase = "final";
+    tournament.round = 1;
+    tournament.turnCount = 11;
+    tournament.pairs = [
+      { islandAId: hako.islands[0].id, islandBId: hako.islands[1].id },
+    ];
+    turnMain(hako, quiet);
+    expect(tournament.phase).toBe("finished");
+    expect(tournament.turnCount).toBe(12);
+
+    const last = hako.islandLastTime;
+    expect(checkAndAdvanceTurn(hako, last + 6 * HOUR - 1, quiet)).toBe(false);
+    expect(checkAndAdvanceTurn(hako, last + 6 * HOUR, quiet)).toBe(true);
+    expect(hako.islandTurn).toBe(69);
+    expect(hako.islandLastTime).toBe(last + 6 * HOUR);
+    expect(tournament.turnCount).toBe(13);
+    expect(isGameEnded(hako)).toBe(true);
+
+    // flexTime は期間内のターン数で選ぶ (13 % 2 = 1)
+    (settings as unknown as { flexTime: number[] }).flexTime = [3, 5];
+    expect(getEffectiveUnitTime(hako.islandTurn, hako)).toBe(5 * 3600);
+  });
+
+  it("lastTurn では優勝を決めずに止まり、増やせば再開する", async () => {
+    applyRuleset("qhako", { lastTurn: 11, unitTime: 3600 });
+    const hako = new Hakojima();
+    await makeIslands(hako, { A: 2000 });
+    hako.islandTurn = 10;
+    hako.islandLastTime = 1000;
+    const later = 1000 + 100 * HOUR;
+    expect(checkAndAdvanceTurn(hako, later, quiet)).toBe(true);
+    expect(hako.islandTurn).toBe(11);
+    expect(isGameEnded(hako)).toBe(true);
+    expect(hako.community.gameWinnerId).toBeNull();
+    expect(hako.logData.getLog().some((l) => l.log.includes("game_end"))).toBe(
+      false,
+    );
+    expect(checkAndAdvanceTurn(hako, later, quiet)).toBe(false);
+
+    // 以前の版が終了時に保存した印が残っていても再開できる
+    hako.community.gameEnded = true;
+    settings.lastTurn = 12;
+    expect(checkAndAdvanceTurn(hako, later, quiet)).toBe(true);
+    expect(hako.islandTurn).toBe(12);
   });
 });

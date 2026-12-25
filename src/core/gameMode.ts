@@ -195,8 +195,10 @@ export function getEffectiveUnitTime(
   turnOrNowMs?: number,
   hako?: Hakojima,
 ): number {
-  if (hako && isTournamentMode(hako)) {
-    const tournament = hako.community.tournament;
+  const tournament =
+    hako && isTournamentMode(hako) ? hako.community.tournament : undefined;
+  // Perl hako-main.cgi:515-526: 決着後 (FightMode 9) は通常の @HflexTime を期間内のターン数で参照する
+  if (tournament && tournament.phase !== "finished") {
     return getTournamentPhaseUnitTime(
       tournament.phase,
       tournament.turnCount ?? 0,
@@ -208,7 +210,7 @@ export function getEffectiveUnitTime(
   }
   const turn =
     hako !== undefined
-      ? Math.max(0, Math.trunc(hako.islandTurn))
+      ? Math.max(0, Math.trunc(tournament?.turnCount ?? hako.islandTurn))
       : typeof turnOrNowMs === "number" &&
           Number.isFinite(turnOrNowMs) &&
           turnOrNowMs >= 0
@@ -230,10 +232,22 @@ export function getEffectiveUnitTime(
 }
 
 /**
- * ゲームが終了条件（手動終了・lastTurn・サバイバル/トーナメント決着）に達しているか。
+ * ターンの進行を止めるか。Perl hako-main.cgi:535-536 は $HlastTurn だけを見るので、
+ * トーナメントの決着後も進み、lastTurn を増やすか 0 にすれば再開する。
+ */
+export function isTurnStopped(hako: Hakojima): boolean {
+  if (!isQhakoRuleset()) {
+    return isGameEnded(hako);
+  }
+  return settings.lastTurn > 0 && hako.islandTurn >= settings.lastTurn;
+}
+
+/**
+ * 画面に「終了」と出す条件（lastTurn・サバイバル/トーナメント決着）に達しているか。
+ * qhako ではターンが進むかどうかとは別 (isTurnStopped)。
  */
 export function isGameEnded(hako: Hakojima): boolean {
-  if (hako.community.gameEnded) {
+  if (!isQhakoRuleset() && hako.community.gameEnded) {
     return true;
   }
   if (
@@ -834,7 +848,8 @@ export function processGameModePreSort(
     const remaining = getActiveSurvivors();
     if (isFinalMatch || remaining.length <= 1) {
       tournament.phase = "finished";
-      tournament.turnCount = 0;
+      // Perl hako-turn.cgi:354-360: 決着時は期間内のターン数を戻さない
+      if (!isQhakoRuleset()) tournament.turnCount = 0;
       const champ = remaining[0] ?? activeBeforeMatch[0];
       if (champ) {
         hako.community.gameEnded = true;
@@ -873,6 +888,8 @@ function processTournamentPostSort(
 ): void {
   const tournament = hako.community.tournament;
   if (tournament.phase === "finished") {
+    // Perl hako-turn.cgi:322
+    tournament.turnCount = (tournament.turnCount ?? 0) + 1;
     return;
   }
   if (tournament.phase === "idle") {
@@ -1084,7 +1101,9 @@ export function processGameModePostSort(
     }
   }
 
+  // Perl は終了ターンで進行を止めるだけで、優勝を決めない (hako-main.cgi:535-536)
   if (
+    !isQhakoRuleset() &&
     !hako.community.gameEnded &&
     settings.lastTurn > 0 &&
     hako.islandTurn >= settings.lastTurn

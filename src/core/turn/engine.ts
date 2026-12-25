@@ -14,9 +14,9 @@ import {
 } from "../community";
 import {
   getEffectiveUnitTime,
-  isGameEnded,
   isIslandFrozenForTurn,
   isTournamentMode,
+  isTurnStopped,
   isWarMode,
   processGameModePostSort,
   processGameModePreSort,
@@ -891,7 +891,7 @@ export function checkAndAdvanceTurn(
   now = Date.now(),
   options?: TurnOptions,
 ): boolean {
-  if (isGameEnded(hako)) {
+  if (isTurnStopped(hako)) {
     return false;
   }
   const unitSec = getEffectiveUnitTime(hako.islandTurn, hako);
@@ -900,7 +900,7 @@ export function checkAndAdvanceTurn(
       ? 1
       : Math.max(1, settings.repeatTurn || 1);
     for (let r = 0; r < repeats; r++) {
-      if (isGameEnded(hako)) break;
+      if (isTurnStopped(hako)) break;
       turnMain(hako, { ...options, now });
     }
     return true;
@@ -912,12 +912,12 @@ export function debugAdvanceTurn(
   hako: Hakojima,
   options?: TurnOptions,
 ): boolean {
-  if (settings.debug && !isGameEnded(hako)) {
+  if (settings.debug && !isTurnStopped(hako)) {
     const repeats = isTournamentMode(hako)
       ? 1
       : Math.max(1, settings.repeatTurn || 1);
     for (let r = 0; r < repeats; r++) {
-      if (isGameEnded(hako)) break;
+      if (isTurnStopped(hako)) break;
       turnMain(hako, options);
     }
     return true;
