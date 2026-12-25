@@ -565,6 +565,38 @@ const qhakoPlace = (e: QhakoEvent): LogPart =>
     `${fmtIsland(e.island)}${e.point === undefined ? "" : e.point === "hidden" ? " (?, ?)" : ` ${fmtPoint(e.point)}`}`,
   );
 
+const qhakoPoint = (e: QhakoEvent): LogPart =>
+  pName(
+    e.point === undefined || e.point === "hidden"
+      ? "(?, ?)"
+      : fmtPoint(e.point),
+  );
+const qhakoMonster = (e: QhakoEvent): LogPart =>
+  pBold(
+    e.monsterKind === undefined
+      ? "Monster"
+      : `Monster ${getMonsterName(e.monsterKind)}`,
+  );
+
+function qhakoMissileAbort(e: QhakoEvent, reason: string): LogPart[] | null {
+  if (
+    !e.target ||
+    e.comId === undefined ||
+    e.point === undefined ||
+    e.point === "hidden"
+  ) {
+    return null;
+  }
+  return [
+    pName(fmtIsland(e.island)),
+    " tried to fire ",
+    pCmd(getCmdName(e.comId)),
+    " toward ",
+    pName(`${fmtIsland(e.target)} ${fmtPoint(e.point)}`),
+    reason,
+  ];
+}
+
 function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
   if (e.comId === undefined) return null;
   return [
@@ -773,6 +805,80 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     const gift = gifts[e.amount ?? -1];
     return gift ? [`${gift} `, pName(fmtIsland(e.island)), "."] : null;
   },
+  antiNukeBlock: (e) =>
+    qhakoMissileAbort(e, ", but an intense anti-nuclear movement stopped it."),
+  nukeNoBase: (e) =>
+    qhakoMissileAbort(e, ", but there were not enough missile bases."),
+  defenceDowngrade: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "--- The ",
+          pBold(`S ${getLandName(e.landKind, e.landValue ?? 0)}`),
+          " at ",
+          qhakoPoint(e),
+          ` was downgraded to a ${getLandName(e.landKind, e.landValue ?? 0)}.`,
+        ],
+  defenceUpgrade: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "--- The ",
+          qhakoLand(e),
+          " at ",
+          qhakoPoint(e),
+          ` was upgraded to an S ${getLandName(e.landKind, e.landValue ?? 0)}.`,
+        ],
+  missileReclaim: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "--- hit the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPoint(e),
+          ". The area was raised.",
+        ],
+  missileNuke: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "The nuke hit the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          " and damaged the surrounding area.",
+        ],
+  monsterMutateJibakurei: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [
+          "--- hit ",
+          qhakoMonster(e),
+          " at ",
+          qhakoPoint(e),
+          ". It collapsed, but could not rest in peace and became ",
+          pBold(getMonsterName(15)),
+          ".",
+        ],
+  bioMonsterMutate: (e) => {
+    if (e.monsterKind === undefined || e.prevMonsterKind === undefined) {
+      return null;
+    }
+    return [
+      pBold(`Monster ${getMonsterName(e.prevMonsterKind)}`),
+      " at ",
+      qhakoPlace(e),
+      " mutated into ",
+      qhakoMonster(e),
+      " due to contamination.",
+    ];
+  },
+  refugeesRejected: (e) => [
+    "Refugees drifted ashore on ",
+    pName(fmtIsland(e.island)),
+    ", but the island seems to have refused them.",
+  ],
 };
 
 export const en = {

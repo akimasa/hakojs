@@ -293,3 +293,64 @@ describe("[C8] 災害と成長", () => {
     expect(sanitize(event)).not.toHaveProperty("amount");
   });
 });
+
+describe("[C8] ミサイル", () => {
+  const fire = async (
+    kind: number,
+    land: { kind: number; value: number },
+    random: (n: number) => number = () => 0,
+  ) => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.money = 99999;
+    alpha.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    beta.lands[5][5] = land;
+    const { logs } = runCommand(
+      hako,
+      cmd(kind, { target: beta.id, arg: 1 }),
+      alpha.id,
+      random,
+    );
+    return logs;
+  };
+
+  it("names the aborted nuke and its target", async () => {
+    const logs = await fire(coms.coms.missileNCM.id, {
+      kind: LandKind.Plains,
+      value: 0,
+    });
+    expect(textsOf(logs, "antiNukeBlock")).toEqual([
+      `Alpha島がBeta島(5, 5)地点に向けて${ja.commands[coms.coms.missileNCM.id]}を行おうとしましたが、激しい反核運動のため中止されました。`,
+    ]);
+  });
+
+  it("names the raised terrain", async () => {
+    const logs = await fire(coms.coms.missileRM.id, {
+      kind: LandKind.Sea,
+      value: 1,
+    });
+    expect(textsOf(logs, "missileReclaim")).toEqual([
+      "--- (5, 5)の浅瀬に命中、一帯が隆起しました。",
+    ]);
+  });
+
+  it("names the downgraded defence facility", async () => {
+    const logs = await fire(
+      coms.coms.missileNM.id,
+      { kind: LandKind.Defence, value: 3 },
+      () => 0,
+    );
+    expect(textsOf(logs, "defenceDowngrade")).toEqual([
+      "--- (5, 5)のSS防衛施設はS防衛施設にレベルダウンしました。",
+    ]);
+  });
+
+  it("names the monster before and after the mutation", async () => {
+    const logs = await fire(coms.coms.bioMissile.id, {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(6, 4),
+    });
+    expect(textsOf(logs, "bioMonsterMutate")).toEqual([
+      `Beta島(5, 5)の怪獣${ja.monsters[6]}が汚染の影響で怪獣${ja.monsters[13]}に突然変異しました。`,
+    ]);
+  });
+});

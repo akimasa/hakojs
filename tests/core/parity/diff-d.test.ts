@@ -132,7 +132,11 @@ describe("qhako parity: ミサイル差分 (グループD)", () => {
     queue(isl, [C.missileNCM.id], isl.id);
     expect(executeCommand(ncm.ctx, isl, rpx, rpy)).toBe(0);
     expect(ncm.ctx.islandMemo[isl.id].afMissile).toBe(0);
-    expect(ncm.events.some((e) => e.kind === "missile.noBase")).toBe(true);
+    expect(
+      ncm.events.some(
+        (e) => e.kind === "qhako.event" && e.eventKey === "nukeNoBase",
+      ),
+    ).toBe(true);
   });
 
   it("[M1] 自動怪獣誘導弾もレベル0の土管で発射済みになり、設備が無ければならない (Perl 844-850)", async () => {

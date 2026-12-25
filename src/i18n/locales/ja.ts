@@ -567,6 +567,32 @@ const qhakoPlace = (e: QhakoEvent): LogPart =>
     `${fmtIsland(e.island)}${e.point === undefined ? "" : e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point)}`,
   );
 
+const qhakoPoint = (e: QhakoEvent): LogPart =>
+  pName(
+    e.point === undefined || e.point === "hidden"
+      ? "(?, ?)"
+      : fmtPoint(e.point),
+  );
+const qhakoMonster = (e: QhakoEvent): LogPart =>
+  pBold(
+    `怪獣${e.monsterKind === undefined ? "" : getMonsterName(e.monsterKind)}`,
+  );
+
+function qhakoMissileAbort(e: QhakoEvent, reason: string): LogPart[] | null {
+  if (
+    !e.target ||
+    e.comId === undefined ||
+    e.point === undefined ||
+    e.point === "hidden"
+  ) {
+    return null;
+  }
+  return [
+    ...missilePrefix(e.island, e.target, e.point, e.comId),
+    `を行おうとしましたが、${reason}`,
+  ];
+}
+
 function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
   if (e.comId === undefined) return null;
   return [
@@ -759,6 +785,92 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
   disasterMonument: (e) => [
     pName(fmtIsland(e.island)),
     "が災害王を獲得、多くの犠牲者の死を悼んで災害の碑が贈られました。",
+  ],
+  // Perl hako-turn.cgi:2253
+  antiNukeBlock: (e) =>
+    qhakoMissileAbort(e, "激しい反核運動のため中止されました。"),
+  // Perl hako-turn.cgi:3204
+  nukeNoBase: (e) =>
+    qhakoMissileAbort(e, "ミサイル基地の不足により中止されました。"),
+  // Perl logDefenceD
+  defenceDowngrade: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "--- ",
+          qhakoPoint(e),
+          "の",
+          pBold(`S${getLandName(e.landKind, e.landValue ?? 0)}`),
+          `は${getLandName(e.landKind, e.landValue ?? 0)}にレベルダウンしました。`,
+        ],
+  // Perl logDefenceS
+  defenceUpgrade: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "--- ",
+          qhakoPoint(e),
+          "の",
+          qhakoLand(e),
+          `はS${getLandName(e.landKind, e.landValue ?? 0)}に発展しました。`,
+        ],
+  // Perl logMsNormal
+  missileReclaim: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "--- ",
+          qhakoPoint(e),
+          "の",
+          qhakoLand(e),
+          "に命中、一帯が隆起しました。",
+        ],
+  // Perl hako-turn.cgi:2601
+  missileNuke: (e) =>
+    e.landKind === undefined
+      ? null
+      : [
+          "核は、",
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "に命中し周囲にも被害が出ました。",
+        ],
+  // Perl logMonsRei
+  monsterMutateJibakurei: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [
+          "--- ",
+          qhakoPoint(e),
+          "の",
+          qhakoMonster(e),
+          "に命中。",
+          qhakoMonster(e),
+          "は力尽きましたが、成仏できずに",
+          pBold("ジバクレイ"),
+          "になりました。",
+        ],
+  // Perl logMonsC
+  bioMonsterMutate: (e) => {
+    if (e.monsterKind === undefined || e.prevMonsterKind === undefined) {
+      return null;
+    }
+    return [
+      qhakoPlace(e),
+      "の",
+      pBold(`怪獣${getMonsterName(e.prevMonsterKind)}`),
+      "が汚染の影響で",
+      qhakoMonster(e),
+      "に突然変異しました。",
+    ];
+  },
+  // Perl hako-turn.cgi:3185
+  refugeesRejected: (e) => [
+    pName(fmtIsland(e.island)),
+    "にどこからともなく難民が漂着しましたが、",
+    pName(fmtIsland(e.island)),
+    "は受け入れを拒絶したようです。",
   ],
 };
 

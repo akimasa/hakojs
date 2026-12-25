@@ -840,6 +840,9 @@ export function executeQhakoMissileUnified(
             v: 1,
             kind: "qhako.event",
             eventKey: "antiNukeBlock",
+            target: tIsland.name,
+            point: [x, y],
+            comId: kind,
             island: name,
           },
           id,
@@ -1297,6 +1300,11 @@ export function executeQhakoMissileUnified(
         tLv,
         (oid) => ctx.getIsland(oid)?.name,
       );
+      const hitLand = {
+        landKind: tL,
+        landValue: tLv,
+        ...(targetOwnerName ? { landOwner: targetOwnerName } : {}),
+      };
       const point: [number, number] = [x, y];
       const targetPoint: [number, number] = [tx, ty];
       let skipPostHitLog = false;
@@ -1339,6 +1347,8 @@ export function executeQhakoMissileUnified(
                   v: 1,
                   kind: "qhako.event",
                   eventKey: "defenceDowngrade",
+                  landKind: tL,
+                  landValue: tLand[tx][ty].value,
                   island: tIsland.name,
                   // Perl hako-turn.cgi:2478-2481: 擬装防衛施設 (lv=11->10) は座標秘匿 "(?, ?)"
                   point: tLv === 11 ? "hidden" : targetPoint,
@@ -1413,6 +1423,8 @@ export function executeQhakoMissileUnified(
                   v: 1,
                   kind: "qhako.event",
                   eventKey: "defenceUpgrade",
+                  landKind: dc.kind,
+                  landValue: prevLv,
                   island: tIsland.name,
                   // Perl hako-turn.cgi:2537-2539: 擬装防衛施設 (lv=10->11) は座標秘匿 "(?, ?)"
                   point: prevLv === 10 ? "hidden" : [pt.sx, pt.sy],
@@ -1489,6 +1501,7 @@ export function executeQhakoMissileUnified(
               v: 1,
               kind: "qhako.event",
               eventKey: "missileReclaim",
+              ...hitLand,
               island: tIsland.name,
               point: targetPoint,
             },
@@ -1528,6 +1541,7 @@ export function executeQhakoMissileUnified(
             v: 1,
             kind: "qhako.event",
             eventKey: "missileReclaim",
+            ...hitLand,
             island: tIsland.name,
             point: targetPoint,
           },
@@ -1544,6 +1558,7 @@ export function executeQhakoMissileUnified(
             v: 1,
             kind: "qhako.event",
             eventKey: "missileNuke",
+            ...hitLand,
             island: tIsland.name,
             point: targetPoint,
           },
@@ -1777,6 +1792,7 @@ export function executeQhakoMissileUnified(
                 v: 1,
                 kind: "qhako.event",
                 eventKey: "monsterMutateJibakurei",
+                monsterKind: mSpec.kind,
                 island: tIsland.name,
                 point: targetPoint,
               },
@@ -1884,6 +1900,8 @@ export function executeQhakoMissileUnified(
                 v: 1,
                 kind: "qhako.event",
                 eventKey: "bioMonsterMutate",
+                prevMonsterKind: mSpec.kind,
+                monsterKind: mutKind,
                 island: tIsland.name,
                 point: targetPoint,
               },
@@ -2673,8 +2691,11 @@ export function executeQhakoMissileUnified(
       ctx.logEvent(
         {
           v: 1,
-          kind: "missile.noBase",
+          kind: "qhako.event",
+          eventKey: "nukeNoBase",
           island: name,
+          target: tIsland.name,
+          point: [x, y],
           comId: kind,
         },
         id,
