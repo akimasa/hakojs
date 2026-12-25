@@ -14,6 +14,7 @@ import {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { loadSnapshot, serializeSnapshot } from "../../../src/core/snapshot";
 import type { TurnContext } from "../../../src/core/turn/context";
 import { spaceEstimate } from "../../../src/core/turn/submaps";
 import { ja } from "../../../src/i18n/locales/ja";
@@ -21,6 +22,10 @@ import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import { IslandHeader } from "../../../src/web/components/IslandHeader";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import {
+  type AnalyzerStats,
+  buildDerivedAnalyzerStats,
+} from "../../../src/web/pages/AnalyzerPage";
 import {
   getVprizeIconItems,
   resolveHomeRankSubText,
@@ -243,5 +248,61 @@ describe("[Q13] アクセス解析のブラウザ名", () => {
       [edge]: 1,
       ["x".repeat(256)]: 1,
     });
+  });
+});
+
+describe("[Q14] constructor などの名前で送られたアクセス", () => {
+  const names = ["constructor", "__proto__", "toString"];
+
+  it("ブラウザ名・ホスト名とも、普通の名前と同じに数える", () => {
+    applyRuleset("qhako", { topAxes: 2 });
+    const { hako, repo } = setupServer();
+    for (const name of [...names, ...names]) {
+      recordAccessStat(hako, "/api/islands", { userAgent: name, host: name });
+    }
+    repo.saveAll(hako);
+    const loaded = new Hakojima();
+    repo.loadInto(loaded);
+    for (const world of [hako, loaded]) {
+      const { byUa, byHost } = world.community.accessStats;
+      const expected = names.map((name) => [name, 2]);
+      expect(Object.entries(byUa ?? {})).toEqual(expected);
+      expect(Object.entries(byHost ?? {})).toEqual(expected);
+    }
+  });
+
+  it("以前の版が壊した保存済みの集計から立ち直る", () => {
+    applyRuleset("qhako", { topAxes: 2 });
+    const { hako, repo } = setupServer();
+    recordAccessStat(hako, "/api/islands", { userAgent: "A", host: "h" });
+    const broken = "function Object() { [native code] }1" as unknown as number;
+    const { accessStats } = hako.community;
+    accessStats.byUa = { A: 3, constructor: broken } as Record<string, number>;
+    accessStats.byHost = { h: 1, constructor: broken } as Record<
+      string,
+      number
+    >;
+    repo.saveAll(hako);
+
+    const loaded = new Hakojima();
+    repo.loadInto(loaded);
+    const restored = new Hakojima();
+    loadSnapshot(restored, serializeSnapshot(hako));
+    expect(restored.community.accessStats.byUa).toEqual({ A: 3 });
+    recordAccessStat(loaded, "/api/islands", {
+      userAgent: "constructor",
+      host: "h",
+    });
+    const stats = buildDerivedAnalyzerStats(
+      loaded.community.accessStats as AnalyzerStats,
+    );
+    expect(stats.topUas).toEqual({
+      rows: [
+        ["A", 3],
+        ["constructor", 1],
+      ],
+      total: 4,
+    });
+    expect(stats.topHosts).toEqual({ rows: [["h", 2]], total: 2 });
   });
 });

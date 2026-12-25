@@ -510,8 +510,33 @@ function incrementCappedRecord(
   key: string,
   maxKeys = 200,
 ): void {
-  if (key in record || Object.keys(record).length < maxKeys) {
-    record[key] = (record[key] ?? 0) + 1;
+  // 名前は利用者が送れるので、constructor や __proto__ でも普通の名前と同じに数える
+  const known = Object.hasOwn(record, key);
+  if (known || Object.keys(record).length < maxKeys) {
+    Object.defineProperty(record, key, {
+      value: known ? record[key] + 1 : 1,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+}
+
+/** 以前の版が "constructor" などを数えて壊した集計 (数でない値) を取り除く。 */
+export function repairAccessStats(stats: AccessLogStats): void {
+  for (const record of [
+    stats.byDate,
+    stats.byHour,
+    stats.byIp,
+    stats.byHost,
+    stats.byUa,
+    stats.byReferer,
+    stats.byIsland,
+  ]) {
+    if (!record) continue;
+    for (const [key, count] of Object.entries(record)) {
+      if (!Number.isFinite(count)) delete record[key];
+    }
   }
 }
 

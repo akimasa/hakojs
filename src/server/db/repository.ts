@@ -1,5 +1,6 @@
 import {
   createDefaultCommunityState,
+  repairAccessStats,
   type WorldCommunityState,
 } from "../../core/community";
 import {
@@ -968,6 +969,9 @@ export class GameRepository {
       } catch {
         // ignore malformed access_stats
       }
+    }
+    if (hako.community.accessStats) {
+      repairAccessStats(hako.community.accessStats);
     }
 
     return true;
