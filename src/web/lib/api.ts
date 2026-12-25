@@ -3,7 +3,7 @@ import {
   hc,
   type InferResponseType,
 } from "hono/client";
-import type { PetMonster } from "../../core/Island";
+import type { PublicPetMonster } from "../../core/Island";
 import type { LocaleBundle, PublicMoney } from "../../i18n";
 import type { AppType } from "../../server/api";
 import { trackedFetch } from "./cpuTime";
@@ -262,7 +262,7 @@ export interface AnalyzerStatsResponseDto {
   byHour?: Record<string, number>;
 }
 
-export interface ExtendedPetMonsterDto extends PetMonster {
+export interface ExtendedPetMonsterDto extends PublicPetMonster {
   loses?: number;
   losses?: number;
   lose?: number;

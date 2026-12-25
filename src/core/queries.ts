@@ -161,6 +161,18 @@ export function getSolarWindForecast(
   return { active, nextTurn };
 }
 
+/** Perl monsterlist.cgi:417-469: 特殊技と期間勝利数 (怪獣杯の途中経過) は誰にも出さない */
+export function toPublicPetMonster(
+  pet: Island.PetMonster,
+): Island.PublicPetMonster {
+  const {
+    special: _special,
+    winh: _winh,
+    ...rest
+  } = pet as Island.PetMonster & { winh?: number };
+  return rest;
+}
+
 export function getCamouflagedIsland(
   hako: Hakojima,
   id: number,
@@ -298,7 +310,7 @@ export function getCamouflagedIsland(
         no: slot.no,
       })),
     satellites: island.satellites,
-    petMonster: island.petMonster,
+    petMonster: island.petMonster && toPublicPetMonster(island.petMonster),
     esa: island.esa,
     warExp: island.allex,
     allex: island.allex,

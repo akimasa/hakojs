@@ -75,12 +75,10 @@ import {
   validatePitrTargetMs,
 } from "../../src/web/pages/MaintenancePage";
 import {
-  PET_SPECIAL_NAMES_JA,
   resolveGrowthStageLabel,
   resolveMonsterSpecies,
   resolveMonsterStatusAndOpponent,
   resolvePetLosses,
-  resolvePetSpecialName,
 } from "../../src/web/pages/MonstersPage";
 import { ProfilesPage } from "../../src/web/pages/ProfilesPage";
 import {
@@ -981,7 +979,6 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
             spd: 2,
             exp: 0,
             stage: 0,
-            special: 0,
             away: true,
             targetId: 2,
             opponentId: 2,
@@ -1012,7 +1009,6 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
             spd: 2,
             exp: 0,
             stage: 0,
-            special: 0,
             away: false,
             targetId: 1,
             opponentId: 1,
@@ -1027,12 +1023,7 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(defRes.statusText).toBe("TargetIsl島で Pochi と戦闘中");
       expect(defRes.opponentText).toBe("HomeIsl島 (Pochi)");
     });
-    it("maps all 12 special skills (0..11), growth stages, and loses/losses/lose", () => {
-      expect(PET_SPECIAL_NAMES_JA).toHaveLength(12);
-      expect(resolvePetSpecialName(11, true)).toBe("自動回復");
-      expect(resolvePetSpecialName(10, true)).toBe("能力無効");
-      expect(resolvePetSpecialName(9, true)).toBe("必殺の隕石落し");
-
+    it("maps growth stages, and loses/losses/lose", () => {
       expect(
         resolveGrowthStageLabel({ atk: 2, def: 2, spd: 2, skl: 2 }, true),
       ).toBe("幼年");
@@ -1054,7 +1045,6 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
           spd: 1,
           exp: 0,
           stage: 0,
-          special: 0,
           wins: 0,
           away: false,
           imageUrl: "",

@@ -270,4 +270,17 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     expect(body.spaceMap).not.toHaveProperty("foodP");
     expect(body.spaceMap).not.toHaveProperty("foodC");
   });
+
+  it("[O7] 怪獣一覧と島の応答に、特殊技の番号と期間勝利数を含めない", async () => {
+    const isl = await addIsland("Pet");
+    isl.petMonster = makePet({ winh: 2 });
+    const list = await (await app.request("/api/monsters")).json();
+    const detail = await (await app.request(`/api/island/${isl.id}`)).json();
+    for (const pet of [list.monsters[0].monster, detail.island.petMonster]) {
+      expect(pet.name).toBe("ポチ");
+      expect(pet).not.toHaveProperty("winh");
+      expect(pet).not.toHaveProperty("special");
+    }
+    expect(isl.petMonster).toMatchObject({ winh: 2, special: 3 });
+  });
 });

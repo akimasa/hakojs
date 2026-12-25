@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { PetMonster } from "../../core/Island";
+import type { PublicPetMonster } from "../../core/Island";
 import { sanitizePetImageUrl } from "../../core/lib";
 import { RULESET_PRESETS } from "../../core/settings";
 import { useI18n } from "../i18n/I18nContext";
 import { apiClient, type IslandNameItem } from "../lib/api";
 
-export interface ExtendedPetMonster extends PetMonster {
+export interface ExtendedPetMonster extends PublicPetMonster {
   loses?: number;
   losses?: number;
   lose?: number;
@@ -27,44 +27,6 @@ export interface MonsterEntry {
   islandId: number;
   islandName: string;
   monster: ExtendedPetMonster;
-}
-
-/**
- * monsterBattle.ts:464-610 の特殊技実装 (0..11) と完全一致するラベル配列。
- */
-export const PET_SPECIAL_NAMES_JA: readonly string[] = [
-  "通常攻撃", // 0
-  "偶数ターン硬化", // 1
-  "奇数ターン硬化", // 2
-  "ジバクレイ転生", // 3
-  "特殊なし", // 4
-  "高速回避", // 5
-  "鉄壁防御", // 6
-  "必殺の一撃", // 7
-  "自爆攻撃", // 8
-  "必殺の隕石落し", // 9
-  "能力無効", // 10
-  "自動回復", // 11
-];
-
-export const PET_SPECIAL_NAMES_EN: readonly string[] = [
-  "Normal", // 0
-  "Even-Turn Harden", // 1
-  "Odd-Turn Harden", // 2
-  "Jibakurei Reincarnation", // 3
-  "None", // 4
-  "High-Speed Evade", // 5
-  "Iron Guard", // 6
-  "Critical Strike", // 7
-  "Self-Destruct", // 8
-  "Meteor Strike", // 9
-  "Nullify Specials", // 10
-  "Auto-Recover", // 11
-];
-
-export function resolvePetSpecialName(special: number, isJa: boolean): string {
-  const labels = isJa ? PET_SPECIAL_NAMES_JA : PET_SPECIAL_NAMES_EN;
-  return labels[special] ?? labels[0];
 }
 
 /**
@@ -266,7 +228,6 @@ export function MonstersPage() {
                 <th>
                   {isJa ? "攻撃 / 守備 / 回避 / 命中" : "ATK / DEF / SPD / SKL"}
                 </th>
-                <th>{isJa ? "特殊技" : "Special"}</th>
                 <th>{isJa ? "餌" : "Feed"}</th>
                 <th>EXP</th>
                 <th>{isJa ? "勝 / 負" : "W / L"}</th>
@@ -309,9 +270,6 @@ export function MonstersPage() {
                     </td>
                     <td className="font-mono whitespace-nowrap">
                       {m.atk} / {m.def} / {m.spd} / {m.skl ?? 0}
-                    </td>
-                    <td className="text-xs">
-                      {resolvePetSpecialName(m.special, isJa)}
                     </td>
                     <td className="text-xs">{resolveFeed(m)}</td>
                     <td className="font-mono">

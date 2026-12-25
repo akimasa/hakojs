@@ -98,6 +98,7 @@ import {
   getSummary,
   pushHistory,
   toPublicMoney,
+  toPublicPetMonster,
 } from "../core/queries";
 import settings, {
   getEffectiveBaseLevelUp,
@@ -1772,7 +1773,7 @@ export function createApiRoutes(
               opponentName,
               statusText,
               monster: {
-                ...pm,
+                ...toPublicPetMonster(pm),
                 loses,
                 losses: loses,
                 lose: loses,

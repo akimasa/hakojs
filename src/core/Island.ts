@@ -66,6 +66,9 @@ export interface PetMonster {
   wins: number;
 }
 
+/** 観光者に見せる育成怪獣（特殊技の番号と期間勝利数は含めない） */
+export type PublicPetMonster = Omit<PetMonster, "special">;
+
 export interface SubmapState {
   size: number;
   grid: Land[][];
@@ -260,7 +263,7 @@ export interface CamouflagedIsland {
   isBattleField?: boolean;
   underground?: UndergroundSlot[];
   satellites?: number[];
-  petMonster?: PetMonster | null;
+  petMonster?: PublicPetMonster | null;
   esa?: number;
   ownerName?: string;
   commentLabels?: string[];
@@ -326,7 +329,7 @@ export interface IslandSummary {
   isBattleField?: boolean;
   underground?: UndergroundSlot[];
   satellites?: number[];
-  petMonster?: PetMonster | null;
+  petMonster?: PublicPetMonster | null;
   esa?: number;
   ownerName?: string;
   commentLabels?: string[];
