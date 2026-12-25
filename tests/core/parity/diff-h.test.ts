@@ -16,6 +16,7 @@ import {
 import {
   executeSpaceCommand,
   generateRegeneratedOceanMap,
+  spaceHex,
 } from "../../../src/core/turn/submaps";
 
 async function createIsland(hako: Hakojima, name: string) {
@@ -144,5 +145,40 @@ describe("[U4] 宇宙ミサイルは1基ごとに今の地形を見る (Perl hak
     expect(cell.kind).toBe(LandKind.SpaceBase);
     // 1基目が1発、レベル3から2に下がった2基目が2発
     expect(shots).toBe(3);
+  });
+});
+
+describe("[U6] 宇宙入植の人口上限は成長処理で丸める (Perl hako-turn.cgi:3890, 9187-9188)", () => {
+  it("入植の直後は200を超え、同じターンのミサイルはその人口から引き、成長処理で200になる", async () => {
+    const hako = new Hakojima();
+    const isl = await createIsland(hako, "U6");
+    isl.money = 9999;
+    isl.prize = "512,0,";
+    for (const [x, y] of [
+      [2, 3],
+      [2, 5],
+    ]) {
+      setSpace(hako, x, y, {
+        kind: LandKind.SpaceCity,
+        value: 190,
+        nation: isl.id,
+      });
+    }
+    setSpace(hako, 2, 8, {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      nation: isl.id,
+    });
+    const ctx = makeCtx(hako);
+    const run = (kind: number, y: number) =>
+      executeSpaceCommand(ctx, isl, { kind, target: 0, x: 2, y, arg: 1 }, 100);
+    expect(run(coms.coms.spacePioneer.id, 3)).toBe(1);
+    expect(run(coms.coms.spacePioneer.id, 5)).toBe(1);
+    expect(hako.spaceMap.grid[2][3].value).toBe(220);
+    expect(run(coms.coms.spaceMissileGM.id, 3)).toBe(1);
+    expect(hako.spaceMap.grid[2][3].value).toBe(220 - 49);
+
+    spaceHex(ctx, hako, last);
+    expect(hako.spaceMap.grid[2][5].value).toBe(200);
   });
 });

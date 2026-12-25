@@ -1798,7 +1798,8 @@ export function executeSpaceCommand(
         nation: island.id,
       };
     } else if (dest.kind === Island.lands.SpaceCity) {
-      dest.value = Math.min(200, dest.value + 30);
+      // Perl hako-turn.cgi:3890: ここでは丸めず、上限200は spaceHex の都市成長 (9187-9188) で適用する
+      dest.value += 30;
       dest.value2 = (dest.value2 ?? 0) - 30;
       dest.nation = island.id;
     } else {
