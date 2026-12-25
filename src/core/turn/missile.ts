@@ -1978,6 +1978,7 @@ export function executeQhakoMissileUnified(
             comId: kind,
             landKind: tL,
             landValue: tLv,
+            survived: true,
           });
           continue;
         }
@@ -2023,6 +2024,8 @@ export function executeQhakoMissileUnified(
           comId: kind,
           landKind: tL,
           landValue: tLv,
+          revertedLandKind: tLand[tx][ty].kind,
+          revertedLandValue: tLand[tx][ty].value,
         });
         addExp(bx, by, 10);
         continue;

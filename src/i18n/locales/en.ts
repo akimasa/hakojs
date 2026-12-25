@@ -1510,7 +1510,11 @@ export const en = {
       pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       " at ",
       pName(fmtPoint(e.targetPoint)),
-      ", devastating the area.",
+      e.revertedLandKind !== undefined
+        ? `, damaging the area and reverting it to a ${getLandName(e.revertedLandKind, e.revertedLandValue ?? 0)}.`
+        : e.survived
+          ? ", damaging the area."
+          : ", devastating the area.",
     ],
     "missile.trumpFlip": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),

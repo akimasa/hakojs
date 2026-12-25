@@ -384,6 +384,11 @@ export type LogEvent =
       landKind: number;
       landValue: number;
       landOwner?: string;
+      /** 壊れずに残ったとき */
+      survived?: boolean;
+      /** 巨大地形が戻った先の施設 */
+      revertedLandKind?: number;
+      revertedLandValue?: number;
     }
   | {
       v: 1;

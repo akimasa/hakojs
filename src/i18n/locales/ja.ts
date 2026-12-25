@@ -1522,7 +1522,12 @@ export const ja = {
       pName(fmtPoint(e.targetPoint)),
       "の",
       pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
-      "に命中、一帯が壊滅しました。",
+      // Perl hako-turn.cgi:2786-2887 の $result
+      e.revertedLandKind !== undefined
+        ? `に命中、一帯が被害を受け${getLandName(e.revertedLandKind, e.revertedLandValue ?? 0)}に戻ってしまいました。`
+        : e.survived
+          ? "に命中、一帯が被害を受けました。"
+          : "に命中、一帯が壊滅しました。",
     ],
     "missile.trumpFlip": (e) => [
       ...missilePrefix(e.island, e.target, e.point, e.comId),

@@ -536,3 +536,29 @@ describe("[L4][C8] 予定地に建てられないとき", () => {
     ).toContain("が海だったため");
   });
 });
+
+describe("[L1] ミサイルが当たった施設の状態", () => {
+  const hit = async (land: Land, kind = coms.coms.missileNM.id) => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    beta.lands[5][5] = land;
+    hako.logData.beginTurn();
+    runCommand(hako, cmd(kind, { target: beta.id, arg: 1 }), alpha.id, () => 0);
+    hako.logData.flushTurn();
+    return hako.logData
+      .getLog()
+      .filter((l) => parseLogEvent(l.log)?.kind === "missile.hit")
+      .map((l) => formatLogText(l.log, ja));
+  };
+
+  it("distinguishes damaged, reverted and destroyed facilities", async () => {
+    const [damaged] = await hit({ kind: LandKind.Town, value: 200 });
+    expect(damaged).toContain("都市に命中、一帯が被害を受けました。");
+    const [reverted] = await hit({ kind: LandKind.MegaFact, value: 1 });
+    expect(reverted).toContain(
+      "に命中、一帯が被害を受け工場に戻ってしまいました。",
+    );
+    const [destroyed] = await hit({ kind: LandKind.Town, value: 50 });
+    expect(destroyed).toContain("に命中、一帯が壊滅しました。");
+  });
+});
