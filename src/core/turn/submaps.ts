@@ -1165,6 +1165,7 @@ export function executeSpaceCommand(
   ensureSpaceEarth(space);
 
   // Perl hako-turn.cgi:3553-3560: 宇宙賞必須 (bit 9 = 512) & 太陽風中は宇宙開発中止
+  // (logMiss は自島の番号だけを付けるので、宇宙の近況には出ない)
   const isMissileOrBuild =
     kind !== Commands.satControl.id && kind !== Commands.spaceTransport.id;
   if (isMissileOrBuild) {
@@ -1179,7 +1180,6 @@ export function executeSpaceCommand(
           point: [x, y],
         },
         island.id,
-        SPACE_LOG_ID,
       );
       return 0;
     }
@@ -1193,7 +1193,6 @@ export function executeSpaceCommand(
           point: [x, y],
         },
         island.id,
-        SPACE_LOG_ID,
       );
       return 0;
     }
@@ -1564,7 +1563,6 @@ export function executeSpaceCommand(
           comId: kind,
         },
         island.id,
-        SPACE_LOG_ID,
       );
       return 0;
     }

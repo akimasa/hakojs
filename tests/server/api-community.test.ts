@@ -1105,6 +1105,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       },
       hako.islandTurn,
       idA,
+      888,
     );
     hako.logData.pushEvent(
       {
@@ -1115,6 +1116,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       },
       hako.islandTurn,
       idA,
+      999,
     );
 
     // Unauthenticated secret post rejected

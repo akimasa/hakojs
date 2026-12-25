@@ -120,8 +120,10 @@ import { computeMissileK } from "../core/turn/qhakoMonsters";
 import {
   applyRegeneratedOceanMap,
   generateRegeneratedOceanMap,
+  OCEAN_LOG_ID,
   SPACE_EFFICIENCY,
   SPACE_INCOME,
+  SPACE_LOG_ID,
   type SpaceSubmapState,
   syncOceanMap,
 } from "../core/turn/submaps";
@@ -1149,20 +1151,9 @@ function getSubmapRecentLogs(
   submap: "ocean" | "space",
 ): ReturnType<Hakojima["logData"]["getPublicLogs"]> {
   const minTurn = hako.islandTurn - settings.topLogTurn + 1;
-  const publicLogs = hako.logData.getPublicLogs(minTurn);
-  const submapLogs = publicLogs.filter((entry) => {
-    if (submap === "ocean") {
-      return (
-        entry.log.includes('"qhako.oceanEvent"') ||
-        entry.log.includes('"qhako.shipEvent"') ||
-        entry.log.includes("海域")
-      );
-    }
-    return (
-      entry.log.includes('"qhako.spaceEvent"') || entry.log.includes("宇宙")
-    );
-  });
-  return toApiLogs(submapLogs);
+  // Perl hako-map.cgi:295,307,323,334, hako-main.cgi:2377-2380: 宇宙・海域の番号が付いた公開ログだけを出す
+  const logId = submap === "ocean" ? OCEAN_LOG_ID : SPACE_LOG_ID;
+  return toApiLogs(hako.logData.getIslandLogs(logId, false, minTurn));
 }
 
 interface SocketWithRemoteAddress {
