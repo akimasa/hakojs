@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it } from "vitest";
+import Hakojima from "../../../src/core/Hakojima";
+import { lands as Lands } from "../../../src/core/lands";
+import settings, { resetSettingsToDefaults } from "../../../src/core/settings";
+import { turnMain } from "../../../src/core/turn/engine";
+import { createApp } from "../../../src/server/app";
+import { openNodeRepository } from "../../../src/server/db/node-driver";
+import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
+
+afterEach(() => {
+  resetSettingsToDefaults();
+});
+
+function setupServer() {
+  const repo = openNodeRepository(":memory:");
+  const hako = new Hakojima();
+  const app = createApp(hako, repo);
+  const post = (path: string, body: unknown, headers = {}) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  return { app, hako, repo, post };
+}
+
+describe("[Z1][Z2][Z16] 制裁は予約だけで、一覧と取り消しを確かめられる (Perl hako-make.cgi:960-1144)", () => {
+  it("その場では実行せず、次のターンに番号どおりの制裁が起きる", async () => {
+    const { hako, post } = setupServer();
+    const id = await mustCreateIsland(hako, "Punished", "pw");
+    const island = mustGetIsland(hako, id);
+    island.lands[3][4] = { kind: Lands.Plains, value: 0 };
+    const punish = (body: object) =>
+      post("/api/maintenance/punish", {
+        password: settings.specialPassword,
+        islandId: id,
+        x: 3,
+        y: 4,
+        ...body,
+      });
+    const queue = async () => {
+      const res = await post("/api/maintenance/status", {
+        password: settings.masterPassword,
+      });
+      return ((await res.json()) as { punishQueue: unknown[] }).punishQueue;
+    };
+
+    expect((await punish({ kind: 8, queued: false })).status).toBe(400);
+    expect(await queue()).toEqual([]);
+
+    expect((await punish({ kind: 8 })).status).toBe(200);
+    expect(island.lands[3][4].kind).toBe(Lands.Plains);
+    expect(await queue()).toEqual([
+      expect.objectContaining({ islandId: id, kind: 8, x: 3, y: 4 }),
+    ]);
+
+    expect((await punish({ kind: 0 })).status).toBe(200);
+    expect(await queue()).toEqual([]);
+
+    await punish({ kind: 8 });
+    turnMain(hako);
+    expect(
+      hako.logData.getLog().some((l) => l.log.includes("disaster.eruption")),
+    ).toBe(true);
+    expect(await queue()).toEqual([]);
+  });
+
+  it("予約の一覧は、マスターパスワードなしでは返さない", async () => {
+    const { post } = setupServer();
+    const res = await post("/api/maintenance/status", { password: "wrong" });
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain("punishQueue");
+  });
+});

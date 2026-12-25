@@ -225,7 +225,24 @@ const prizes: Record<number, string> = {
   12: "Monster Cup",
 };
 
+// Perl hako-make.cgi:1022-1034 (index = queued sanction ID)
 const punishNames: string[] = [
+  "None (cancel the queued sanction)",
+  "Earthquake (at coords)",
+  "Tsunami",
+  "Monster (only if population condition is met)",
+  "Land Subsidence (only if area condition is met)",
+  "Typhoon",
+  "Huge Meteor (at coords)",
+  "Meteor",
+  "Eruption (at coords)",
+  "Force Ships to Leave",
+  "K-Inora Descent (at coords)",
+  "Fire (at coords)",
+];
+
+// For legacy punish_N logs, which are no longer emitted (IDs differ from today's)
+const legacyPunishNames: string[] = [
   "Halve Money",
   "Halve Food",
   "Earthquake",
@@ -2182,7 +2199,7 @@ export const en = {
         ];
       }
       const punishLabel = e.eventKey.startsWith("punish_")
-        ? punishNames[Number(e.eventKey.slice(7))]
+        ? legacyPunishNames[Number(e.eventKey.slice(7))]
         : undefined;
       const label =
         labels[e.eventKey] ??

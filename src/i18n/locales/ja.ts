@@ -229,7 +229,24 @@ const prizes: Record<number, string> = {
   12: "怪獣杯",
 };
 
+// Perl hako-make.cgi:1022-1034 (番号は予約する制裁の番号)
 const punishNames: string[] = [
+  "なし（予約の取り消し）",
+  "地震（座標指定）",
+  "津波",
+  "怪獣（人口条件クリア時のみ）",
+  "地盤沈下（面積条件クリア時のみ）",
+  "台風",
+  "巨大隕石（座標指定）",
+  "隕石",
+  "噴火（座標指定）",
+  "船を強制退避",
+  "究想いのら降臨（座標指定）",
+  "火災（座標指定）",
+];
+
+// 今は出力しない旧形式のログ punish_N の表示用 (番号の意味が今と違う)
+const legacyPunishNames: string[] = [
   "資金半減",
   "食料半減",
   "地震",
@@ -2200,7 +2217,7 @@ export const ja = {
         ];
       }
       const punishLabel = e.eventKey.startsWith("punish_")
-        ? punishNames[Number(e.eventKey.slice(7))]
+        ? legacyPunishNames[Number(e.eventKey.slice(7))]
         : undefined;
       const label =
         labels[e.eventKey] ??

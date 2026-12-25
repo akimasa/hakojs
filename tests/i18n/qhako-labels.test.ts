@@ -281,33 +281,36 @@ describe("qhako parity i18n fixes (agent-07)", () => {
     });
   });
 
-  describe("admin punishment labels alignment with community.ts (0..10)", () => {
-    it("matches punish IDs 0..10 in ja and en UI and qhako.event logs", () => {
+  describe("admin punishment labels alignment with community.ts (0..11)", () => {
+    it("matches punish IDs 0..11 in ja and en UI, and keeps legacy names for qhako.event logs", () => {
       expect(ja.ui.loginPage.punishNames).toEqual([
-        "資金半減",
-        "食料半減",
-        "地震",
+        // Perl hako-make.cgi:1022-1034
+        "なし（予約の取り消し）",
+        "地震（座標指定）",
         "津波",
+        "怪獣（人口条件クリア時のみ）",
+        "地盤沈下（面積条件クリア時のみ）",
         "台風",
+        "巨大隕石（座標指定）",
         "隕石",
-        "巨大隕石",
-        "噴火",
-        "火災",
-        "怪獣出現",
-        "汚染",
+        "噴火（座標指定）",
+        "船を強制退避",
+        "究想いのら降臨（座標指定）",
+        "火災（座標指定）",
       ]);
       expect(en.ui.loginPage.punishNames).toEqual([
-        "Halve Money",
-        "Halve Food",
-        "Earthquake",
+        "None (cancel the queued sanction)",
+        "Earthquake (at coords)",
         "Tsunami",
+        "Monster (only if population condition is met)",
+        "Land Subsidence (only if area condition is met)",
         "Typhoon",
+        "Huge Meteor (at coords)",
         "Meteor",
-        "Huge Meteor",
-        "Eruption",
-        "Fire",
-        "Monster Appearance",
-        "Pollution",
+        "Eruption (at coords)",
+        "Force Ships to Leave",
+        "K-Inora Descent (at coords)",
+        "Fire (at coords)",
       ]);
 
       const punish0Ja = formatLogText(

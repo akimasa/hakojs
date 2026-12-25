@@ -4,7 +4,6 @@ import { z } from "zod";
 import { normalizeCommandArgs } from "../core/commandArgs";
 import {
   type AccessLogStats,
-  applyAdminPunish,
   applyPersistedGameSettings,
   bidExchangeOffer,
   buildMaxPopRanking,
@@ -400,7 +399,8 @@ const adminPunishSchema = z.object({
   kind: z.number().int().min(0).max(11),
   x: z.number().int().min(0).optional(),
   y: z.number().int().min(0).optional(),
-  queued: z.boolean().optional(),
+  // Perl hako-make.cgi:981-1003: 予約だけで、その場では実行しない
+  queued: z.literal(true).optional(),
 });
 
 const adminEditLandSchema = z.object({
@@ -2325,6 +2325,8 @@ export function createApiRoutes(
               islandCount: hako.islands.length,
               maintenanceLock: hako.community.maintenanceLock,
               adminOnlyCreate: hako.community.adminOnlyCreate,
+              // Perl hako-make.cgi:1123-1144: 予約中の制裁の一覧
+              punishQueue: hako.community.punishQueue ?? [],
               autoBackupOnTurn,
               pitr: pitrStatus,
               backups: repo.listBackups(),
@@ -3960,31 +3962,15 @@ export function createApiRoutes(
           ) {
             return c.json(apiErr("INVALID_COMMAND"), 400);
           }
-          // queued === false が明示されない限り予約キュー (Perl統一ID 0..11) へルーティング
-          const useQueue = body.queued !== false;
-          if (useQueue) {
-            const x = body.x ?? 0;
-            const y = body.y ?? 0;
-            const queue = enqueueAdminPunish(
-              hako,
-              body.islandId,
-              body.kind,
-              x,
-              y,
-            );
-            repo.saveCommunity(hako);
-            return c.json(
-              {
-                ok: true,
-                queued: true,
-                queue,
-              },
-              200,
-            );
-          }
-          applyAdminPunish(hako, isl, body.kind, body.x, body.y);
-          repo.saveAll(hako);
-          return c.json({ ok: true, queued: false }, 200);
+          const queue = enqueueAdminPunish(
+            hako,
+            body.islandId,
+            body.kind,
+            body.x ?? 0,
+            body.y ?? 0,
+          );
+          repo.saveCommunity(hako);
+          return c.json({ ok: true, queued: true, queue }, 200);
         },
       )
       .post(

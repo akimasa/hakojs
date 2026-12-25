@@ -542,7 +542,6 @@ export function MaintenancePage() {
   const [punishKind, setPunishKind] = useState("0");
   const [punishX, setPunishX] = useState("0");
   const [punishY, setPunishY] = useState("0");
-  const [punishQueued, setPunishQueued] = useState(true);
   const [bfName, setBfName] = useState("BF1");
   const [bfPreset, setBfPreset] = useState("1");
   const [bfPassword, setBfPassword] = useState("");
@@ -1574,16 +1573,6 @@ export function MaintenancePage() {
                     className="w-16"
                   />
                 </label>
-                <label className="inline-flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    checked={punishQueued}
-                    onChange={(e) => setPunishQueued(e.target.checked)}
-                  />
-                  <span>
-                    {isJa ? "次ターン予約キューに追加" : "Queue for next turn"}
-                  </span>
-                </label>
                 <button
                   type="button"
                   className="classic-btn"
@@ -1616,27 +1605,82 @@ export function MaintenancePage() {
                         kind: Number(punishKind),
                         x: px,
                         y: py,
-                        queued: punishQueued,
                       }),
                     });
                     setMessage(
                       res.ok
-                        ? punishQueued
+                        ? punishKind === "0"
                           ? isJa
-                            ? "管理人制裁を予約キューに登録しました。"
-                            : "Sanction queued."
+                            ? "この島の制裁の予約を取り消しました。"
+                            : "Queued sanction for this island cancelled."
                           : isJa
-                            ? "管理人制裁を実行しました。"
-                            : "Sanction executed."
+                            ? "管理人制裁を予約しました。次のターンに実行されます。"
+                            : "Sanction queued for the next turn."
                         : isJa
                           ? "管理人制裁に失敗しました。"
                           : "Punish failed",
                     );
+                    if (res.ok) {
+                      const { queue } = (await res.json()) as {
+                        queue: ExtendedMaintenanceStatus["punishQueue"];
+                      };
+                      setStatus((prev) =>
+                        prev ? { ...prev, punishQueue: queue } : prev,
+                      );
+                    }
                   }}
                 >
-                  {isJa ? "管理人制裁" : "Punish"}
+                  {punishKind === "0"
+                    ? isJa
+                      ? "予約を取り消す"
+                      : "Cancel Sanction"
+                    : isJa
+                      ? "制裁を予約する"
+                      : "Queue Sanction"}
                 </button>
               </div>
+              <p>
+                {isJa
+                  ? "制裁は次のターンに実行されます。同じ島に予約し直すと、前の予約と入れ替わります。"
+                  : "Sanctions run on the next turn. A new one replaces the island's previous one."}
+              </p>
+              {status.punishQueue.length > 0 ? (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{isJa ? "島名" : "Island"}</th>
+                      <th>{isJa ? "制裁内容" : "Sanction"}</th>
+                      <th>{isJa ? "座標" : "Coords"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {status.punishQueue.map((entry) => {
+                      const name = islands.find(
+                        (i) => i.id === entry.islandId,
+                      )?.name;
+                      return (
+                        <tr key={`punish-${entry.islandId}`}>
+                          <td>
+                            {name !== undefined
+                              ? locale.format.islandName(name)
+                              : `#${entry.islandId}`}
+                          </td>
+                          <td>{locale.ui.loginPage.punishNames[entry.kind]}</td>
+                          <td>
+                            ({entry.x}, {entry.y})
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              ) : (
+                <p>
+                  {isJa
+                    ? "予約中の制裁はありません。"
+                    : "No sanctions are queued."}
+                </p>
+              )}
             </div>
 
             <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">
