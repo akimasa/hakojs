@@ -839,8 +839,17 @@ export async function postIslandBbs(
   );
 
   if (arg.mode === "owner") {
+    // 島主の記帳は checkPassword で調べ、ゲスト用パスワードを見ない (Perl hako-map.cgi:592)。
+    // ゲスト用と同じ文字列を島のパスワードにしていても、島主として記帳できる。
+    const isOwnerPassword =
+      passCheck === 1 ||
+      (passCheck === 2 &&
+        (await authIsland(hako, id, inputPass).then(
+          () => true,
+          () => false,
+        )));
     // Perl hako-map.cgi:585-594: 島主モードは管理人パスワードでも発言者名を付けない
-    if (passCheck === 3 || passCheck === 1) {
+    if (passCheck === 3 || isOwnerPassword) {
       ownerFlag = 1;
       speaker = addrSuffix;
     } else {
