@@ -1,5 +1,6 @@
 import { type FormEvent, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { IslandMap } from "../components/IslandMap";
 import { SubmapGrid } from "../components/SubmapGrid";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -7,9 +8,12 @@ import {
   ensureSettings,
   getCachedSettings,
   type IslandNameItem,
+  type LandCell,
   type MaintenanceStatusResponse,
+  type SummarySettings,
 } from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
+import { LAND_KIND_OPTIONS } from "../lib/landKindOptions";
 import type { SubmapCell } from "../lib/submapMeta";
 
 interface ExtendedMaintenanceStatus extends MaintenanceStatusResponse {
@@ -543,7 +547,13 @@ export function MaintenancePage() {
   const [adminOnlyCreate, setAdminOnlyCreate] = useState(false);
   const [editX, setEditX] = useState("0");
   const [editY, setEditY] = useState("0");
-  const [editKind, setEditKind] = useState("2");
+  const [editKind, setEditKind] = useState("0");
+  const [editMap, setEditMap] = useState<{
+    islandId: number;
+    turn: number;
+    lands: LandCell[][];
+    settings: SummarySettings;
+  } | null>(null);
   const [editValue, setEditValue] = useState("0");
   const [editMoney, setEditMoney] = useState("");
   const [editFood, setEditFood] = useState("");
@@ -702,6 +712,29 @@ export function MaintenancePage() {
           .map((i) => ({ id: i.id, name: i.name })),
       );
     }
+  }
+
+  async function loadEditMap() {
+    const islandId = Number(targetId);
+    const [res, settings] = await Promise.all([
+      apiClient.api.maintenance["land-map"].$post({
+        json: { password, islandId },
+      }),
+      ensureSettings(),
+    ]);
+    if (!res.ok) {
+      const err = (await res.json()) as { errCode?: string; err?: string };
+      setEditMap(null);
+      setErrorMsg(
+        resolveApiError(
+          err,
+          isJa ? "地図を開けませんでした。" : "Failed to open the map.",
+        ),
+      );
+      return;
+    }
+    const { turn, lands } = await res.json();
+    setEditMap({ islandId, turn, lands, settings });
   }
 
   async function handleLogin(e: FormEvent) {
@@ -1811,6 +1844,39 @@ export function MaintenancePage() {
                   ? `地形直接編集 (座標 0〜${maxCoord})`
                   : `Direct Terrain Edit (Coords 0-${maxCoord})`}
               </div>
+              <button
+                type="button"
+                className="classic-btn"
+                disabled={busy}
+                onClick={async () => {
+                  setErrorMsg(null);
+                  await loadEditMap();
+                }}
+              >
+                {isJa ? "対象島のマップを開く" : "Open Target Island Map"}
+              </button>
+              {editMap?.islandId === Number(targetId) && (
+                <div>
+                  <p className="text-xs">
+                    {isJa
+                      ? "偽装の無い地図です。押した場所の座標が入ります。"
+                      : "Undisguised map. Click a cell to fill in its coordinates."}
+                  </p>
+                  <IslandMap
+                    lands={editMap.lands}
+                    settings={editMap.settings}
+                    turn={editMap.turn}
+                    islandNameMap={
+                      new Map(islands.map((item) => [item.id, item.name]))
+                    }
+                    selectedPoint={{ x: Number(editX), y: Number(editY) }}
+                    onSelectPoint={(x, y) => {
+                      setEditX(String(x));
+                      setEditY(String(y));
+                    }}
+                  />
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <label>
                   X:{" "}
@@ -1835,17 +1901,20 @@ export function MaintenancePage() {
                   />
                 </label>
                 <label>
-                  Kind:{" "}
-                  <input
-                    type="number"
-                    min={0}
+                  {isJa ? "地形:" : "Terrain:"}{" "}
+                  <select
                     value={editKind}
                     onChange={(e) => setEditKind(e.target.value)}
-                    className="w-16"
-                  />
+                  >
+                    {LAND_KIND_OPTIONS.map((opt) => (
+                      <option key={opt.kind} value={String(opt.kind)}>
+                        {isJa ? opt.ja : opt.en}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label>
-                  Value:{" "}
+                  {isJa ? "地形の値:" : "Value:"}{" "}
                   <input
                     type="number"
                     min={0}
@@ -1894,11 +1963,19 @@ export function MaintenancePage() {
                           : "Terrain updated."
                         : "Terrain update failed",
                     );
+                    if (res.ok && editMap?.islandId === Number(targetId)) {
+                      await loadEditMap();
+                    }
                   }}
                 >
                   {isJa ? "地形反映" : "Apply Terrain"}
                 </button>
               </div>
+              <p className="text-xs">
+                {isJa
+                  ? "値の目安: 通常 0〜200 / ミサイル基地 0〜250 / 怪獣 1〜3199 / 船 0〜59999"
+                  : "Typical values: 0-200 / missile bases 0-250 / monsters 1-3199 / ships 0-59999"}
+              </p>
             </div>
 
             <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">

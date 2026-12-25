@@ -3,8 +3,10 @@ import Hakojima from "../../../src/core/Hakojima";
 import { lands as Lands } from "../../../src/core/lands";
 import settings, { resetSettingsToDefaults } from "../../../src/core/settings";
 import { turnMain } from "../../../src/core/turn/engine";
+import { checkEditLandValue } from "../../../src/server/api";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
+import { LAND_KIND_OPTIONS } from "../../../src/web/lib/landKindOptions";
 import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 afterEach(() => {
@@ -115,5 +117,40 @@ describe("[Z20] Battle Field のパスワードは必須で、確認入力と一
     expect(hako.islands).toHaveLength(0);
     expect(await create("a", "a")).toBeUndefined();
     expect(hako.islands).toHaveLength(1);
+  });
+});
+
+describe("[Z17] 地形変更は、名前と偽装の無い地図から選ぶ (Perl hako-make.cgi:1204-1280)", () => {
+  it("地図は管理用のパスワードで認証したときだけ、偽装なしで返す", async () => {
+    const { app, hako, post } = setupServer();
+    const id = await mustCreateIsland(hako, "Mapped", "pw");
+    const island = mustGetIsland(hako, id);
+    island.lands[5][6] = { kind: Lands.Base, value: 77 };
+
+    for (const password of ["", "wrong", "pw", settings.specialPassword]) {
+      const res = await post("/api/maintenance/land-map", {
+        password,
+        islandId: id,
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).not.toHaveProperty("lands");
+    }
+    expect((await app.request("/api/maintenance/land-map")).status).toBe(404);
+
+    const res = await post("/api/maintenance/land-map", {
+      password: settings.masterPassword,
+      islandId: id,
+    });
+    expect(res.status).toBe(200);
+    const { lands } = (await res.json()) as { lands: unknown[][] };
+    expect(lands[5][6]).toMatchObject({ kind: Lands.Base, value: 77 });
+  });
+
+  it("選択肢は、API が受け付ける地形と過不足なく一致する", () => {
+    const accepted = Array.from({ length: 300 }, (_, kind) => kind).filter(
+      (kind) => [0, 1, 10, 30].some((value) => checkEditLandValue(kind, value)),
+    );
+    const kinds = LAND_KIND_OPTIONS.map((opt) => Number(opt.kind));
+    expect([...kinds].sort((a, b) => a - b)).toEqual(accepted);
   });
 });

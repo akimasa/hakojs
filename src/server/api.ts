@@ -3957,6 +3957,20 @@ export function createApiRoutes(
           return c.json({ ok: true, queued: true, queue }, 200);
         },
       )
+      // Perl hako-make.cgi:1204-1208: 地形変更で座標を選ぶための、偽装の無い地図
+      .post(
+        "/maintenance/land-map",
+        zValidator("json", adminIslandTargetSchema),
+        async (c) => {
+          const body = c.req.valid("json");
+          if (!(await verifyMasterPassword(body.password))) {
+            return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
+          }
+          const isl = getIsland(hako, body.islandId);
+          if (!isl) return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
+          return c.json({ turn: hako.islandTurn, lands: isl.lands }, 200);
+        },
+      )
       .post(
         "/maintenance/edit-land",
         zValidator("json", adminEditLandSchema),
