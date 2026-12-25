@@ -1392,6 +1392,7 @@ export const en = {
         warpMonsterEnter: "Monster Sucked into Warp",
         warpMonsterMiss: "Monster Warp Failed",
         warpMeteor: "Meteor Warped",
+        warpMeteorEnter: "Meteor Fell into Warp Device",
         monsEvo: "Pet Monster Evolved",
         monsEvoFail: "Pet Monster Evolution Failed",
         specialSpp: "Monster-Hunter Auto SPP Strike",
@@ -1447,7 +1448,7 @@ export const en = {
         kinoraArrive: "K-Inora Arrived",
         defenceDowngrade: "Defense Facility Downgraded",
         defenceUpgrade: "Defense Facility Upgraded",
-        warpMissile: "Missile Warped",
+        warpMissile: "Missile Hit Warp Device",
         warpMissileArrive: "Warped Missile Appeared",
         missileReclaim: "Reclamation Missile Landed",
         missileNuke: "Nuclear Missile Detonated",
@@ -1632,6 +1633,30 @@ export const en = {
           " on ",
           pName(fmtIsland(e.island)),
           ".",
+        ];
+      }
+      if (e.eventKey === "warpMeteorEnter" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "A ",
+          pBold("meteor"),
+          " fell on the ",
+          pBold(getLandName(lands.Warp, 0)),
+          " at ",
+          pName(`${fmtIsland(e.island)} ${ptText}`),
+          " and was ",
+          pBold("sucked into the rift in spacetime!!"),
+        ];
+      }
+      if (e.eventKey === "warpMissile" && e.point !== undefined) {
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "--- Hit the ",
+          pBold(getLandName(lands.Warp, 0)),
+          " at ",
+          pName(ptText),
+          " and was ",
+          pBold("sucked into the rift in spacetime!!"),
         ];
       }
       if (e.eventKey === "warpMissileArrive" && e.point !== undefined) {

@@ -1370,6 +1370,7 @@ export const ja = {
         warpMonsterEnter: "転移装置へ吸い込まれ",
         warpMonsterMiss: "転移装置転送失敗",
         warpMeteor: "転移装置による隕石転送",
+        warpMeteorEnter: "転移装置への隕石落下",
         monsEvo: "育成怪獣進化",
         monsEvoFail: "育成怪獣進化失敗",
         specialSpp: "海獣掃討艇による自動SPP砲撃",
@@ -1425,7 +1426,7 @@ export const ja = {
         kinoraArrive: "怪獣究想いのら出現",
         defenceDowngrade: "防衛施設レベルダウン",
         defenceUpgrade: "S/SS防衛施設への進化",
-        warpMissile: "転移装置によるミサイル転送",
+        warpMissile: "転移装置へのミサイル着弾",
         warpMissileArrive: "転移装置によるミサイル出現",
         missileReclaim: "埋立弾による埋立",
         missileNuke: "核ミサイル着弾",
@@ -1635,6 +1636,31 @@ export const ja = {
         if (msg) {
           return [pName(fmtIsland(e.island)), msg];
         }
+      }
+      if (e.eventKey === "warpMeteorEnter" && e.point !== undefined) {
+        // Perl hako-turn.cgi:7845-7848 (logWarpMeteo)
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          pBold("隕石"),
+          "が",
+          pName(`${fmtIsland(e.island)}${ptText}`),
+          "の",
+          pBold(getLandName(lands.Warp, 0)),
+          "へ落下、",
+          pBold("時空の狭間に吸い込まれました！！"),
+        ];
+      }
+      if (e.eventKey === "warpMissile" && e.point !== undefined) {
+        // Perl hako-turn.cgi:2554
+        const ptText = e.point === "hidden" ? "(?, ?)" : fmtPoint(e.point);
+        return [
+          "--- ",
+          pName(ptText),
+          "の",
+          pBold(getLandName(lands.Warp, 0)),
+          "に着弾。",
+          pBold("時空の狭間に吸い込まれました！！"),
+        ];
       }
       if (e.eventKey === "warpMissileArrive" && e.point !== undefined) {
         // Perl hako-turn.cgi:7867-7870, 10882 (logMWarp)

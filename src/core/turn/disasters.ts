@@ -200,6 +200,17 @@ function applyMeteoImpact(
   } else if (qhakoMode && landKind === Island.lands.Warp) {
     // Perl hako-turn.cgi:6415-6421, 10885-10888 (sub warp $z==12):
     // 転移先解決後は迎撃（防衛施設・イージス艦）や山→荒地特例を行わず無条件で深海化
+    // 吸い込まれログ (logWarpMeteo) は、国連保護などで転送先へ届かない場合も出力する
+    ctx.logEvent(
+      {
+        v: 1,
+        kind: "qhako.event",
+        eventKey: "warpMeteorEnter",
+        island: name,
+        point,
+      },
+      id,
+    );
     const warped = resolveWarpProjectileTarget(ctx, lv, rpx, rpy);
     if (warped) {
       ctx.logEvent(

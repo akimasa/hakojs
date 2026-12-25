@@ -12,7 +12,8 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
-import type { LogEvent } from "../../../src/i18n";
+import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
+import { en, formatLogText, ja, type LogEvent } from "../../../src/i18n";
 import {
   makeEmptyLands,
   mustCreateIsland,
@@ -201,5 +202,58 @@ describe("qhako parity: ミサイル差分 (グループD)", () => {
       });
       expect(isl.allex - prevAllex).toBe(2);
     }
+  });
+
+  it("[M9] 転移したミサイルが国連保護で届かないとき、吸い込まれたログだけを出す (Perl 2554, 10819)", async () => {
+    const { hako, islands } = await setup(["WarpAtk", "WarpMid", "WarpDst"]);
+    const [atk, mid, dst] = islands;
+    atk.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    mid.lands[5][5] = { kind: LandKind.Warp, value: dst.id };
+    dst.evil = 0;
+    const { rpx, rpy } = makeOrderedGrid();
+    const { ctx, events } = makeCtx(hako);
+    queue(atk, [C.missilePP.id], mid.id);
+    executeCommand(ctx, atk, rpx, rpy);
+
+    const keys = events.flatMap((e) =>
+      e.kind === "qhako.event" ? [e.eventKey] : [],
+    );
+    expect(keys).toEqual(["warpMissile"]);
+    const log = JSON.stringify(
+      events.find((e) => e.kind === "qhako.event" && e.eventKey === keys[0]),
+    );
+    expect(formatLogText(log, ja)).toBe(
+      "--- (5, 5)の転移装置に着弾。時空の狭間に吸い込まれました！！",
+    );
+    expect(formatLogText(log, en)).toContain("sucked into the rift");
+  });
+
+  it("[M9] 転移装置に落ちた隕石は、届かないときも吸い込まれたログを出す (Perl 6415-6421)", async () => {
+    const { hako, islands } = await setup(["MeteoSrc", "MeteoDst"]);
+    const [src, dst] = islands;
+    src.lands[5][5] = { kind: LandKind.Warp, value: dst.id };
+    const { rpx, rpy } = makeOrderedGrid();
+    const run = (): LogEvent[] => {
+      const { ctx, events } = makeCtx(hako);
+      ctx.random = (n) => (n === settings.islandSize ? 5 : Math.max(0, n - 1));
+      const punish = { kind: 7, x: 0, y: 0 };
+      processIslandDisastersAndPrizes(ctx, src, rpx, rpy, punish, true, true);
+      return events;
+    };
+    const keysOf = (events: LogEvent[]): string[] =>
+      events.flatMap((e) => (e.kind === "qhako.event" ? [e.eventKey] : []));
+
+    dst.evil = 0;
+    const blocked = run();
+    expect(keysOf(blocked)).toEqual(["warpMeteorEnter"]);
+    const log = JSON.stringify(blocked[0]);
+    expect(formatLogText(log, ja)).toBe(
+      "隕石がMeteoSrc島(5, 5)の転移装置へ落下、時空の狭間に吸い込まれました！！",
+    );
+    expect(formatLogText(log, en)).toContain("sucked into the rift");
+    expect(src.lands[5][5].kind).toBe(LandKind.Warp);
+
+    dst.evil = 100;
+    expect(keysOf(run())).toEqual(["warpMeteorEnter", "warpMeteor"]);
   });
 });
