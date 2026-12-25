@@ -36,6 +36,7 @@ import settings, {
   isQhakoRuleset,
 } from "./settings";
 import { computeMissileK } from "./turn/qhakoMonsters";
+import { undergroundSlotNo } from "./turn/underground";
 import { getSeasonMonth, parseWeather, WEATHER_FOG } from "./weather";
 
 export interface ExtendedIslandSummary extends Island.IslandSummary {
@@ -296,7 +297,7 @@ export function getCamouflagedIsland(
     isBattleField: isBattleFieldIsland(island),
     // Perl hako-map.cgi:2746-2751: 地上マップに土管(Dokan)が存在するスロットのみ返却
     underground: island.underground
-      .map((slot, no) => ({ ...slot, no }))
+      .map((slot, idx) => ({ ...slot, no: undergroundSlotNo(idx) }))
       .filter(
         (slot) =>
           slot.x >= 0 &&
@@ -308,7 +309,8 @@ export function getCamouflagedIsland(
         y: isPrivilegedViewer ? slot.y : -1,
         grid: slot.grid,
         no: slot.no,
-      })),
+      }))
+      .reverse(),
     satellites: island.satellites,
     petMonster: island.petMonster && toPublicPetMonster(island.petMonster),
     esa: island.esa,

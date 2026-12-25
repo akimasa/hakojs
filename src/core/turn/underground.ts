@@ -11,6 +11,14 @@ import type { TurnContext } from "./context";
 const MAX_UG_SLOTS = 5;
 const UG_GRID_SIZE = 3;
 
+/**
+ * 画面に出す地下の番号。Perl は空いている枠のうち番号の最も大きいものから使う
+ * (hako-turn.cgi:1335-1346) ので、保存した順の先頭が「地下4」、次が「地下3」になる。
+ */
+export function undergroundSlotNo(index: number): number {
+  return MAX_UG_SLOTS - 1 - index;
+}
+
 export interface UndergroundOptions {
   strictPerl?: boolean;
 }
@@ -137,7 +145,8 @@ export function executeUndergroundCommand(
       if (s.x === x && s.y === y) {
         return 0;
       }
-      if (!hasActiveDokanAt(island, s.x, s.y)) {
+      // 番号は後ろの枠ほど小さい(undergroundSlotNo)ので、最初に見つかった枠を使う
+      if (reuseIdx === -1 && !hasActiveDokanAt(island, s.x, s.y)) {
         reuseIdx = i;
       }
     }

@@ -125,6 +125,7 @@ import {
   type SpaceSubmapState,
   syncOceanMap,
 } from "../core/turn/submaps";
+import { undergroundSlotNo } from "../core/turn/underground";
 import { type ErrorCode, formatError } from "../i18n";
 import { sanitizeLogForApi } from "../i18n/publicLog";
 import type { GameRepository } from "./db/repository";
@@ -570,11 +571,14 @@ function toOwnerIsland(
     bbs: visibleBbs,
     lands,
     // Perl hako-map.cgi:2746-2751 (ugMap): 地上に土管が無い地下は表示しない
-    underground: island.underground.flatMap((slot, no) =>
-      island.lands[slot.x]?.[slot.y]?.kind === LandKind.Dokan
-        ? [{ ...slot, no }]
-        : [],
-    ),
+    // 番号の小さい順に並べる
+    underground: island.underground
+      .flatMap((slot, idx) =>
+        island.lands[slot.x]?.[slot.y]?.kind === LandKind.Dokan
+          ? [{ ...slot, no: undergroundSlotNo(idx) }]
+          : [],
+      )
+      .reverse(),
     fogActive,
     foggedWaste,
     solarWindActive,

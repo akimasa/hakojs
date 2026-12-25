@@ -264,7 +264,7 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     island.lands[5][5] = { kind: Island.lands.Waste, value: 0 };
     const res = await post("login", {});
     const data = (await res.json()).island as OwnerLoginResponse["island"];
-    expect(data.underground.map((s) => [s.no, s.x, s.y])).toEqual([[1, 3, 4]]);
+    expect(data.underground.map((s) => [s.no, s.x, s.y])).toEqual([[3, 3, 4]]);
     expect(island.underground).toHaveLength(3);
   });
 
@@ -353,7 +353,7 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     ];
     island.lands[3][4] = { kind: Island.lands.Dokan, value: 0 };
     const visible = getCamouflagedIsland(hako, island.id)?.underground ?? [];
-    expect(visible.map((s) => [s.no, s.x, s.y])).toEqual([[1, -1, -1]]);
+    expect(visible.map((s) => [s.no, s.x, s.y])).toEqual([[3, -1, -1]]);
 
     const respond = vi.fn<() => Promise<Response>>();
     vi.stubGlobal("fetch", respond);
