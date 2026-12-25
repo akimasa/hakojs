@@ -602,12 +602,69 @@ export const RULESET_PRESETS: Record<Ruleset, Partial<Settings>> = {
   },
 };
 
+/**
+ * qhako で、設定ファイルに書かれていない項目を補う既定値 (Perl hako-init.cgi / init-game.cgi)。
+ * サーバー管理者が決める値なので RULESET_PRESETS には入れず、未定義の項目だけを埋める
+ * (RULESET 環境変数などでルールセットを切り替えても settings.json の値を上書きしない)。
+ * パスワードは既定値を持たない。
+ */
+export const QHAKO_CONFIG_DEFAULTS: Partial<Settings> = {
+  // hako-init.cgi
+  unitTime: 21600, // $HunitTime
+  flexTime: [], // $HflexTimeSet = 0
+  lastTurn: 0, // $HlastTurn
+  repeatTurn: 1, // $HrepeatTurn
+  gameMode: "normal", // $HwarFlg = $HsurvFlg = $Htournament = 0
+  lbbsMax: 10, // $HlbbsMax
+  debug: 0, // Perl は 1。公開範囲が違うため hakojs は無効を既定とする
+  initialFood: 100, // $HinitialFood
+  // init-game.cgi
+  topLogTurn: 12, // $HtopLogTurn
+  logMax: 12, // $HlogMax
+  historyMax: 10, // $HhistoryMax
+  useLbbs: 1, // $HuseLbbs
+  backupTimes: 4, // $HbackupTimes
+  giveupTurn: 28, // $HgiveupTurn
+  hideMoneyMode: 2, // $HhideMoneyMode
+  unitMoney: "億円", // $HunitMoney
+  unitFood: "00トン", // $HunitFood
+  unitPop: "00人", // $HunitPop
+  unitArea: "00万坪", // $HunitArea
+  unitTree: "00本", // $HunitTree
+  treeValue: 5, // $HtreeValue
+  eatenFood: 0.2, // $HeatenFood
+  dBaseAuto: 1, // $HdBaseAuto
+  disEarthquake: 5, // $HdisEarthquake
+  disTsunami: 15, // $HdisTsunami
+  disTyphoon: 20, // $HdisTyphoon
+  disMeteo: 15, // $HdisMeteo
+  disEruption: 10, // $HdisEruption
+  disFire: 10, // $HdisFire
+  disMaizo: 10, // $HdisMaizo
+  disFallBorder: 90, // $HdisFallBorder
+  disFalldown: 30, // $HdisFalldown
+  oilRatio: 40, // $HoilRatio
+  turnPrizeUnit: 100, // $HturnPrizeUnit
+  // hakojs 独自 (settings.sample.json と同じ値)
+  survivalPrize: 20000,
+  passwordIterations: 8000,
+};
+
+function fillQhakoConfigDefaults(target: Partial<Settings>): void {
+  const values = target as Record<string, unknown>;
+  for (const [key, value] of Object.entries(QHAKO_CONFIG_DEFAULTS)) {
+    if (values[key] === undefined) {
+      values[key] = structuredClone(value);
+    }
+  }
+}
+
 const rawPartial = rawSettings as Partial<Settings>;
 export function buildDefaultSettings(partial: Partial<Settings>): Settings {
   const initialRuleset: Ruleset = isValidRuleset(partial.ruleset)
     ? partial.ruleset
     : "classic";
-  return {
+  const built = {
     logOmit2: 1,
     topAxes: 1,
     bigCityMFlg: 1,
@@ -619,6 +676,10 @@ export function buildDefaultSettings(partial: Partial<Settings>): Settings {
     ...structuredClone(partial),
     ruleset: initialRuleset,
   } as Settings;
+  if (initialRuleset === "qhako") {
+    fillQhakoConfigDefaults(built);
+  }
+  return built;
 }
 export const defaultSettings: Settings = buildDefaultSettings(rawPartial);
 const settings: Settings = structuredClone(defaultSettings);
@@ -744,6 +805,9 @@ export function applyRuleset(
   if (overrides) {
     Object.assign(settings, overrides);
   }
+  if (ruleset === "qhako") {
+    fillQhakoConfigDefaults(settings);
+  }
 }
 
 export function applySettingsOverrides(overrides: Partial<Settings>): void {
@@ -757,6 +821,9 @@ export function applySettingsOverrides(overrides: Partial<Settings>): void {
     );
   }
   Object.assign(settings, overrides);
+  if (settings.ruleset === "qhako") {
+    fillQhakoConfigDefaults(settings);
+  }
 }
 
 export default settings;
