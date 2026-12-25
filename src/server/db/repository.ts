@@ -542,6 +542,7 @@ interface IslandMetaJson {
   rocketLevel?: number;
   disasterCount?: number;
   foilTurns?: number;
+  restoredCells?: Array<[number, number]>;
   antiNuke?: number;
   isBattleField?: boolean;
   underground?: UndergroundSlot[];
@@ -602,6 +603,7 @@ function serializeIslandMeta(island: Island): string {
   if (island.rocketLevel) meta.rocketLevel = island.rocketLevel;
   if (island.disasterCount) meta.disasterCount = island.disasterCount;
   if (island.foilTurns) meta.foilTurns = island.foilTurns;
+  if (island.restoredCells) meta.restoredCells = island.restoredCells;
   if (island.antiNuke) meta.antiNuke = island.antiNuke;
   if (island.isBattleField) meta.isBattleField = island.isBattleField;
   if (island.underground.length > 0) {
@@ -677,6 +679,8 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.disasterCount === "number")
       island.disasterCount = meta.disasterCount;
     if (typeof meta.foilTurns === "number") island.foilTurns = meta.foilTurns;
+    if (Array.isArray(meta.restoredCells))
+      island.restoredCells = meta.restoredCells;
     if (typeof meta.antiNuke === "number") island.antiNuke = meta.antiNuke;
     if (typeof meta.isBattleField === "boolean")
       island.isBattleField = meta.isBattleField;
@@ -839,7 +843,7 @@ export class GameRepository {
       island.commands = deserializeCommands(row.commands_json);
       island.bbs = bbsByIsland.get(row.id) ?? [];
       applyIslandMeta(island, row.meta_json);
-      estimateIsland(island);
+      estimateIsland(island, { betweenTurns: true });
       return island;
     });
 

@@ -197,9 +197,50 @@ export function isUnderseaCityOrFarm(cell: Island.Land): boolean {
   );
 }
 
+/** 船の下の地形を裏地形として持ちうるマス (海系・艦船と、船を踏んだ怪獣) */
+function canHoldBackingTerrain(kind: Island.lands): boolean {
+  return (
+    isSeaKind(kind) ||
+    kind === Island.lands.Monster ||
+    kind === Island.lands.KInora
+  );
+}
+
+/**
+ * 地形を置き換えた後も残す裏地形 (Perl の land2 / landValue2) を返す。無ければ null。
+ * 海底都市・海底農場 (Sea + kind2=Town/Farm) は施設そのものなので裏地形ではない。
+ * 沈んだ船の下にあった場合は、Sea のままで施設と区別できるよう Oil 表現に直す。
+ */
+function carryBackingTerrain(
+  prev: Island.Land,
+  nextKind: Island.lands,
+): Pick<Island.Land, "kind2" | "value2"> | null {
+  if (
+    isUnderseaCityOrFarm(prev) ||
+    !canHoldBackingTerrain(prev.kind) ||
+    !canHoldBackingTerrain(nextKind)
+  ) {
+    return null;
+  }
+  const kind2 = prev.kind2 ?? Island.lands.Sea;
+  const value2 = prev.value2 ?? 0;
+  if (kind2 === Island.lands.Town) {
+    return { kind2: Island.lands.Oil, value2: Math.max(35, value2) };
+  }
+  if (kind2 === Island.lands.Farm) {
+    return {
+      kind2: Island.lands.Oil,
+      value2: Math.min(34, Math.max(10, value2)),
+    };
+  }
+  return kind2 !== Island.lands.Sea || value2 !== 0 ? { kind2, value2 } : null;
+}
+
 /**
  * マスの地形を置き換える。Perl は占有 ($island->{'nation'}) を地形と別の配列に持ち、
  * 消すのはターン杯の清算と降伏 (hako-turn.cgi:9617, 9906) だけなので、占有を引き継ぐ。
+ * 裏地形も別の配列なので引き継ぎ、海になったマスはターン末に restoreSeaBackingTerrain が戻す。
+ * 裏地形を消す・差し替えるときは extra を渡す。
  */
 export function replaceLandPreservingNation(
   prev: Island.Land,
@@ -207,7 +248,11 @@ export function replaceLandPreservingNation(
   value: number,
   extra?: Pick<Island.Land, "kind2" | "value2">,
 ): Island.Land {
-  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
+  const next: Island.Land = {
+    kind,
+    value,
+    ...(extra ?? carryBackingTerrain(prev, kind)),
+  };
   if (prev.nation !== undefined) {
     next.nation = prev.nation;
   }
@@ -219,8 +264,10 @@ export function replaceLandPreservingNation(
  * 海地形 (Sea) の裏地形 (kind2 / value2) が海以外または非0なら自動復帰する。
  * ただし hakojs では海底都市 (Sea + kind2=Town)・海底農場 (Sea + kind2=Farm) を
  * 裏地形スロットで保持しているため除外する。
+ * 戻したマスは次のターン末まで集計に入らないので、island.restoredCells に記録する。
  */
 export function restoreSeaBackingTerrain(island: Island.Island): void {
+  const restored: Array<[number, number]> = [];
   const size = settings.islandSize;
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
@@ -233,14 +280,38 @@ export function restoreSeaBackingTerrain(island: Island.Island): void {
         const kind2 = cell.kind2 ?? Island.lands.Sea;
         const value2 = cell.value2 ?? 0;
         if (kind2 !== Island.lands.Sea || value2 !== 0) {
-          cell.kind = kind2;
-          cell.value = value2;
-          cell.kind2 = Island.lands.Sea;
-          cell.value2 = 0;
+          if (kind2 === Island.lands.Oil && value2 >= 10) {
+            // 海底都市・海底農場は hakojs の表現 (Sea + kind2=Town/Farm) へ戻す
+            cell.value = 0;
+            cell.kind2 = value2 >= 35 ? Island.lands.Town : Island.lands.Farm;
+          } else {
+            cell.kind = kind2;
+            cell.value = value2;
+            cell.kind2 = Island.lands.Sea;
+            cell.value2 = 0;
+          }
+          restored.push([x, y]);
         }
       }
     }
   }
+  if (restored.length > 0) {
+    island.restoredCells = [...(island.restoredCells ?? []), ...restored];
+  }
+}
+
+/**
+ * 前のターン末に裏地形から戻ったマスか。Perl の estimateE は集計した後で地形を戻すので
+ * (hako-turn.cgi:9622-9630)、農場・養殖場・ミサイル保有数は次のターン末まで数えない。
+ */
+export function isRestoredCell(
+  island: Island.Island,
+  x: number,
+  y: number,
+): boolean {
+  return (
+    island.restoredCells?.some(([rx, ry]) => rx === x && ry === y) ?? false
+  );
 }
 
 /**
@@ -518,7 +589,12 @@ export function countYousyoku(island: Island.Island): number {
   for (let y = 0; y < settings.islandSize; y++) {
     for (let x = 0; x < settings.islandSize; x++) {
       const cell = island.lands[x]?.[y];
-      if (cell && cell.kind === Island.lands.Sea && cell.value >= 10) {
+      if (
+        cell &&
+        cell.kind === Island.lands.Sea &&
+        cell.value >= 10 &&
+        !isRestoredCell(island, x, y)
+      ) {
         total += cell.value;
       }
     }
@@ -538,6 +614,11 @@ export interface EstimateIslandOptions {
    * Perl `estimateS` (ターン開始時) では復帰を行わない (`false`)。
    */
   restoreSeaBacking?: boolean;
+  /**
+   * 保存データの読み込みや管理人の地形変更など、ターン処理の外での再集計。
+   * 裏地形を戻さず、直前のターン末に戻ったマスも (Perl の保存値と同じく) 数えない。
+   */
+  betweenTurns?: boolean;
 }
 
 const estimatedUgOilFactoryStore = new WeakMap<
@@ -563,7 +644,12 @@ export function estimateIsland(
   options?: EstimateIslandOptions,
 ): void {
   const includeUgOilInFactory = options?.includeUgOilInFactory ?? true;
-  const restoreSeaBacking = options?.restoreSeaBacking ?? true;
+  const betweenTurns = options?.betweenTurns ?? false;
+  const restoreSeaBacking =
+    !betweenTurns && (options?.restoreSeaBacking ?? true);
+  if (restoreSeaBacking) {
+    island.restoredCells = undefined;
+  }
   let ugOilInFactory = 0;
   let pop = 0;
   let area = 0;
@@ -590,11 +676,13 @@ export function estimateIsland(
       if (!cell) continue;
       const kind = cell.kind;
       const value = cell.value;
+      const restored = isRestoredCell(island, x, y);
+      if (restored && betweenTurns) continue;
 
       if (qhakoMode && kind === Island.lands.Sea) {
         if (cell.kind2 === Island.lands.Town) {
           pop += cell.value2 ?? 0;
-        } else if (cell.kind2 === Island.lands.Farm) {
+        } else if (cell.kind2 === Island.lands.Farm && !restored) {
           // 海底農場は farm に計上（10倍対象: Perl hako-turn.cgi:9665-9688）
           farm += cell.value2 ?? 0;
         }
@@ -606,7 +694,7 @@ export function estimateIsland(
         // Perl estimateS/E (hako-turn.cgi:9649-9688): Oil lv>=35 は海底都市、lv>=10 は海底農場 ($farm += $value)
         if (value >= 35) {
           pop += value;
-        } else if (value >= 10) {
+        } else if (value >= 10 && !restored) {
           farm += value;
         }
         continue;
@@ -803,6 +891,8 @@ export interface IslandMetrics {
 export function computeIslandMetrics(
   island: Island.Island,
   spaceMap?: Island.SubmapState,
+  /** 前のターン末に裏地形から戻ったマスも海底系に数える (Perl estimateS)。既定は estimateE の値 */
+  includeRestored = false,
 ): IslandMetrics {
   const size = settings.islandSize;
   const totalCells = Math.max(1, size * size);
@@ -841,10 +931,11 @@ export function computeIslandMetrics(
         }
         // Perl estimateS/E: 海底系 = Sbase + Oil + SMonument (+ hakojs の海底都市/海底農場 Sea+kind2=Town/Farm)
         if (
-          cell.kind === Island.lands.Sbase ||
-          cell.kind === Island.lands.Oil ||
-          cell.kind === Island.lands.SMonument ||
-          isUnderseaCityOrFarm(cell)
+          (cell.kind === Island.lands.Sbase ||
+            cell.kind === Island.lands.Oil ||
+            cell.kind === Island.lands.SMonument ||
+            isUnderseaCityOrFarm(cell)) &&
+          (includeRestored || !isRestoredCell(island, x, y))
         ) {
           kaiteiCells++;
         }
@@ -1454,10 +1545,7 @@ export function wideDamage(obj: {
           },
           id,
         );
-        cell.kind = Island.lands.Sea;
-        cell.value = 0;
-        delete cell.kind2;
-        delete cell.value2;
+        lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Sea, 0);
       } else {
         if (landKind === Island.lands.Monster) {
           logEvent(
@@ -1483,11 +1571,11 @@ export function wideDamage(obj: {
             id,
           );
         }
-        lands[sx][sy].kind = Island.lands.Sea;
-        // 中心は海、周囲1ヘックスは浅瀬
-        lands[sx][sy].value = i === 0 ? 0 : 1;
-        delete lands[sx][sy].kind2;
-        delete lands[sx][sy].value2;
+        lands[sx][sy] = replaceLandPreservingNation(
+          cell,
+          Island.lands.Sea,
+          i === 0 ? 0 : 1,
+        );
       }
     } else {
       // 2ヘックス
@@ -1526,10 +1614,7 @@ export function wideDamage(obj: {
           id,
         );
       }
-      lands[sx][sy].kind = Island.lands.Waste;
-      lands[sx][sy].value = 0;
-      delete lands[sx][sy].kind2;
-      delete lands[sx][sy].value2;
+      lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Waste, 0);
       // Perl wideDamage: z==1 (核ミサイル等) は2hex圏の荒地を汚染土壌(lv=1)へ (logWideDamageOsen)
       if (z === 1 && lands[sx][sy].kind === Island.lands.Waste) {
         lands[sx][sy].kind = Island.lands.Osen;
@@ -1599,10 +1684,11 @@ export function SuperDamage(obj: {
         },
         id,
       );
-      cell.kind = Island.lands.Mountain;
-      cell.value = 0;
-      delete cell.kind2;
-      delete cell.value2;
+      lands[sx][sy] = replaceLandPreservingNation(
+        cell,
+        Island.lands.Mountain,
+        0,
+      );
     } else if (i < HEX_RANGE_1) {
       // 1ヘックス: 山は荒地(lv=1)、それ以外は深海(lv=0)
       const logLand = isUnderseaFacility
@@ -1628,14 +1714,14 @@ export function SuperDamage(obj: {
         id,
       );
       if (landKind === Island.lands.Mountain) {
-        cell.kind = Island.lands.Waste;
-        cell.value = 1;
+        lands[sx][sy] = replaceLandPreservingNation(
+          cell,
+          Island.lands.Waste,
+          1,
+        );
       } else {
-        cell.kind = Island.lands.Sea;
-        cell.value = 0;
+        lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Sea, 0);
       }
-      delete cell.kind2;
-      delete cell.value2;
     } else if (i < HEX_RANGE_2) {
       // 2ヘックス: 深海・山はスキップ(海底都市・海底農場は破壊)、それ以外は浅瀬(lv=1)
       if (
@@ -1666,10 +1752,7 @@ export function SuperDamage(obj: {
         },
         id,
       );
-      cell.kind = Island.lands.Sea;
-      cell.value = 1;
-      delete cell.kind2;
-      delete cell.value2;
+      lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Sea, 1);
     } else {
       // 3ヘックス: 海系・荒地・山はスキップ、それ以外は荒地(lv=0)
       if (
@@ -1703,10 +1786,7 @@ export function SuperDamage(obj: {
           id,
         );
       }
-      lands[sx][sy].kind = Island.lands.Waste;
-      lands[sx][sy].value = 0;
-      delete lands[sx][sy].kind2;
-      delete lands[sx][sy].value2;
+      lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Waste, 0);
     }
   }
 }

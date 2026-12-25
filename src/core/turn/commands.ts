@@ -1527,7 +1527,7 @@ export function executeSingleCommand(
     if (
       landKind !== Island.lands.Sea ||
       lv !== 0 ||
-      (isQhakoRuleset() && Boolean(island.lands[x][y].kind2))
+      (isQhakoRuleset() && isUnderseaCityOrFarm(island.lands[x][y]))
     ) {
       // 海以外には作れない
       ctx.logData.logLandFail({

@@ -326,14 +326,14 @@ describe("hako_turn_audit: コマンド実行・同盟・遅延・広域裏地�
     );
   });
 
-  it("[C15-01] wideDamage / SuperDamage / wideDamageQhako / superDamageQhako は破壊セルの裏地形 (kind2/value2) を無条件で消去する", async () => {
+  it("[C15-01] wideDamage / SuperDamage / wideDamageQhako / superDamageQhako は海になった船の裏地形を残し、陸になったマスの裏地形を消す (Perl hako-turn.cgi:7405-7518, 9622-9630)", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const id = await mustCreateIsland(hako, "WideBacking");
     const isl = mustGetIsland(hako, id);
     const { ctx } = makeCtx(hako, () => 0);
 
-    // 1) wideDamage (hex.ts): 海上艦船(kind2=Oil)と陸地セル(kind2=Farm)の破壊で kind2/value2 が消える
+    // 1) wideDamage (hex.ts): 海上艦船(kind2=Oil)は裏地形が残り、陸地セル(kind2=Farm)は消える
     isl.lands = makeEmptyLands();
     const adj1 = stepHex(5, 5, 1);
     const adj2 = stepHex(5, 5, 7);
@@ -363,8 +363,12 @@ describe("hako_turn_audit: コマンド実行・同盟・遅延・広域裏地�
       y: 5,
       logEvent: () => {},
     });
-    expect(isl.lands[5][5].kind2).toBeUndefined();
-    expect(isl.lands[5][5].value2).toBeUndefined();
+    expect(isl.lands[5][5]).toMatchObject({
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Oil,
+      value2: 20,
+    });
     expect(isl.lands[adj1.sx][adj1.sy].kind2).toBeUndefined();
     expect(isl.lands[adj2.sx][adj2.sy].kind2).toBeUndefined();
 
@@ -383,7 +387,11 @@ describe("hako_turn_audit: コマンド実行・同盟・遅延・広域裏地�
       value2: 1,
     };
     wideDamageQhako(ctx, isl, 5, 5, true);
-    expect(isl.lands[5][5].kind2).toBeUndefined();
+    expect(isl.lands[5][5]).toMatchObject({
+      kind: LandKind.Sea,
+      kind2: LandKind.Oil,
+      value2: 50,
+    });
     expect(isl.lands[adj2.sx][adj2.sy].kind2).toBeUndefined();
 
     // 3) SuperDamage (hex.ts) & superDamageQhako (missile.ts)
@@ -416,7 +424,11 @@ describe("hako_turn_audit: コマンド実行・同盟・遅延・広域裏地�
       logEvent: () => {},
     });
     expect(isl.lands[5][5].kind2).toBeUndefined();
-    expect(isl.lands[adj1.sx][adj1.sy].kind2).toBeUndefined();
+    expect(isl.lands[adj1.sx][adj1.sy]).toMatchObject({
+      kind: LandKind.Sea,
+      kind2: LandKind.Oil,
+      value2: 40,
+    });
     expect(isl.lands[ring3.sx][ring3.sy].kind2).toBeUndefined();
 
     isl.lands = makeEmptyLands();

@@ -811,7 +811,11 @@ export function executeQhakoCommand(
 
   if (kind === Commands.scity.id) {
     // Perl hako-turn.cgi:1642-1669: 海底都市は深海のみ・天候中止(today > 2)あり
-    if (landKind !== Island.lands.Sea || lv !== 0 || cell.kind2) {
+    if (
+      landKind !== Island.lands.Sea ||
+      lv !== 0 ||
+      isUnderseaCityOrFarm(cell)
+    ) {
       ctx.logData.logLandFail({
         id,
         name,
@@ -855,7 +859,11 @@ export function executeQhakoCommand(
       island.lands[x][y].value2 = nextVal;
     } else if (landKind === Island.lands.Oil && lv >= 10 && lv <= 30) {
       island.lands[x][y].value = Math.min(30, lv + 5);
-    } else if (landKind === Island.lands.Sea && lv === 0 && !cell.kind2) {
+    } else if (
+      landKind === Island.lands.Sea &&
+      lv === 0 &&
+      !isUnderseaCityOrFarm(cell)
+    ) {
       island.lands[x][y] = replaceLandPreservingNation(
         island.lands[x][y],
         Island.lands.Sea,
@@ -962,7 +970,11 @@ export function executeQhakoCommand(
       deductCommandCost(island, cost);
       return 1;
     }
-    if (landKind !== Island.lands.Sea || lv !== 0 || cell.kind2) {
+    if (
+      landKind !== Island.lands.Sea ||
+      lv !== 0 ||
+      isUnderseaCityOrFarm(cell)
+    ) {
       ctx.logData.logLandFail({
         id,
         name,
@@ -987,7 +999,11 @@ export function executeQhakoCommand(
   if (kind === Commands.fireStation.id) {
     // Perl hako-turn.cgi:1225, 1416-1427: 地上半額300億、深海で海底消防署(Oil, 7)満額600億
     autoCutForest();
-    if (landKind === Island.lands.Sea && lv === 0 && !cell.kind2) {
+    if (
+      landKind === Island.lands.Sea &&
+      lv === 0 &&
+      !isUnderseaCityOrFarm(cell)
+    ) {
       island.lands[x][y] = replaceLandPreservingNation(
         island.lands[x][y],
         Island.lands.Oil,
@@ -1028,7 +1044,8 @@ export function executeQhakoCommand(
 
   if (kind === Commands.deathtrap.id) {
     autoCutForest();
-    const isUndersea = landKind === Island.lands.Sea && lv === 0 && !cell.kind2;
+    const isUndersea =
+      landKind === Island.lands.Sea && lv === 0 && !isUnderseaCityOrFarm(cell);
     if (isUndersea) {
       island.lands[x][y] = replaceLandPreservingNation(
         island.lands[x][y],

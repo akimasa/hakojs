@@ -1123,7 +1123,12 @@ function runShipActionStep(
               ...(adj.nation ? { nation: adj.nation } : {}),
             };
           } else {
-            restoreUnderTerrain(lands, pt.sx, pt.sy);
+            // Perl hako-turn.cgi:10578-10579: 裏地形はターン末に戻る
+            lands[pt.sx][pt.sy] = replaceLandPreservingNation(
+              adj,
+              Island.lands.Sea,
+              0,
+            );
           }
           ctx.logEvent(
             {
@@ -1148,7 +1153,11 @@ function runShipActionStep(
       const adj = lands[pt.sx][pt.sy];
       if (adj.kind === Island.lands.Titanic) {
         if (shipSpec(adj.value).ownerId === ownerId) continue;
-        restoreUnderTerrain(lands, pt.sx, pt.sy);
+        lands[pt.sx][pt.sy] = replaceLandPreservingNation(
+          adj,
+          Island.lands.Sea,
+          0,
+        );
         ctx.logEvent(
           {
             v: 1,

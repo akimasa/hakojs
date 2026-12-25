@@ -2932,7 +2932,8 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     islB.weather = 1114;
     islB.evil = 10;
 
-    // 1) 通常ミサイルで艦船撃沈 -> 裏地形(浅瀬 Sea(1))復帰ではなく Sea(0) + nation=idA
+    // 1) 通常ミサイルで艦船撃沈 -> 着弾時は Sea(0) + nation=idA、裏地形(浅瀬 Sea(1))はターン末に復帰
+    //    (Perl hako-turn.cgi:3121-3124 は land2 に触れず、9622-9630 で戻す)
     islB.lands[5][5] = {
       kind: LandKind.FishSShip,
       value: encodeShipValue(0, 1, idB),
@@ -2956,13 +2957,13 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     const exactHitMaxRoll = (n: number) =>
       n === 7 || n === 19 ? 0 : n > 0 ? n - 1 : 0;
     turnMain(hako, { random: exactHitMaxRoll });
-    expect(islB.lands[5][5]).toEqual({
+    expect(islB.lands[5][5]).toMatchObject({
       kind: LandKind.Sea,
-      value: 0,
+      value: 1,
       nation: idA,
     });
 
-    // 2) STミサイルで艦船撃沈 -> Sea(0) だが nation は付与されない
+    // 2) STミサイルで艦船撃沈 -> 裏地形はターン末に復帰するが nation は付与されない
     islB.lands[6][6] = {
       kind: LandKind.FishSShip,
       value: encodeShipValue(0, 1, idB),
@@ -2978,7 +2979,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     };
     turnMain(hako, { random: exactHitMaxRoll });
     expect(islB.lands[6][6].kind).toBe(LandKind.Sea);
-    expect(islB.lands[6][6].value).toBe(0);
+    expect(islB.lands[6][6].value).toBe(1);
     expect(islB.lands[6][6].nation).toBeUndefined();
 
     // 3) 海風船ゴールドゴースト (kind=31): HP = BHP + random(DHP) (最大 BHP + DHP - 1)

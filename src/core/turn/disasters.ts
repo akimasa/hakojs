@@ -8,6 +8,7 @@ import {
   HEX_RANGE_3,
   HEX_RANGE_4,
   inBounds,
+  isRestoredCell,
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
@@ -302,7 +303,11 @@ export function processQhakoRedTide(
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       const c = lands[x][y];
-      if (c.kind === Island.lands.Sea && c.value >= 10) {
+      if (
+        c.kind === Island.lands.Sea &&
+        c.value >= 10 &&
+        !isRestoredCell(island, x, y)
+      ) {
         yousyoku += c.value;
       }
     }
@@ -1566,7 +1571,7 @@ export function processIslandDisastersAndPrizes(
   clearAEruption.AEruptionY = 0;
 
   if (suppressNatural) {
-    estimateIsland(island);
+    estimateIsland(island, { restoreSeaBacking: false });
     return;
   }
 
@@ -1583,8 +1588,8 @@ export function processIslandDisastersAndPrizes(
     }
   }
 
-  // 12. ターン終了時の再集計
-  estimateIsland(island);
+  // 12. ターン終了時の再集計（裏地形は engine.ts の最終集計で戻す）
+  estimateIsland(island, { restoreSeaBacking: false });
 
   // 13. 繁栄賞・災難賞判定（qhako turnMain では doIslandProcess2 相当の finalizeQhakoIslandTurn 側で遅延実行）
   if (!skipEndPrizes) {

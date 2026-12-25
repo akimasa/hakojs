@@ -145,6 +145,8 @@ export class Island {
   public cmdId: number; // 最終コマンド入力クッキーID (Perl $island->{'cmdId'})
   public cmdtime: number; // 最終コマンド入力UNIX秒 (Perl $island->{'cmdtime'})
 
+  public restoredCells?: Array<[number, number]>; // 直前のターン末に裏地形から戻ったマス (次のターン末まで農場・養殖場・ミサイル数に数えない)
+
   constructor() {
     this.name = "";
     this.id = -1;

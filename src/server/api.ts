@@ -3799,8 +3799,9 @@ export function createApiRoutes(
             isl.lands[body.x][body.y],
             body.kind as LandKind,
             body.value,
+            {},
           );
-          estimateIsland(isl);
+          estimateIsland(isl, { betweenTurns: true });
           repo.saveIslandAndHistory(hako, isl);
           return c.json({ ok: true }, 200);
         },

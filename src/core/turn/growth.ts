@@ -553,7 +553,7 @@ export function processEachHex(
       }
     }
     ecoMeta = getQhakoEconomyMeta(island);
-    kaiteiRate = computeIslandMetrics(island).seaRate;
+    kaiteiRate = computeIslandMetrics(island, undefined, true).seaRate;
     mergeDenom = calcMegaMergeDenom(island, {
       ctx,
       propaganda: ctx.islandMemo[id]?.propaganda === 1,

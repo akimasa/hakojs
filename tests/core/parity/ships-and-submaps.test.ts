@@ -3422,7 +3422,7 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
     expect(isl.lands[4][4]).toEqual({ kind: LandKind.Base, value: 0 });
   });
 
-  it("restores Sea backing terrain in estimateIsland and at turn end for normal islands and Battle Field while preserving undersea Town/Farm (Perl hako-turn.cgi:9622-9630)", async () => {
+  it("restores Sea backing terrain in estimateIsland and at turn end for normal islands but not on Battle Field while preserving undersea Town/Farm (Perl hako-turn.cgi:9622-9630)", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const normalId = await mustCreateIsland(hako, "SeaRestoreNormal");
@@ -3497,7 +3497,7 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
     expect(normalIsl.pop).toBe(110); // Town(50) + UnderseaTown(60)
     expect(normalIsl.farm).toBe(25); // UnderseaFarm(25)
 
-    // 2. ターン中に海セルへ裏地形が残った場合、当ターン終了時(processIslandDisastersAndPrizes -> estimateIsland)で表へ復帰すること
+    // 2. ターン中に海セルへ裏地形が残った場合、災害処理中は戻らず、当ターン終了時の最終集計で表へ復帰すること
     normalIsl.lands[4][4] = {
       kind: LandKind.Sea,
       value: 0,
@@ -3512,6 +3512,8 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
       rpx,
       rpy,
     );
+    expect(normalIsl.lands[4][4].kind).toBe(LandKind.Sea);
+    estimateIsland(normalIsl);
     expect(normalIsl.lands[4][4]).toEqual({
       kind: LandKind.Oil,
       value: 0,
@@ -3524,7 +3526,7 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
     expect(normalIsl.lands[3][3].kind).toBe(LandKind.Sea);
     expect(normalIsl.lands[3][3].kind2).toBe(LandKind.Farm);
 
-    // 3. Battle Field でもターン終了時に海裏地形が復帰し、海底都市・海底農場は維持されること
+    // 3. Battle Field は estimateE を通らないので海裏地形が戻らず (Perl hako-turn.cgi:5779-5810)、海底都市・海底農場は維持されること
     bfIsl.lands[5][5] = {
       kind: LandKind.Sea,
       value: 0,
@@ -3547,10 +3549,10 @@ describe("qhako parity w3_10/w4_03: space monster Earth arrival does not force-d
     turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
 
     expect(bfIsl.lands[5][5]).toEqual({
-      kind: LandKind.Sbase,
-      value: 30,
-      kind2: LandKind.Sea,
-      value2: 0,
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Sbase,
+      value2: 30,
     });
     expect(bfIsl.lands[5][6].kind).toBe(LandKind.Sea);
     expect(bfIsl.lands[5][6].kind2).toBe(LandKind.Town);
@@ -5358,7 +5360,7 @@ describe("qhako 5.54 parity (pirate/iceberg sink preserves kind2/value2 L47)", (
       }
     }
 
-    // 1. 無所属海賊船が浅瀬(Sea, value=1)上の漁船を撃沈 -> Sea(1)が復元される
+    // 1. 無所属海賊船が浅瀬(Sea, value=1)上の漁船を撃沈 -> ターン末に Sea(1)が復元される
     islA.lands[4][4] = {
       kind: LandKind.Pirate,
       value: encodeShipValue(1, 3, 0),
@@ -5373,7 +5375,7 @@ describe("qhako 5.54 parity (pirate/iceberg sink preserves kind2/value2 L47)", (
       value2: 1,
     };
 
-    // 2. 流氷が海底都市(Oil, value=35)上の豪華客船を撃沈 -> Oil(35)が復元される
+    // 2. 流氷が海底都市(Oil, value=35)上の豪華客船を撃沈 -> ターン末に海底都市が復元される
     islA.lands[8][8] = {
       kind: LandKind.IceFloe,
       value: encodeShipValue(1, 1, 0),
@@ -5414,13 +5416,22 @@ describe("qhako 5.54 parity (pirate/iceberg sink preserves kind2/value2 L47)", (
 
     expect(shipEvents).toContain("pirateSink");
     expect(shipEvents).toContain("icebergSink");
-    expect(islA.lands[pSink.sx][pSink.sy]).toEqual({
+    // Perl hako-turn.cgi:10578-10579, 10595-10596: その場では深い海になる
+    for (const pos of [pSink, tPos]) {
+      expect(islA.lands[pos.sx][pos.sy]).toMatchObject({
+        kind: LandKind.Sea,
+        value: 0,
+      });
+    }
+    estimateIsland(islA);
+    expect(islA.lands[pSink.sx][pSink.sy]).toMatchObject({
       kind: LandKind.Sea,
       value: 1,
     });
-    expect(islA.lands[tPos.sx][tPos.sy]).toEqual({
-      kind: LandKind.Oil,
-      value: 35,
+    expect(islA.lands[tPos.sx][tPos.sy]).toMatchObject({
+      kind: LandKind.Sea,
+      kind2: LandKind.Town,
+      value2: 35,
     });
   });
 });

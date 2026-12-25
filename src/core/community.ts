@@ -9,6 +9,7 @@ import {
   expToLevel,
   HEX_RANGE_2,
   inBounds,
+  isRestoredCell,
   isSeaKind,
   monsterSpec,
   shipSpec,
@@ -2245,7 +2246,7 @@ function computeIslandMissileKForCamp(
   for (let x = 0; x < size; x++) {
     for (let y = 0; y < size; y++) {
       const cell = island.lands[x]?.[y];
-      if (!cell) continue;
+      if (!cell || isRestoredCell(island, x, y)) continue;
       if (cell.kind === Island.lands.Base || cell.kind === Island.lands.Sbase) {
         total += expToLevel(cell, hako);
       } else if (cell.kind === Island.lands.Defence && cell.value === 3) {

@@ -11,6 +11,7 @@ import {
   getSeaCheckType,
   HEX_RANGE_1,
   HEX_RANGE_2,
+  isRestoredCell,
   isUnderseaCityOrFarm,
   replaceLandPreservingNation,
   resolveUnderseaLogLand,
@@ -907,6 +908,7 @@ export function finalizeQhakoIslandTurn(
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
       const c = lands[x][y];
+      if (isRestoredCell(island, x, y)) continue;
       if (c.kind === Island.lands.Sea && c.kind2 === Island.lands.Town) {
         popSea += c.value2 ?? 0;
       } else if (c.kind === Island.lands.Oil && c.value >= 35) {
@@ -1001,7 +1003,8 @@ export function evaluateDepartmentPrizes(
     for (let x = 0; x < settings.islandSize; x++) {
       for (let y = 0; y < settings.islandSize; y++) {
         const cell = isl.lands[x]?.[y];
-        if (cell && pred(cell)) total++;
+        // estimateE の値なので、このターン末に裏地形から戻ったマスは数えない
+        if (cell && pred(cell) && !isRestoredCell(isl, x, y)) total++;
       }
     }
     return total;

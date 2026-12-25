@@ -7,6 +7,7 @@ import {
   encodeBigMonsterValue,
   encodeMonsterValue,
   inBounds,
+  isRestoredCell,
   isSeaKind,
   monsterSpec,
   replaceLandPreservingNation,
@@ -139,9 +140,10 @@ export function computeMissileK(
     for (let y = 0; y < size; y++) {
       const cell = island.lands[x][y];
       if (
-        cell.kind === Island.lands.Base ||
-        cell.kind === Island.lands.Sbase ||
-        (cell.kind === Island.lands.Defence && cell.value === 3)
+        !isRestoredCell(island, x, y) &&
+        (cell.kind === Island.lands.Base ||
+          cell.kind === Island.lands.Sbase ||
+          (cell.kind === Island.lands.Defence && cell.value === 3))
       ) {
         total += expToLevel(
           cell.kind,
@@ -380,6 +382,7 @@ function moveMonsterStep(
       lands[x][y],
       Island.lands.Osen,
       curHp,
+      {},
     );
   } else if (curKind === 27) {
     // 分裂いのら: 50%でHP半減分裂、HP1なら両方消滅（Perl hako-turn.cgi:10272-10294: 消滅時も後続の踏破判定へ進む）
@@ -400,6 +403,7 @@ function moveMonsterStep(
           lands[x][y],
           Island.lands.Monster,
           encodeMonsterValue(27, nhp),
+          {},
         );
         curHp = curHp - nhp;
         lands[sx][sy].value = encodeMonsterValue(27, curHp);
@@ -410,14 +414,24 @@ function moveMonsterStep(
           destroyKind,
           0,
         );
-        lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0);
+        lands[x][y] = replaceLandPreservingNation(
+          lands[x][y],
+          destroyKind,
+          0,
+          {},
+        );
         vanishedBySplit = true;
       }
     } else {
-      lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0);
+      lands[x][y] = replaceLandPreservingNation(
+        lands[x][y],
+        destroyKind,
+        0,
+        {},
+      );
     }
   } else {
-    lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0);
+    lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0, {});
   }
 
   // スペースいのら(20): 隕石発生率増加（Perl hako-turn.cgi:10337-10341 で Meteo += 20 が2回実行されるため計 +40）

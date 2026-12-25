@@ -18,6 +18,7 @@ import {
   HEX_RANGE_2,
   HEX_RANGE_3,
   inBounds,
+  isRestoredCell,
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
@@ -176,10 +177,7 @@ export function wideDamageQhako(
           },
           id,
         );
-        cell.kind = Island.lands.Sea;
-        cell.value = 0;
-        delete cell.kind2;
-        delete cell.value2;
+        lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Sea, 0);
       } else {
         if (landKind === Island.lands.Monster) {
           ctx.logEvent(
@@ -205,10 +203,11 @@ export function wideDamageQhako(
             id,
           );
         }
-        lands[sx][sy].kind = Island.lands.Sea;
-        lands[sx][sy].value = i === 0 ? 0 : 1;
-        delete lands[sx][sy].kind2;
-        delete lands[sx][sy].value2;
+        lands[sx][sy] = replaceLandPreservingNation(
+          cell,
+          Island.lands.Sea,
+          i === 0 ? 0 : 1,
+        );
       }
       continue;
     }
@@ -245,10 +244,11 @@ export function wideDamageQhako(
         id,
       );
     }
-    lands[sx][sy].kind = isNuke ? Island.lands.Osen : Island.lands.Waste;
-    lands[sx][sy].value = isNuke ? 1 : 0;
-    delete lands[sx][sy].kind2;
-    delete lands[sx][sy].value2;
+    lands[sx][sy] = replaceLandPreservingNation(
+      cell,
+      isNuke ? Island.lands.Osen : Island.lands.Waste,
+      isNuke ? 1 : 0,
+    );
     if (isNuke) {
       // Perl hako-turn.cgi:7455-7459 (logWideDamageOsen)
       ctx.logEvent(
@@ -305,10 +305,11 @@ export function superDamageQhako(
         },
         id,
       );
-      cell.kind = Island.lands.Mountain;
-      cell.value = 0;
-      delete cell.kind2;
-      delete cell.value2;
+      lands[sx][sy] = replaceLandPreservingNation(
+        cell,
+        Island.lands.Mountain,
+        0,
+      );
     } else if (i < 7) {
       const logLand = isUnderseaFacility
         ? resolveUnderseaLogLand(cell)
@@ -331,14 +332,14 @@ export function superDamageQhako(
         id,
       );
       if (landKind === Island.lands.Mountain) {
-        cell.kind = Island.lands.Waste;
-        cell.value = 1;
+        lands[sx][sy] = replaceLandPreservingNation(
+          cell,
+          Island.lands.Waste,
+          1,
+        );
       } else {
-        cell.kind = Island.lands.Sea;
-        cell.value = 0;
+        lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Sea, 0);
       }
-      delete cell.kind2;
-      delete cell.value2;
     } else if (i < 19) {
       if (
         (landKind === Island.lands.Sea && lv === 0 && !isUnderseaFacility) ||
@@ -366,10 +367,7 @@ export function superDamageQhako(
         },
         id,
       );
-      cell.kind = Island.lands.Sea;
-      cell.value = 1;
-      delete cell.kind2;
-      delete cell.value2;
+      lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Sea, 1);
     } else {
       if (
         isSeaKind(landKind) ||
@@ -402,10 +400,7 @@ export function superDamageQhako(
           id,
         );
       }
-      lands[sx][sy].kind = Island.lands.Waste;
-      lands[sx][sy].value = 0;
-      delete lands[sx][sy].kind2;
-      delete lands[sx][sy].value2;
+      lands[sx][sy] = replaceLandPreservingNation(cell, Island.lands.Waste, 0);
     }
   }
 }
@@ -463,7 +458,7 @@ export function calcMissileCapacity(island: Island.Island): number {
   for (let x = 0; x < settings.islandSize; x++) {
     for (let y = 0; y < settings.islandSize; y++) {
       const cell = island.lands[x][y];
-      if (isLaunchBaseCell(cell)) {
+      if (isLaunchBaseCell(cell) && !isRestoredCell(island, x, y)) {
         total += getLaunchBaseLevel(island, x, y);
         if (cell.kind === Island.lands.Dokan) {
           linkedCoords.add(`${x},${y}`);
@@ -1687,8 +1682,11 @@ export function executeQhakoMissileUnified(
           });
         }
         tLand[tx][ty] = {
-          kind: Island.lands.Sea,
-          value: seaType ? 0 : 1,
+          ...replaceLandPreservingNation(
+            tLand[tx][ty],
+            Island.lands.Sea,
+            seaType ? 0 : 1,
+          ),
           nation: id !== target ? id : tLand[tx][ty].nation,
         };
         if (!seaType) {
@@ -2260,8 +2258,11 @@ export function executeQhakoMissileUnified(
             const shipNextNation =
               !isStealth && id !== target ? id : tLand[tx][ty].nation;
             tLand[tx][ty] = {
-              kind: Island.lands.Sea,
-              value: 0,
+              ...replaceLandPreservingNation(
+                tLand[tx][ty],
+                Island.lands.Sea,
+                0,
+              ),
               nation: shipNextNation,
             };
           }
@@ -2566,8 +2567,7 @@ export function executeQhakoMissileUnified(
 
       if (tL === Island.lands.Oil || (tL >= 101 && tL <= 116)) {
         tLand[tx][ty] = {
-          kind: Island.lands.Sea,
-          value: 0,
+          ...replaceLandPreservingNation(tLand[tx][ty], Island.lands.Sea, 0),
           nation: nextNation,
         };
         if (!skipPostHitLog) {

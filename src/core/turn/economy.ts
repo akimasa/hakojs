@@ -1,4 +1,9 @@
-import { countAround, getEstimatedUgOilInFactory, inBounds } from "../hex";
+import {
+  countAround,
+  getEstimatedUgOilInFactory,
+  inBounds,
+  isRestoredCell,
+} from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import { parseWeather } from "../weather";
@@ -110,7 +115,7 @@ function countBonusFacilities(island: Island.Island): {
         cell.kind === Island.lands.Sbase ||
         (cell.kind === Island.lands.Defence && cell.value === 3)
       ) {
-        surfaceMissileK++;
+        if (!isRestoredCell(island, x, y)) surfaceMissileK++;
       } else if (cell.kind === Island.lands.Fuji) {
         // Perl (hako-turn.cgi:9532-9534): 富士山1マスごとに event += 2（3マス構造で最大+6、固定収入なし）
         fujiEventBonus += 2;
@@ -123,7 +128,7 @@ function countBonusFacilities(island: Island.Island): {
         hasTreasureShip = true;
       } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
         // Perl estimateE (hako-turn.cgi:9646-9648): 養殖場 ($yousyoku)
-        yousyoku += cell.value;
+        if (!isRestoredCell(island, x, y)) yousyoku += cell.value;
       }
     }
   }

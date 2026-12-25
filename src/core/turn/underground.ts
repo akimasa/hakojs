@@ -233,8 +233,7 @@ export function executeUndergroundCommand(
 }
 
 /**
- * Perl (hako-turn.cgi:9622-9630, 9689-9693, 9834-9864) 準拠:
- * - 海地形 (Sea) の裏地形 (kind2/value2) を自動復帰
+ * Perl (hako-turn.cgi:9689-9693, 9834-9864) 準拠:
  * - 地上土管 (Dokan) の value を毎ターン int(value / 100) にリセットし発射数累積膨張を防止
  * - 地上出口 (slot.x, slot.y) が Dokan でないスロットは地下座標を (-1, -1) クリアしてスキップ
  * - 地下都市(kind=4): 食料>0で +random(10) (上限100)、食料<=0で -random(20) 減少し 0以下で空き枠(3)崩壊
@@ -246,9 +245,6 @@ export function processUndergroundEconomy(
   island: Island.Island,
   options?: UndergroundOptions,
 ): void {
-  // Perl L9622-9630: 海地形の裏地形自動復帰
-  restoreSeaBackingTerrain(island);
-
   // Perl L9689-9693: 土管の毎ターン値リセット (int($value / 100))
   const size = settings.islandSize;
   for (let lx = 0; lx < size; lx++) {
