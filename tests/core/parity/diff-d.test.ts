@@ -1,0 +1,155 @@
+import { afterEach, describe, expect, it } from "vitest";
+import coms from "../../../src/core/coms";
+import Hakojima from "../../../src/core/Hakojima";
+import type { Island } from "../../../src/core/Island";
+import { lands as LandKind } from "../../../src/core/Island";
+import settings, {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import { executeCommand } from "../../../src/core/turn/commands";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import type { LogEvent } from "../../../src/i18n";
+import {
+  makeEmptyLands,
+  mustCreateIsland,
+  mustGetIsland,
+} from "../../helpers/core";
+
+const C = coms.coms;
+
+function makeOrderedGrid(): { rpx: number[]; rpy: number[] } {
+  const rpx: number[] = [];
+  const rpy: number[] = [];
+  for (let y = 0; y < settings.islandSize; y++) {
+    for (let x = 0; x < settings.islandSize; x++) {
+      rpx.push(x);
+      rpy.push(y);
+    }
+  }
+  return { rpx, rpy };
+}
+
+function makeCtx(
+  hako: Hakojima,
+  warMode = false,
+): { ctx: TurnContext; events: LogEvent[] } {
+  const events: LogEvent[] = [];
+  const islandMemo: TurnContext["islandMemo"] = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+  }
+  const ctx: TurnContext = {
+    hako,
+    turn: hako.islandTurn,
+    warMode,
+    logData: hako.logData,
+    islandMemo,
+    oceanMap: hako.oceanMap,
+    spaceMap: hako.spaceMap,
+    getAllIslands: () => hako.islands,
+    getIsland: (id: number) => hako.islands.find((i) => i.id === id),
+    random: () => 0,
+    logEvent: (event, id, targetId = 0, mode = "public") => {
+      events.push(event);
+      hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode);
+    },
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
+  return { ctx, events };
+}
+
+async function setup(names: string[]): Promise<{
+  hako: Hakojima;
+  islands: Island[];
+}> {
+  applyRuleset("qhako", { unProtectionTurns: 100, attackRestrictTurn: 0 });
+  const hako = new Hakojima();
+  const islands: Island[] = [];
+  for (const name of names) {
+    const isl = mustGetIsland(hako, await mustCreateIsland(hako, name));
+    isl.lands = makeEmptyLands();
+    isl.money = 9000;
+    isl.weapon = 1000;
+    isl.turnsu = 1000;
+    isl.evil = 100;
+    islands.push(isl);
+  }
+  return { hako, islands };
+}
+
+function queue(island: Island, kinds: number[], target: number): void {
+  kinds.forEach((kind, i) => {
+    island.commands[i] = { kind, target, x: 5, y: 5, arg: 1 };
+  });
+}
+
+describe("qhako parity: ミサイル差分 (グループD)", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  it("[M1] 発射レベル0の土管だけの島は0発発射として発射済みになる (Perl 2287-2299, 3198-3211)", async () => {
+    const { hako, islands } = await setup(["ZeroAtk", "ZeroDef"]);
+    const [atk, def] = islands;
+    atk.lands[1][1] = { kind: LandKind.Dokan, value: 0 };
+    const { rpx, rpy } = makeOrderedGrid();
+    const { ctx, events } = makeCtx(hako);
+    queue(atk, [C.missileLD.id, C.missileLD.id], def.id);
+
+    expect(executeCommand(ctx, atk, rpx, rpy)).toBe(0);
+    expect(ctx.islandMemo[atk.id].afMissile).toBe(2);
+    expect(atk.missileA).toBe(0);
+    expect(atk.money).toBe(9000);
+    expect(events.some((e) => e.kind === "missile.noBase")).toBe(false);
+
+    // 2件目は撃てずに残り、evil と兵器の消費は1回分だけ
+    expect(executeCommand(ctx, atk, rpx, rpy)).toBe(1);
+    expect(atk.commands[0].kind).toBe(C.missileLD.id);
+    expect(atk.evil).toBe(130);
+    expect(atk.weapon).toBe(990);
+  });
+
+  it("[M1] レベル0の土管だけのとき、ステルス弾はターンが終わり、核は中止になる (Perl 3201-3207)", async () => {
+    const { hako, islands } = await setup(["ZeroStNcm"]);
+    const [isl] = islands;
+    isl.lands[1][1] = { kind: LandKind.Dokan, value: 0 };
+    const { rpx, rpy } = makeOrderedGrid();
+
+    const st = makeCtx(hako);
+    queue(isl, [C.missileST.id], isl.id);
+    expect(executeCommand(st.ctx, isl, rpx, rpy)).toBe(1);
+    expect(st.events.some((e) => e.kind === "missile.noBase")).toBe(false);
+
+    const ncm = makeCtx(hako);
+    isl.money = 90000;
+    queue(isl, [C.missileNCM.id], isl.id);
+    expect(executeCommand(ncm.ctx, isl, rpx, rpy)).toBe(0);
+    expect(ncm.ctx.islandMemo[isl.id].afMissile).toBe(0);
+    expect(ncm.events.some((e) => e.kind === "missile.noBase")).toBe(true);
+  });
+
+  it("[M1] 自動怪獣誘導弾もレベル0の土管で発射済みになり、設備が無ければならない (Perl 844-850)", async () => {
+    const { hako, islands } = await setup(["ZeroMgm"]);
+    const [isl] = islands;
+    isl.orderFlags |= 16;
+    const { rpx, rpy } = makeOrderedGrid();
+
+    const none = makeCtx(hako);
+    none.ctx.islandMemo[isl.id].monsmgmflg = true;
+    expect(executeCommand(none.ctx, isl, rpx, rpy)).toBe(0);
+    expect(none.ctx.islandMemo[isl.id].afMissile).toBe(0);
+    expect(none.events.some((e) => e.kind === "missile.noBase")).toBe(true);
+
+    isl.lands[1][1] = { kind: LandKind.Dokan, value: 0 };
+    const zero = makeCtx(hako);
+    zero.ctx.islandMemo[isl.id].monsmgmflg = true;
+    expect(executeCommand(zero.ctx, isl, rpx, rpy)).toBe(0);
+    expect(zero.ctx.islandMemo[isl.id].afMissile).toBe(2);
+  });
+});

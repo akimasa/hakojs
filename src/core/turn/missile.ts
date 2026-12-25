@@ -1106,11 +1106,8 @@ export function executeQhakoMissileUnified(
       }
       if (count >= totalPoints) break;
 
+      // Perl hako-turn.cgi:2287-2299: レベル0の土管も発射設備とみなし、0発でも発射済みにする
       level = getLaunchBaseLevel(island, bx, by, ctx.warMode);
-      if (level <= 0) {
-        count++;
-        continue;
-      }
     }
     flag = 1;
 
