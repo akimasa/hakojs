@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
-import { lands as LandKind } from "../../../src/core/Island";
+import { expToLevel } from "../../../src/core/hex";
+import { type Land, lands as LandKind } from "../../../src/core/Island";
 import { createNewIsland } from "../../../src/core/islandActions";
 import {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import { loadSnapshot, serializeSnapshot } from "../../../src/core/snapshot";
-import { generateRegeneratedOceanMap } from "../../../src/core/turn/submaps";
+import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import {
+  executeSpaceCommand,
+  generateRegeneratedOceanMap,
+} from "../../../src/core/turn/submaps";
 
 async function createIsland(hako: Hakojima, name: string) {
   const res = await createNewIsland(hako, {
@@ -19,6 +28,39 @@ async function createIsland(hako: Hakojima, name: string) {
   const island = hako.islands.find((i) => i.id === res.id);
   if (!island) throw new Error("missing island");
   return island;
+}
+
+function makeCtx(
+  hako: Hakojima,
+  random: (n: number) => number = last,
+): TurnContext {
+  const islandMemo: TurnContext["islandMemo"] = {};
+  for (const isl of hako.islands) {
+    islandMemo[isl.id] = createIslandMemo();
+    islandMemo[isl.id].oldPop = isl.pop;
+  }
+  return {
+    turn: hako.islandTurn,
+    logData: hako.logData,
+    islandMemo,
+    oceanMap: hako.oceanMap,
+    spaceMap: hako.spaceMap,
+    getAllIslands: () => hako.islands,
+    getIsland: (id) => hako.islands.find((i) => i.id === id),
+    random,
+    logEvent: (event, id, targetId = 0, mode = "public") =>
+      hako.logData.pushEvent(event, hako.islandTurn, id, targetId, mode),
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
+}
+
+/** 常に最大値。座標のシャッフルは並びを変えず、宇宙ミサイルは外れない。 */
+const last = (n: number) => (n > 0 ? n - 1 : 0);
+
+function setSpace(hako: Hakojima, x: number, y: number, cell: Land): void {
+  hako.spaceMap.grid[x][y] = cell;
 }
 
 beforeEach(() => {
@@ -60,5 +102,47 @@ describe("[U1] 海域のプレイヤー島に耐久を付けない (Perl hako-ma
     loadSnapshot(loaded, serializeSnapshot(hako));
     expect(loaded.oceanMap.grid[oceanX][oceanY].value2).toBe(0);
     expect(loaded.oceanMap.grid[shipX][0].value2).toBe(7);
+  });
+});
+
+describe("[U4] 宇宙ミサイルは1基ごとに今の地形を見る (Perl hako-turn.cgi:3605-3618)", () => {
+  async function fireAtOwnBase(secondBaseExp: number) {
+    const hako = new Hakojima();
+    const isl = await createIsland(hako, "U4");
+    isl.money = 9999;
+    isl.prize = "512,0,";
+    setSpace(hako, 2, 2, {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      nation: isl.id,
+    });
+    setSpace(hako, 2, 3, {
+      kind: LandKind.SpaceBase,
+      value: secondBaseExp,
+      nation: isl.id,
+    });
+    const res = executeSpaceCommand(
+      makeCtx(hako),
+      isl,
+      { kind: coms.coms.spaceMissileGM.id, target: 0, x: 2, y: 3, arg: 10 },
+      100,
+    );
+    expect(res).toBe(1);
+    return { shots: (9999 - isl.money) / 100, cell: hako.spaceMap.grid[2][3] };
+  }
+
+  it("発射中に失った基地からは撃たない", async () => {
+    const { shots, cell } = await fireAtOwnBase(0);
+    expect(cell.kind).toBe(LandKind.SpaceUnit);
+    expect(shots).toBe(1);
+  });
+
+  it("被弾でレベルが下がった基地は、下がったレベルの数だけ撃つ", async () => {
+    let exp = 0;
+    while (expToLevel({ kind: LandKind.SpaceBase, value: exp }) < 3) exp++;
+    const { shots, cell } = await fireAtOwnBase(exp + 5);
+    expect(cell.kind).toBe(LandKind.SpaceBase);
+    // 1基目が1発、レベル3から2に下がった2基目が2発
+    expect(shots).toBe(3);
   });
 });

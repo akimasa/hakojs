@@ -1228,7 +1228,7 @@ export function executeSpaceCommand(
     kind === Commands.spaceMissilePP.id ||
     kind === Commands.spaceMissileMGM.id
   ) {
-    // Perl hako-turn.cgi:3605-3820: 自島 SpaceBase 必須・ランダム座標順で基地収集
+    // Perl hako-turn.cgi:3605-3820: 自島 SpaceBase 必須・ランダム座標順で基地を探索
     const spaceCoords: Array<[number, number]> = [];
     for (let cx = 0; cx < space.size; cx++) {
       for (let cy = 0; cy < space.size; cy++) {
@@ -1240,31 +1240,6 @@ export function executeSpaceCommand(
       const tmp = spaceCoords[i];
       spaceCoords[i] = spaceCoords[j];
       spaceCoords[j] = tmp;
-    }
-
-    const bases: Array<{ bx: number; by: number; level: number }> = [];
-    for (const [bx, by] of spaceCoords) {
-      const c = space.grid[bx][by];
-      if (c.kind === Island.lands.SpaceBase && c.nation === island.id) {
-        bases.push({
-          bx,
-          by,
-          level: Math.max(1, expToLevel(c, ctx.warMode)),
-        });
-      }
-    }
-    if (bases.length === 0) {
-      ctx.logEvent(
-        {
-          v: 1,
-          kind: "missile.noBase",
-          island: island.name,
-          comId: kind,
-        },
-        island.id,
-        SPACE_LOG_ID,
-      );
-      return 0;
     }
 
     let remaining =
@@ -1282,7 +1257,7 @@ export function executeSpaceCommand(
     const unitCost = useWeapon ? Math.trunc(cost / 10) : cost;
 
     let flag = false;
-    for (const base of bases) {
+    for (const [bx, by] of spaceCoords) {
       // Perl hako-turn.cgi:3605, 3615: 外側ループは >= $cost で判定し基地到達時に $flag = 1
       if (
         remaining <= 0 ||
@@ -1290,8 +1265,13 @@ export function executeSpaceCommand(
       ) {
         break;
       }
+      // Perl hako-turn.cgi:3607-3618: 発射中に失った基地は飛ばし、レベルもその時点の経験値で決める
+      const base = space.grid[bx][by];
+      if (base.kind !== Island.lands.SpaceBase || base.nation !== island.id) {
+        continue;
+      }
       flag = true;
-      let shots = base.level;
+      let shots = Math.max(1, expToLevel(base, ctx.warMode));
       // Perl hako-turn.cgi:3620: 基地内ループの残高判定は >= ではなく > ($island->{$mcost} > $cost)
       while (
         shots > 0 &&
@@ -1401,7 +1381,7 @@ export function executeSpaceCommand(
               nation: 0,
             };
             const expGain = settings.monsterExp[spec.kind] ?? 10;
-            const baseCell = space.grid[base.bx][base.by];
+            const baseCell = space.grid[bx][by];
             if (baseCell.kind === Island.lands.SpaceBase) {
               const spaceBaseExpCap = getBaseExpCap(
                 Island.lands.SpaceBase,
@@ -1525,7 +1505,7 @@ export function executeSpaceCommand(
             }
           }
 
-          const baseCell = space.grid[base.bx][base.by];
+          const baseCell = space.grid[bx][by];
           if (baseCell.kind === Island.lands.SpaceBase) {
             const spaceBaseExpCap = getBaseExpCap(
               Island.lands.SpaceBase,
