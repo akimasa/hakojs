@@ -1988,9 +1988,12 @@ export function executeQhakoMissileUnified(
           }
         }
 
-        addExp(bx, by, ept);
+        // Perl hako-turn.cgi:2801-2849: 減算後に経験値を足す（発射中の基地自身に当たった場合も経験値が残る）
         if (!broken) {
           tLand[tx][ty].value = nextVal;
+        }
+        addExp(bx, by, ept);
+        if (!broken) {
           emitDetailLog({
             v: 1,
             kind: "missile.hit",

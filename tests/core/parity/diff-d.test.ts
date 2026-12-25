@@ -180,4 +180,26 @@ describe("qhako parity: ミサイル差分 (グループD)", () => {
     expect(executeCommand(none.ctx, atk, rpx, rpy)).toBe(0);
     expect(none.ctx.islandMemo[atk.id].afMissile).toBe(0);
   });
+
+  it("[M7] 発射中の基地自身に当たっても経験値が残る (Perl 2798-2805, 2843-2849)", async () => {
+    const { hako, islands } = await setup(["SelfHit"]);
+    const [isl] = islands;
+    const { rpx, rpy } = makeOrderedGrid();
+    for (const [kind, before, after] of [
+      [C.missilePP.id, 60, 12],
+      [C.missileGM.id, 120, 22],
+      [C.missilePP.id, 250, 202],
+    ]) {
+      isl.lands[5][5] = { kind: LandKind.Base, value: before };
+      const prevAllex = isl.allex;
+      const { ctx } = makeCtx(hako);
+      queue(isl, [kind], isl.id);
+      executeCommand(ctx, isl, rpx, rpy);
+      expect(isl.lands[5][5]).toMatchObject({
+        kind: LandKind.Base,
+        value: after,
+      });
+      expect(isl.allex - prevAllex).toBe(2);
+    }
+  });
 });
