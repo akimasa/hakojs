@@ -589,6 +589,12 @@ export function MaintenancePage() {
     tournament: 0 | 1 | 2;
   }>({ war: false, survival: false, tournament: 0 });
   const [cfgPossess, setCfgPossess] = useState("70");
+  const [cfgExDelTurns, setCfgExDelTurns] = useState("12");
+  const [cfgExRates, setCfgExRates] = useState("10,10,10,10,10");
+  const [cfgExPercents, setCfgExPercents] = useState("80,60,50,40");
+  const [cfgExAuto, setCfgExAuto] = useState(true);
+  const [cfgExPenalty, setCfgExPenalty] = useState(true);
+  const [cfgExAttack, setCfgExAttack] = useState<0 | 1 | 2 | 3>(3);
   const [cfgDebug, setCfgDebug] = useState("0");
   const [cfgTopLogTurn, setCfgTopLogTurn] = useState("12");
   const [cfgLogMax, setCfgLogMax] = useState("12");
@@ -670,6 +676,13 @@ export function MaintenancePage() {
       }
       setCfgModeFlags(body.gameSettings.gameModeFlags);
       setCfgPossess(String(body.gameSettings.possessThreshold));
+      const exchange = body.gameSettings.exchange;
+      setCfgExDelTurns(String(exchange.delTurns));
+      setCfgExRates(exchange.rates.join(","));
+      setCfgExPercents(exchange.merchantPercents.join(","));
+      setCfgExAuto(exchange.autoMode);
+      setCfgExPenalty(exchange.penaltySwitch);
+      setCfgExAttack(exchange.penaltyAttack);
       setCfgDebug(String(body.gameSettings.debug));
       setCfgTopLogTurn(String(body.gameSettings.topLogTurn));
       setCfgLogMax(String(body.gameSettings.logMax));
@@ -2052,6 +2065,70 @@ export function MaintenancePage() {
                     className="w-14"
                   />
                 </label>
+                <label>
+                  {isJa ? "取引の期限(ターン)" : "Offer expiry (turns)"}{" "}
+                  <input
+                    type="number"
+                    min={1}
+                    value={cfgExDelTurns}
+                    onChange={(e) => setCfgExDelTurns(e.target.value)}
+                    className="w-14"
+                  />
+                </label>
+                <label>
+                  {isJa
+                    ? "取引の倍率(資金,食料,鉱石,原油,兵器)"
+                    : "Trade units (money,food,ore,oil,weapon)"}{" "}
+                  <input
+                    type="text"
+                    value={cfgExRates}
+                    onChange={(e) => setCfgExRates(e.target.value)}
+                    className="w-32"
+                  />
+                </label>
+                <label>
+                  {isJa
+                    ? "商人の出現率%(農業,鉱石,原油,武器)"
+                    : "Merchant % (food,ore,oil,weapon)"}{" "}
+                  <input
+                    type="text"
+                    value={cfgExPercents}
+                    onChange={(e) => setCfgExPercents(e.target.value)}
+                    className="w-28"
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfgExAuto}
+                    onChange={(e) => setCfgExAuto(e.target.checked)}
+                  />{" "}
+                  {isJa
+                    ? "島同士の取引を自動処理"
+                    : "Settle trades automatically"}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfgExPenalty}
+                    onChange={(e) => setCfgExPenalty(e.target.checked)}
+                  />{" "}
+                  {isJa ? "取引不履行に制裁" : "Penalize defaults"}
+                </label>
+                <label>
+                  {isJa ? "制裁手段" : "Penalty"}{" "}
+                  <select
+                    value={cfgExAttack}
+                    onChange={(e) =>
+                      setCfgExAttack(Number(e.target.value) as 0 | 1 | 2 | 3)
+                    }
+                  >
+                    <option value={0}>{isJa ? "ミサイル" : "Missiles"}</option>
+                    <option value={1}>{isJa ? "人造怪獣" : "Monsters"}</option>
+                    <option value={2}>{isJa ? "記念碑" : "Monuments"}</option>
+                    <option value={3}>{isJa ? "ランダム" : "Random"}</option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   className="classic-btn"
@@ -2066,6 +2143,18 @@ export function MaintenancePage() {
                         maxIsland: Number(cfgMaxIsland),
                         gameModeFlags: cfgModeFlags,
                         possessThreshold: Number(cfgPossess),
+                        exchange: {
+                          delTurns: Number(cfgExDelTurns),
+                          rates: cfgExRates
+                            .split(",")
+                            .map((v) => Number.parseInt(v, 10)),
+                          merchantPercents: cfgExPercents
+                            .split(",")
+                            .map((v) => Number.parseInt(v, 10)),
+                          autoMode: cfgExAuto,
+                          penaltySwitch: cfgExPenalty,
+                          penaltyAttack: cfgExAttack,
+                        },
                         debug: Number(cfgDebug),
                         topLogTurn: Number(cfgTopLogTurn),
                         logMax: Number(cfgLogMax),

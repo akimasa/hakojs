@@ -39,8 +39,8 @@ import { evacuateIslandShips } from "./turn/qhakoShips";
 
 export type ResourceKey = "money" | "food" | "ore" | "oil" | "weapon";
 
-export const EXCHANGE_RATE = 10;
-export const EXCHANGE_MAX_AMOUNT = 99990;
+export const EXCHANGE_RATE = 10; // 数量倍率の既定値 (@HexchangeRate)
+export const EXCHANGE_MAX_UNITS = 9999; // 倍率を掛ける前に入力できる最大数 (Perl は2桁の選択欄が2つ)
 export const EXCHANGE_PENALTY_SELLER_ID = -99999;
 
 export interface ExchangeOffer {
@@ -111,6 +111,9 @@ export interface PersistedGameSettings {
   exchangeAutoMode?: boolean;
   exchangePenaltySwitch?: boolean;
   exchangePenaltyAttack?: 0 | 1 | 2 | 3;
+  exchangeDelTurns?: number;
+  exchangeRates?: number[];
+  exchangeMerchantPercents?: number[];
 }
 
 export interface PunishQueueEntry {
@@ -1046,23 +1049,74 @@ export function applyAdminPunish(
 
 export const DEFAULT_EXCHANGE_DURATION_TURNS = 12;
 
-function getExchangeSettings(hako: Hakojima): {
+// @HexchangeName の並び (倍率の設定もこの順)
+const EXCHANGE_RESOURCES: readonly ResourceKey[] = [
+  "money",
+  "food",
+  "ore",
+  "oil",
+  "weapon",
+];
+
+export interface ExchangeSettings {
+  delTurns: number;
+  rates: number[]; // 資金・食料・鉱石・原油・兵器
+  merchantPercents: number[]; // 農業・鉱石・原油・武器組合
   autoMode: boolean;
   penaltySwitch: boolean;
   penaltyAttack: 0 | 1 | 2 | 3;
-} {
+}
+
+/** 管理画面の指定、設定ファイル、Perl の既定値の順に取引所の設定を決める (Perl exchange.cgi:24-60) */
+export function getExchangeSettings(hako: Hakojima): ExchangeSettings {
   const overrides = hako.community.settingsOverrides;
+  const delTurns = overrides?.exchangeDelTurns ?? settings.exchangeDelTurns;
+  const rates = overrides?.exchangeRates ?? settings.exchangeRates;
+  const percents =
+    overrides?.exchangeMerchantPercents ?? settings.exchangeMerchantPercents;
   return {
-    autoMode: overrides?.exchangeAutoMode ?? true,
-    penaltySwitch: overrides?.exchangePenaltySwitch ?? true,
-    penaltyAttack: overrides?.exchangePenaltyAttack ?? 3,
+    delTurns: Math.max(
+      1,
+      Math.trunc(delTurns ?? DEFAULT_EXCHANGE_DURATION_TURNS),
+    ),
+    rates: EXCHANGE_RESOURCES.map((_, i) =>
+      Math.max(1, Math.trunc(rates?.[i] ?? EXCHANGE_RATE)),
+    ),
+    merchantPercents: NPC_GUILDS.map((g, i) => percents?.[i] ?? g.percent),
+    autoMode: Boolean(
+      overrides?.exchangeAutoMode ?? settings.exchangeAutoMode ?? true,
+    ),
+    penaltySwitch: Boolean(
+      overrides?.exchangePenaltySwitch ??
+        settings.exchangePenaltySwitch ??
+        true,
+    ),
+    penaltyAttack:
+      overrides?.exchangePenaltyAttack ?? settings.exchangePenaltyAttack ?? 3,
   };
 }
 
-function quantizeExchangeAmount(raw: number): number {
+/** 取引品目の数量倍率 (@HexchangeRate) */
+export function getExchangeRate(hako: Hakojima, resource: ResourceKey): number {
+  return getExchangeSettings(hako).rates[EXCHANGE_RESOURCES.indexOf(resource)];
+}
+
+/**
+ * 募集が破棄されるターン。Perl は登録ターンだけを保存して処理のたびに期限と比べるので、
+ * 期限の変更は出ている募集にも効く (exchange.cgi:508)。商人の募集は常に1ターン。
+ */
+export function getExchangeExpireTurn(
+  hako: Hakojima,
+  offer: ExchangeOffer,
+): number {
+  if (offer.sellerId <= 0 || offer.turn === undefined) return offer.expireTurn;
+  return offer.turn + getExchangeSettings(hako).delTurns;
+}
+
+function quantizeExchangeAmount(raw: number, rate: number): number {
   const truncated = Math.trunc(raw);
-  if (truncated <= EXCHANGE_RATE) return EXCHANGE_RATE;
-  return Math.floor(truncated / EXCHANGE_RATE) * EXCHANGE_RATE;
+  if (truncated <= rate) return rate;
+  return Math.floor(truncated / rate) * rate;
 }
 
 function isIslandDeadForExchange(island: Island.Island | undefined): boolean {
@@ -1078,17 +1132,22 @@ export function createExchangeOffer(
   sellAmount: number,
   wantResource: ResourceKey,
   wantAmount: number,
-  durationTurns = DEFAULT_EXCHANGE_DURATION_TURNS,
+  durationTurns = getExchangeSettings(hako).delTurns,
   nowSec = Math.floor(Date.now() / 1000),
 ): ExchangeOffer {
   if (sellResource === wantResource) {
     throw new Error("SAME_RESOURCE_EXCHANGE");
   }
-  if (sellAmount > EXCHANGE_MAX_AMOUNT || wantAmount > EXCHANGE_MAX_AMOUNT) {
+  const sellRate = getExchangeRate(hako, sellResource);
+  const wantRate = getExchangeRate(hako, wantResource);
+  if (
+    sellAmount > EXCHANGE_MAX_UNITS * sellRate ||
+    wantAmount > EXCHANGE_MAX_UNITS * wantRate
+  ) {
     throw new Error("AMOUNT_EXCEEDS_MAX");
   }
-  const normalizedSell = quantizeExchangeAmount(sellAmount);
-  const normalizedWant = quantizeExchangeAmount(wantAmount);
+  const normalizedSell = quantizeExchangeAmount(sellAmount, sellRate);
+  const normalizedWant = quantizeExchangeAmount(wantAmount, wantRate);
   const offer: ExchangeOffer = {
     id: hako.community.nextOfferId++,
     sellerId,
@@ -1119,12 +1178,13 @@ export function bidExchangeOffer(
   );
   if (!offer) return { ok: false, reason: "OFFER_NOT_FOUND" };
   if (offer.sellerId === bidderId) return { ok: false, reason: "SELF_BID" };
-  if (bidAmount > EXCHANGE_MAX_AMOUNT) {
+  const rate = getExchangeRate(hako, offer.wantResource);
+  if (bidAmount > EXCHANGE_MAX_UNITS * rate) {
     return { ok: false, reason: "AMOUNT_EXCEEDS_MAX" };
   }
-  const normalizedBid = quantizeExchangeAmount(bidAmount);
+  const normalizedBid = quantizeExchangeAmount(bidAmount, rate);
   const minNext =
-    offer.bidderId <= 0 ? offer.wantAmount : offer.bidAmount + EXCHANGE_RATE;
+    offer.bidderId <= 0 ? offer.wantAmount : offer.bidAmount + rate;
   if (normalizedBid < minNext) {
     return { ok: false, reason: "BID_TOO_LOW" };
   }
@@ -1928,8 +1988,8 @@ export function processExchangeTurn(
       continue;
     }
 
-    // 未入札のまま有効期限切れ（プレイヤー12T / NPC 1T）で破棄
-    if (offer.expireTurn <= hako.islandTurn) {
+    // 未入札のまま有効期限切れ（プレイヤー $HexchangeDelTurns / NPC 1T）で破棄
+    if (getExchangeExpireTurn(hako, offer) <= hako.islandTurn) {
       const idx = hako.community.offers.findIndex((o) => o.id === offer.id);
       if (idx >= 0) {
         if (offer.sellerId > 0) {
@@ -1951,9 +2011,17 @@ export function processExchangeTurn(
   }
 
   // NPC組合4種を毎ターン独立確率・相場価格変動・1ターン有効で出品
-  for (const guild of NPC_GUILDS) {
-    if (random(100) >= guild.percent) continue;
-    const { sellAmount, wantAmount } = guild.generate(random);
+  const { merchantPercents } = getExchangeSettings(hako);
+  for (const [i, guild] of NPC_GUILDS.entries()) {
+    if (random(100) >= merchantPercents[i]) continue;
+    // generate は既定の倍率 (10) を掛けた数量を返すので、設定の倍率に直す
+    const generated = guild.generate(random);
+    const sellAmount =
+      (generated.sellAmount / EXCHANGE_RATE) *
+      getExchangeRate(hako, guild.sellResource);
+    const wantAmount =
+      (generated.wantAmount / EXCHANGE_RATE) *
+      getExchangeRate(hako, guild.wantResource);
     const offer = createExchangeOffer(
       hako,
       0,

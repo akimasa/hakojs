@@ -12,6 +12,7 @@ export function ExchangePage() {
   const [offers, setOffers] = useState<ExchangeOffer[]>([]);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
   const [turn, setTurn] = useState(1);
+  const [rates, setRates] = useState<number[]>([]);
   const [islandId, setIslandId] = useState(
     () => localStorage.getItem("islandid") ?? "1",
   );
@@ -57,7 +58,9 @@ export function ExchangePage() {
       const json = (await res.json()) as {
         offers: ExchangeOffer[];
         turn: number;
+        rates: number[];
       };
+      setRates(json.rates);
       setOffers(json.offers);
       setTurn(json.turn);
     }
@@ -76,7 +79,9 @@ export function ExchangePage() {
   };
 
   function defaultBidAmount(offer: ExchangeOffer): number {
-    return offer.bidStage === 0 ? offer.wantAmount : offer.bidAmount + 10;
+    if (offer.bidStage === 0) return offer.wantAmount;
+    const rate = rates[RESOURCE_KEYS.indexOf(offer.wantResource)] ?? 10;
+    return offer.bidAmount + rate;
   }
 
   function getBidInputValue(offer: ExchangeOffer): string {

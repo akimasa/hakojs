@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import sampleSettings from "../../../settings.sample.json";
 import {
+  bidExchangeOffer,
+  createExchangeOffer,
+  EXCHANGE_PENALTY_SELLER_ID,
+  getExchangeSettings,
+  processExchangeTurn,
+} from "../../../src/core/community";
+import {
   getGameModeFlags,
   toGameModeFlags,
   toRepresentativeGameMode,
@@ -26,6 +33,7 @@ import {
   buildPlayerRuleRows,
   type RulesPayload,
 } from "../../../src/web/pages/RulesPage";
+import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 afterEach(() => {
   resetSettingsToDefaults();
@@ -185,5 +193,152 @@ describe("[I11] 戦争・サバイバル・トーナメントの組み合わせ 
     expect(
       toRepresentativeGameMode({ war: true, survival: true, tournament: 1 }),
     ).toBe("tournament");
+  });
+});
+
+describe("[I16] 資源取引所の設定 (Perl exchange.cgi:24-60)", () => {
+  const noMerchant = () => 99;
+
+  it("既定値は Perl と同じで、設定ファイル、管理画面の順に上書きされる", () => {
+    const hako = new Hakojima();
+    expect(getExchangeSettings(hako)).toEqual({
+      delTurns: 12,
+      rates: [10, 10, 10, 10, 10],
+      merchantPercents: [80, 60, 50, 40],
+      autoMode: true,
+      penaltySwitch: true,
+      penaltyAttack: 3,
+    });
+    applySettingsOverrides({
+      exchangeDelTurns: 5,
+      exchangeAutoMode: 0,
+      exchangePenaltyAttack: 0,
+    });
+    hako.community.settingsOverrides = { exchangePenaltyAttack: 2 };
+    expect(getExchangeSettings(hako)).toMatchObject({
+      delTurns: 5,
+      autoMode: false,
+      penaltyAttack: 2,
+    });
+  });
+
+  it("期限の変更は、出ている募集にも効く", async () => {
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "Seller");
+    const offer = createExchangeOffer(hako, id, "ore", 100, "money", 100);
+    const has = () => hako.community.offers.some((o) => o.id === offer.id);
+    hako.community.settingsOverrides = { exchangeDelTurns: 3 };
+    hako.islandTurn += 2;
+    processExchangeTurn(hako, noMerchant);
+    expect(has()).toBe(true);
+    hako.islandTurn += 1;
+    processExchangeTurn(hako, noMerchant);
+    expect(has()).toBe(false);
+  });
+
+  it("品目ごとの倍率が、数量の刻み・上限・競り上げ幅・商人の数量に効く", () => {
+    const hako = new Hakojima();
+    applySettingsOverrides({ exchangeRates: [100, 1, 10, 10, 10] });
+    const offer = createExchangeOffer(hako, 1, "food", 37, "money", 250);
+    expect(offer).toMatchObject({ sellAmount: 37, wantAmount: 200 });
+    expect(() =>
+      createExchangeOffer(hako, 1, "food", 10000, "money", 100),
+    ).toThrow("AMOUNT_EXCEEDS_MAX");
+    expect(bidExchangeOffer(hako, offer.id, 2, 200).ok).toBe(true);
+    expect(bidExchangeOffer(hako, offer.id, 3, 290)).toEqual({
+      ok: false,
+      reason: "BID_TOO_LOW",
+    });
+    expect(bidExchangeOffer(hako, offer.id, 3, 300).ok).toBe(true);
+
+    hako.community.offers = [];
+    processExchangeTurn(hako, () => 0);
+    // 農業組合: 食料 3*10 単位、資金 int(3*20/10)=6 単位
+    expect(hako.community.offers[0]).toMatchObject({
+      npc: "農業組合",
+      sellAmount: 30,
+      wantAmount: 600,
+    });
+  });
+
+  it("商人の出現率を変えられる", () => {
+    const hako = new Hakojima();
+    applySettingsOverrides({ exchangeMerchantPercents: [0, 100, 0, 0] });
+    processExchangeTurn(hako, () => 0);
+    expect(hako.community.offers.map((o) => o.npc)).toEqual(["鉱石組合"]);
+  });
+
+  it("管理画面から変えた値が、取引の処理と取引所の API に反映される", async () => {
+    const { app, hako } = setupServer();
+    const seller = await mustCreateIsland(hako, "Seller");
+    const buyer = await mustCreateIsland(hako, "Buyer");
+    const { status, body } = await postSettings(app, {
+      exchange: {
+        delTurns: 6,
+        rates: [10, 10, 5, 10, 10],
+        autoMode: false,
+        penaltySwitch: false,
+      },
+    });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      gameSettings: {
+        exchange: {
+          delTurns: 6,
+          rates: [10, 10, 5, 10, 10],
+          merchantPercents: [80, 60, 50, 40],
+          autoMode: false,
+          penaltySwitch: false,
+          penaltyAttack: 3,
+        },
+      },
+    });
+    const post = (sellAmount: number) =>
+      app.request("/api/exchange/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          islandId: seller,
+          password: "pw",
+          sellResource: "ore",
+          sellAmount,
+          wantResource: "money",
+          wantAmount: 10,
+        }),
+      });
+    expect((await post(13)).status).toBe(400);
+    expect((await post(15)).status).toBe(200);
+    const listed = (await (await app.request("/api/exchange")).json()) as {
+      offers: Array<{ id: number; turn: number; expireTurn: number }>;
+      rates: number[];
+    };
+    expect(listed.rates).toEqual([10, 10, 5, 10, 10]);
+    expect(listed.offers[0].expireTurn).toBe(listed.offers[0].turn + 6);
+
+    // 手動取引では、成立しても資源を動かさず、制裁も予約しない
+    const ore = mustGetIsland(hako, seller).ore;
+    expect(bidExchangeOffer(hako, listed.offers[0].id, buyer, 10).ok).toBe(
+      true,
+    );
+    processExchangeTurn(hako, noMerchant);
+    expect(mustGetIsland(hako, seller).ore).toBe(ore);
+    expect(
+      hako.community.offers.filter(
+        (o) => o.sellerId === EXCHANGE_PENALTY_SELLER_ID,
+      ),
+    ).toEqual([]);
+  });
+
+  it("範囲外の設定は受け付けない", async () => {
+    const { app, hako } = setupServer();
+    for (const exchange of [
+      { delTurns: 0 },
+      { rates: [10, 10, 10, 10] },
+      { merchantPercents: [101, 0, 0, 0] },
+      { penaltyAttack: 4 },
+    ]) {
+      expect((await postSettings(app, { exchange })).status).toBe(400);
+    }
+    expect(getExchangeSettings(hako).delTurns).toBe(12);
   });
 });

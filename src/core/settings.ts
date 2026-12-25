@@ -117,6 +117,14 @@ export interface Settings {
   allowedReferers?: string[]; // 許可リファラURL接頭辞 (@HokURL)
   defaultImageDir?: string; // 既定画像ディレクトリ ($HimageDir)
 
+  // 資源取引所 (Perl exchange.cgi:24-60)。省略時は Perl の既定値。管理画面の指定が優先される
+  exchangeDelTurns?: number; // 不成立の取引を破棄するまでのターン数 ($HexchangeDelTurns=12)
+  exchangeRates?: number[]; // 資金・食料・鉱石・原油・兵器の数量倍率 (@HexchangeRate=10,10,10,10,10)
+  exchangeMerchantPercents?: number[]; // 農業・鉱石・原油・武器組合の出現確率(%) (@HexchangeMerchantPercent=80,60,50,40)
+  exchangeAutoMode?: number | boolean; // 島同士の取引 (0:手動, 1:自動) ($HexchangeAutoMode)
+  exchangePenaltySwitch?: number | boolean; // 不履行への制裁 (0:行わない, 1:行う) ($HpenaltyExchangeSwitch)
+  exchangePenaltyAttack?: 0 | 1 | 2 | 3; // 制裁手段 (0:ミサイル, 1:人造怪獣, 2:記念碑, 3:ランダム) ($HexchangePenaltyAttack)
+
   // 基地の経験値
   maxExpPoint: number; // 経験値の最大値（ただし、最大でも255まで）
   baseLevelUp: number[]; // ミサイル基地（経験値がいくつでレベルアップか）

@@ -11,9 +11,11 @@ import {
   computeWorldStatsSnapshot,
   createExchangeOffer,
   deleteExchangeOffer,
-  EXCHANGE_MAX_AMOUNT,
   EXCHANGE_PENALTY_SELLER_ID,
   enqueueAdminPunish,
+  getExchangeExpireTurn,
+  getExchangeRate,
+  getExchangeSettings,
   MONSTER_RANKING_POINTS,
   type OwnerProfile,
   PRIZE_MONEY_CATEGORIES,
@@ -260,16 +262,16 @@ const exchangeOfferSchema = z.object({
   islandId: z.number().int().min(1),
   password: z.string(),
   sellResource: resourceKeySchema,
-  sellAmount: z.number().int().min(1).max(EXCHANGE_MAX_AMOUNT),
+  sellAmount: z.number().int().min(1), // 上限は倍率で変わるため createExchangeOffer で見る
   wantResource: resourceKeySchema,
-  wantAmount: z.number().int().min(1).max(EXCHANGE_MAX_AMOUNT),
+  wantAmount: z.number().int().min(1),
 });
 
 const exchangeBidSchema = z.object({
   offerId: z.number().int().min(1),
   islandId: z.number().int().min(1),
   password: z.string(),
-  bidAmount: z.number().int().min(1).max(EXCHANGE_MAX_AMOUNT),
+  bidAmount: z.number().int().min(1),
 });
 
 const exchangeActionSchema = z.object({
@@ -449,6 +451,23 @@ const adminGameSettingsSchema = z.object({
   debug: z.number().int().min(0).max(1).optional(),
   topLogTurn: z.number().int().min(1).max(100).optional(),
   logMax: z.number().int().min(1).max(100).optional(),
+  // 資源取引所 (Perl exchange.cgi:24-60)
+  exchange: z
+    .object({
+      delTurns: z.number().int().min(1).max(1000),
+      rates: z.array(z.number().int().min(1).max(1000)).length(5),
+      merchantPercents: z.array(z.number().int().min(0).max(100)).length(4),
+      autoMode: z.boolean(),
+      penaltySwitch: z.boolean(),
+      penaltyAttack: z.union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+      ]),
+    })
+    .partial()
+    .optional(),
 });
 
 function apiErr(errCode: ErrorCode) {
@@ -557,7 +576,6 @@ type ExtendedAccessLogStats = AccessLogStats & {
   recent: ExtendedAccessLogEntry[];
 };
 
-const EXCHANGE_RATE = 10;
 const OUT_OF_RANGE_MONSTER_POINTS = 20;
 // Perl ranking.cgi:87-92, 643-652 / init-game.cgi:622-625 準拠:
 // 予備枠2つを除外した14要素とし SHIP_RANKING_POINTS (0..13) と1対1で一致させる
@@ -2194,6 +2212,7 @@ export function createApiRoutes(
                 maxIsland: settings.maxIsland,
                 gameMode: settings.gameMode,
                 gameModeFlags: getGameModeFlags(hako),
+                exchange: getExchangeSettings(hako),
                 possessThreshold: settings.possessThreshold,
                 debug: settings.debug,
                 topLogTurn: settings.topLogTurn,
@@ -2370,11 +2389,13 @@ export function createApiRoutes(
         );
         return c.json(
           {
-            offers,
+            offers: offers.map((o) => ({
+              ...o,
+              expireTurn: getExchangeExpireTurn(hako, o),
+            })),
             turn: hako.islandTurn,
-            rate: EXCHANGE_RATE,
-            autoMode:
-              hako.community.settingsOverrides?.exchangeAutoMode ?? true,
+            rates: getExchangeSettings(hako).rates,
+            autoMode: getExchangeSettings(hako).autoMode,
           },
           200,
         );
@@ -2392,11 +2413,14 @@ export function createApiRoutes(
           if (body.sellResource === body.wantResource) {
             return c.json({ err: "SAME_RESOURCE_EXCHANGE" }, 400);
           }
-          if (
-            body.sellAmount % EXCHANGE_RATE !== 0 ||
-            body.wantAmount % EXCHANGE_RATE !== 0
-          ) {
-            return c.json({ err: "AMOUNT_MUST_BE_MULTIPLE_OF_10" }, 400);
+          for (const [amount, resource] of [
+            [body.sellAmount, body.sellResource],
+            [body.wantAmount, body.wantResource],
+          ] as const) {
+            const rate = getExchangeRate(hako, resource as ResourceKey);
+            if (amount % rate !== 0) {
+              return c.json({ err: `AMOUNT_MUST_BE_MULTIPLE_OF_${rate}` }, 400);
+            }
           }
           try {
             const offer = createExchangeOffer(
@@ -2427,9 +2451,16 @@ export function createApiRoutes(
           } catch {
             return c.json(apiErr("FORBIDDEN"), 403);
           }
-          if (body.bidAmount % EXCHANGE_RATE !== 0) {
+          const bidOffer = hako.community.offers.find(
+            (o) => o.id === body.offerId,
+          );
+          const bidRate = getExchangeRate(
+            hako,
+            bidOffer?.wantResource ?? "money",
+          );
+          if (body.bidAmount % bidRate !== 0) {
             return c.json(
-              { ok: false, reason: "AMOUNT_MUST_BE_MULTIPLE_OF_10" },
+              { ok: false, reason: `AMOUNT_MUST_BE_MULTIPLE_OF_${bidRate}` },
               400,
             );
           }
@@ -4012,6 +4043,25 @@ export function createApiRoutes(
             settings.logMax = body.logMax;
             overrides.logMax = body.logMax;
           }
+          const ex = body.exchange;
+          if (ex?.delTurns !== undefined) {
+            overrides.exchangeDelTurns = ex.delTurns;
+          }
+          if (ex?.rates !== undefined) {
+            overrides.exchangeRates = ex.rates;
+          }
+          if (ex?.merchantPercents !== undefined) {
+            overrides.exchangeMerchantPercents = ex.merchantPercents;
+          }
+          if (ex?.autoMode !== undefined) {
+            overrides.exchangeAutoMode = ex.autoMode;
+          }
+          if (ex?.penaltySwitch !== undefined) {
+            overrides.exchangePenaltySwitch = ex.penaltySwitch;
+          }
+          if (ex?.penaltyAttack !== undefined) {
+            overrides.exchangePenaltyAttack = ex.penaltyAttack;
+          }
           hako.community.settingsOverrides = overrides;
           repo.saveCommunity(hako);
           return c.json(
@@ -4024,6 +4074,7 @@ export function createApiRoutes(
                 maxIsland: settings.maxIsland,
                 gameMode: settings.gameMode,
                 gameModeFlags: getGameModeFlags(hako),
+                exchange: getExchangeSettings(hako),
                 possessThreshold: settings.possessThreshold,
                 debug: settings.debug,
                 topLogTurn: settings.topLogTurn,
