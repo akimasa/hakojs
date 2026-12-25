@@ -24,6 +24,7 @@ import {
   createMapTerrainLabelResolver,
   MapStatsTable,
 } from "../components/MapStatsTable";
+import { OwnerLinks } from "../components/OwnerLinks";
 import { QuantityPopup } from "../components/QuantityPopup";
 import { TargetMapModal, type TargetTab } from "../components/TargetMapModal";
 import { useI18n } from "../i18n/I18nContext";
@@ -1251,6 +1252,7 @@ export function LoginPage() {
         </span>
         {renderLogParts(locale.ui.loginPage.planTitle(formattedIslandName))}
       </div>
+      <OwnerLinks islandId={islandData.id} settings={settings} isJa={isJa} />
       <div className="mb-2 flex justify-center">
         <IslandHeader
           island={islandData}

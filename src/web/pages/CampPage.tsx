@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { LocaleBundle } from "../../i18n";
 import { useI18n } from "../i18n/I18nContext";
 import {
@@ -161,8 +161,11 @@ export function CampPage() {
   const [camps, setCamps] = useState<CampSummary[]>([]);
   const [shareHistory, setShareHistory] = useState<ShareRecord[]>([]);
   const [islands, setIslands] = useState<IslandNameItem[]>([]);
+  const [searchParams] = useSearchParams();
+  // 開発画面の「陣営画面へ」から来たときの自島の番号
+  const hqParam = searchParams.get("hq");
   const [islandId, setIslandId] = useState(
-    () => localStorage.getItem("islandid") ?? "1",
+    () => hqParam ?? localStorage.getItem("islandid") ?? "1",
   );
   const [password, setPassword] = useState(
     () => localStorage.getItem("password") ?? "",
@@ -202,8 +205,18 @@ export function CampPage() {
     void load();
   }, [load]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 開いた直後に1回だけ認証する
+  useEffect(() => {
+    // Perl hako-map.cgi:2058-2061, 2119-2121: 今のパスワードを送り、そのまま陣営画面を開く
+    if (hqParam && password) void openHq();
+  }, []);
+
   async function handleHqAuth(e: FormEvent) {
     e.preventDefault();
+    await openHq();
+  }
+
+  async function openHq() {
     setHqError(null);
     const res = await apiClient.api.camp.hq.$post({
       json: { islandId: Number(islandId), password },

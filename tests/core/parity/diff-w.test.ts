@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
@@ -19,6 +22,7 @@ import { ja } from "../../../src/i18n/locales/ja";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import { OwnerLinks } from "../../../src/web/components/OwnerLinks";
 import { formatCampResources } from "../../../src/web/pages/CampPage";
 import {
   showsIslandStatistics,
@@ -234,5 +238,36 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
         ja.format,
       ).map(([, text]) => text),
     ).toEqual(["1234億円", "123400トン", "5トン", "6万バレル", "7万トン"]);
+  });
+
+  it("[Y4] 開発画面の上に海域・宇宙と、陣営機能が有効なら陣営画面へのリンクを出す", () => {
+    const hrefs = (s: {
+      ruleset: string;
+      allyFlg?: number;
+      allyDisp?: number;
+    }) => {
+      const html = renderToStaticMarkup(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(OwnerLinks, { islandId: 3, settings: s, isJa: true }),
+        ),
+      );
+      return [...html.matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+    };
+    const base = [
+      ["/ocean", "海域へ"],
+      ["/space", "宇宙へ"],
+    ];
+    expect(hrefs({ ruleset: "qhako", allyFlg: 0, allyDisp: 1 })).toEqual(base);
+    expect(hrefs({ ruleset: "qhako", allyFlg: 1, allyDisp: 0 })).toEqual(base);
+    expect(hrefs({ ruleset: "qhako", allyFlg: 1, allyDisp: 1 })).toEqual([
+      ...base,
+      ["/camp?hq=3", "陣営画面へ"],
+    ]);
+    expect(hrefs({ ruleset: "classic" })).toEqual([]);
   });
 });
