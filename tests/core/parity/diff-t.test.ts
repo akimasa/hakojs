@@ -15,7 +15,11 @@ import type { GameRepository } from "../../../src/server/db/repository";
 import { SubmapBbsSection } from "../../../src/web/components/SubmapBbsSection";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
 import { padLbbsRows } from "../../../src/web/pages/LbbsListPage";
-import { mergeProfileForm } from "../../../src/web/pages/ProfilesPage";
+import {
+  describeProfileSaveError,
+  mergeProfileForm,
+  profileFieldMaxLength,
+} from "../../../src/web/pages/ProfilesPage";
 
 const repos: GameRepository[] = [];
 
@@ -295,24 +299,24 @@ describe("J20: 横断掲示板の表示 (Perl lbbslist.cgi:424-468)", () => {
   });
 });
 
-describe("F3: 編集中のプロフィールの取り直し (Perl profile.cgi:918)", () => {
-  const saved = {
-    bio: "保存済みの紹介",
-    address: "保存済みの住所",
-    age: "20",
-    sex: "male" as const,
-    job: "",
-    email: "",
-    icq: "",
-    webTitle: "",
-    webAddress: "",
-    photo: "",
-    bestWeb1: "",
-    bestWeb2: "",
-    bestWeb3: "",
-    hideProfile: true,
-  };
+const saved = {
+  bio: "保存済みの紹介",
+  address: "保存済みの住所",
+  age: "20",
+  sex: "male" as const,
+  job: "",
+  email: "",
+  icq: "",
+  webTitle: "",
+  webAddress: "",
+  photo: "",
+  bestWeb1: "",
+  bestWeb2: "",
+  bestWeb3: "",
+  hideProfile: true,
+};
 
+describe("F3: 編集中のプロフィールの取り直し (Perl profile.cgi:918)", () => {
   it("書き換えた欄は残し、触っていない欄だけを保存済みの内容にする", () => {
     const editing = { ...saved, bio: "書きかけ", address: "", age: "" };
     expect(
@@ -327,5 +331,55 @@ describe("F3: 編集中のプロフィールの取り直し (Perl profile.cgi:91
   it("何も書き換えていなければ、すべて保存済みの内容にする", () => {
     const blank = { ...saved, bio: "", address: "", hideProfile: false };
     expect(mergeProfileForm(blank, saved, new Set())).toEqual(saved);
+  });
+});
+
+describe("F4: プロフィールの欄の長さ (Perl profile.cgi:788-835, 897-911)", () => {
+  it("入力欄は Perl の上限で止め、保存済みの長い内容はその長さまで編集できる", () => {
+    expect(profileFieldMaxLength("address", saved)).toBe(40);
+    expect(profileFieldMaxLength("age", saved)).toBe(3);
+    expect(profileFieldMaxLength("icq", saved)).toBe(10);
+    expect(profileFieldMaxLength("photo", saved)).toBe(80);
+    const long = { ...saved, photo: `https://example.com/${"a".repeat(130)}` };
+    expect(profileFieldMaxLength("photo", long)).toBe(150);
+  });
+
+  it("保存を断ったときは欄の名前を返し、パスワード違いと分けて案内する", async () => {
+    const server = setupServer();
+    const isl = await mustCreate(server, "ProfIsl", "own-pw");
+    const base = { password: "own-pw", bio: "紹介", hideProfile: false };
+
+    const tooLong = await server.post(`/api/profiles/${isl.id}`, {
+      ...base,
+      address: "あ".repeat(81),
+      bestWebsites: ["a".repeat(201), "b".repeat(201)],
+    });
+    expect(tooLong.status).toBe(400);
+    const longBody = (await tooLong.json()) as { fields: string[] };
+    expect(longBody.fields).toEqual(["address", "bestWebsites"]);
+    expect(describeProfileSaveError(longBody, true)).toBe(
+      "保存に失敗しました。次の欄が長すぎるか、使えない文字を含んでいます: 住所、おすすめサイト",
+    );
+    expect(server.hako.community.profiles[isl.id]).toBeUndefined();
+
+    const wrongPw = await server.post(`/api/profiles/${isl.id}`, {
+      ...base,
+      password: "wrong",
+    });
+    expect(wrongPw.status).toBe(403);
+    expect(
+      describeProfileSaveError(
+        (await wrongPw.json()) as { errCode: string },
+        true,
+      ),
+    ).toContain("パスワードを確認");
+    expect(describeProfileSaveError(null, true)).toBe("保存に失敗しました。");
+
+    // 以前の上限いっぱいの内容も、これまでどおり保存できる
+    const legacy = await server.post(`/api/profiles/${isl.id}`, {
+      ...base,
+      address: "あ".repeat(80),
+    });
+    expect(legacy.status).toBe(200);
   });
 });

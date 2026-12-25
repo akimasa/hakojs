@@ -3493,7 +3493,15 @@ export function createApiRoutes(
       )
       .post(
         "/profiles/:id",
-        zValidator("json", profileUpdateSchema),
+        // 長すぎる欄などを画面で案内できるように、断った欄の名前を返す
+        zValidator("json", profileUpdateSchema, (result, c) => {
+          if (!result.success) {
+            const fields = [
+              ...new Set(result.error.issues.map((i) => String(i.path[0]))),
+            ];
+            return c.json({ err: "INVALID_PROFILE", fields }, 400);
+          }
+        }),
         async (c) => {
           const id = Number.parseInt(c.req.param("id"), 10);
           if (Number.isNaN(id) || !getIsland(hako, id)) {

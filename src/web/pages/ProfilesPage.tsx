@@ -66,6 +66,64 @@ const EMPTY_FORM: StoredProfileDraft = {
   hideProfile: false,
 };
 
+/** 入力欄の上限 (Perl profile.cgi:788-835, 897-911 の maxlength) */
+const FIELD_MAX_LENGTH = {
+  address: 40,
+  age: 3,
+  job: 40,
+  email: 40,
+  icq: 10,
+  webTitle: 40,
+  webAddress: 80,
+  photo: 80,
+  bestWeb1: 80,
+  bestWeb2: 80,
+  bestWeb3: 80,
+} as const;
+
+/**
+ * 欄の maxLength。上限より長い内容が既に保存されている欄は、その長さまで編集できるようにする。
+ */
+export function profileFieldMaxLength(
+  key: keyof typeof FIELD_MAX_LENGTH,
+  loaded: StoredProfileDraft,
+): number {
+  return Math.max(FIELD_MAX_LENGTH[key], loaded[key].length);
+}
+
+const FIELD_LABELS: Record<string, [ja: string, en: string]> = {
+  address: ["住所", "Location"],
+  age: ["年齢", "Age"],
+  sex: ["性別", "Sex"],
+  job: ["職業", "Job"],
+  email: ["メール", "Email"],
+  icq: ["ICQ", "ICQ"],
+  webTitle: ["サイト名", "Site Title"],
+  webAddress: ["ホームページ", "Website"],
+  photo: ["プロフィール写真", "Photo"],
+  bestWebsites: ["おすすめサイト", "Recommended Sites"],
+  bio: ["自己紹介", "Bio"],
+};
+
+/** 保存に失敗した原因の案内。パスワード違いと、受け付けられない欄を分ける。 */
+export function describeProfileSaveError(
+  body: { errCode?: string; fields?: string[] } | null,
+  isJa: boolean,
+): string {
+  if (body?.errCode === "FORBIDDEN") {
+    return isJa
+      ? "保存に失敗しました（パスワードを確認してください）。"
+      : "Save failed (check your password).";
+  }
+  if (body?.fields && body.fields.length > 0) {
+    const names = body.fields.map((f) => FIELD_LABELS[f]?.[isJa ? 0 : 1] ?? f);
+    return isJa
+      ? `保存に失敗しました。次の欄が長すぎるか、使えない文字を含んでいます: ${names.join("、")}`
+      : `Save failed. These fields are too long or contain invalid characters: ${names.join(", ")}`;
+  }
+  return isJa ? "保存に失敗しました。" : "Save failed.";
+}
+
 function profileToForm(p: ProfileDto): StoredProfileDraft {
   return {
     bio: p.bio ?? "",
@@ -164,6 +222,7 @@ export function ProfilesPage() {
     () => localStorage.getItem("password") ?? "",
   );
   const [form, setForm] = useState<StoredProfileDraft>(EMPTY_FORM);
+  const [loadedForm, setLoadedForm] = useState<StoredProfileDraft>(EMPTY_FORM);
   // 読み込んでから書き換えた欄と、その編集の通し番号。
   // パスワードの入力や言語の切り替えで取り直しても、ここにある欄は上書きしない
   const editedRef = useRef(new Map<string, number>());
@@ -184,6 +243,7 @@ export function ProfilesPage() {
 
   const fillForm = useCallback((loaded: StoredProfileDraft) => {
     const edited = new Map(editedRef.current);
+    setLoadedForm(loaded);
     setForm((prev) => mergeProfileForm(prev, loaded, edited));
   }, []);
 
@@ -348,8 +408,8 @@ export function ProfilesPage() {
         ...fields,
         bestWebsites,
       }),
-    });
-    if (res.ok) {
+    }).catch(() => null);
+    if (res?.ok) {
       saveDraft(islandId, form);
       setStatusMsg(isJa ? "プロフィールを保存しました。" : "Profile saved.");
       // 保存を待つ間に書いた分は、保存後の読み直しでも残す
@@ -360,11 +420,8 @@ export function ProfilesPage() {
       }
       await loadRef.current();
     } else {
-      setStatusMsg(
-        isJa
-          ? "保存に失敗しました（パスワードを確認してください）。"
-          : "Save failed (check your password).",
-      );
+      const body = (await res?.json().catch(() => null)) ?? null;
+      setStatusMsg(describeProfileSaveError(body, isJa));
     }
   }
 
@@ -431,6 +488,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.address}
+                  maxLength={profileFieldMaxLength("address", loadedForm)}
                   onChange={(e) => editField("address", e.target.value)}
                   placeholder={isJa ? "地域・住所" : "Location"}
                   size={18}
@@ -440,6 +498,7 @@ export function ProfilesPage() {
                   inputMode="numeric"
                   pattern="[0-9]*"
                   value={form.age}
+                  maxLength={profileFieldMaxLength("age", loadedForm)}
                   onChange={(e) =>
                     editField("age", e.target.value.replace(/[^0-9]/g, ""))
                   }
@@ -470,6 +529,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.job}
+                  maxLength={profileFieldMaxLength("job", loadedForm)}
                   onChange={(e) => editField("job", e.target.value)}
                   placeholder={isJa ? "職業" : "Job"}
                   size={18}
@@ -477,6 +537,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.email}
+                  maxLength={profileFieldMaxLength("email", loadedForm)}
                   onChange={(e) => editField("email", e.target.value)}
                   placeholder="Email"
                   size={22}
@@ -484,6 +545,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.icq}
+                  maxLength={profileFieldMaxLength("icq", loadedForm)}
                   onChange={(e) => editField("icq", e.target.value)}
                   placeholder="ICQ"
                   size={14}
@@ -496,6 +558,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.webTitle}
+                  maxLength={profileFieldMaxLength("webTitle", loadedForm)}
                   onChange={(e) => editField("webTitle", e.target.value)}
                   placeholder={isJa ? "サイト名" : "Site Title"}
                   size={18}
@@ -503,6 +566,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.webAddress}
+                  maxLength={profileFieldMaxLength("webAddress", loadedForm)}
                   onChange={(e) => editField("webAddress", e.target.value)}
                   placeholder="https://..."
                   size={30}
@@ -516,6 +580,7 @@ export function ProfilesPage() {
                   <input
                     type="text"
                     value={form.bestWeb1}
+                    maxLength={profileFieldMaxLength("bestWeb1", loadedForm)}
                     onChange={(e) => editField("bestWeb1", e.target.value)}
                     placeholder="1. https://..."
                     size={44}
@@ -525,6 +590,7 @@ export function ProfilesPage() {
                   <input
                     type="text"
                     value={form.bestWeb2}
+                    maxLength={profileFieldMaxLength("bestWeb2", loadedForm)}
                     onChange={(e) => editField("bestWeb2", e.target.value)}
                     placeholder="2. https://..."
                     size={44}
@@ -534,6 +600,7 @@ export function ProfilesPage() {
                   <input
                     type="text"
                     value={form.bestWeb3}
+                    maxLength={profileFieldMaxLength("bestWeb3", loadedForm)}
                     onChange={(e) => editField("bestWeb3", e.target.value)}
                     placeholder="3. https://..."
                     size={44}
@@ -547,6 +614,7 @@ export function ProfilesPage() {
                 <input
                   type="text"
                   value={form.photo}
+                  maxLength={profileFieldMaxLength("photo", loadedForm)}
                   onChange={(e) => editField("photo", e.target.value)}
                   placeholder={isJa ? "プロフィール写真 URL" : "Photo URL"}
                   size={44}
