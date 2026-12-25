@@ -1296,7 +1296,7 @@ describe("Hono API routes", () => {
     expect(ownerBody.island.cmdtime).toBe(updateBody.cmdtime);
 
     // Camouflaged query exposes cmd metadata only to privileged viewers
-    const ownerView = getCamouflagedIsland(hako, id, { viewerIslandId: id });
+    const ownerView = getCamouflagedIsland(hako, id, { isAdmin: true });
     expect(ownerView?.cmdTurn).toBe(42);
     expect(ownerView?.cmdIp).toBe("203.0.113.7");
     expect(ownerView?.cmdId).toBe(id);

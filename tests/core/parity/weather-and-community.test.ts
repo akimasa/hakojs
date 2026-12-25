@@ -1896,9 +1896,9 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     expect(tourist.missileK).toBeUndefined();
     expect(tourist.missileA).toBeUndefined();
 
-    // オーナー視点および hideMoneyMode=1 では実値を返す
+    // 管理人視点および hideMoneyMode=1 では実値を返す
     const ownerView = getCamouflagedIsland(hako, islA.id, {
-      viewerIslandId: islA.id,
+      isAdmin: true,
     });
     if (!ownerView) return;
     expect(ownerView.lands[3][3]).toEqual({
@@ -1990,9 +1990,9 @@ describe("Agent-06 Group 1: gameMode / tournament / flexTime / queries parity", 
     );
     expect(sumHidden?.militaryPower).toBeUndefined();
 
-    // 2. オーナー視点: militaryPower・全擬態・霧防衛が解除される
+    // 2. 管理人視点: militaryPower・全擬態・霧防衛が解除される
     const ownerView = getCamouflagedIsland(hako, islA.id, {
-      viewerIslandId: islA.id,
+      isAdmin: true,
     });
     expect(ownerView).toBeDefined();
     if (!ownerView) return;
@@ -3124,7 +3124,7 @@ describe("qhako Wave 5 parity (underground Dokan/factory/sfarm, totalBank/totalY
 
     // getCamouflagedIsland: 地上マップに Dokan があるスロットのみ返却
     const ownerView = getCamouflagedIsland(hako, isl.id, {
-      viewerIslandId: isl.id,
+      isAdmin: true,
     });
     expect(ownerView?.underground).toHaveLength(1);
     expect(ownerView?.underground?.[0]?.x).toBe(2);

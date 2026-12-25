@@ -2211,7 +2211,7 @@ describe("qhako missile renzoku / MissileA / NCM trump & antiNuke parity", () =>
     expect(islA.weapon).toBe(0);
     // 連続切替時 (2) + 発射完了時 (3) = 5 が累積加算される
     expect(islA.missileA).toBe(5);
-    const ownerView = getCamouflagedIsland(hako, idA, { viewerIslandId: idA });
+    const ownerView = getCamouflagedIsland(hako, idA, { isAdmin: true });
     expect(ownerView?.missileA).toBe(5);
 
     // 次ターンにさらに1発撃つと累積加算される

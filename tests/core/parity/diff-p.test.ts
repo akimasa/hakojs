@@ -132,4 +132,33 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     expect(admin.status).toBe(200);
     expect(isl.ally).toBe(2);
   });
+
+  it("[O2] 自島の認証観光は偽装や極秘を外さず、観光者と同じ内容を返す", async () => {
+    const isl = await addIsland("Own");
+    isl.lands[1][1] = { kind: LandKind.Base, value: 30 };
+    isl.lands[1][2] = { kind: LandKind.Forest, value: 40 };
+    isl.lands[1][3] = { kind: LandKind.Warp, value: 7 };
+    isl.lands[1][4] = { kind: LandKind.Dokan, value: 0 };
+    isl.lands[1][5] = { kind: LandKind.Haribote, value: 0 };
+    isl.underground = [{ x: 1, y: 4, grid: [] }];
+    isl.bbs[0] = "1<Other,99<0>1：a>secret text";
+    const res = await post(`/api/island/${isl.id}/visit`, {
+      viewerIslandId: isl.id,
+      password: "pw",
+    });
+    const { island, authVerified } = await res.json();
+    expect(authVerified).toBe(true);
+    const plain = await (await app.request(`/api/island/${isl.id}`)).json();
+    expect(island).toEqual(plain.island);
+    expect(island.lands[1][1]).toEqual({ kind: LandKind.Forest, value: 0 });
+    expect(island.lands[1][5].kind).toBe(LandKind.Defence);
+    expect(island.underground[0]).toMatchObject({ x: -1, y: -1 });
+    expect(island.missileK).toBeUndefined();
+    expect(JSON.stringify(island)).not.toContain("secret text");
+
+    const login = await post(`/api/island/${isl.id}/login`, { password: "pw" });
+    const owner = (await login.json()).island;
+    expect(owner.lands[1][1]).toEqual({ kind: LandKind.Base, value: 30 });
+    expect(owner.bbs[0]).toContain("secret text");
+  });
 });

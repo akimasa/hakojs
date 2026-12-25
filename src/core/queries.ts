@@ -168,7 +168,8 @@ export function getCamouflagedIsland(
     return undefined;
   }
   const island = hako.islands[idx];
-  const isOwner = options?.viewerIslandId === island.id;
+  // Perl hako-map.cgi:178-212: 認証観光は自島でも観光者と同じ表示 (islandMap(0, $HprintID))
+  const isOwner = !isQhakoRuleset() && options?.viewerIslandId === island.id;
   const isPrivilegedViewer = isOwner || Boolean(options?.isAdmin);
 
   // 天候濃霧による島全体 fog=true は撤廃し、局所濃霧（霧怪獣・霧防衛）のみをマップに適用
