@@ -53,6 +53,16 @@ export function isAllyMarkEnabled(
   return ((settings as { allyFlg?: number }).allyFlg ?? 0) > 0;
 }
 
+export function formatPlanIslandName(
+  island: IslandListEntry,
+  options: BuildIslandListOptions = {},
+): string {
+  // Perl hako-map.cgi:2296-2298 / hako-js.cgi:347-364: 計画一覧の島名には「(BF)」を付けない
+  return isBattleFieldIsland(island) && options.formatName
+    ? options.formatName(island.name)
+    : formatIslandOptionLabel(island, options);
+}
+
 /**
  * Perl hako-io.cgi `getIslandList` 準拠の島オプション表示ラベルを生成する。
  * - Battle Field: `(BF)${baseName}${suffix}`（陣営マークなし）

@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { normalizeCommandArgs } from "../../../src/core/commandArgs";
 import coms from "../../../src/core/coms";
@@ -12,7 +14,13 @@ import settings, {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
-import type { OwnerLoginResponse } from "../../../src/web/lib/api";
+import { CommandListPanel } from "../../../src/web/components/CommandListPanel";
+import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import type {
+  CommandDefMap,
+  CommandItem,
+  OwnerLoginResponse,
+} from "../../../src/web/lib/api";
 import {
   applyAutoWasteCommand,
   getCommandCategory,
@@ -20,7 +28,10 @@ import {
   POPUP_QHAKO_DEVELOP_IDS,
   shouldStoreCoord2,
 } from "../../../src/web/lib/commandEditor";
-import { resolveInitialTargetId } from "../../../src/web/lib/islandList";
+import {
+  formatPlanIslandName,
+  resolveInitialTargetId,
+} from "../../../src/web/lib/islandList";
 import {
   MONSTER_SPECIAL_DESC_JA,
   SHIP_ROWS,
@@ -259,5 +270,49 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     expect(resolveInitialTargetId(1, 2, islands, false)).toBe(1);
     expect(resolveInitialTargetId(1, null, islands, true)).toBe(1);
     expect(resolveInitialTargetId(1, 9, islands, true)).toBe(1);
+  });
+
+  it("[A21] 計画一覧の表示文を Perl に合わせる", () => {
+    const cmd = (kind: number, arg: number) => ({
+      kind,
+      target: 2,
+      x: 3,
+      y: 4,
+      arg,
+    });
+    const render = (command: CommandItem) =>
+      renderToStaticMarkup(
+        createElement(
+          I18nProvider,
+          null,
+          createElement(CommandListPanel, {
+            ownIslandId: 1,
+            commands: [command],
+            commandsMap: C as unknown as CommandDefMap,
+            slotNumber: 1,
+            commandsDirty: false,
+            getIslandDisplayName: (id: number) => (id === 1 ? "自島" : "敵島"),
+            onSelectSlot: () => {},
+            onOpenQuantityPopup: () => {},
+            onMoveCommand: () => {},
+            onDeleteCommandAt: () => {},
+            onExecuteAutoCommand: () => {},
+          }),
+        ),
+      )
+        .replace(/^.*01: (.*?)<\/button>.*$/s, "$1")
+        .replace(/<[^>]*>/g, "");
+    expect(render(cmd(C.sellOre.id, 0))).toBe("自島へ鉱石売却 (1)");
+    expect(render(cmd(C.aidOre.id, 5))).toBe("敵島へ鉱石援助 (5)");
+    expect(render(cmd(C.spyAgent.id, 3))).toBe("敵島(3, 4)へ工作員派遣");
+    expect(render(cmd(C.sendSMonster.id, 0))).toBe(
+      "敵島へS怪獣派遣 (メカいのら)",
+    );
+    expect(
+      formatPlanIslandName(
+        { id: 91, name: "BF" },
+        { formatName: (name) => `${name}島` },
+      ),
+    ).toBe("BF島");
   });
 });

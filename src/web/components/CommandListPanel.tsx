@@ -15,6 +15,7 @@ const NO_COORD_IDS = new Set([
   41, 42, 45, 46, 101, 103, 105, 107, 108, 109, 110, 111, 112, 114, 117, 123,
   139,
 ]);
+const SELL_RESOURCE_IDS = new Set([101, 103, 105]);
 const TWO_COORD_IDS = new Set([36, 86]);
 const SPACE_COORD_IDS = new Set([
   120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
@@ -73,6 +74,7 @@ interface DragState {
 }
 
 interface CommandListPanelProps {
+  ownIslandId?: number;
   commands: CommandItem[];
   commandsMap: CommandDefMap;
   slotNumber: number;
@@ -89,6 +91,7 @@ interface CommandListPanelProps {
 }
 
 export function CommandListPanel({
+  ownIslandId,
   commands,
   commandsMap,
   slotNumber,
@@ -421,6 +424,15 @@ export function CommandListPanel({
           cmdName,
         ),
       );
+    } else if (SELL_RESOURCE_IDS.has(c.kind) && ownIslandId !== undefined) {
+      // Perl hako-map.cgi:2343-2346 / hako-js.cgi:423-427: 売却も「○○島へ…(n)」と出す。
+      // hakojs の売却は目標の島を見ずに自島の資源を売るので、島名は自島に固定する
+      mainPart = renderLogParts(
+        locale.ui.loginPage.formatSlotTarget(
+          getIslandDisplayName(ownIslandId),
+          cmdName,
+        ),
+      );
     } else if (isNoCoord) {
       mainPart = cmdName;
     } else if (isMissile || isTargetPointAttack) {
@@ -506,13 +518,8 @@ export function CommandListPanel({
       );
       const clampedArg = Math.max(0, Math.min(maxMonsterIdx, c.arg));
       const monName = locale.monsters[clampedArg] ?? `#${clampedArg}`;
-      suffix = (
-        <>
-          {" "}
-          ({monName}:{clampedArg})
-        </>
-      );
-    } else if (c.kind === 80 || (c.arg > 0 && c.kind === 66)) {
+      suffix = <> ({monName})</>;
+    } else if (c.kind === 80) {
       suffix = <> ({c.arg})</>;
     }
 

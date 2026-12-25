@@ -183,9 +183,9 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
         onExecuteAutoCommand: () => {},
       }),
     );
-    // S怪獣派遣(69): arg=0 でもメカいのら:0、上限超過(99)はクランプ済み怪獣名:35
-    expect(html).toContain("(メカいのら:0)");
-    expect(html).toContain(":35)");
+    // Perl hako-map.cgi:2335-2338 S怪獣派遣(69): 怪獣の名前だけを出し、上限超過(99)は最後の怪獣名にする
+    expect(html).toContain("(メカいのら)");
+    expect(html).toContain(`(${ja.monsters[35]})`);
     // 陣営マーク付きターゲット島名が表示される
     expect(html).toContain("＋ テスト島");
     // 怪獣操作(70/71): ターゲット島名と方向のみ表示し、不要座標 (3,4)/(5,6) を出力しない

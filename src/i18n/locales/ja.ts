@@ -3201,7 +3201,7 @@ export const ja = {
       selectIslandToLogin: "開発する島を選択してログインしてください。",
       invalidPassword: "パスワードが正しくありません。",
       loginFailed: "ログイン処理に失敗しました。",
-      uninhabited: "無人",
+      uninhabited: "無人島",
       unknownCommand: (id) => `コマンド#${id}`,
       submitFailed: "送信に失敗しました。",
       commentUpdated: "コメントを更新しました",

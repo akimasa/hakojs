@@ -66,6 +66,7 @@ import { getTournamentSetting } from "../lib/gameModeFlags";
 import {
   buildIslandSelectOptions,
   formatIslandOptionLabel,
+  formatPlanIslandName,
   resolveInitialTargetId,
 } from "../lib/islandList";
 import {
@@ -679,6 +680,19 @@ export function LoginPage() {
       const item = islandsNames.find((entry) => entry.id === id);
       if (!item?.name) return locale.ui.loginPage.uninhabited;
       return formatIslandOptionLabel(item, {
+        settings,
+        allyMap: islandAllyMap,
+        formatName: locale.format.islandName,
+      });
+    },
+    [islandAllyMap, islandsNames, locale, settings],
+  );
+
+  const getPlanIslandName = useCallback(
+    (id: number): string => {
+      const item = islandsNames.find((entry) => entry.id === id);
+      if (!item?.name) return locale.ui.loginPage.uninhabited;
+      return formatPlanIslandName(item, {
         settings,
         allyMap: islandAllyMap,
         formatName: locale.format.islandName,
@@ -1766,7 +1780,8 @@ export function LoginPage() {
           commandsMap={commandsMap}
           slotNumber={slotNumber}
           commandsDirty={commandsDirty}
-          getIslandDisplayName={getIslandDisplayName}
+          ownIslandId={islandData.id}
+          getIslandDisplayName={getPlanIslandName}
           onSelectSlot={setSlotNumber}
           onOpenQuantityPopup={(idx, anchor) => {
             setPopupAnchor(null);
