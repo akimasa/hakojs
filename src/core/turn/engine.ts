@@ -429,6 +429,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         includeUgOilInFactory:
           !qhakoMode || isIslandFrozenForTurn(hako, island),
         restoreSeaBacking: false,
+        settleSlum: true,
       });
       // 制裁9: 船強制退避 (Perl hako-turn.cgi:9387-9397 estimateS 内)
       // Perl は船のマスで退避と裏地形の復帰だけを行って次のマスへ進むため、出てきた地形も、
@@ -639,7 +640,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         processUndergroundEconomy(ctx, island);
         // Perl hako-main.cgi:1280-1288 (writeIsland): 災害等で土管を失った地下スロットの出口座標をクリア
         cleanupOrphanedUndergroundSlots(island);
-        estimateIsland(island);
+        estimateIsland(island, { settleSlum: true });
       }
 
       // 死滅判定（Battle Field は人口0でも消滅しない）

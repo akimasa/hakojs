@@ -124,3 +124,38 @@ describe("[G1] 海底都市は町と同じ成長処理を通る (Perl hako-turn.
     expect(isl.lands[5][5]).toEqual(city(30));
   });
 });
+
+describe("[G2] 規模130以上のスラム街はターンの始めと終わりにだけ町へ変わる (Perl hako-turn.cgi:4902-5038, 9487-9494, 9796-9799)", () => {
+  it("成長の途中で130以上になっても、その場ではスラム街のまま", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = { kind: LandKind.Slum, value: 129 };
+    isl.lands[9][9] = { kind: LandKind.Slum, value: 150 };
+    grow(hako, isl, highRandom, 1);
+    expect(isl.lands[5][5]).toEqual({ kind: LandKind.Slum, value: 130 });
+    expect(isl.lands[9][9]).toEqual({ kind: LandKind.Slum, value: 150 });
+  });
+
+  it("再集計だけでは変わらず、ターン処理の集計で町に変わる", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = { kind: LandKind.Slum, value: 150 };
+    estimateIsland(isl);
+    expect(isl.lands[5][5].kind).toBe(LandKind.Slum);
+    expect(isl.pop).toBe(150);
+    turnMain(hako, { random: highRandom });
+    expect(isl.lands[5][5].kind).toBe(LandKind.Town);
+  });
+
+  it("成長で130に達したスラム街は、同じターンの終わりに町へ変わる", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = { kind: LandKind.Slum, value: 129 };
+    isl.commands[0] = {
+      kind: coms.coms.propaganda.id,
+      target: isl.id,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: highRandom });
+    expect(isl.lands[5][5]).toMatchObject({ kind: LandKind.Town, value: 130 });
+  });
+});

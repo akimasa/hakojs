@@ -619,6 +619,11 @@ export interface EstimateIslandOptions {
    * 裏地形を戻さず、直前のターン末に戻ったマスも (Perl の保存値と同じく) 数えない。
    */
   betweenTurns?: boolean;
+  /**
+   * Perl はターン開始時の `estimateS` (hako-turn.cgi:9487-9494) とターン終了時の `estimateE` (9796-9799) でだけ
+   * 規模130以上のスラム街を町へ戻す。読み込みや管理人の地形変更での再集計では地形を変えない (既定値 `false`)。
+   */
+  settleSlum?: boolean;
 }
 
 const estimatedUgOilFactoryStore = new WeakMap<
@@ -748,7 +753,7 @@ export function estimateIsland(
           tower += 200;
         } else if (kind === Island.lands.Slum) {
           // Perl hako-turn.cgi:9796-9799 (estimateE): スラム人口 130 以上は町へ復帰
-          if (qhakoMode && value >= 130) {
+          if (qhakoMode && options?.settleSlum && value >= 130) {
             cell.kind = Island.lands.Town;
           }
           pop += value;

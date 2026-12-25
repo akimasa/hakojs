@@ -319,6 +319,7 @@ describe("hako_turn_audit 塊C: ターン末集計・部門賞・ターン杯/�
     estimateIsland(isl, {
       includeUgOilInFactory: true,
       restoreSeaBacking: true,
+      settleSlum: true,
     });
     expect(isl.area).toBe(3);
     expect(isl.lands[1][1].kind).toBe(LandKind.Park);

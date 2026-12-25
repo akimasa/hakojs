@@ -671,14 +671,6 @@ export function processEachHex(
           island.disasterCount++;
           continue;
         }
-        if (landKind === Island.lands.Slum && lv >= 130) {
-          island.lands[x][y] = replaceLandPreservingNation(
-            island.lands[x][y],
-            Island.lands.Town,
-            lv,
-          );
-          continue;
-        }
         if (
           landKind === Island.lands.Slum &&
           preHexEvents.unemployment === 0 &&
@@ -880,11 +872,6 @@ export function processEachHex(
           island.lands[x][y].value2 = Math.min(200, lv);
         } else {
           island.lands[x][y].value = lv;
-        }
-        // スラム街が lv >= 130 に成長したら町へ復帰 (Perl L9799)
-        if (landKind === Island.lands.Slum && lv >= 130) {
-          island.lands[x][y].kind = Island.lands.Town;
-          landKind = Island.lands.Town;
         }
       }
     } else if (
