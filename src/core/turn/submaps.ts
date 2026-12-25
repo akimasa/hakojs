@@ -19,6 +19,7 @@ import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import { encodeWeather, parseWeather } from "../weather";
 import { randomPointArray, type TurnContext } from "./context";
+import { slideBackRepeatCommand } from "./qhakoCommands";
 
 export const OCEAN_LOG_ID = 888;
 export const SPACE_LOG_ID = 999;
@@ -1910,7 +1911,7 @@ export function executeSpaceCommand(
   }
 
   island.money -= cost;
-  // Perl hako-turn.cgi:4003-4012: 宇宙建設4コマンドは回数付き (arg > 1) なら arg-1 で先頭に差し戻す
+  // Perl hako-turn.cgi:4003-4012: 宇宙建設4コマンドは回数付き (arg > 1) なら arg-1 で差し戻す（天候で戻された命令の後ろ）
   if (
     (kind === Commands.spaceLaunch.id ||
       kind === Commands.spaceFarm.id ||
@@ -1918,13 +1919,10 @@ export function executeSpaceCommand(
       kind === Commands.spaceBase.id) &&
     arg > 1
   ) {
-    island.commands.unshift({
+    slideBackRepeatCommand(ctx, island, {
       ...command,
       arg: arg - 1,
     });
-    if (island.commands.length > settings.commandMax) {
-      island.commands.pop();
-    }
   }
   ctx.logEvent(
     {

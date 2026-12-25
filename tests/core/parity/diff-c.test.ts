@@ -15,10 +15,14 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
-import { ORDER_FLAG_FIRE_AUTO_RECOVER } from "../../../src/core/turn/economy";
+import {
+  ORDER_FLAG_FIRE_AUTO_RECOVER,
+  ORDER_FLAG_KEEP_WEATHER_ABORT,
+} from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
 import { processEachHex } from "../../../src/core/turn/growth";
 import { setSss2ActiveTurn } from "../../../src/core/turn/missile";
+import { slideBackWeatherAborted } from "../../../src/core/turn/qhakoCommands";
 import { cleanupOrphanedUndergroundSlots } from "../../../src/core/turn/underground";
 import type { LogEvent } from "../../../src/i18n";
 import {
@@ -248,5 +252,31 @@ describe("qhako Perl diff parity: group C (C6, K1, K3, K4, K8)", () => {
     expect(isl.commands.some((c) => c.kind === coms.coms.prepare2.id)).toBe(
       false,
     );
+  });
+
+  it("[K8] returns the remaining space build count behind weather-aborted commands", async () => {
+    const { hako, id, isl } = await setupIsland("SpaceRepeat");
+    isl.orderFlags = ORDER_FLAG_KEEP_WEATHER_ABORT;
+    isl.prize = "512,0,";
+    isl.commands = [
+      { kind: coms.coms.spaceLaunch.id, target: id, x: 3, y: 3, arg: 3 },
+      { kind: coms.coms.donothing.id, target: 0, x: 0, y: 0, arg: 0 },
+    ];
+    const { ctx } = makeCtx(hako);
+    // 天候不順で中止された命令が、先頭に戻されている状態
+    const aborted: Command = {
+      kind: coms.coms.rocket.id,
+      target: id,
+      x: 1,
+      y: 1,
+      arg: 0,
+    };
+    expect(slideBackWeatherAborted(ctx, isl, aborted)).toBe(true);
+    expect(executeCommand(ctx, isl, [], [])).toBe(1);
+    expect(isl.commands[0]?.kind).toBe(coms.coms.rocket.id);
+    expect(isl.commands[1]).toMatchObject({
+      kind: coms.coms.spaceLaunch.id,
+      arg: 2,
+    });
   });
 });
