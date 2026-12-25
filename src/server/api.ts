@@ -1618,7 +1618,6 @@ export function createApiRoutes(
           id: i.id,
           name: i.name,
           satellites: i.satellites,
-          spaceDissatisfaction: i.spaceDissatisfaction,
           spaceScore: computeSpaceAssetScore(hako, i.id),
         }));
         const topIds = [...scoredIslands]

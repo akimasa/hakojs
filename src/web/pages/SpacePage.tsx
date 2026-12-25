@@ -28,7 +28,6 @@ export interface SpaceIslandInfo {
   id: number;
   name: string;
   satellites: number[];
-  spaceDissatisfaction: number;
   spaceScore?: number;
 }
 
@@ -612,7 +611,6 @@ export function SpacePage() {
                 <th>{isJa ? "都市/農/工" : "City/Farm/Fact"}</th>
                 <th>{isJa ? "基地/防衛" : "Base/Def"}</th>
                 <th>{isJa ? "衛星 (5)" : "Satellites (5)"}</th>
-                <th>{isJa ? "不満度" : "Dissatisfaction"}</th>
               </tr>
             </thead>
             <tbody>
@@ -643,7 +641,6 @@ export function SpacePage() {
                       {occ ? `${occ.base} / ${occ.defence}` : "0 / 0"}
                     </td>
                     <td className="font-mono">{isl.satellites.join(" / ")}</td>
-                    <td>{isl.spaceDissatisfaction}</td>
                   </tr>
                 );
               })}

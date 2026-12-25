@@ -218,4 +218,12 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     expect(MONSTER_SPECIAL_DESC_JA[7]).toContain("命令の処理より先に移動");
     expect(MONSTER_SPECIAL_DESC_JA[9]).toContain("全回復");
   });
+
+  it("[L7] 宇宙ページの島別データに独立と関係の無い「不満度」を出さない", async () => {
+    const { app, island } = await setup();
+    island.spaceDissatisfaction = 12;
+    const body = await (await app.request("/api/space")).json();
+    expect(body.islands).toHaveLength(1);
+    expect(body.islands[0]).not.toHaveProperty("spaceDissatisfaction");
+  });
 });
