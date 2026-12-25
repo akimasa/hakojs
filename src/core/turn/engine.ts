@@ -357,6 +357,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
   hako.logData.beginTurn();
 
+  // アシュラの属性の抽選はターン処理の中だけで有効 (Perl はターン処理のプロセスの変数を書き換えるだけで、
+  // 描画は init-game.cgi:345 の 0 を見る)
+  const ashuraSpecial = settings.monsterSpecial[19];
+
   // Perl hako-turn.cgi:45-62: 災害半減期 ($Hdishangen) は各災害判定箇所
   // (disasters.ts / growth.ts / qhakoEvents.ts / qhakoShips.ts) で isDisasterHalvingTurn(ctx.turn) により1回だけ適用する
   try {
@@ -821,6 +825,10 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
   } catch (err) {
     hako.logData.resetTurn();
     throw err;
+  } finally {
+    if (ashuraSpecial !== undefined) {
+      settings.monsterSpecial[19] = ashuraSpecial;
+    }
   }
 }
 

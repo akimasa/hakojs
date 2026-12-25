@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
 import {
+  camouflageLands,
   encodeMonsterValue,
   encodeShipValue,
   stepHex,
@@ -17,6 +18,7 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { turnMain } from "../../../src/core/turn/engine";
 import { processHexBank } from "../../../src/core/turn/qhakoEvents";
 import {
   processQhakoMonsters,
@@ -627,5 +629,35 @@ describe("[V11] ST ミサイルで起きた変化", () => {
         mode: "public",
       });
     }
+  });
+});
+
+describe("[V13] アシュラの属性", () => {
+  it("uses the drawn special only during the turn, not for the map", async () => {
+    const hako = new Hakojima();
+    const isl = mustGetIsland(hako, await mustCreateIsland(hako, "Alpha"));
+    const during = new Set<number>();
+    const push = hako.logData.pushEvent.bind(hako.logData);
+    hako.logData.pushEvent = (...args) => {
+      during.add(settings.monsterSpecial[19]);
+      push(...args);
+    };
+    // random(7) = 6 -> 属性8 (周囲1ヘックスに霧)
+    turnMain(hako, { random: (n) => n - 1 });
+    expect([...during]).toEqual([8]);
+    expect(settings.monsterSpecial[19]).toBe(0);
+
+    isl.lands = makeEmptyLands();
+    isl.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(19, 3),
+    };
+    const { sx, sy } = stepHex(5, 5, 1);
+    isl.lands[sx][sy] = { kind: LandKind.Town, value: 50 };
+    const shown = camouflageLands(isl.lands, {
+      isOwner: true,
+      islandId: isl.id,
+    });
+    expect(shown[sx][sy]).toMatchObject({ kind: LandKind.Town, value: 50 });
   });
 });

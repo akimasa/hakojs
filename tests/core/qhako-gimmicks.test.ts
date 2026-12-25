@@ -399,9 +399,8 @@ describe("qhako Perl parity: costs, delayed commands, warp, Ashura, KInora multi
         islA.lands[2][3].kind === LandKind.Plains;
       expect(clearedOrQueued).toBe(true);
 
-      // Ashura (kind=19) special randomized into 2..8
-      expect(settings.monsterSpecial[19]).toBeGreaterThanOrEqual(2);
-      expect(settings.monsterSpecial[19]).toBeLessThanOrEqual(8);
+      // Ashura (kind=19) special is randomized only while the turn runs
+      expect(settings.monsterSpecial[19]).toBe(0);
 
       // colonyDrop enqueues with 3-turn delay
       islA.startTurn = -100;

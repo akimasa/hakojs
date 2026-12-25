@@ -3523,8 +3523,8 @@ describe("Ashura (kind=19) special randomization timing and per-turn granularity
       },
     });
 
-    // 1ターンに1回のみ抽選され、3島処理後も冒頭で抽選された値(3)が維持される
-    expect(settings.monsterSpecial[19]).toBe(3);
+    // 抽選結果はターン処理の外に残らない (Perl の描画は init-game.cgi:345 の 0 を見る)
+    expect(settings.monsterSpecial[19]).toBe(0);
     // コマンドフェイズのミサイル発射時点で既に special=3 (奇数ターン硬化) が適用されている
     const events = hako.logData
       .getIslandLogs(idA, true, hako.islandTurn)
