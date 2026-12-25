@@ -622,3 +622,39 @@ describe("[L5] 巨大地形への発展", () => {
     expect(sanitize(log.event)).toMatchObject({ landValue: 100 });
   });
 });
+
+describe("[L8] 1発も撃てなかったとき", () => {
+  const nm = coms.coms.missileNM;
+
+  it("logs 0 shots when the money equals the cost of one shot", async () => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.lands[1][1] = { kind: LandKind.Base, value: 200 };
+    alpha.money = nm.cost;
+    const { logs } = runCommand(
+      hako,
+      cmd(nm.id, { target: beta.id, arg: 1 }),
+      alpha.id,
+      () => 0,
+    );
+    expect(logs.map((l) => textOf(l.event))).toEqual([
+      `Alpha島がBeta島(5, 5)地点に向けて0発の${ja.commands[nm.id]}を行いました。(命中0、無害0、天候0、防衛0)`,
+    ]);
+  });
+
+  it("logs 0 shots of a stealth missile to both islands", async () => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.lands[1][1] = { kind: LandKind.Dokan, value: 0 };
+    const { logs } = runCommand(
+      hako,
+      cmd(coms.coms.missileST.id, { target: beta.id, arg: 1 }),
+      alpha.id,
+      () => 0,
+    );
+    expect(logs.map((l) => [l.mode, l.id])).toEqual([
+      ["secret", alpha.id],
+      ["late", beta.id],
+    ]);
+    expect(textOf(logs[1].event)).toContain("何者かが");
+    expect(textOf(logs[1].event)).toContain("0発の");
+  });
+});

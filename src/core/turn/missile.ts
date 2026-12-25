@@ -919,7 +919,8 @@ export function executeQhakoMissileUnified(
   let mslogCtD = 0;
 
   const emitSummaryLog = (): void => {
-    if (msCt <= 0 || !tIsland) return;
+    // Perl hako-turn.cgi:2315, 3159-3161: 1発も撃てなかったときも「0発」と出す
+    if (!tIsland) return;
     const hits = Math.max(0, msCt - mslogCtM - mslogCtW - mslogCtD);
     if (isStealth) {
       // 発信元向け機密ログ + 被弾側向け遅延ログ（遅延ログに攻撃側 id を残さない）
