@@ -7,6 +7,7 @@ import {
   inBounds,
   isUnderseaCityOrFarm,
   monsterSpec,
+  replaceLandPreservingNation,
   resolveShipOwnerName,
   SEA_CHECK_TABLE,
   shipSpec,
@@ -860,12 +861,12 @@ export function executeShipCommand(
       return 0;
     }
 
-    island.lands[x][y] = {
-      kind: targetKind,
-      value: nextValue,
-      kind2: underKind,
-      value2: underValue,
-    };
+    island.lands[x][y] = replaceLandPreservingNation(
+      cell,
+      targetKind,
+      nextValue,
+      { kind2: underKind, value2: underValue },
+    );
     island.money -= cost;
     ctx.logEvent(
       {
@@ -1060,10 +1061,11 @@ function runShipActionStep(
             // 跡地は $HmonsterDestroy[$mKind] を参照（デビルいのら mKind===10 は Osen）
             const destroyKind =
               MONSTER_DESTROY[mSpec.kind] ?? Island.lands.Waste;
-            lands[pt.sx][pt.sy] = {
-              kind: destroyKind,
-              value: 0,
-            };
+            lands[pt.sx][pt.sy] = replaceLandPreservingNation(
+              lands[pt.sx][pt.sy],
+              destroyKind,
+              0,
+            );
             ctx.logEvent(
               {
                 v: 1,
@@ -1113,10 +1115,13 @@ function runShipActionStep(
         } else {
           // 無所属海賊船: 沈没（1/20 で幽霊船化）(Perl hako-turn.cgi:10572-10580)
           if (ctx.random(20) === 0) {
-            lands[pt.sx][pt.sy] = createGhostShipCell(
-              adj.kind2 ?? Island.lands.Sea,
-              adj.value2 ?? 0,
-            );
+            lands[pt.sx][pt.sy] = {
+              ...createGhostShipCell(
+                adj.kind2 ?? Island.lands.Sea,
+                adj.value2 ?? 0,
+              ),
+              ...(adj.nation ? { nation: adj.nation } : {}),
+            };
           } else {
             restoreUnderTerrain(lands, pt.sx, pt.sy);
           }
@@ -1319,7 +1324,11 @@ function runShipActionStep(
       cell.value,
       (oid) => ctx.getIsland(oid)?.name,
     );
-    lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+    lands[sx][sy] = replaceLandPreservingNation(
+      lands[sx][sy],
+      Island.lands.Sea,
+      0,
+    );
     restoreUnderTerrain(lands, x, y);
     ctx.logEvent(
       {

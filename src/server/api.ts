@@ -53,6 +53,7 @@ import {
   computeIslandMetrics,
   countYousyoku,
   estimateIsland,
+  replaceLandPreservingNation,
 } from "../core/hex";
 import { type Island, lands as LandKind } from "../core/Island";
 import {
@@ -3794,10 +3795,11 @@ export function createApiRoutes(
             return c.json(apiErr("INVALID_COMMAND"), 400);
           }
           // kind2/value2 等をクリアして純粋な地形として書き換え、島指標を再計算
-          isl.lands[body.x][body.y] = {
-            kind: body.kind as LandKind,
-            value: body.value,
-          };
+          isl.lands[body.x][body.y] = replaceLandPreservingNation(
+            isl.lands[body.x][body.y],
+            body.kind as LandKind,
+            body.value,
+          );
           estimateIsland(isl);
           repo.saveIslandAndHistory(hako, isl);
           return c.json({ ok: true }, 200);

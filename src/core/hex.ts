@@ -198,6 +198,23 @@ export function isUnderseaCityOrFarm(cell: Island.Land): boolean {
 }
 
 /**
+ * マスの地形を置き換える。Perl は占有 ($island->{'nation'}) を地形と別の配列に持ち、
+ * 消すのはターン杯の清算と降伏 (hako-turn.cgi:9617, 9906) だけなので、占有を引き継ぐ。
+ */
+export function replaceLandPreservingNation(
+  prev: Island.Land,
+  kind: Island.lands,
+  value: number,
+  extra?: Pick<Island.Land, "kind2" | "value2">,
+): Island.Land {
+  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
+  if (prev.nation !== undefined) {
+    next.nation = prev.nation;
+  }
+  return next;
+}
+
+/**
  * Perl hako-turn.cgi:9622-9630 (estimateE) 準拠:
  * 海地形 (Sea) の裏地形 (kind2 / value2) が海以外または非0なら自動復帰する。
  * ただし hakojs では海底都市 (Sea + kind2=Town)・海底農場 (Sea + kind2=Farm) を

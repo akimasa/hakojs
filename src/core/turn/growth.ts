@@ -11,6 +11,7 @@ import {
   inBounds,
   isUnderseaCityOrFarm,
   monsterSpec,
+  replaceLandPreservingNation,
   resolveUnderseaLogLand,
   seaAround,
   shipSpec,
@@ -79,19 +80,6 @@ function countAroundWithExactValue(
     }
   }
   return count;
-}
-
-function replaceLandPreservingNation(
-  prev: Island.Land,
-  kind: Island.lands,
-  value: number,
-  extra?: Pick<Island.Land, "kind2" | "value2">,
-): Island.Land {
-  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
-  if (prev.nation !== undefined) {
-    next.nation = prev.nation;
-  }
-  return next;
 }
 
 function isGiantPairTerrain(kind: Island.lands): boolean {
@@ -1545,7 +1533,11 @@ export function processEachHex(
       const curKind = curCell.kind;
       // ありえない地形（船系以外で > 51、または負値）は荒地へリセット (Perl L5436-5440)
       if ((curKind > 51 && !isShipKind(curKind)) || curKind < 0) {
-        island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Waste,
+          0,
+        );
       } else {
         // Perl hako-turn.cgi:5441-5454: 簡易トーナメント非戦闘期間の転移装置(Warp)はお花へ変換
         if (
@@ -1589,7 +1581,11 @@ export function processEachHex(
           postWarpKind === Island.lands.Haribote
         ) {
           if (postWarpCell.value > 4000) {
-            island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+            island.lands[x][y] = replaceLandPreservingNation(
+              island.lands[x][y],
+              Island.lands.Waste,
+              0,
+            );
           }
         } else if (
           postWarpKind === Island.lands.Base ||

@@ -9,6 +9,7 @@ import {
   inBounds,
   isSeaKind,
   monsterSpec,
+  replaceLandPreservingNation,
   SEA_CHECK_TABLE,
   stepHex,
   wideDamage,
@@ -191,14 +192,14 @@ function encodeKInoraLandCode(cell: Island.Land): 0 | 1 | 2 {
   return 2; // 陸
 }
 
-function restoreKInoraCell(ld: number): Island.Land {
+function restoreKInoraCell(prev: Island.Land, ld: number): Island.Land {
   if (ld === 0) {
-    return { kind: Island.lands.Sea, value: 0 };
+    return replaceLandPreservingNation(prev, Island.lands.Sea, 0);
   }
   if (ld === 1) {
-    return { kind: Island.lands.Sea, value: 1 };
+    return replaceLandPreservingNation(prev, Island.lands.Sea, 1);
   }
-  return { kind: Island.lands.Waste, value: 0 };
+  return replaceLandPreservingNation(prev, Island.lands.Waste, 0);
 }
 
 function canMonsterStep(
@@ -300,10 +301,11 @@ function warpMonsterToTarget(
     wy = ctx.random(size);
   }
 
-  targetIsland.lands[wx][wy] = {
-    kind: Island.lands.Monster,
-    value: encodeMonsterValue(mKind, mHp),
-  };
+  targetIsland.lands[wx][wy] = replaceLandPreservingNation(
+    targetIsland.lands[wx][wy],
+    Island.lands.Monster,
+    encodeMonsterValue(mKind, mHp),
+  );
   ctx.logEvent(
     {
       v: 1,
@@ -363,17 +365,22 @@ function moveMonsterStep(
   let curHp = mHp;
 
   // 移動先へ配置
-  lands[sx][sy] = {
-    kind: Island.lands.Monster,
-    value: encodeMonsterValue(curKind, curHp),
-  };
+  lands[sx][sy] = replaceLandPreservingNation(
+    lands[sx][sy],
+    Island.lands.Monster,
+    encodeMonsterValue(curKind, curHp),
+  );
 
   // もと居た位置の変更（Perl hako-turn.cgi:10268-10301）
   const destroyKind = MONSTER_DESTROY[curKind] ?? Island.lands.Waste;
   let vanishedBySplit = false;
   if (curKind === 10) {
     // デビルいのら: 汚染土壌を残す
-    lands[x][y] = { kind: Island.lands.Osen, value: curHp };
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Osen,
+      curHp,
+    );
   } else if (curKind === 27) {
     // 分裂いのら: 50%でHP半減分裂、HP1なら両方消滅（Perl hako-turn.cgi:10272-10294: 消滅時も後続の踏破判定へ進む）
     if (ctx.random(2) === 0) {
@@ -389,23 +396,28 @@ function moveMonsterStep(
           },
           island.id,
         );
-        lands[x][y] = {
-          kind: Island.lands.Monster,
-          value: encodeMonsterValue(27, nhp),
-        };
+        lands[x][y] = replaceLandPreservingNation(
+          lands[x][y],
+          Island.lands.Monster,
+          encodeMonsterValue(27, nhp),
+        );
         curHp = curHp - nhp;
         lands[sx][sy].value = encodeMonsterValue(27, curHp);
         monsterMove[x][y] = 2;
       } else {
-        lands[sx][sy] = { kind: destroyKind, value: 0 };
-        lands[x][y] = { kind: destroyKind, value: 0 };
+        lands[sx][sy] = replaceLandPreservingNation(
+          lands[sx][sy],
+          destroyKind,
+          0,
+        );
+        lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0);
         vanishedBySplit = true;
       }
     } else {
-      lands[x][y] = { kind: destroyKind, value: 0 };
+      lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0);
     }
   } else {
-    lands[x][y] = { kind: destroyKind, value: 0 };
+    lands[x][y] = replaceLandPreservingNation(lands[x][y], destroyKind, 0);
   }
 
   // スペースいのら(20): 隕石発生率増加（Perl hako-turn.cgi:10337-10341 で Meteo += 20 が2回実行されるため計 +40）
@@ -450,7 +462,11 @@ function moveMonsterStep(
     (destKind === Island.lands.Oil && destLv === 6)
   ) {
     if (destKind === Island.lands.Oil) {
-      lands[sx][sy] = { kind: Island.lands.Sea, value: 0 };
+      lands[sx][sy] = replaceLandPreservingNation(
+        lands[sx][sy],
+        Island.lands.Sea,
+        0,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -464,7 +480,11 @@ function moveMonsterStep(
       return null;
     }
     if (destLv >= 3) {
-      lands[sx][sy] = { kind: Island.lands.Waste, value: 1 };
+      lands[sx][sy] = replaceLandPreservingNation(
+        lands[sx][sy],
+        Island.lands.Waste,
+        1,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -504,7 +524,11 @@ function moveMonsterStep(
         curHp -= 3;
         lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
       } else {
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 1 };
+        lands[sx][sy] = replaceLandPreservingNation(
+          lands[sx][sy],
+          Island.lands.Waste,
+          1,
+        );
         ctx.logEvent(
           {
             v: 1,
@@ -563,7 +587,11 @@ function moveMonsterStep(
         curHp -= 1;
         lands[sx][sy].value = encodeMonsterValue(curKind, curHp);
       } else {
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 1 };
+        lands[sx][sy] = replaceLandPreservingNation(
+          lands[sx][sy],
+          Island.lands.Waste,
+          1,
+        );
         ctx.logEvent(
           {
             v: 1,
@@ -591,7 +619,11 @@ function moveMonsterStep(
       island.id,
     );
     if (vanishedBySplit) {
-      lands[sx][sy] = { kind: Island.lands.Warp, value: destLv };
+      lands[sx][sy] = replaceLandPreservingNation(
+        lands[sx][sy],
+        Island.lands.Warp,
+        destLv,
+      );
       return null;
     }
     const warpResult = warpMonsterToTarget(
@@ -604,7 +636,11 @@ function moveMonsterStep(
       rpy,
     );
     if (warpResult !== "no_space") {
-      lands[sx][sy] = { kind: Island.lands.Warp, value: destLv };
+      lands[sx][sy] = replaceLandPreservingNation(
+        lands[sx][sy],
+        Island.lands.Warp,
+        destLv,
+      );
       return null;
     }
     ctx.logEvent(
@@ -702,7 +738,11 @@ function moveMonsterStep(
           },
           island.id,
         );
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+        lands[sx][sy] = replaceLandPreservingNation(
+          lands[sx][sy],
+          Island.lands.Waste,
+          0,
+        );
         return null;
       }
       island.money += 2000;
@@ -941,10 +981,11 @@ export function spawnKInoraMultiHex(
   const lands = island.lands;
   if (!inBounds(cx, cy)) return;
   const centerCode = encodeKInoraLandCode(lands[cx][cy]);
-  lands[cx][cy] = {
-    kind: Island.lands.KInora,
-    value: encodeBigMonsterValue(limit, hp, centerCode, 0),
-  };
+  lands[cx][cy] = replaceLandPreservingNation(
+    lands[cx][cy],
+    Island.lands.KInora,
+    encodeBigMonsterValue(limit, hp, centerCode, 0),
+  );
   for (let d = 1; d <= 6; d++) {
     const pt = stepHex(cx, cy, d);
     if (!inBounds(pt.sx, pt.sy)) continue;
@@ -953,10 +994,11 @@ export function spawnKInoraMultiHex(
       cell.kind === Island.lands.KInora
         ? bigMonsterSpec(cell.value).landKind
         : encodeKInoraLandCode(cell);
-    lands[pt.sx][pt.sy] = {
-      kind: Island.lands.KInora,
-      value: encodeBigMonsterValue(0, 0, ld, d),
-    };
+    lands[pt.sx][pt.sy] = replaceLandPreservingNation(
+      lands[pt.sx][pt.sy],
+      Island.lands.KInora,
+      encodeBigMonsterValue(0, 0, ld, d),
+    );
   }
 }
 
@@ -991,9 +1033,13 @@ export function clearKInoraMultiHex(
       if (cell.kind === Island.lands.KInora) {
         const spec = bigMonsterSpec(cell.value);
         if (!hasOuterParts && spec.pos === 0 && spec.landKind === 0) {
-          island.lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[pt.sx][pt.sy] = replaceLandPreservingNation(
+            island.lands[pt.sx][pt.sy],
+            Island.lands.Waste,
+            0,
+          );
         } else {
-          island.lands[pt.sx][pt.sy] = restoreKInoraCell(spec.landKind);
+          island.lands[pt.sx][pt.sy] = restoreKInoraCell(cell, spec.landKind);
         }
       }
     }
@@ -1023,9 +1069,13 @@ export function clearKInoraMultiHex(
         const spec = bigMonsterSpec(cell.value);
         if (!hasOuterParts && spec.pos === 0 && spec.landKind === 0) {
           // 単体テスト等で外周なし中心のみ配置された既存ケース互換
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
         } else {
-          island.lands[x][y] = restoreKInoraCell(spec.landKind);
+          island.lands[x][y] = restoreKInoraCell(cell, spec.landKind);
         }
       }
     }
@@ -1105,10 +1155,11 @@ export function spawnMissileOverloadMonster(
         const logLandVal = isOilSeaCity
           ? cell.value
           : Math.max(35, cell.value2 ?? 35);
-        lands[px][py] = {
-          kind: Island.lands.Monster,
-          value: monLv,
-        };
+        lands[px][py] = replaceLandPreservingNation(
+          lands[px][py],
+          Island.lands.Monster,
+          monLv,
+        );
         ctx.logEvent(
           {
             v: 1,
@@ -1130,10 +1181,11 @@ export function spawnMissileOverloadMonster(
     ) {
       const prevKind = cell.kind;
       const prevVal = cell.value;
-      lands[px][py] = {
-        kind: Island.lands.Monster,
-        value: monLv,
-      };
+      lands[px][py] = replaceLandPreservingNation(
+        lands[px][py],
+        Island.lands.Monster,
+        monLv,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -1248,7 +1300,11 @@ export function processQhakoMonsters(
 
     // 国連保護中の自動成敗（evil == 0 含む）
     if (underUnProtection) {
-      lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      lands[x][y] = replaceLandPreservingNation(
+        lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -1357,7 +1413,7 @@ export function processQhakoMonsters(
           );
           clearKInoraMultiHex(island, x, y);
         } else {
-          lands[x][y] = restoreKInoraCell(bSpecUn.landKind);
+          lands[x][y] = restoreKInoraCell(cell, bSpecUn.landKind);
         }
         continue;
       }
@@ -1365,7 +1421,7 @@ export function processQhakoMonsters(
 
       // Perl hako-turn.cgi:7080-7101: value == 0 セルや孤立外周パーツは元地形復元して消去（報酬なし）
       if (cell.value === 0) {
-        lands[x][y] = restoreKInoraCell(bSpec.landKind);
+        lands[x][y] = restoreKInoraCell(cell, bSpec.landKind);
         continue;
       }
 
@@ -1385,7 +1441,7 @@ export function processQhakoMonsters(
           }
         }
         if (!hasCenter) {
-          lands[x][y] = restoreKInoraCell(bSpec.landKind);
+          lands[x][y] = restoreKInoraCell(cell, bSpec.landKind);
         }
         continue;
       }
@@ -1502,7 +1558,11 @@ export function processQhakoMonsters(
             adj.kind !== Island.lands.Hugecity &&
             adj.kind !== Island.lands.KInora
           ) {
-            lands[pt.sx][pt.sy] = { kind: Island.lands.Waste, value: 0 };
+            lands[pt.sx][pt.sy] = replaceLandPreservingNation(
+              lands[pt.sx][pt.sy],
+              Island.lands.Waste,
+              0,
+            );
           }
         }
         if (bSpec.limit <= 1 && hako.islands.length > 1) {

@@ -6,6 +6,7 @@ import type {
 import { cleanupExchangeForRemovedIslands } from "./community";
 import coms from "./coms";
 import type Hakojima from "./Hakojima";
+import { replaceLandPreservingNation } from "./hex";
 import * as Island from "./Island";
 import { pushHistoryEvent } from "./queries";
 import settings from "./settings";
@@ -438,10 +439,11 @@ export function convertTournamentWarpsToFlowers(
       for (let y = 0; y < size; y++) {
         const cell = island.lands[x]?.[y];
         if (cell && cell.kind === Island.lands.Warp) {
-          island.lands[x][y] = {
-            kind: Island.lands.Flower,
-            value: (Math.abs(Math.trunc(random(13))) % 13) + 1,
-          };
+          island.lands[x][y] = replaceLandPreservingNation(
+            cell,
+            Island.lands.Flower,
+            (Math.abs(Math.trunc(random(13))) % 13) + 1,
+          );
           converted++;
           hako.logData.pushEvent(
             {

@@ -11,6 +11,7 @@ import {
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
+  replaceLandPreservingNation,
   resolveShipOwnerName,
   resolveUnderseaLogLand,
   seaAround,
@@ -183,7 +184,11 @@ function applyMeteoImpact(
       },
       id,
     );
-    lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+    lands[x][y] = replaceLandPreservingNation(
+      lands[x][y],
+      Island.lands.Waste,
+      0,
+    );
     return;
   } else if (landKind === Island.lands.Sbase) {
     ctx.logEvent(
@@ -224,10 +229,12 @@ function applyMeteoImpact(
         id,
         warped.targetIsland.id,
       );
-      warped.targetIsland.lands[warped.wx][warped.wy] = {
-        kind: Island.lands.Sea,
-        value: 0,
-      };
+      warped.targetIsland.lands[warped.wx][warped.wy] =
+        replaceLandPreservingNation(
+          warped.targetIsland.lands[warped.wx][warped.wy],
+          Island.lands.Sea,
+          0,
+        );
     }
     return;
   } else if (landKind === Island.lands.Monster) {
@@ -267,7 +274,7 @@ function applyMeteoImpact(
       id,
     );
   }
-  lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+  lands[x][y] = replaceLandPreservingNation(lands[x][y], Island.lands.Sea, 0);
 }
 
 /**
@@ -338,7 +345,11 @@ export function processQhakoRedTide(
             10 +
           Math.trunc(yousyoku / 300);
         if (ctx.random(100) < p) {
-          lands[px][py] = { kind: Island.lands.Sea, value: 1 };
+          lands[px][py] = replaceLandPreservingNation(
+            lands[px][py],
+            Island.lands.Sea,
+            1,
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -534,7 +545,11 @@ export function processIslandDisastersAndPrizes(
                   },
                   id,
                 );
-                lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+                lands[sx][sy] = replaceLandPreservingNation(
+                  lands[sx][sy],
+                  Island.lands.Waste,
+                  0,
+                );
               } else if (d > 0) {
                 if (
                   lv <= d ||
@@ -552,7 +567,11 @@ export function processIslandDisastersAndPrizes(
                     },
                     id,
                   );
-                  lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+                  lands[sx][sy] = replaceLandPreservingNation(
+                    lands[sx][sy],
+                    Island.lands.Waste,
+                    0,
+                  );
                 } else {
                   lands[sx][sy].value = lv - d;
                   ctx.logEvent(
@@ -600,7 +619,11 @@ export function processIslandDisastersAndPrizes(
                 },
                 id,
               );
-              lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Waste,
+                0,
+              );
             }
           }
         }
@@ -644,7 +667,11 @@ export function processIslandDisastersAndPrizes(
                 },
                 id,
               );
-              lands[x][y] = { kind: Island.lands.Monument, value: lv };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Monument,
+                lv,
+              );
             } else {
               ctx.logEvent(
                 {
@@ -657,7 +684,11 @@ export function processIslandDisastersAndPrizes(
                 },
                 id,
               );
-              lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Waste,
+                0,
+              );
             }
           }
         }
@@ -749,10 +780,18 @@ export function processIslandDisastersAndPrizes(
                 lands[x][y].value = 40;
                 damaged = true;
               } else {
-                lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+                lands[x][y] = replaceLandPreservingNation(
+                  lands[x][y],
+                  Island.lands.Waste,
+                  0,
+                );
               }
             } else {
-              lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Waste,
+                0,
+              );
             }
             ctx.logEvent(
               {
@@ -781,7 +820,11 @@ export function processIslandDisastersAndPrizes(
               },
               id,
             );
-            lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+            lands[x][y] = replaceLandPreservingNation(
+              lands[x][y],
+              Island.lands.Sea,
+              1,
+            );
           }
         }
       }
@@ -894,7 +937,11 @@ export function processIslandDisastersAndPrizes(
               const logLandVal = isOilSeaCity
                 ? cell.value
                 : Math.max(35, cell.value2 ?? 35);
-              lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
+              lands[bx][by] = replaceLandPreservingNation(
+                lands[bx][by],
+                Island.lands.Monster,
+                monLv,
+              );
               const mSpec = monsterSpec(monLv);
               ctx.logEvent(
                 {
@@ -932,7 +979,11 @@ export function processIslandDisastersAndPrizes(
               continue;
             }
             const townVal = cell.value;
-            lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
+            lands[bx][by] = replaceLandPreservingNation(
+              lands[bx][by],
+              Island.lands.Monster,
+              monLv,
+            );
             const mSpec = monsterSpec(monLv);
             ctx.logEvent(
               {
@@ -970,7 +1021,11 @@ export function processIslandDisastersAndPrizes(
             ) {
               const prevKind = cell.kind;
               const prevVal = cell.value;
-              lands[bx][by] = { kind: Island.lands.Monster, value: monLv };
+              lands[bx][by] = replaceLandPreservingNation(
+                lands[bx][by],
+                Island.lands.Monster,
+                monLv,
+              );
               const mSpec = monsterSpec(monLv);
               ctx.logEvent(
                 {
@@ -1047,13 +1102,21 @@ export function processIslandDisastersAndPrizes(
         const x = rpx[i];
         const y = rpy[i];
         if (sinking[x][y]) {
-          lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+          lands[x][y] = replaceLandPreservingNation(
+            lands[x][y],
+            Island.lands.Sea,
+            1,
+          );
         } else if (
           (lands[x][y].kind === Island.lands.Sea &&
             !(qhakoMode && isUnderseaCityOrFarm(lands[x][y]))) ||
           (qhakoMode && lands[x][y].kind === Island.lands.Breakwater)
         ) {
-          lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+          lands[x][y] = replaceLandPreservingNation(
+            lands[x][y],
+            Island.lands.Sea,
+            0,
+          );
         }
       }
     }
@@ -1113,7 +1176,11 @@ export function processIslandDisastersAndPrizes(
                 },
                 id,
               );
-              lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Sea,
+                1,
+              );
             } else if (qhakoMode && landKind === Island.lands.Farm && lv > 21) {
               ctx.logEvent(
                 {
@@ -1154,7 +1221,11 @@ export function processIslandDisastersAndPrizes(
                 },
                 id,
               );
-              lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+              lands[x][y] = replaceLandPreservingNation(
+                lands[x][y],
+                Island.lands.Plains,
+                0,
+              );
             }
           }
         } else if (
@@ -1386,7 +1457,11 @@ export function processIslandDisastersAndPrizes(
         },
         id,
       );
-      lands[x][y] = { kind: Island.lands.Mountain, value: 0 };
+      lands[x][y] = replaceLandPreservingNation(
+        lands[x][y],
+        Island.lands.Mountain,
+        0,
+      );
 
       for (let i = suppressedBySchool ? 10 : 1; i < 7; i++) {
         const { sx, sy } = stepHex(x, y, i);
@@ -1444,7 +1519,11 @@ export function processIslandDisastersAndPrizes(
               },
               id,
             );
-            lands[sx][sy] = { kind: Island.lands.Sea, value: 1 };
+            lands[sx][sy] = replaceLandPreservingNation(
+              lands[sx][sy],
+              Island.lands.Sea,
+              1,
+            );
             continue;
           }
         } else if (
@@ -1467,7 +1546,11 @@ export function processIslandDisastersAndPrizes(
             id,
           );
         }
-        lands[sx][sy] = { kind: Island.lands.Waste, value: 0 };
+        lands[sx][sy] = replaceLandPreservingNation(
+          lands[sx][sy],
+          Island.lands.Waste,
+          0,
+        );
       }
     }
   } // !sssActive

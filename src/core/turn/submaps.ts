@@ -10,6 +10,7 @@ import {
   HEX_RANGE_1,
   HEX_RANGE_2,
   monsterSpec,
+  replaceLandPreservingNation,
   shipSpec,
   stepHex,
 } from "../hex";
@@ -1028,10 +1029,11 @@ export function processOceanTurn(
         }
         if (landingSpot) {
           const [lx, ly] = landingSpot;
-          targetIsl.lands[lx][ly] = {
-            kind: Island.lands.Monster,
-            value: encodeMonsterValue(mKind, mHp),
-          };
+          targetIsl.lands[lx][ly] = replaceLandPreservingNation(
+            targetIsl.lands[lx][ly],
+            Island.lands.Monster,
+            encodeMonsterValue(mKind, mHp),
+          );
           ocean.grid[x][y] = {
             kind: Island.lands.Sea,
             value: 0,

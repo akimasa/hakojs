@@ -1,5 +1,9 @@
 import coms from "../coms";
-import { inBounds, restoreSeaBackingTerrain } from "../hex";
+import {
+  inBounds,
+  replaceLandPreservingNation,
+  restoreSeaBackingTerrain,
+} from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
@@ -100,7 +104,11 @@ export function executeUndergroundCommand(
         turn: ctx.turn,
         labelKey: "autoCut",
       });
-      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Plains,
+        0,
+      );
     }
 
     const cell = island.lands[x][y];
@@ -142,7 +150,11 @@ export function executeUndergroundCommand(
       return 0;
     }
 
-    island.lands[x][y] = { kind: Island.lands.Dokan, value: 0 };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Dokan,
+      0,
+    );
     island.money -= cost;
     // Perl hako-turn.cgi:1363, 7802-7806 (logPBSuc): 公開偽装ログ → 機密ログの順で出力
     ctx.logData.logPlantPublic({

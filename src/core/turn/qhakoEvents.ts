@@ -12,6 +12,7 @@ import {
   HEX_RANGE_1,
   HEX_RANGE_2,
   isUnderseaCityOrFarm,
+  replaceLandPreservingNation,
   resolveUnderseaLogLand,
   seaAround,
   shipSpec,
@@ -659,10 +660,11 @@ export function processQhakoDisastersAndEvents(
             Island.lands.Forest,
             HEX_RANGE_1,
           );
-          lands[px][py] = {
-            kind: Island.lands.Osen,
-            value: hasForest ? 1 : ctx.random(3) + 1,
-          };
+          lands[px][py] = replaceLandPreservingNation(
+            lands[px][py],
+            Island.lands.Osen,
+            hasForest ? 1 : ctx.random(3) + 1,
+          );
           island.disasterCount++;
           logQhakoEvent(ctx, island, "pollution", undefined, [px, py]);
           // 31% (random(100) <= 30) で次の町へ連鎖
@@ -722,17 +724,29 @@ export function processQhakoDisastersAndEvents(
           },
           island.id,
         );
-        lands[px][py] = { kind: Island.lands.Slum, value: cell.value };
+        lands[px][py] = replaceLandPreservingNation(
+          lands[px][py],
+          Island.lands.Slum,
+          cell.value,
+        );
         island.disasterCount++;
       } else if (cell.kind === Island.lands.Slum && cell.value >= 130) {
         // Perl hako-turn.cgi:9487-9494: スラム規模130以上は通常都市へ自動復帰
-        lands[px][py] = { kind: Island.lands.Town, value: cell.value };
+        lands[px][py] = replaceLandPreservingNation(
+          lands[px][py],
+          Island.lands.Town,
+          cell.value,
+        );
       } else if (
         cell.kind === Island.lands.Slum &&
         unemployment === 0 &&
         ctx.random(3) === 0
       ) {
-        lands[px][py] = { kind: Island.lands.Town, value: cell.value };
+        lands[px][py] = replaceLandPreservingNation(
+          lands[px][py],
+          Island.lands.Town,
+          cell.value,
+        );
       }
     }
   }
@@ -754,7 +768,11 @@ export function processQhakoDisastersAndEvents(
         seaAround(lands, px, py, HEX_RANGE_1) === 0 &&
         ctx.random(3) === 0
       ) {
-        lands[px][py] = { kind: Island.lands.Waste, value: 0 };
+        lands[px][py] = replaceLandPreservingNation(
+          lands[px][py],
+          Island.lands.Waste,
+          0,
+        );
         island.disasterCount++;
         logQhakoEvent(ctx, island, "portClosed", undefined, [px, py]);
       }
@@ -811,7 +829,11 @@ export function processQhakoDisastersAndEvents(
               },
               island.id,
             );
-            lands[px][py] = { kind: Island.lands.Waste, value: 1 };
+            lands[px][py] = replaceLandPreservingNation(
+              lands[px][py],
+              Island.lands.Waste,
+              1,
+            );
           } else {
             cell.value = nextVal;
           }

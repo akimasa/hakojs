@@ -4,6 +4,7 @@ import {
   getSeaCheckType,
   inBounds,
   isUnderseaCityOrFarm,
+  replaceLandPreservingNation,
   seaAround,
   stepHex,
   wideDamage,
@@ -172,15 +173,27 @@ function distributeRefugees(
       cell.value = lv;
     } else if (cell.kind === Island.lands.Plains) {
       if (boat > 10) {
-        tIsland.lands[bx][by] = { kind: Island.lands.Town, value: 5 };
+        tIsland.lands[bx][by] = replaceLandPreservingNation(
+          tIsland.lands[bx][by],
+          Island.lands.Town,
+          5,
+        );
         boat -= 10;
         achive += 5;
       } else if (boat > 5) {
-        tIsland.lands[bx][by] = { kind: Island.lands.Town, value: boat - 5 };
+        tIsland.lands[bx][by] = replaceLandPreservingNation(
+          tIsland.lands[bx][by],
+          Island.lands.Town,
+          boat - 5,
+        );
         achive += boat - 5;
         boat = 0;
       } else {
-        tIsland.lands[bx][by] = { kind: Island.lands.Town, value: 0 };
+        tIsland.lands[bx][by] = replaceLandPreservingNation(
+          tIsland.lands[bx][by],
+          Island.lands.Town,
+          0,
+        );
       }
     }
   }
@@ -221,7 +234,11 @@ export function executeQhakoCommand(
         turn,
         labelKey: "autoCut",
       });
-      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Plains,
+        0,
+      );
       landKind = Island.lands.Plains;
       lv = 0;
     }
@@ -261,7 +278,11 @@ export function executeQhakoCommand(
       landKind === Island.lands.Breakwater
     ) {
       // 浅瀬または防波堤 → 荒地
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
       island.area++;
       if (seaCount <= 4) {
         for (let i = 1; i < 7; i++) {
@@ -277,7 +298,11 @@ export function executeQhakoCommand(
       }
     } else {
       // 深海・油田・海底基地・海底記念碑 → 浅瀬
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        1,
+      );
     }
     deductCommandCost(island, cost);
     ctx.islandMemo[id].prepare2 += 4;
@@ -307,15 +332,27 @@ export function executeQhakoCommand(
       return 0;
     }
     if (landKind === Island.lands.Mountain) {
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
     } else if (
       landKind === Island.lands.Sea ||
       landKind === Island.lands.Breakwater ||
       landKind === Island.lands.SMonument
     ) {
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        0,
+      );
     } else {
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        1,
+      );
       island.area = Math.max(0, island.area - 1);
     }
     deductCommandCost(island, cost);
@@ -385,26 +422,43 @@ export function executeQhakoCommand(
     };
     if (q < 3 * p) {
       // 金鉱 (30)
-      island.lands[x][y] = { kind: Island.lands.Seisei, value: 30 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Seisei,
+        30,
+      );
       logSearch("gold");
     } else if (q < 17 * p) {
       // 銅鉱 (10)
-      island.lands[x][y] = { kind: Island.lands.Seisei, value: 10 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Seisei,
+        10,
+      );
       logSearch("copper");
     } else if (q < 50 * p) {
       // 炭鉱 (5)
-      island.lands[x][y] = { kind: Island.lands.Seisei, value: 5 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Seisei,
+        5,
+      );
       logSearch("coal");
     } else if (q < 60 * p) {
       // 温泉 (Waste, 20 + random(51))
-      island.lands[x][y] = {
-        kind: Island.lands.Waste,
-        value: 20 + ctx.random(51),
-      };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        20 + ctx.random(51),
+      );
       logSearch("onsen");
     } else if (q < 86 * p) {
       // 地下水噴出 (浅瀬化)
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        1,
+      );
       island.area = Math.max(0, island.area - 1);
       logSearch("groundwater");
     } else if (q < 90 * p) {
@@ -412,11 +466,19 @@ export function executeQhakoCommand(
       const bhp = settings.monsterBHP[12] ?? 2;
       const dhp = Math.max(1, settings.monsterDHP[12] ?? 2);
       const monLv = encodeMonsterValue(12, bhp + ctx.random(dhp));
-      island.lands[x][y] = { kind: Island.lands.Monster, value: monLv };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Monster,
+        monLv,
+      );
       logSearch("monster");
     } else {
       // 失敗: 荒地化
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
       logSearch("none");
     }
     return 1;
@@ -435,7 +497,11 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Town, value: 1 };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Town,
+      1,
+    );
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
@@ -461,7 +527,11 @@ export function executeQhakoCommand(
     }
     const boat = Math.floor(lv / 2);
     const achive = distributeRefugees(boat, tIsland, rpx, rpy);
-    island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Plains,
+      0,
+    );
     // Perl hako-turn.cgi:3346: $cost = -100 のため money -= -100 (資金 +100)
     island.money -= cost;
     ctx.islandMemo[id].afEmigra = 1;
@@ -498,7 +568,11 @@ export function executeQhakoCommand(
     const slot = resolvePresentSlot(arg);
     if ((island.presents[slot] ?? 0) <= 0) {
       // Perl hako-turn.cgi:1831-1835: 在庫切れ時は対象マスを荒地化し logNoPresent 相当ログを出力して中止
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -514,7 +588,11 @@ export function executeQhakoCommand(
     }
     island.presents[slot]--;
     const spec = PRESENT_SPECS[slot];
-    island.lands[x][y] = { kind: spec.kind, value: spec.value };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      spec.kind,
+      spec.value,
+    );
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
@@ -599,7 +677,11 @@ export function executeQhakoCommand(
       //   （Perl 原本の Commands.monument.id 経由のロケット発射では LV7=70% 完全準拠）
       const succeeded = lv >= 18 ? true : rocketLv > ctx.random(10);
       if (succeeded) {
-        island.lands[x][y] = { kind: Island.lands.Monument, value: 11 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Monument,
+          11,
+        );
         island.rocketLevel++;
         const parsedPrize = parsePrize(island.prize);
         const isFirst = (parsedPrize.flags & (1 << 9)) === 0;
@@ -639,7 +721,11 @@ export function executeQhakoCommand(
       }
     } else {
       deductCommandCost(island, cost);
-      island.lands[x][y] = { kind: Island.lands.Monument, value: 12 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Monument,
+        12,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -674,10 +760,18 @@ export function executeQhakoCommand(
       if (!ctx.getIsland(target)) {
         return 0;
       }
-      island.lands[x][y] = { kind: Island.lands.Warp, value: target };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Warp,
+        target,
+      );
     } else {
       // Perl hako-turn.cgi:1385-1388: arg!=0 は転移先装置（value=方角）
-      island.lands[x][y] = { kind: Island.lands.WarpR, value: arg };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.WarpR,
+        arg,
+      );
     }
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({
@@ -705,7 +799,11 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Breakwater, value: 1 };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Breakwater,
+      1,
+    );
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
@@ -739,12 +837,12 @@ export function executeQhakoCommand(
       slideBackWeatherAborted(ctx, island, command);
       return 0;
     }
-    island.lands[x][y] = {
-      kind: Island.lands.Sea,
-      value: 0,
-      kind2: Island.lands.Town,
-      value2: 35,
-    };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Sea,
+      0,
+      { kind2: Island.lands.Town, value2: 35 },
+    );
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
@@ -758,12 +856,12 @@ export function executeQhakoCommand(
     } else if (landKind === Island.lands.Oil && lv >= 10 && lv <= 30) {
       island.lands[x][y].value = Math.min(30, lv + 5);
     } else if (landKind === Island.lands.Sea && lv === 0 && !cell.kind2) {
-      island.lands[x][y] = {
-        kind: Island.lands.Sea,
-        value: 0,
-        kind2: Island.lands.Farm,
-        value2: 10,
-      };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        0,
+        { kind2: Island.lands.Farm, value2: 10 },
+      );
     } else {
       ctx.logData.logLandFail({
         id,
@@ -817,7 +915,11 @@ export function executeQhakoCommand(
         return 0;
       }
       island.evil += 70;
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        0,
+      );
       ctx.logEvent(
         {
           v: 1,
@@ -872,10 +974,11 @@ export function executeQhakoCommand(
       });
       return 0;
     }
-    island.lands[x][y] = {
-      kind: Island.lands.SMonument,
-      value: arg >= 2 ? 0 : arg,
-    };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.SMonument,
+      arg >= 2 ? 0 : arg,
+    );
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     return 1;
@@ -885,7 +988,11 @@ export function executeQhakoCommand(
     // Perl hako-turn.cgi:1225, 1416-1427: 地上半額300億、深海で海底消防署(Oil, 7)満額600億
     autoCutForest();
     if (landKind === Island.lands.Sea && lv === 0 && !cell.kind2) {
-      island.lands[x][y] = { kind: Island.lands.Oil, value: 7 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Oil,
+        7,
+      );
       deductCommandCost(island, cost);
       ctx.logData.logLandSuc({
         id,
@@ -898,7 +1005,11 @@ export function executeQhakoCommand(
       return 1;
     }
     if (isBuildableGround(landKind)) {
-      island.lands[x][y] = { kind: Island.lands.Fire, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Fire,
+        0,
+      );
       deductCommandCost(island, Math.floor(cost / 2));
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       return 1;
@@ -919,11 +1030,19 @@ export function executeQhakoCommand(
     autoCutForest();
     const isUndersea = landKind === Island.lands.Sea && lv === 0 && !cell.kind2;
     if (isUndersea) {
-      island.lands[x][y] = { kind: Island.lands.Oil, value: 6 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Oil,
+        6,
+      );
     } else if (landKind === Island.lands.Deathtrap) {
       island.lands[x][y].value = Math.min(3, Math.max(1, lv) + 1);
     } else if (isBuildableGround(landKind)) {
-      island.lands[x][y] = { kind: Island.lands.Deathtrap, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Deathtrap,
+        1,
+      );
     } else {
       ctx.logData.logLandFail({
         id,
@@ -970,7 +1089,11 @@ export function executeQhakoCommand(
     if (landKind === Island.lands.Bank) {
       island.lands[x][y].value = Math.min(200, lv + p);
     } else {
-      island.lands[x][y] = { kind: Island.lands.Bank, value: Math.min(200, p) };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Bank,
+        Math.min(200, p),
+      );
     }
     ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
     return 1;
@@ -1008,7 +1131,11 @@ export function executeQhakoCommand(
     if (landKind === Island.lands.Port) {
       island.lands[x][y].value = Math.min(200, lv + 20);
     } else {
-      island.lands[x][y] = { kind: Island.lands.Port, value: 40 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Port,
+        40,
+      );
     }
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
@@ -1055,7 +1182,11 @@ export function executeQhakoCommand(
       if (hasMyhome) {
         return 0;
       }
-      island.lands[x][y] = { kind: Island.lands.Myhome, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Myhome,
+        0,
+      );
     }
     deductCommandCost(island, cost);
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
@@ -1104,13 +1235,13 @@ export function executeQhakoCommand(
         lv + buildSpec.stepVal,
       );
     } else if (isBuildableGround(landKind)) {
-      island.lands[x][y] = {
-        kind: buildSpec.land,
-        value:
-          typeof buildSpec.initVal === "function"
-            ? buildSpec.initVal()
-            : buildSpec.initVal,
-      };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        buildSpec.land,
+        typeof buildSpec.initVal === "function"
+          ? buildSpec.initVal()
+          : buildSpec.initVal,
+      );
     } else {
       ctx.logData.logLandFail({
         id,

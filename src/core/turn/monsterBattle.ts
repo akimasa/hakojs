@@ -1,6 +1,7 @@
 import coms from "../coms";
 import { getTournamentMode, isIslandFrozenForTurn } from "../gameMode";
 import type Hakojima from "../Hakojima";
+import { replaceLandPreservingNation } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
@@ -264,15 +265,27 @@ function applyTournamentRefugees(
       cell.value = lv;
     } else if (cell.kind === Island.lands.Plains) {
       if (boat > 10) {
-        lands[bx][by] = { kind: Island.lands.Town, value: 5 };
+        lands[bx][by] = replaceLandPreservingNation(
+          lands[bx][by],
+          Island.lands.Town,
+          5,
+        );
         boat -= 10;
         achive += 5;
       } else if (boat > 5) {
-        lands[bx][by] = { kind: Island.lands.Town, value: boat - 5 };
+        lands[bx][by] = replaceLandPreservingNation(
+          lands[bx][by],
+          Island.lands.Town,
+          boat - 5,
+        );
         achive += boat - 5;
         boat = 0;
       } else {
-        lands[bx][by] = { kind: Island.lands.Town, value: 0 };
+        lands[bx][by] = replaceLandPreservingNation(
+          lands[bx][by],
+          Island.lands.Town,
+          0,
+        );
       }
     }
   }

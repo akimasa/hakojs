@@ -21,6 +21,7 @@ import {
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
+  replaceLandPreservingNation,
   resolveShipOwnerName,
   resolveUnderseaLogLand,
   shipSpec,
@@ -118,19 +119,6 @@ export function setAegisPool(
   remaining: number,
 ): void {
   aegisPoolState.set(island, { turn, remaining: Math.max(0, remaining) });
-}
-
-function replaceLandPreservingNation(
-  prev: Island.Land,
-  kind: Island.lands,
-  value: number,
-  extra?: Pick<Island.Land, "kind2" | "value2">,
-): Island.Land {
-  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
-  if (prev.nation !== undefined) {
-    next.nation = prev.nation;
-  }
-  return next;
 }
 
 export function clearTrumpCancelled(island: Island.Island): void {

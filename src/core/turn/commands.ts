@@ -10,6 +10,7 @@ import {
   getSeaCheckType,
   inBounds,
   isUnderseaCityOrFarm,
+  replaceLandPreservingNation,
   seaAround,
   stepHex,
   wideDamage,
@@ -629,9 +630,17 @@ export function executeSingleCommand(
         landKind === Island.lands.SMonument ||
         isUnderseaFacility)
     ) {
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        0,
+      );
     } else {
-      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Plains,
+        0,
+      );
     }
     recordSeichiLog(ctx, island, "prepare", Commands.prepare.id, point);
     // 金を差し引く
@@ -679,12 +688,20 @@ export function executeSingleCommand(
       countAround(island.lands, x, y, Island.lands.Mountain, 7) > 1 &&
       countAround(island.lands, x, y, Island.lands.Fuji, 7) === 0
     ) {
-      island.lands[x][y] = { kind: Island.lands.Fuji, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Fuji,
+        0,
+      );
       // fujiAround(lv=0): 方向3,4へ裾野(lv=1,2)を配置
       for (let i = 3; i < 5; i++) {
         const { sx, sy } = stepHex(x, y, i);
         if (inBounds(sx, sy)) {
-          island.lands[sx][sy] = { kind: Island.lands.Fuji, value: i - 2 };
+          island.lands[sx][sy] = replaceLandPreservingNation(
+            island.lands[sx][sy],
+            Island.lands.Fuji,
+            i - 2,
+          );
         }
       }
       island.money -= cost;
@@ -739,7 +756,11 @@ export function executeSingleCommand(
     ) {
       // 浅瀬または防波堤の場合
       // 目的の場所を荒地にする
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
       recordSeichiLog(ctx, island, "reclaim", kind, point);
       island.area++;
 
@@ -759,7 +780,11 @@ export function executeSingleCommand(
       }
     } else {
       // 深海・油田・海底基地・海底記念碑なら、目的の場所を浅瀬にする
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        1,
+      );
       recordSeichiLog(ctx, island, "reclaim", kind, point);
     }
 
@@ -831,7 +856,11 @@ export function executeSingleCommand(
             },
             id,
           );
-          island.lands[x][y] = { kind: Island.lands.Oil, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Oil,
+            0,
+          );
         } else {
           // 無駄撃ちに終わる
           ctx.logEvent(
@@ -851,10 +880,11 @@ export function executeSingleCommand(
         const mountainBonus =
           countAround(island.lands, x, y, Island.lands.Mountain, 7) * 10;
         if (p + mountainBonus > ctx.random(100)) {
-          island.lands[x][y] = {
-            kind: Island.lands.Waste,
-            value: 20 + ctx.random(p + 41),
-          };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            20 + ctx.random(p + 41),
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -867,7 +897,11 @@ export function executeSingleCommand(
             id,
           );
         } else {
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 1 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            1,
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -885,16 +919,28 @@ export function executeSingleCommand(
     }
     // 目的の場所を海にする。山なら荒地に。浅瀬・防波堤・海底記念碑なら深海に。
     if (landKind === Island.lands.Mountain) {
-      island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Waste,
+        0,
+      );
     } else if (
       landKind === Island.lands.Sea ||
       (isQhakoRuleset() &&
         (landKind === Island.lands.Breakwater ||
           landKind === Island.lands.SMonument))
     ) {
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        0,
+      );
     } else {
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        1,
+      );
       island.area--;
     }
     recordSeichiLog(ctx, island, "destroy", kind, point);
@@ -906,7 +952,11 @@ export function executeSingleCommand(
   if (kind === Commands.selltree.id) {
     // 伐採 / 養殖場売却
     if (landKind === Island.lands.Sea && lv >= 10 && isQhakoRuleset()) {
-      island.lands[x][y] = { kind: Island.lands.Sea, value: 1 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Sea,
+        1,
+      );
       ctx.logData.logLandSuc({
         id,
         name,
@@ -932,7 +982,11 @@ export function executeSingleCommand(
       return 0;
     }
     // 目的の場所を平地にする
-    island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Plains,
+      0,
+    );
     ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     // 売却金を得る
     island.money += settings.treeValue * lv;
@@ -963,7 +1017,11 @@ export function executeSingleCommand(
         turn,
         labelKey: "autoCut",
       });
-      island.lands[x][y] = { kind: Island.lands.Plains, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Plains,
+        0,
+      );
       landKind = Island.lands.Plains;
       lv = 0;
     }
@@ -1007,7 +1065,11 @@ export function executeSingleCommand(
     if (kind === Commands.plant.id) {
       if (isQhakoRuleset() && landKind === Island.lands.Sea && lv === 1) {
         // 浅瀬を養殖場にする
-        island.lands[x][y] = { kind: Island.lands.Sea, value: 10 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Sea,
+          10,
+        );
         ctx.logData.logLandSuc({
           id,
           name,
@@ -1018,7 +1080,11 @@ export function executeSingleCommand(
         });
       } else {
         // 目的の場所を森にする
-        island.lands[x][y] = { kind: Island.lands.Forest, value: 1 }; // 木は最低単位
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Forest,
+          1,
+        ); // 木は最低単位
         ctx.logData.logPlantPublic({ id, name, turn });
         ctx.logData.logLandSuc({
           id,
@@ -1046,7 +1112,11 @@ export function executeSingleCommand(
           island.lands[x][y].value = Math.min(baseExpCap, lv + 1);
         }
       } else {
-        island.lands[x][y] = { kind: Island.lands.Base, value: 0 }; // 経験値0
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Base,
+          0,
+        ); // 経験値0
       }
       ctx.logData.logPlantPublic({ id, name, turn });
       ctx.logData.logLandSuc({
@@ -1059,7 +1129,11 @@ export function executeSingleCommand(
       });
     } else if (kind === Commands.haribote.id) {
       // 目的の場所をハリボテにする
-      island.lands[x][y] = { kind: Island.lands.Haribote, value: 0 };
+      island.lands[x][y] = replaceLandPreservingNation(
+        island.lands[x][y],
+        Island.lands.Haribote,
+        0,
+      );
       ctx.logData.logLandSuc({
         id,
         name,
@@ -1090,7 +1164,11 @@ export function executeSingleCommand(
         }
       } else {
         // 目的の場所を農場に
-        island.lands[x][y] = { kind: Island.lands.Farm, value: 10 }; // 規模 = 10000人
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Farm,
+          10,
+        ); // 規模 = 10000人
       }
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.factory.id) {
@@ -1103,7 +1181,11 @@ export function executeSingleCommand(
         }
       } else {
         // 目的の場所を工場に
-        island.lands[x][y] = { kind: Island.lands.Factory, value: 30 }; // 規模 = 30000人
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Factory,
+          30,
+        ); // 規模 = 30000人
       }
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.dbase.id) {
@@ -1128,7 +1210,11 @@ export function executeSingleCommand(
         !isUnderseaCityOrFarm(island.lands[x][y])
       ) {
         // qhako: 深海で海底防衛施設 (Oil, value=5)
-        island.lands[x][y] = { kind: Island.lands.Oil, value: 5 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Oil,
+          5,
+        );
         ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
       } else {
         // 目的の場所を防衛施設に (qhako: arg=1→ST防衛(10), arg=2→霧防衛(20), 他→0)
@@ -1138,7 +1224,11 @@ export function executeSingleCommand(
             : isQhakoRuleset() && arg === 2
               ? 20
               : 0;
-        island.lands[x][y] = { kind: Island.lands.Defence, value: initVal };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Defence,
+          initVal,
+        );
         if (initVal > 0) {
           ctx.logData.logPlantPublic({ id, name, turn });
           ctx.logData.logLandSuc({
@@ -1174,7 +1264,11 @@ export function executeSingleCommand(
         }
         const rocketLv = lv - 11; // 1..7
         if (rocketLv > ctx.random(10)) {
-          island.lands[x][y] = { kind: Island.lands.Monument, value: 11 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Monument,
+            11,
+          );
           island.rocketLevel++;
           const parsedPrize = parsePrize(island.prize);
           const isFirst = (parsedPrize.flags & (1 << 9)) === 0;
@@ -1242,7 +1336,11 @@ export function executeSingleCommand(
             return 0;
           }
           island.evil += 60;
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -1287,7 +1385,11 @@ export function executeSingleCommand(
         } else {
           ctx.islandMemo[tIsland.id].bigmissile++;
           // その場所は荒地に
-          island.lands[x][y] = { kind: Island.lands.Waste, value: 0 };
+          island.lands[x][y] = replaceLandPreservingNation(
+            island.lands[x][y],
+            Island.lands.Waste,
+            0,
+          );
           ctx.logEvent(
             {
               v: 1,
@@ -1302,7 +1404,11 @@ export function executeSingleCommand(
         }
       } else if (isQhakoRuleset() && landKind === Island.lands.Base) {
         // ミサイル基地上へのロケット台建設 (Perl hako-turn.cgi:1489-1493)
-        island.lands[x][y] = { kind: Island.lands.Monument, value: 12 };
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Monument,
+          12,
+        );
         ctx.logData.logLandSuc({
           id,
           name,
@@ -1435,7 +1541,11 @@ export function executeSingleCommand(
       });
       return 0;
     }
-    island.lands[x][y] = { kind: Island.lands.Sbase, value: 0 }; // 経験値0
+    island.lands[x][y] = replaceLandPreservingNation(
+      island.lands[x][y],
+      Island.lands.Sbase,
+      0,
+    ); // 経験値0
     ctx.logData.logLandSuc({ id, name, comId: kind, point: "hidden", turn });
     // 金を差し引く
     island.money -= cost;

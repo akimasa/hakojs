@@ -1,4 +1,9 @@
-import { countAround, inBounds, stepHex } from "../hex";
+import {
+  countAround,
+  inBounds,
+  replaceLandPreservingNation,
+  stepHex,
+} from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import type { TurnContext } from "./context";
@@ -18,19 +23,6 @@ export interface MergeOptions {
 
 function oppositeDir(dir: number): number {
   return dir < 4 ? dir + 3 : dir - 3;
-}
-
-function replaceLandPreservingNation(
-  prev: Island.Land,
-  kind: Island.lands,
-  value: number,
-  extra?: Pick<Island.Land, "kind2" | "value2">,
-): Island.Land {
-  const next: Island.Land = extra ? { kind, value, ...extra } : { kind, value };
-  if (prev.nation !== undefined) {
-    next.nation = prev.nation;
-  }
-  return next;
 }
 
 function isGiantPairKind(kind: Island.lands): boolean {
