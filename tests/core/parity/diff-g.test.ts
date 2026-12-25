@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
-import { bigMonsterSpec, encodeBigMonsterValue } from "../../../src/core/hex";
+import {
+  bigMonsterSpec,
+  encodeBigMonsterValue,
+  encodeMonsterValue,
+  stepHex,
+} from "../../../src/core/hex";
 import { lands as LandKind } from "../../../src/core/Island";
 import { createBattleField } from "../../../src/core/islandActions";
 import settings, {
@@ -12,6 +17,7 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import {
+  processPriorityMonsters,
   processQhakoMonsters,
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
@@ -157,5 +163,49 @@ describe("[B7] 究想いのらは同じターンに2度動かない", () => {
     expect(bf.lands[rpx[0]][rpy[0]].value).toBe(
       encodeBigMonsterValue(5, 40, 0, 0),
     );
+  });
+});
+
+describe("[B13] 先に動く怪獣が動けないとき、次の先移動の怪獣の番になる", () => {
+  afterEach(() => {
+    resetSettingsToDefaults();
+  });
+
+  async function setup() {
+    applyRuleset("qhako", { unProtectionTurns: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "PriorityMons");
+    const isl = mustGetIsland(hako, id);
+    isl.lands = makeEmptyLands();
+    // makeOrderedGrid では (2,2) が (6,6) より先に処理される
+    const idaten = { kind: LandKind.Monster, value: encodeMonsterValue(13, 5) };
+    isl.lands[2][2] = { ...idaten };
+    isl.lands[6][6] = { ...idaten };
+    for (let d = 1; d <= 6; d++) {
+      const pt = stepHex(6, 6, d);
+      isl.lands[pt.sx][pt.sy] = { kind: LandKind.Plains, value: 0 };
+    }
+    return { hako, isl };
+  }
+
+  it("四方が海で動けないイダテンの後に、別のイダテンが動く", async () => {
+    const { hako, isl } = await setup();
+    const { ctx } = makeCtx(hako, () => 0);
+    const { rpx, rpy } = makeOrderedGrid();
+    expect(settings.monsterSpecial[13]).toBe(6);
+    expect(processPriorityMonsters(ctx, isl, rpx, rpy)).toBe(1);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Monster);
+    expect(isl.lands[6][6].kind).toBe(LandKind.Waste);
+  });
+
+  it("先のイダテンが動けたら、後のイダテンは動かない", async () => {
+    const { hako, isl } = await setup();
+    const pt = stepHex(2, 2, 1);
+    isl.lands[pt.sx][pt.sy] = { kind: LandKind.Plains, value: 0 };
+    const { ctx } = makeCtx(hako, () => 0);
+    const { rpx, rpy } = makeOrderedGrid();
+    expect(processPriorityMonsters(ctx, isl, rpx, rpy)).toBe(1);
+    expect(isl.lands[2][2].kind).toBe(LandKind.Waste);
+    expect(isl.lands[6][6].kind).toBe(LandKind.Monster);
   });
 });

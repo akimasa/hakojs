@@ -886,6 +886,7 @@ function moveMonsterStep(
 /**
  * Perl hako-turn.cgi:727-742 準拠: コマンド実行前の先移動怪獣 (special == 6, 7) 処理
  * special == 6 は1体移動した時点で終了（Perl `last if ($special == 6)`）。
+ * 動けなかった場合は monmove 内の `next` (L10241) が呼び出し元のループへ抜けるため、次の先移動怪獣へ進む。
  */
 export function processPriorityMonsters(
   ctx: TurnContext,
@@ -933,7 +934,7 @@ export function processPriorityMonsters(
     const special = settings.monsterSpecial[mSpec.kind] ?? 0;
     if (special !== 6 && special !== 7) continue;
 
-    moveMonsterStep(
+    const moved = moveMonsterStep(
       ctx,
       island,
       x,
@@ -945,6 +946,7 @@ export function processPriorityMonsters(
       rpx,
       rpy,
     );
+    if (moved && moved.nx === x && moved.ny === y) continue;
     movedCount++;
     if (special === 6) {
       break;
