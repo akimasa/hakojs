@@ -99,9 +99,7 @@ export function checkMegaAround(
   kind: Island.lands,
   dir: number,
 ): boolean {
-  if (dir < 1 || dir > 6) {
-    return false;
-  }
+  // Perl は 1〜6 以外の値も同じ式で調べる。対応する相手がいないので、通常は不成立になる
   const { sx, sy } = stepHex(x, y, dir);
   if (!inBounds(sx, sy)) {
     return false;
@@ -166,10 +164,6 @@ function collapseBrokenGiantPairAtHex(
   if (!cell || !isGiantPairKind(cell.kind)) {
     return false;
   }
-  // Perl 2マス構造は value に方向 1..6 を保持する
-  if (cell.value < 1 || cell.value > 6) {
-    return false;
-  }
   if (checkMegaAround(lands, x, y, cell.kind, cell.value)) {
     return false;
   }
@@ -225,7 +219,7 @@ export function maintainStartOfTurnMegaPairs(island: Island.Island): void {
 
 /**
  * Perl (hako-turn.cgi:9709-9822) 準拠: 2マス巨大地形および7マス超巨大都市の欠損崩壊チェック。
- * 従来の1マス表現（2マス合体で value > 6、超巨大都市で value >= 100）は既存テスト互換のため維持する。
+ * 向きや区画の値が範囲外のもの（管理人の地形変更）も、相手や中心が無ければ通常施設へ戻す。
  */
 export function maintainMegaAndHugeFacilities(
   island: Island.Island,
@@ -243,8 +237,8 @@ export function maintainMegaAndHugeFacilities(
 
       if (isGiantPairKind(cell.kind)) {
         collapseBrokenGiantPairAtHex(lands, x, y);
-      } else if (cell.kind === Island.lands.Hugecity && cell.value < 100) {
-        // Perl 7マス超巨大都市: 中心(value < 50) / 区画(50..89)
+      } else if (cell.kind === Island.lands.Hugecity && cell.value < 1000) {
+        // Perl 7マス超巨大都市: 中心(value < 50) / 区画(50以上。80以上は農場)
         let collapsed = false;
         if (cell.value < 50) {
           if (countAround(lands, x, y, Island.lands.Hugecity, 7) < 7) {

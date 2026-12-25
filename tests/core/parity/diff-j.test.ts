@@ -258,3 +258,27 @@ describe("[G7] 超巨大都市が崩れる範囲と農場の集計 (Perl hako-tu
     expect(isl.farm).toBe(100);
   });
 });
+
+describe("[G9] 向きや区画の値が範囲外の巨大施設は通常の施設に戻る (Perl hako-turn.cgi:9668-9717, 9775-9778, 9804-9821)", () => {
+  it.each([0, 7, 200])("値が %i の巨大施設", async (value) => {
+    const { isl } = await setup();
+    isl.lands[2][2] = { kind: LandKind.Megacity, value };
+    isl.lands[5][5] = { kind: LandKind.MegaFact, value };
+    isl.lands[8][8] = { kind: LandKind.MegaFarm, value };
+    isl.lands[10][10] = { kind: LandKind.Megatower, value };
+    maintainMegaAndHugeFacilities(isl);
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Town, value: 190 });
+    expect(isl.lands[5][5]).toEqual({ kind: LandKind.Factory, value: 90 });
+    expect(isl.lands[8][8]).toEqual({ kind: LandKind.Farm, value: 50 });
+    expect(isl.lands[10][10]).toEqual({ kind: LandKind.Tower, value: 190 });
+  });
+
+  it("値が100〜200の超巨大都市は、中心が無ければ農場に戻る", async () => {
+    const { isl } = await setup();
+    isl.lands[2][2] = { kind: LandKind.Hugecity, value: 100 };
+    isl.lands[8][8] = { kind: LandKind.Hugecity, value: 200 };
+    maintainMegaAndHugeFacilities(isl);
+    expect(isl.lands[2][2]).toEqual({ kind: LandKind.Farm, value: 50 });
+    expect(isl.lands[8][8]).toEqual({ kind: LandKind.Farm, value: 50 });
+  });
+});

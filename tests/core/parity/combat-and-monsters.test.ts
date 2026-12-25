@@ -584,7 +584,12 @@ describe("Agent-04 qhako 5.54 parity (Ch.4 combat & Ch.9 stealth/spy logs)", () 
     expect(islB.lands[4][4].value).toBe(15);
 
     // 巨大都市 -> 通常町(190)へ降格
-    islB.lands[5][5] = { kind: LandKind.Megacity, value: 0 };
+    const megaPartner = stepHex(5, 5, 1);
+    islB.lands[5][5] = { kind: LandKind.Megacity, value: 1 };
+    islB.lands[megaPartner.sx][megaPartner.sy] = {
+      kind: LandKind.Megacity,
+      value: 4,
+    };
     islA.commands[0] = {
       kind: coms.coms.missileGM.id,
       target: idB,

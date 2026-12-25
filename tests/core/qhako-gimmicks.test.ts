@@ -112,7 +112,15 @@ describe("qhako terrain defenses & gimmicks parity", () => {
       atk.lands[1][1] = { kind: LandKind.Base, value: 200 };
       atk.lands[1][2] = { kind: LandKind.Base, value: 200 };
       // 防御側: 超巨大都市 (4,4), 銀行 (8,8), 病院+町 (10,10)/(10,11)
-      def.lands[4][4] = { kind: LandKind.Hugecity, value: 500 };
+      def.lands[4][4] = { kind: LandKind.Hugecity, value: 0 };
+      for (let dir = 1; dir < 7; dir++) {
+        const { sx, sy } = stepHex(4, 4, dir);
+        // 失業者が出ないよう、周囲は工場と商業の区画にする
+        def.lands[sx][sy] = {
+          kind: LandKind.Hugecity,
+          value: dir % 2 === 0 ? 60 : 70,
+        };
+      }
       def.lands[8][8] = { kind: LandKind.Bank, value: 10 };
       def.lands[10][10] = { kind: LandKind.Town, value: 100 };
       def.lands[10][11] = { kind: LandKind.Hospital, value: 1 };

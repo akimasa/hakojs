@@ -586,7 +586,12 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       ];
       for (let d = 1; d <= 6; d++) {
         const p = stepHex(8, 8, d);
-        islHuge.lands[p.sx][p.sy] = { kind: aroundKinds[d - 1], value: 100 };
+        islHuge.lands[p.sx][p.sy] = { kind: aroundKinds[d - 1], value: d };
+        const partner = stepHex(p.sx, p.sy, d);
+        islHuge.lands[partner.sx][partner.sy] = {
+          kind: aroundKinds[d - 1],
+          value: d < 4 ? d + 3 : d - 3,
+        };
       }
       mergeGiantFacilities(islHuge, { random: () => 0, strictPerl: true });
       expect(islHuge.lands[8][8]).toEqual({
