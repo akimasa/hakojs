@@ -1193,8 +1193,9 @@ describe("LocalBbs parity w5_01: vanished speaker link & ally secret label", () 
     expect(isSpeakerIslandAlive(0, aliveSet)).toBe(false);
 
     const bbs = [
-      "0<生存島,2<0>10：発言者A>こんにちは",
-      "0<消滅島,99<0>9：発言者B>さようなら",
+      // 保存される発言者名に「島」は付かず、表示のときに付ける (Perl hako-map.cgi:572)
+      "0<生存,2<0>10：発言者A>こんにちは",
+      "0<消滅,99<0>9：発言者B>さようなら",
     ];
     const islandNames = [
       { id: 1, name: "自島" },

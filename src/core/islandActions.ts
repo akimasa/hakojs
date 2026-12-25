@@ -124,7 +124,7 @@ export function parseBbsEntry(raw: string): ParsedBbsEntry | null {
 
     const turnMatch = header.match(/^([0-9]+)：(.*)$/s);
     const turn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
-    const author = turnMatch ? turnMatch[2] : header;
+    const author = lib.unescapeBbsName(turnMatch ? turnMatch[2] : header);
     const postType = SECRET_CODE_TO_TYPE[secretCode] ?? "public";
     const masked = header === "-" && message === "- 極秘 -";
     return {
@@ -149,7 +149,7 @@ export function parseBbsEntry(raw: string): ParsedBbsEntry | null {
   if (!header && !message) return null;
   const turnMatch = header.match(/^([0-9]+)：(.*)$/s);
   const turn = turnMatch ? Number.parseInt(turnMatch[1], 10) : 0;
-  const author = turnMatch ? turnMatch[2] : header;
+  const author = lib.unescapeBbsName(turnMatch ? turnMatch[2] : header);
   return {
     raw,
     postType: prefix === 2 ? "secret" : "public",
@@ -839,10 +839,8 @@ export async function postIslandBbs(
   );
 
   if (arg.mode === "owner") {
-    if (passCheck === 3) {
-      ownerFlag = 1;
-      speaker = `管理人${addrSuffix}`;
-    } else if (passCheck === 1) {
+    // Perl hako-map.cgi:585-594: 島主モードは管理人パスワードでも発言者名を付けない
+    if (passCheck === 3 || passCheck === 1) {
       ownerFlag = 1;
       speaker = addrSuffix;
     } else {
@@ -900,7 +898,9 @@ export async function postIslandBbs(
   }
 
   const secretCode = TYPE_TO_SECRET_CODE[postType];
-  const safeName = rawName.replace(/[<>]/g, "＞");
+  const safeName = lib.escapeBbsName(
+    isQhakoRuleset() ? rawName : rawName.replace(/[<>]/g, "＞"),
+  );
   const safeSpeaker = speaker.replace(/[<>]/g, "");
   const entry =
     secretCode === 0 && safeSpeaker === ""

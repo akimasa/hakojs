@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { Link } from "react-router";
-import { parseBbsLine } from "../components/LocalBbs";
+import { formatBbsSpeakerName, parseBbsLine } from "../components/LocalBbs";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -526,15 +526,18 @@ export function LbbsListPage() {
         <span>{parsed.message}</span>
         {speakerName && (
           <span className="ml-1.5 text-xs text-[#666666]">
-            (
+            {!isOwner && "("}
             {speakerId && speakerId > 0 ? (
               <Link to={`/island/${speakerId}`} className="underline">
-                {speakerName}
+                {formatBbsSpeakerName(
+                  { speakerName, speakerIslandId: speakerId },
+                  locale.format.islandName,
+                )}
               </Link>
             ) : (
               speakerName
             )}
-            )
+            {!isOwner && ")"}
           </span>
         )}
       </span>

@@ -10,6 +10,7 @@ import {
 } from "../../../src/core/Island";
 import {
   createNewIsland,
+  parseBbsEntry,
   postIslandBbs,
 } from "../../../src/core/islandActions";
 import { sanitizePetImageUrl } from "../../../src/core/lib";
@@ -17,9 +18,14 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { getLocale } from "../../../src/i18n";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import {
+  formatBbsSpeakerName,
+  parseBbsLine,
+} from "../../../src/web/components/LocalBbs";
 import { extractLatestBbsTurn } from "../../../src/web/pages/LoginPage";
 
 describe("qhako parity (グループP: 公開される情報・管理操作・掲示板の表示)", () => {
@@ -316,5 +322,62 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
       if (!("ok" in res)) throw new Error(res.err);
       expect(extractLatestBbsTurn(res.bbs)).toBe(37);
     }
+  });
+
+  it("[J13] 掲示板の発言者名と記号の表示を Perl に合わせる", async () => {
+    const host = await addIsland("Host");
+    const guest = await addIsland("Guest");
+    const name = "a<b>&lt;c";
+    const res = await postIslandBbs(hako, host.id, {
+      mode: "foreigner",
+      foreignerId: guest.id,
+      password: "pw",
+      name,
+      message: "1<2>3",
+    });
+    if (!("ok" in res)) throw new Error(res.err);
+    const line = parseBbsLine(res.bbs[0]);
+    expect(line).toMatchObject({
+      name: `${hako.islandTurn}：${name}`,
+      message: "1<2>3",
+      speakerIslandId: guest.id,
+    });
+    expect(parseBbsEntry(res.bbs[0])?.author).toBe(name);
+    const ja = getLocale("ja").format.islandName;
+    const speakerIslandId = guest.id;
+    expect(
+      formatBbsSpeakerName({ speakerName: "A", speakerIslandId }, ja),
+    ).toBe("A島");
+    expect(
+      formatBbsSpeakerName({ speakerName: "A(1.2.3.4)", speakerIslandId }, ja),
+    ).toBe("A島(1.2.3.4)");
+    expect(
+      formatBbsSpeakerName({ speakerName: "管理人", speakerIslandId: 0 }, ja),
+    ).toBe("管理人");
+
+    // 島主モードは管理人パスワードでも発言者名なし
+    const asOwner = await postIslandBbs(hako, host.id, {
+      mode: "owner",
+      password: settings.masterPassword,
+      name: "n",
+      message: "m",
+    });
+    if (!("ok" in asOwner)) throw new Error(asOwner.err);
+    expect(parseBbsLine(asOwner.bbs[0])).toMatchObject({
+      isOwner: true,
+      speakerName: "",
+    });
+
+    // 海域・宇宙の管理人の記帳は島主の色にしない
+    const space = await post("/api/space/bbs", {
+      name: "n",
+      message: "x>y",
+      password: settings.masterPassword,
+    });
+    expect(parseBbsLine((await space.json()).bbs[0])).toMatchObject({
+      isOwner: false,
+      speakerName: "管理人",
+      message: "x>y",
+    });
   });
 });

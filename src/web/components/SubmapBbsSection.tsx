@@ -5,7 +5,11 @@ import {
   buildIslandSelectOptions,
   type IslandListEntry,
 } from "../lib/islandList";
-import { type BbsPostType, parseBbsLine } from "./LocalBbs";
+import {
+  type BbsPostType,
+  formatBbsSpeakerName,
+  parseBbsLine,
+} from "./LocalBbs";
 
 export interface SubmapBbsSettings {
   useLbbs: number;
@@ -242,7 +246,10 @@ export function SubmapBbsSection({
                           to={`/island/${parsed.speakerIslandId}`}
                           className="underline"
                         >
-                          {parsed.speakerName}
+                          {formatBbsSpeakerName(
+                            parsed,
+                            locale.format.islandName,
+                          )}
                         </Link>
                       ) : (
                         parsed.speakerName

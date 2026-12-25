@@ -1870,7 +1870,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(secretPost.status).toBe(200);
     const secretJson = (await secretPost.json()) as { bbs: string[] };
     expect(secretJson.bbs[0]).toContain("SpaceA,");
-    expect(secretJson.bbs[0]).toContain("TopSecret＞Payload");
+    expect(secretJson.bbs[0]).toContain("TopSecret>Payload");
     expect(secretJson.bbs[0]).not.toContain("\u0000");
 
     // 5) With lbbsAuth=0, unauthenticated public post via /api/lbbs/post masks existing secret posts (no leak!)
@@ -2114,7 +2114,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(masterSpace.status).toBe(200);
     const masterSpaceJson = (await masterSpace.json()) as { bbs: string[] };
-    expect(masterSpaceJson.bbs[0]).toContain("0<管理人(198.51.100.21)<1>");
+    expect(masterSpaceJson.bbs[0]).toContain("0<管理人(198.51.100.21)<0>");
 
     // 3) 海域BBS: 匿名投稿時にクライアントホスト名を常時保存しつつ、一般閲覧者へは秘匿 (w4_06)
     const anonOcean = await app.request("/api/ocean/bbs", {

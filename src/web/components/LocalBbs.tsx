@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { unescapeBbsName } from "../../core/lib";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
@@ -62,7 +63,7 @@ export function parseBbsLine(line: string): ParsedBbsView | null {
       speakerName,
       speakerIslandId,
       turn,
-      name: header,
+      name: unescapeBbsName(header),
       message,
       masked: header === "-" && message === "- 極秘 -",
     };
@@ -80,10 +81,23 @@ export function parseBbsLine(line: string): ParsedBbsView | null {
     speakerName: "",
     speakerIslandId: 0,
     turn,
-    name: match[2],
+    name: unescapeBbsName(match[2]),
     message: match[3],
     masked: false,
   };
+}
+
+/**
+ * Perl hako-map.cgi:572 ("$name$AfterName$addr"): 他島の発言者は島名に「島」を付け、
+ * IP アドレスの表示があればその後ろに置く。
+ */
+export function formatBbsSpeakerName(
+  parsed: { speakerName: string; speakerIslandId: number },
+  formatIslandName: (name: string) => string,
+): string {
+  if (parsed.speakerIslandId <= 0) return parsed.speakerName;
+  const [, name, addr] = parsed.speakerName.match(/^([^(]*)(.*)$/s) ?? [];
+  return `${formatIslandName(name ?? "")}${addr ?? ""}`;
 }
 
 export type SecretLabelKind = "secret" | "ally_secret" | null;
@@ -538,6 +552,10 @@ export function LocalBbs({
                     allyBbs,
                   })
                 : null;
+              const speakerText =
+                parsed && settings.ruleset === "qhako"
+                  ? formatBbsSpeakerName(parsed, locale.format.islandName)
+                  : (parsed?.speakerName ?? "");
               return (
                 <tr key={idx}>
                   <td className="center number">{idx + 1}</td>
@@ -567,7 +585,7 @@ export function LocalBbs({
                           {parsed.message}
                           {showSpeaker && parsed.speakerName && (
                             <span className="ml-1.5 text-xs text-[#666666] font-semibold">
-                              (
+                              {!parsed.isOwner && "("}
                               {isSpeakerIslandAlive(
                                 parsed.speakerIslandId,
                                 existingIslandIds,
@@ -576,12 +594,12 @@ export function LocalBbs({
                                   to={`/island/${parsed.speakerIslandId}`}
                                   className="underline"
                                 >
-                                  {parsed.speakerName}
+                                  {speakerText}
                                 </Link>
                               ) : (
-                                parsed.speakerName
+                                speakerText
                               )}
-                              )
+                              {!parsed.isOwner && ")"}
                             </span>
                           )}
                         </span>

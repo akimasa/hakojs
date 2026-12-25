@@ -81,6 +81,7 @@ import type { LogData } from "../core/Log";
 import {
   cutColumnEuc,
   encodepass,
+  escapeBbsName,
   sanitizeControlText,
   sanitizeMultilineControlText,
   verifyMasterPassword,
@@ -1260,9 +1261,10 @@ async function handleSubmapBbsPost(
         : postType === "anon"
           ? 3
           : 0;
-  const ownerFlag = isMaster ? 1 : 0;
-  const safeName = cleanName.replace(/[<>]/g, "＞").slice(0, 32);
-  const safeMsg = cleanMsg.replace(/>/g, "＞").slice(0, 200);
+  // Perl hako-map.cgi:585-634: 海域・宇宙の記帳は管理人でも島主の扱い (1) にしない
+  const ownerFlag = 0;
+  const safeName = escapeBbsName(cleanName.slice(0, 32));
+  const safeMsg = cleanMsg.slice(0, 200);
   const map = submap === "ocean" ? hako.oceanMap : hako.spaceMap;
   map.bbs.unshift(
     `${secretCode}<${speaker}<${ownerFlag}>${hako.islandTurn}：${safeName}>${safeMsg}`,

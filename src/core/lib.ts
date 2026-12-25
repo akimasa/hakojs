@@ -153,6 +153,24 @@ export function sanitizeControlText(raw: string): string {
   return out;
 }
 
+/**
+ * 掲示板の発言者の名前欄は区切り文字 (< >) と重なるため、Perl の htmlEscape と同じ形で保存し、
+ * 読み出すときに unescapeBbsName で戻す。
+ */
+export function escapeBbsName(name: string): string {
+  return name
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export function unescapeBbsName(name: string): string {
+  return name
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
 const PET_IMAGE_URL_MAX_LENGTH = 200;
 
 /**
