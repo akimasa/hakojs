@@ -777,6 +777,27 @@ export function isHotlinkExemptPath(reqPath: string): boolean {
   return /^\/api\/island\/\d+(?:\/(?:visit|login))?$/.test(reqPath);
 }
 
+// Perl で hako-main.cgi を通らない画面 (ranking / history / lbbslist / monsterlist /
+// profile / analyzer.cgi) は mente_lock を見ないので、メンテナンス中も一般の人が使える。
+// 読み取りだけを通し、書き込みは止めたままにする
+const MAINTENANCE_PUBLIC_REQUESTS: readonly RegExp[] = [
+  /^GET \/api\/(?:islands\/names|ranking|stats|monsters|analyzer)$/,
+  /^GET \/api\/profiles(?:\/\d+)?$/,
+  /^POST \/api\/(?:history\/logs|lbbs|analyzer)$/,
+  /^POST \/api\/profiles\/\d+\/get$/,
+];
+
+function isAllowedDuringMaintenance(method: string, reqPath: string): boolean {
+  if (reqPath === "/api/view-info") return true;
+  return (
+    isQhakoRuleset() &&
+    MAINTENANCE_PUBLIC_REQUESTS.some((re) => re.test(`${method} ${reqPath}`))
+  );
+}
+
+/** メンテナンス中に応答したことを画面へ知らせる */
+const MAINTENANCE_HEADER = "X-Maintenance";
+
 function getRequestSelfOrigin(c: Context): string | undefined {
   const originHeader = c.req.header("origin")?.trim();
   const forwardedProto = c.req
@@ -1544,9 +1565,13 @@ export function createApiRoutes(
           hako.community.maintenanceLock &&
           !reqPath.startsWith("/api/maintenance")
         ) {
-          if (!(await hasMasterBypassOnMaintenance(c))) {
-            return c.json(apiErr("FORBIDDEN"), 503);
+          if (
+            !isAllowedDuringMaintenance(c.req.method, reqPath) &&
+            !(await hasMasterBypassOnMaintenance(c))
+          ) {
+            return c.json(apiErr("MAINTENANCE"), 503);
           }
+          c.header(MAINTENANCE_HEADER, "1");
         }
 
         const { clientIp: ip, clientHost } = extractClientNetworkInfo(c);
@@ -1591,6 +1616,32 @@ export function createApiRoutes(
       // トップページ・島一覧・ログ・履歴
       .get("/islands", (c) => {
         return c.json(getSummary(hako), 200);
+      })
+      // トップページを開けないメンテナンス中に、順位表・歴史・掲示板一覧などが使う値
+      .get("/view-info", (c) => {
+        const {
+          settings: viewSettings,
+          islandTurn,
+          islands,
+        } = getSummary(hako);
+        return c.json(
+          {
+            settings: viewSettings,
+            islandTurn,
+            islands: islands.map((i) => ({
+              id: i.id,
+              name: i.name,
+              comment: i.comment,
+              orderFlags: i.orderFlags,
+            })),
+            // Perl history.cgi:674-717: 陣営の履歴
+            campShareHistory:
+              settings.allyFlg !== 0 && !isTournamentMode(hako)
+                ? hako.community.campShareHistory
+                : [],
+          },
+          200,
+        );
       })
       .get("/islands/names", (c) => {
         return c.json(getIslandNames(hako), 200);

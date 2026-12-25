@@ -660,7 +660,8 @@ describe("Hono API routes", () => {
     };
     expect(profListJson.profiles.some((p) => p.islandId === idB)).toBe(false);
 
-    // メンテナンスロック: 一般エンドポイントは 503、メンテナンスは 200
+    // メンテナンスロック: 一般エンドポイントは 503、メンテナンスは 200。
+    // analyzer.cgi は mente_lock を見ないので、パスワードの確認まで進む
     const lockRes = await app.request("/api/maintenance/lock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -679,14 +680,14 @@ describe("Hono API routes", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: "wrong-password" }),
     });
-    expect(analyzerBlockedRes.status).toBe(503);
+    expect(analyzerBlockedRes.status).toBe(403);
 
     const analyzerRes = await app.request("/api/analyzer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: settings.masterPassword }),
     });
-    expect(analyzerRes.status).toBe(200); // body.password がマスターパスワードならメンテナンスロック中でもバイパス
+    expect(analyzerRes.status).toBe(200);
 
     // ロック解除 -> アクセス解析 200
     await app.request("/api/maintenance/lock", {

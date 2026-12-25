@@ -34,7 +34,9 @@ import {
   type CommandItem,
   ensureSettings,
   type IslandNameItem,
+  isMaintenanceResponse,
   type LogEntryDto,
+  maintenanceFetch,
   type OwnerLoginResponse,
   type SummarySettings,
   setOwnerIslandId,
@@ -453,6 +455,14 @@ export function LoginPage() {
         );
 
         setSettings(loadedSettings);
+        if ([loginRes, cmdsRes, namesRes].some(isMaintenanceResponse)) {
+          setIslandData(null);
+          setAuthErrorState({
+            errCode: "MAINTENANCE",
+            fallbackKey: "loginFailed",
+          });
+          return;
+        }
         const cmds = await cmdsRes.json();
         const names = await namesRes.json();
         setCommandsMap(cmds);
@@ -1024,16 +1034,19 @@ export function LoginPage() {
       const labels = COMMENT_LABEL_OPTIONS.filter(
         (_, idx) => selectedCommentLabels[idx],
       ).map((opt) => opt.ja);
-      const res = await fetch(`/api/island/${islandData.id}/settings`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          password,
-          orderFlags,
-          ownerName: ownerNameInput,
-          commentLabels: labels,
-        }),
-      });
+      const res = await maintenanceFetch(
+        `/api/island/${islandData.id}/settings`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            password,
+            orderFlags,
+            ownerName: ownerNameInput,
+            commentLabels: labels,
+          }),
+        },
+      );
       if (res.ok) {
         setSettingsMsg(locale.ui.loginPage.islandSettingsSaved);
       } else {

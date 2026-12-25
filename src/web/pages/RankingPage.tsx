@@ -7,6 +7,7 @@ import {
   ensureSettings,
   type IslandNameItem,
   type LoadError,
+  maintenanceFetch,
   readLoadError,
   type SummarySettings,
 } from "../lib/api";
@@ -550,7 +551,7 @@ export function RankingPage() {
       }
       const s = await ensureSettings();
       setMapSettings(s);
-      const fightsRes = await fetch("/api/tournament/fights");
+      const fightsRes = await maintenanceFetch("/api/tournament/fights");
       if (fightsRes.ok) {
         setFights((await fightsRes.json()) as TournamentFightData);
       }

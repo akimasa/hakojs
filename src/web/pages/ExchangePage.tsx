@@ -5,7 +5,12 @@ import type {
   ResourceKey,
 } from "../../core/community";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, getCachedSettings, type IslandNameItem } from "../lib/api";
+import {
+  apiClient,
+  getCachedSettings,
+  type IslandNameItem,
+  isMaintenanceResponse,
+} from "../lib/api";
 import {
   buildExchangeNotes,
   type ExchangeNote,
@@ -77,6 +82,7 @@ export function ExchangePage() {
     return map[key];
   };
 
+  const [maintenance, setMaintenance] = useState(false);
   const amountLabel = (key: ResourceKey, amount: number): string =>
     formatExchangeAmount(locale.format, key, amount);
 
@@ -97,6 +103,10 @@ export function ExchangePage() {
       apiClient.api.exchange.$get(),
       apiClient.api.islands.names.$get(),
     ]);
+    if (isMaintenanceResponse(res)) {
+      setMaintenance(true);
+      return;
+    }
     if (res.ok) {
       const json = (await res.json()) as {
         offers: ExchangeOffer[];
@@ -117,6 +127,10 @@ export function ExchangePage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  if (maintenance) {
+    return <p className="err big">{locale.errors.MAINTENANCE}</p>;
+  }
 
   const islandNameOf = (id: number): string => {
     const found = islands.find((i) => i.id === id);

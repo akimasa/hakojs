@@ -24,8 +24,10 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   getCachedSettings,
+  isMaintenanceResponse,
   type LoadError,
   type LogEntryDto,
+  maintenanceFetch,
   readLoadError,
   saveCachedSettings,
 } from "../lib/api";
@@ -173,12 +175,17 @@ export function SpacePage() {
   const ownIslandId =
     !Number.isNaN(parsedOwnId) && parsedOwnId > 0 ? parsedOwnId : null;
 
+  const [maintenance, setMaintenance] = useState(false);
   const load = useCallback(async () => {
     const [res, logsRes, summaryRes] = await Promise.all([
       apiClient.api.space.$get(),
       apiClient.api.history.logs.$post({ json: {} }),
       apiClient.api.islands.$get(),
     ]);
+    if (isMaintenanceResponse(res)) {
+      setMaintenance(true);
+      return;
+    }
     if (summaryRes.ok) {
       const summary = await summaryRes.json();
       saveCachedSettings(summary.settings);
@@ -275,7 +282,7 @@ export function SpacePage() {
     if (!effectiveName || !bbsMessage.trim()) return;
     setBbsStatus(null);
     const parsedIslandId = Number.parseInt(bbsIslandId, 10);
-    const res = await fetch("/api/space/bbs", {
+    const res = await maintenanceFetch("/api/space/bbs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -316,7 +323,7 @@ export function SpacePage() {
   async function handleDeleteBbs() {
     setBbsStatus(null);
     const parsedIslandId = Number.parseInt(bbsIslandId, 10);
-    const res = await fetch("/api/space/bbs/delete", {
+    const res = await maintenanceFetch("/api/space/bbs/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -343,6 +350,10 @@ export function SpacePage() {
     } else {
       setBbsStatus(resolveApiError(body, locale.ui.bbs.deleteFailed));
     }
+  }
+
+  if (maintenance) {
+    return <p className="err big">{locale.errors.MAINTENANCE}</p>;
   }
 
   if (!data || !spaceStats) {

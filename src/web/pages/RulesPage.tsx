@@ -1,6 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { RULESET_PRESETS } from "../../core/settings";
 import { useI18n } from "../i18n/I18nContext";
+import {
+  getMaintenanceHeaders,
+  isMaintenanceResponse,
+  maintenanceFetch,
+} from "../lib/api";
 import { trackedFetch } from "../lib/cpuTime";
 
 export interface AdminSettingsPayload {
@@ -689,12 +694,16 @@ export function RulesPage() {
   const { locale, localeCode } = useI18n();
   const isJa = localeCode === "ja";
   const [rules, setRules] = useState<RulesPayload | null>(null);
+  const [maintenance, setMaintenance] = useState(false);
   const [adminPassword, setAdminPassword] = useState("");
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    trackedFetch("/api/rules")
-      .then((res) => (res.ok ? res.json() : null))
+    trackedFetch("/api/rules", { headers: getMaintenanceHeaders() })
+      .then((res) => {
+        if (isMaintenanceResponse(res)) setMaintenance(true);
+        return res.ok ? res.json() : null;
+      })
       .then((data: RulesPayload | null) => {
         if (data) setRules(data);
       })
@@ -705,7 +714,7 @@ export function RulesPage() {
     e.preventDefault();
     setAdminAuthError(null);
     try {
-      const res = await fetch("/api/rules", {
+      const res = await maintenanceFetch("/api/rules", {
         headers: { "x-admin-password": adminPassword },
       });
       if (!res.ok) {
@@ -724,6 +733,10 @@ export function RulesPage() {
     } catch {
       setAdminAuthError(isJa ? "通信エラーが発生しました。" : "Network error.");
     }
+  }
+
+  if (maintenance) {
+    return <p className="err big">{locale.errors.MAINTENANCE}</p>;
   }
 
   if (!rules) {

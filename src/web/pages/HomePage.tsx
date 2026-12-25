@@ -946,7 +946,11 @@ export function HomePage() {
           apiClient.api.ocean.$get().catch(() => null),
           fetch("/api/camp").catch(() => null),
         ]);
-      if ((islandsRes.status as number) === 503) {
+      // Perl hako-top.cgi:20-24: トップページは管理人にもメンテナンス中と出す
+      if (
+        (islandsRes.status as number) === 503 ||
+        islandsRes.headers?.get("X-Maintenance") === "1"
+      ) {
         setMaintenanceLocked(true);
         setErrorMsg(null);
         return;

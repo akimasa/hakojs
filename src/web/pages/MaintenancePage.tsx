@@ -11,6 +11,7 @@ import {
   type LandCell,
   type MaintenanceStatusResponse,
   type SummarySettings,
+  setMaintenancePassword,
 } from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
 import { LAND_KIND_OPTIONS } from "../lib/landKindOptions";
@@ -650,6 +651,7 @@ export function MaintenancePage() {
     }
     const body = (await res.json()) as ExtendedMaintenanceStatus;
     setStatus(body);
+    setMaintenancePassword(body.maintenanceLock ? pw : null);
     syncDateInputsFromMs(body.islandLastTime);
     if (!pitrYear) {
       syncPitrDateInputsFromMs(Date.now() - 60 * 60 * 1000);
@@ -1815,6 +1817,7 @@ export function MaintenancePage() {
                     });
                     if (res.ok) {
                       setLockOn(nextLock);
+                      setMaintenancePassword(nextLock ? password : null);
                       setMessage(
                         nextLock
                           ? isJa
@@ -1836,6 +1839,17 @@ export function MaintenancePage() {
                       : "Lock Maintenance"}
                 </button>
               </div>
+              {lockOn && (
+                <p className="text-xs">
+                  {isJa
+                    ? "メンテナンス中も、このタブでは観光や開発の画面を使えます: "
+                    : "Pages stay available to you in this tab during maintenance: "}
+                  <Link to={`/island/${targetId}`}>
+                    {isJa ? "対象島を観光" : "View target island"}
+                  </Link>{" "}
+                  <Link to="/login">{isJa ? "開発画面" : "Develop"}</Link>
+                </p>
+              )}
             </div>
 
             <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] space-y-2">

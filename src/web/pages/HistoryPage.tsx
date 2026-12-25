@@ -6,6 +6,8 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   ensureSettings,
+  fetchViewInfo,
+  isMaintenanceResponse,
   type LogEntryDto,
   type SummarySettings,
 } from "../lib/api";
@@ -573,6 +575,8 @@ export function HistoryPage() {
           shareHistory?: CampShareEntry[];
         };
         setCampShares(c.shareHistory ?? []);
+      } else if (isMaintenanceResponse(campRes)) {
+        setCampShares((await fetchViewInfo()).campShareHistory);
       }
     }
     void load();

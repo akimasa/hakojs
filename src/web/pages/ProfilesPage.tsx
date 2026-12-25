@@ -8,7 +8,12 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useI18n } from "../i18n/I18nContext";
-import { apiClient, getCachedSettings, type IslandNameItem } from "../lib/api";
+import {
+  apiClient,
+  getCachedSettings,
+  type IslandNameItem,
+  maintenanceFetch,
+} from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
 
 export interface ProfileDto {
@@ -400,15 +405,18 @@ export function ProfilesPage() {
     const bestWebsites = [bestWeb1, bestWeb2, bestWeb3]
       .map((u) => u.trim())
       .filter(Boolean);
-    const res = await fetch(`/api/profiles/${encodeURIComponent(islandId)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        password,
-        ...fields,
-        bestWebsites,
-      }),
-    }).catch(() => null);
+    const res = await maintenanceFetch(
+      `/api/profiles/${encodeURIComponent(islandId)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password,
+          ...fields,
+          bestWebsites,
+        }),
+      },
+    ).catch(() => null);
     if (res?.ok) {
       saveDraft(islandId, form);
       setStatusMsg(isJa ? "プロフィールを保存しました。" : "Profile saved.");

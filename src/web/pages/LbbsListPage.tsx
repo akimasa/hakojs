@@ -14,8 +14,11 @@ import {
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
+  fetchViewInfo,
   type IslandNameItem,
   type IslandSummaryItem,
+  isMaintenanceResponse,
+  maintenanceFetch,
 } from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
 
@@ -239,14 +242,19 @@ export function LbbsListPage() {
       if (namesRes.ok) {
         setIslands((await namesRes.json()) as IslandNameItem[]);
       }
-      if (summaryRes.ok) {
-        const sum = await summaryRes.json();
+      if (summaryRes.ok || isMaintenanceResponse(summaryRes)) {
+        const sum = summaryRes.ok
+          ? await summaryRes.json()
+          : await fetchViewInfo();
         setCurrentTurn(sum.islandTurn ?? 1);
         setLbbsMax(sum.settings?.lbbsMax ?? 0);
         setIslandMetas(
           sum.islands.map(
             (
-              i: IslandSummaryItem & { orderFlags?: number; order?: number },
+              i: Pick<IslandSummaryItem, "id" | "name" | "comment"> & {
+                orderFlags?: number;
+                order?: number;
+              },
             ) => ({
               id: i.id,
               name: i.name,
@@ -292,7 +300,7 @@ export function LbbsListPage() {
         mode: "owner" | "foreigner" | "tourist",
         foreignerId?: number,
       ) =>
-        fetch(`/api/island/${target.id}/bbs`, {
+        maintenanceFetch(`/api/island/${target.id}/bbs`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -318,7 +326,7 @@ export function LbbsListPage() {
         );
       }
     } else if (target.kind === "space") {
-      res = await fetch("/api/space/bbs", {
+      res = await maintenanceFetch("/api/space/bbs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -330,7 +338,7 @@ export function LbbsListPage() {
         }),
       });
     } else {
-      res = await fetch("/api/ocean/bbs", {
+      res = await maintenanceFetch("/api/ocean/bbs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

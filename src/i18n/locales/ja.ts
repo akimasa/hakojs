@@ -520,6 +520,7 @@ const errors: Record<ErrorCode, string> = {
   BBS_DISABLED: "観光者通信は無効です。",
   INVALID_COMMAND: "不正なコマンドです。",
   FORBIDDEN: "アクセス権限がありません。",
+  MAINTENANCE: "只今メンテナンス中です。暫くお待ち下さい。",
   DEBUG_DISABLED: "デバッグモードが無効です。",
   MASTER_PASSWORD_INVALID: "マスターパスワードが違います。",
   BACKUP_NOT_FOUND: "バックアップが見つかりません。",

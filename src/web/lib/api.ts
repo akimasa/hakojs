@@ -57,6 +57,57 @@ export function getDefaultIslandHeaders(): Record<string, string> {
   return headers;
 }
 
+export const MAINTENANCE_PASSWORD_STORAGE_KEY = "maintenance_password";
+export const MAINTENANCE_PASSWORD_HEADER = "x-master-password";
+
+/**
+ * メンテナンス中に管理人が観光・開発などの画面を使うためのマスターパスワードを、このタブに覚える
+ * (Perl では Cookie に残ったパスワードで通す: hako-main.cgi:143-148)。null で消す
+ */
+export function setMaintenancePassword(password: string | null): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    if (password) {
+      sessionStorage.setItem(MAINTENANCE_PASSWORD_STORAGE_KEY, password);
+    } else {
+      sessionStorage.removeItem(MAINTENANCE_PASSWORD_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota / unavailable errors
+  }
+}
+
+export function getMaintenanceHeaders(): Record<string, string> {
+  if (typeof sessionStorage === "undefined") return {};
+  try {
+    const password = sessionStorage.getItem(MAINTENANCE_PASSWORD_STORAGE_KEY);
+    // ヘッダに載せられない文字を含むと、すべての通信が失敗するので送らない
+    return password && /^[\x21-\x7e]+$/.test(password)
+      ? { [MAINTENANCE_PASSWORD_HEADER]: password }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** apiClient を通さない API 呼び出し用。メンテナンス中の管理人の認証を付ける */
+export function maintenanceFetch(
+  input: string,
+  init?: RequestInit,
+): Promise<Response> {
+  return fetch(input, {
+    ...init,
+    headers: {
+      ...getMaintenanceHeaders(),
+      ...(init?.headers as Record<string, string> | undefined),
+    },
+  });
+}
+
+export function isMaintenanceResponse(res: { status: number }): boolean {
+  return res.status === 503;
+}
+
 export function createApiClient(baseUrl = "/", options?: ClientRequestOptions) {
   return hc<AppType>(baseUrl, {
     fetch: trackedFetch,
@@ -68,6 +119,7 @@ export function createApiClient(baseUrl = "/", options?: ClientRequestOptions) {
           : options?.headers;
       return {
         ...getDefaultIslandHeaders(),
+        ...getMaintenanceHeaders(),
         ...extraHeaders,
       };
     },
@@ -318,9 +370,18 @@ export async function ensureSettings(): Promise<SummarySettings> {
   const cached = getCachedSettings();
   if (cached) return cached;
   const res = await apiClient.api.islands.$get();
-  const data = await res.json();
-  saveCachedSettings(data.settings);
-  return data.settings;
+  const { settings } = isMaintenanceResponse(res)
+    ? await fetchViewInfo()
+    : await res.json();
+  saveCachedSettings(settings);
+  return settings;
+}
+
+/** トップページの API が止まるメンテナンス中に、代わりに使う値 */
+export async function fetchViewInfo() {
+  const res = await apiClient.api["view-info"].$get();
+  if (!res.ok) throw new Error(`view-info: ${res.status}`);
+  return res.json();
 }
 
 export function formatIslandScale(

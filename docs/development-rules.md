@@ -22,6 +22,7 @@
 | `localStorage` | `owner_island_id` | `x-owner-island-id` | オーナーログイン成功時に記録する自島ID（`$checkID` 重複管理防止・`cmdId` 記録） |
 | `localStorage` | `password` | （リクエストボディ） | ログイン・BBS 認証フォームのパスワード入力補助 |
 | `localStorage` | `lbbs_name` | （リクエストボディ） | 観光者通信・海域/宇宙掲示板の発言者名入力補助 |
+| `sessionStorage` | `maintenance_password` | `x-master-password` | メンテナンス中に管理人が観光・開発などの画面を使うための認証（管理画面で認証したタブだけ。解除すると消す） |
 
 ---
 

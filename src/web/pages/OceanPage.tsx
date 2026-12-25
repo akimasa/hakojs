@@ -21,8 +21,10 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
   getCachedSettings,
+  isMaintenanceResponse,
   type LoadError,
   type LogEntryDto,
+  maintenanceFetch,
   readLoadError,
   saveCachedSettings,
 } from "../lib/api";
@@ -85,12 +87,17 @@ export function OceanPage() {
   });
   const bbsVisibility = resolveSubmapBbsVisibility(bbsSettings);
 
+  const [maintenance, setMaintenance] = useState(false);
   const load = useCallback(async () => {
     const [res, logsRes, summaryRes] = await Promise.all([
       apiClient.api.ocean.$get(),
       apiClient.api.history.logs.$post({ json: {} }),
       apiClient.api.islands.$get(),
     ]);
+    if (isMaintenanceResponse(res)) {
+      setMaintenance(true);
+      return;
+    }
     if (summaryRes.ok) {
       const summary = await summaryRes.json();
       saveCachedSettings(summary.settings);
@@ -181,7 +188,7 @@ export function OceanPage() {
     if (!effectiveName || !bbsMessage.trim()) return;
     setBbsStatus(null);
     const parsedIslandId = Number.parseInt(bbsIslandId, 10);
-    const res = await fetch("/api/ocean/bbs", {
+    const res = await maintenanceFetch("/api/ocean/bbs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -222,7 +229,7 @@ export function OceanPage() {
   async function handleDeleteBbs() {
     setBbsStatus(null);
     const parsedIslandId = Number.parseInt(bbsIslandId, 10);
-    const res = await fetch("/api/ocean/bbs/delete", {
+    const res = await maintenanceFetch("/api/ocean/bbs/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -249,6 +256,10 @@ export function OceanPage() {
     } else {
       setBbsStatus(resolveApiError(body, locale.ui.bbs.deleteFailed));
     }
+  }
+
+  if (maintenance) {
+    return <p className="err big">{locale.errors.MAINTENANCE}</p>;
   }
 
   if (!data || !oceanSummary) {

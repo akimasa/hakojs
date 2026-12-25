@@ -518,6 +518,7 @@ const errors: Record<ErrorCode, string> = {
   BBS_DISABLED: "Guestbook is disabled.",
   INVALID_COMMAND: "Invalid command.",
   FORBIDDEN: "Access forbidden.",
+  MAINTENANCE: "The server is under maintenance. Please wait a moment.",
   DEBUG_DISABLED: "Debug mode is disabled.",
   MASTER_PASSWORD_INVALID: "Invalid master password.",
   BACKUP_NOT_FOUND: "Backup not found.",

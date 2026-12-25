@@ -7,6 +7,7 @@ import {
   type CommandItem,
   ensureSettings,
   type IslandNameItem,
+  isMaintenanceResponse,
   type SummarySettings,
 } from "../lib/api";
 import { buildIslandSelectOptions } from "../lib/islandList";
@@ -181,12 +182,17 @@ export function CampPage() {
   const [joinAlly, setJoinAlly] = useState("1");
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
 
+  const [maintenance, setMaintenance] = useState(false);
   const load = useCallback(async () => {
     const [res, namesRes, loadedSettings] = await Promise.all([
       apiClient.api.camp.$get(),
       apiClient.api.islands.names.$get(),
       ensureSettings(),
     ]);
+    if (isMaintenanceResponse(res)) {
+      setMaintenance(true);
+      return;
+    }
     setSettings(loadedSettings);
     if (res.ok) {
       const json = (await res.json()) as {
@@ -256,6 +262,10 @@ export function CampPage() {
       setBbsMessage("");
       setHqData((prev) => (prev ? { ...prev, bbs: json.bbs } : prev));
     }
+  }
+
+  if (maintenance) {
+    return <p className="err big">{locale.errors.MAINTENANCE}</p>;
   }
 
   if (
