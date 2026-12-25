@@ -17,7 +17,10 @@ import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import { IslandHeader } from "../../../src/web/components/IslandHeader";
 import { I18nProvider } from "../../../src/web/i18n/I18nContext";
-import { resolveHomeRankSubText } from "../../../src/web/pages/HomePage";
+import {
+  getVprizeIconItems,
+  resolveHomeRankSubText,
+} from "../../../src/web/pages/HomePage";
 import {
   buildPlayerRuleRows,
   type RulesPayload,
@@ -97,5 +100,24 @@ describe("[Q6] 順位の横の順位点", () => {
       ),
     );
     expect(html).toContain("<td>1(73)</td>");
+  });
+});
+
+describe("[Q7] 部門賞の欄", () => {
+  it("通算の受賞ではなく、今の期間の賞だけを出す", async () => {
+    applyRuleset("qhako");
+    const { hako } = setupServer();
+    await mustCreateIsland(hako, "Vp", "pw");
+    const island = hako.islands[0];
+    island.vprizes[0] = 5; // 以前の期間の農業王
+    island.status = 1 << 12; // 今の期間は宇宙王
+    const namesOf = () =>
+      getVprizeIconItems(
+        getIslandsCamouflagedSummary(hako)[0].status,
+        true,
+      ).map((item) => item.name);
+    expect(namesOf()).toEqual(["宇宙王"]);
+    island.status = 0;
+    expect(namesOf()).toEqual([]);
   });
 });

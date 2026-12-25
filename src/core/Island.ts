@@ -314,6 +314,7 @@ export interface IslandSummary {
   weather?: number;
   weatherHistory?: number[];
   vprizes?: number[];
+  status?: number; // 今の期間に取っている部門賞 (ビット0..13)
   rankPoint?: number;
   sfarm?: number;
   tower?: number;

@@ -466,29 +466,20 @@ export function getPresentIconItems(
 export interface VprizeIconItem {
   index: number;
   icon: string;
-  count: number;
   name: string;
-  title: string;
 }
 
+/** Perl hako-top.cgi:486-494: 通算の受賞数ではなく、今の期間に取っている部門賞 (status) を出す。 */
 export function getVprizeIconItems(
-  vprizes: readonly number[] | undefined,
+  status: number | undefined,
   isJa: boolean,
 ): VprizeIconItem[] {
-  if (!vprizes) return [];
+  if (!status) return [];
   const names = isJa ? VPRIZE_NAMES_JA : VPRIZE_NAMES_EN;
   const items: VprizeIconItem[] = [];
   for (let i = 0; i < names.length; i++) {
-    const count = vprizes[i] ?? 0;
-    if (count > 0) {
-      const name = names[i];
-      items.push({
-        index: i,
-        icon: `Vprize${i + 1}.gif`,
-        count,
-        name,
-        title: count > 1 ? `${name} ×${count}` : name,
-      });
+    if (status & (1 << i)) {
+      items.push({ index: i, icon: `Vprize${i + 1}.gif`, name: names[i] });
     }
   }
   return items;
@@ -1375,7 +1366,7 @@ export function HomePage() {
           : sourceComment;
       const turnPrizeCount = parsedPrize.turns.length;
       const vprizeItems = isDetail
-        ? getVprizeIconItems(island.vprizes, isJa)
+        ? getVprizeIconItems(island.status, isJa)
         : [];
       const presentItems = isDetail
         ? getPresentIconItems(island.presents, locale.ui.loginPage.presentNames)
@@ -1643,12 +1634,12 @@ export function HomePage() {
                             <span
                               key={`vp-${island.id}-${vp.index}`}
                               className="inline-flex items-center mr-0.5 text-xs"
-                              title={vp.title}
+                              title={vp.name}
                             >
                               <img
                                 src={`/img/${vp.icon}`}
                                 alt={vp.name}
-                                title={vp.title}
+                                title={vp.name}
                                 width={16}
                                 height={16}
                                 className="prize-icon"
@@ -1656,7 +1647,6 @@ export function HomePage() {
                                   e.currentTarget.style.display = "none";
                                 }}
                               />
-                              {vp.count > 1 && <span>×{vp.count}</span>}
                             </span>
                           ))
                         : "　"}

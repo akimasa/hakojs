@@ -1052,30 +1052,17 @@ describe("qhako parity: HomePage simple/detail columns alignment (hako-top.cgi)"
     expect(getPresentIconItems(undefined)).toEqual([]);
   });
 
-  it("maps department prizes (Vprize1..14.gif) with localized names and counts", () => {
-    const vprizes = Array(14).fill(0);
-    vprizes[0] = 1;
-    vprizes[13] = 3;
-    const jaItems = getVprizeIconItems(vprizes, true);
+  it("maps department prizes (Vprize1..14.gif) with localized names from status bits", () => {
+    const status = 1 | (1 << 13);
+    const jaItems = getVprizeIconItems(status, true);
     expect(jaItems).toEqual([
-      {
-        index: 0,
-        icon: "Vprize1.gif",
-        count: 1,
-        name: "農業王",
-        title: "農業王",
-      },
-      {
-        index: 13,
-        icon: "Vprize14.gif",
-        count: 3,
-        name: "園芸王",
-        title: "園芸王 ×3",
-      },
+      { index: 0, icon: "Vprize1.gif", name: "農業王" },
+      { index: 13, icon: "Vprize14.gif", name: "園芸王" },
     ]);
-    const enItems = getVprizeIconItems(vprizes, false);
+    const enItems = getVprizeIconItems(status, false);
     expect(enItems[0].name).toBe("Agriculture King");
-    expect(enItems[1].title).toBe("Gardening King ×3");
+    expect(enItems[1].name).toBe("Gardening King");
+    expect(getVprizeIconItems(0, true)).toEqual([]);
   });
 });
 

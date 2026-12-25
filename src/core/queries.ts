@@ -460,6 +460,7 @@ export function getIslandsCamouflagedSummary(
       weather: island.weather,
       weatherHistory: island.weatherHistory,
       vprizes: island.vprizes,
+      status: island.status,
       rankPoint: island.rankPoint,
       sfarm: island.sfarm,
       tower: island.tower,
