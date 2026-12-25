@@ -261,6 +261,7 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     for (let i = 0; i < 6; i++) {
       const isl = await addIsland(`Space${i}`);
       isl.spaceDissatisfaction = 9;
+      isl.spa = 100 - i * 10;
       islands.push(isl);
       hako.spaceMap.grid[i][0] = {
         kind: LandKind.SpaceCity,

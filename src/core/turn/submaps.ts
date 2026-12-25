@@ -1319,11 +1319,15 @@ export function executeSpaceCommand(
         const ty = pt.sy;
         const dest = space.grid[tx][ty];
 
-        // Perl hako-turn.cgi:3677-3704: 周囲2hex 宇宙防衛施設による迎撃（MGM・防衛直撃を除く）
+        // Perl hako-turn.cgi:3645, 3677-3704: 周囲2hex 宇宙防衛施設による迎撃（MGM・防衛直撃を除く）
+        // 迎撃されずに着弾したマスでは、このターンの同じ島の後の弾も迎撃されない
         // Perl L3683-3694: 着弾点 (tx, ty) ではなく照準座標 (x, y) を起点に周囲2hexを探索
+        const passed = ctx.islandMemo[island.id]?.spaceDefencePassed;
+        const hexKey = `${tx},${ty}`;
         if (
           kind !== Commands.spaceMissileMGM.id &&
-          dest.kind !== Island.lands.SpaceDefence
+          dest.kind !== Island.lands.SpaceDefence &&
+          !passed?.has(hexKey)
         ) {
           let intercepted = false;
           for (let d = 1; d < HEX_RANGE_2; d++) {
@@ -1343,6 +1347,7 @@ export function executeSpaceCommand(
             continue;
           }
         }
+        passed?.add(hexKey);
 
         // Perl hako-turn.cgi:3803-3812: 何も無い所と地球への着弾は、迎撃の判定後に無害として数える
         if (

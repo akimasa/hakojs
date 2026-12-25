@@ -1172,6 +1172,8 @@ export function executeSingleCommand(
       ctx.logData.logLandSuc({ id, name, comId: kind, point, turn });
     } else if (kind === Commands.dbase.id) {
       // 防衛施設
+      // Perl hako-turn.cgi:1393: ターン開始時に無かった島も、ここから着弾時の防衛判定をする
+      if (memo.start) memo.start.defence = true;
       if (landKind === Island.lands.Defence) {
         // すでに防衛施設の場合: $arg に関わらず常に自爆装置セット (Perl hako-turn.cgi:1394-1397: lv=1, logBombSet)
         island.lands[x][y].value = 1;

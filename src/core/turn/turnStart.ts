@@ -36,6 +36,8 @@ export interface TurnStartStats {
   slumPop: number;
   /** 良いイベントの確率への富士山の加算 (%) */
   fujiEventBonus: number;
+  /** 防衛施設がある。防衛施設建設の命令でも立つ (Perl hako-turn.cgi:1393, 9521) */
+  defence: boolean;
   /** めくれた札の番号ごとの有無。ミサイルでめくる・壊すたびに書き換える */
   trump: boolean[];
   treasureShips: number;
@@ -61,6 +63,7 @@ export function collectTurnStart(
     tenki: 0,
     slumPop: 0,
     fujiEventBonus: 0,
+    defence: false,
     trump: Array<boolean>(16).fill(false),
     treasureShips: 0,
     titanics: 0,
@@ -101,8 +104,11 @@ export function collectTurnStart(
         if (value < 60) landPop += 400;
       } else if (kind === Island.lands.Oil) {
         if (value >= 35) seaPop += value;
+        else if (value === 5) stats.defence = true;
       } else if (kind === Island.lands.Sea) {
         if (cell.kind2 === Island.lands.Town) seaPop += cell.value2 ?? 0;
+      } else if (kind === Island.lands.Defence) {
+        stats.defence = true;
       } else if (kind === Island.lands.Fuji) {
         stats.fujiEventBonus += 2;
       } else if (kind === Island.lands.Trump) {

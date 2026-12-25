@@ -46,6 +46,10 @@ export interface IslandMemo {
   weatherAbortRemaining: number;
   afEmigra: number;
   foilHexes: Set<string>;
+  /** Perl $HdefenceHex: この島のマスの防衛判定の結果 (true = 防衛内)。ターン中に使い回す。アルミ箔は foilHexes */
+  defenceHexes?: Map<string, boolean>;
+  /** Perl $HdefenceSpace: この島の宇宙ミサイルが迎撃されずに着弾したマス。後の弾は迎撃されない */
+  spaceDefencePassed?: Set<string>;
   pendingPunish?: ForcedPunish;
   spawnedMonstersInGrowth?: Set<string>;
   spawnedShipsInGrowth?: Set<string>;
@@ -121,6 +125,8 @@ export function createIslandMemo(): IslandMemo {
     weatherAbortRemaining: 10,
     afEmigra: 0,
     foilHexes: new Set<string>(),
+    defenceHexes: new Map<string, boolean>(),
+    spaceDefencePassed: new Set<string>(),
     spawnedMonstersInGrowth: new Set<string>(),
     spawnedShipsInGrowth: new Set<string>(),
   };

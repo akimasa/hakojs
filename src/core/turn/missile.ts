@@ -1298,12 +1298,19 @@ export function executeQhakoMissileUnified(
       let skipPostHitLog = false;
 
       // 防衛施設・海底防衛 (Oil lv=5) 迎撃判定（Perl L2465-2512: 直撃降格判定はアルミ箔より優先）
-      const foilLocal =
-        ctx.islandMemo[tIsland.id]?.foilHexes?.has(`${tx},${ty}`) ?? false;
+      // 判定の結果はターン中使い回す (Perl $HdefenceHex: 1=防衛内, -1=防衛外・アルミ箔)
+      const tMemo = ctx.islandMemo[tIsland.id];
+      const hexKey = `${tx},${ty}`;
+      const judged = tMemo?.foilHexes?.has(hexKey)
+        ? false
+        : tMemo?.defenceHexes?.get(hexKey);
       let defence = 0;
 
-      if (kind !== Commands.missileMGM.id && !sanction) {
-        if (
+      // 制裁 (Perl hako-turn.cgi:41) は集計より前に撃つので、防衛施設は無いものとして扱う
+      if (!sanction && (tMemo?.start?.defence ?? true)) {
+        if (judged) {
+          defence = 1;
+        } else if (
           tL === Island.lands.Defence ||
           (tL === Island.lands.Oil && tLv === 5)
         ) {
@@ -1337,16 +1344,26 @@ export function executeQhakoMissileUnified(
               );
             }
           }
-        } else if (
-          !foilLocal &&
-          (countAround(tLand, tx, ty, Island.lands.Defence, HEX_RANGE_2) > 0 ||
-            countUnderseaDefenceAround(tLand, tx, ty, HEX_RANGE_2) > 0)
-        ) {
-          defence = 1;
+          if (defence === 0) {
+            // 防衛施設が壊れるので、周囲2ヘックスの「防衛内」を取り消す。「防衛外」は残る (Perl 2487-2499)
+            for (let di = 0; di < HEX_RANGE_2; di++) {
+              const pt = stepHex(tx, ty, di);
+              const key = `${pt.sx},${pt.sy}`;
+              if (tMemo?.defenceHexes?.get(key)) tMemo.defenceHexes.delete(key);
+            }
+          }
+        } else if (judged === undefined) {
+          if (
+            countAround(tLand, tx, ty, Island.lands.Defence, HEX_RANGE_2) > 0 ||
+            countUnderseaDefenceAround(tLand, tx, ty, HEX_RANGE_2) > 0
+          ) {
+            defence = 1;
+          }
+          tMemo?.defenceHexes?.set(hexKey, defence === 1);
         }
       }
 
-      if (defence === 1) {
+      if (defence === 1 && kind !== Commands.missileMGM.id) {
         mslogCtD++;
         // ステルス迎撃時 1/25 で発射元判明 (logMsCaughtH)
         if (isStealth && ctx.random(25) === 0) {

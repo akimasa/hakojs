@@ -329,7 +329,8 @@ describe("[U10] 都市に出た宇宙怪獣は、動くまで所有者と不満�
       return grid[2][2].value % 100;
     };
     expect(hpAfterShot()).toBe(4);
-    // 所有者が消えた怪獣なら迎撃される
+    // 所有者が消えた怪獣なら迎撃される。同じターンは一度着弾したマスを迎撃しない (Perl hako-turn.cgi:3677-3701) ので記録を消す
+    ctx.islandMemo[isl.id].spaceDefencePassed?.clear();
     grid[2][2].nation = 0;
     expect(hpAfterShot()).toBe(4);
   });

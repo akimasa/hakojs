@@ -9,6 +9,7 @@ import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
+import { executeCommand } from "../../../src/core/turn/commands";
 import {
   createIslandMemo,
   type TurnContext,
@@ -301,5 +302,87 @@ describe("[C4] ターンの途中で変わった地形を判定に入れない",
     grid[1][1] = { kind: LandKind.Sea, value: 0 };
     ext.spaceHasFactory = 1; // このターンに失った
     expect(build(3)).toBe(1);
+  });
+});
+
+describe("[C7] 防衛の判定結果をターンの間使い回す", () => {
+  const dbase = LandKind.Defence;
+
+  it("一度防衛内とされたマスは、防衛施設が直撃以外で消えても防衛内のまま。防衛外も同じ", async () => {
+    const { hako, islands } = await setup(["Attacker", "Shield"]);
+    const [a, b] = islands;
+    a.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    b.lands[5][5] = { kind: LandKind.Town, value: 200 };
+    b.lands[9][9] = { kind: LandKind.Town, value: 200 };
+    b.lands[5][6] = { kind: dbase, value: 0 };
+    const { ctx } = makeCtx(hako, center);
+    fire(ctx, a, b, 5, 5);
+    fire(ctx, a, b, 9, 9);
+    expect(b.lands[5][5].value).toBe(200);
+    expect(b.lands[9][9].value).toBe(100);
+
+    b.lands[5][6] = { kind: LandKind.Sea, value: 0 };
+    b.lands[9][10] = { kind: dbase, value: 0 };
+    fire(ctx, a, b, 5, 5);
+    fire(ctx, a, b, 9, 9);
+    expect(b.lands[5][5].value).toBe(200);
+    expect(b.lands[9][9].kind).toBe(LandKind.Waste);
+  });
+
+  it("防衛施設を直撃で壊すと、周囲2ヘックスの防衛内だけを判定し直す", async () => {
+    const { hako, islands } = await setup(["Attacker", "Broken"]);
+    const [a, b] = islands;
+    a.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    b.lands[5][5] = { kind: LandKind.Town, value: 200 };
+    b.lands[5][6] = { kind: dbase, value: 2 }; // S防衛施設
+    const { ctx } = makeCtx(hako, center);
+    fire(ctx, a, b, 5, 5);
+    fire(ctx, a, b, 5, 6); // 降格するだけで、判定は残る
+    expect(b.lands[5][6]).toMatchObject({ kind: dbase, value: 0 });
+    expect(ctx.islandMemo[b.id].defenceHexes?.get("5,5")).toBe(true);
+    fire(ctx, a, b, 5, 6);
+    expect(b.lands[5][6].kind).toBe(LandKind.Waste);
+    fire(ctx, a, b, 5, 5);
+    expect(b.lands[5][5].value).toBe(100);
+  });
+
+  it("防衛施設の無い島では判定を記録せず、防衛施設を建てると判定が始まる", async () => {
+    const { hako, islands } = await setup(["Attacker", "Builder"]);
+    const [a, b] = islands;
+    a.lands[2][2] = { kind: LandKind.Base, value: 0 };
+    b.lands[5][5] = { kind: LandKind.Town, value: 200 };
+    b.lands[5][6] = { kind: LandKind.Plains, value: 0 };
+    const { ctx } = makeCtx(hako, center);
+    fire(ctx, a, b, 5, 5);
+    expect(b.lands[5][5].value).toBe(100);
+
+    b.commands = [{ kind: C.dbase.id, target: b.id, x: 5, y: 6, arg: 0 }];
+    const { rpx, rpy } = orderedGrid();
+    executeCommand(ctx, b, rpx, rpy);
+    expect(b.lands[5][6].kind).toBe(dbase);
+    fire(ctx, a, b, 5, 5);
+    expect(b.lands[5][5].value).toBe(100);
+  });
+
+  it("宇宙で一度着弾したマスでは、同じ島の後の弾を迎撃しない", async () => {
+    const { hako, islands } = await setup(["Shooter", "Other", "Owner"]);
+    const [a, other, owner] = islands;
+    const { ctx } = makeCtx(hako, center);
+    const grid = hako.spaceMap.grid;
+    (hako.spaceMap as SpaceSubmapState).solarWindActive = false;
+    grid[1][1] = { kind: LandKind.SpaceBase, value: 0, nation: a.id };
+    grid[1][2] = { kind: LandKind.SpaceBase, value: 0, nation: other.id };
+    grid[4][4] = { kind: LandKind.SpaceCity, value: 200, nation: owner.id };
+    const shoot = (isl: Island): number => {
+      const kind = C.spaceMissileGM.id;
+      const command = { kind, target: 0, x: 4, y: 4, arg: 1 };
+      executeSpaceCommand(ctx, isl, command, 100);
+      return grid[4][4].value;
+    };
+    const first = shoot(a);
+    expect(first).toBeLessThan(200);
+    grid[4][5] = { kind: LandKind.SpaceDefence, value: 0, nation: owner.id };
+    expect(shoot(other)).toBe(first); // 別の島の弾は迎撃される
+    expect(shoot(a)).toBeLessThan(first);
   });
 });
