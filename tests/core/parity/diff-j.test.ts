@@ -159,3 +159,15 @@ describe("[G2] 規模130以上のスラム街はターンの始めと終わり�
     expect(isl.lands[5][5]).toMatchObject({ kind: LandKind.Town, value: 130 });
   });
 });
+
+describe("[G3] 元に戻った巨大農場は、そのターンの合体の起点にならない (Perl hako-turn.cgi:4982-5007, 5473-5481)", () => {
+  it("隣に合体できる農場があっても農場のまま残る", async () => {
+    const { hako, isl } = await setup();
+    isl.food = -1;
+    isl.lands[3][4] = { kind: LandKind.Farm, value: 50 };
+    isl.lands[4][4] = { kind: LandKind.MegaFarm, value: 1 };
+    grow(hako, isl, (n) => (n === 30 ? 0 : highRandom(n))); // 30: 合体の抽選
+    expect(isl.lands[4][4]).toEqual({ kind: LandKind.Farm, value: 50 });
+    expect(isl.lands[3][4]).toEqual({ kind: LandKind.Farm, value: 50 });
+  });
+});

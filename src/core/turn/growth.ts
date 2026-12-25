@@ -623,6 +623,7 @@ export function processEachHex(
     const y = rpy[i];
     let landKind = island.lands[x][y].kind;
     let lv = island.lands[x][y].value;
+    let degenerated = false;
     // 海底都市 (Sea + kind2=Town) は Perl の $HlandOil (lv >= 35) として成長させる
     const isUnderseaCity =
       qhakoMode &&
@@ -815,7 +816,7 @@ export function processEachHex(
             );
           }
           landKind = island.lands[x][y].kind;
-          lv = island.lands[x][y].value;
+          degenerated = true;
           // Perl hako-turn.cgi:5006: 巨大地形退化ログ
           ctx.logEvent(
             {
@@ -1492,7 +1493,8 @@ export function processEachHex(
     }
 
     // クランプ前の地形値を保持 (Perl hako-turn.cgi:5475-5481: Town >= 201 の 2マス合体判定用)
-    const preClampValue = island.lands[x][y].value;
+    // 巨大地形から戻ったマスは、Perl では $lv が向きの値 (1〜6) のままなので合体の起点にならない (4982-5007)
+    const preClampValue = degenerated ? lv : island.lands[x][y].value;
 
     // Perl hako-turn.cgi:5436-5472: 汎用地形・地形値の上下限サニタイズクランプ
     if (qhakoMode) {
