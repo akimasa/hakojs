@@ -33,6 +33,8 @@ import {
 export interface SpaceIslandInfo {
   id: number;
   name: string;
+  ally?: number;
+  isBattleField?: boolean;
   /** 宇宙資産（上位5島だけ） */
   spaceScore?: number;
 }

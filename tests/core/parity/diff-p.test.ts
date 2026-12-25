@@ -275,9 +275,13 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     expect(body.islands).toHaveLength(6);
     for (const isl of body.islands) {
       const top = body.topIds.includes(isl.id);
-      expect(Object.keys(isl)).toEqual(
-        top ? ["id", "name", "spaceScore"] : ["id", "name"],
-      );
+      expect(Object.keys(isl)).toEqual([
+        "id",
+        "name",
+        "ally",
+        "isBattleField",
+        ...(top ? ["spaceScore"] : []),
+      ]);
     }
     expect(body.spaceMap.food).toBe(500);
     expect(body.spaceMap).not.toHaveProperty("foodP");

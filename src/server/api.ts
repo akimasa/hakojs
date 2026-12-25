@@ -1684,6 +1684,8 @@ export function createApiRoutes(
         const scoredIslands = hako.islands.map((i) => ({
           id: i.id,
           name: i.name,
+          ally: i.ally ?? 0,
+          isBattleField: i.isBattleField || i.id > 90,
           spaceScore: getSpaceAssetScore(hako, i),
         }));
         const savedIds = getSavedSpaceTopIds(hako);
@@ -1712,10 +1714,9 @@ export function createApiRoutes(
             },
             solarFlareTurn: hako.spaceMap.solarWindTurn,
             topIds,
-            islands: scoredIslands.map(({ id, name, spaceScore }) => ({
-              id,
-              name,
-              ...(topIds.includes(id) ? { spaceScore } : {}),
+            islands: scoredIslands.map(({ spaceScore, ...rest }) => ({
+              ...rest,
+              ...(topIds.includes(rest.id) ? { spaceScore } : {}),
             })),
             turn: hako.islandTurn,
             baseLevelUp: getEffectiveBaseLevelUp(settings, hako),

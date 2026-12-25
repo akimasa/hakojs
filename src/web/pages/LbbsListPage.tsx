@@ -10,7 +10,6 @@ import { formatBbsSpeakerName, parseBbsLine } from "../components/LocalBbs";
 import { useI18n } from "../i18n/I18nContext";
 import {
   apiClient,
-  getCachedSettings,
   type IslandNameItem,
   type IslandSummaryItem,
 } from "../lib/api";
@@ -559,7 +558,8 @@ export function LbbsListPage() {
           >
             <option value="">{isJa ? "(未選択)" : "(None)"}</option>
             {buildIslandSelectOptions(islands, {
-              settings: getCachedSettings(),
+              // Perl lbbslist.cgi:191-197 は所属陣営を読まないので、陣営の印は付かない
+              showAllyMarks: false,
               formatName: locale.format.islandName,
               suffix: (isl) => ` (#${isl.id})`,
             }).map((opt) => (
@@ -771,7 +771,7 @@ export function LbbsListPage() {
                 aria-label={locale.ui.bbs.postTargetLabel}
               >
                 {buildIslandSelectOptions(islands, {
-                  settings: getCachedSettings(),
+                  showAllyMarks: false,
                   formatName: locale.format.islandName,
                 }).map((opt) => (
                   <option key={opt.id} value={String(opt.id)}>

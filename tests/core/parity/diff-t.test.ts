@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
 import { createNewIsland } from "../../../src/core/islandActions";
@@ -9,6 +12,8 @@ import settings, {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import { SubmapBbsSection } from "../../../src/web/components/SubmapBbsSection";
+import { I18nProvider } from "../../../src/web/i18n/I18nContext";
 
 const repos: GameRepository[] = [];
 
@@ -93,5 +98,66 @@ describe("J21: 島のパスワードがゲスト用と同じ島の記帳 (Perl h
       password: "bbsPass",
     });
     expect(res.status).toBe(403);
+  });
+});
+
+function renderSpaceBbs(
+  props: Partial<Parameters<typeof SubmapBbsSection>[0]>,
+): string {
+  const noop = () => {};
+  return renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(
+        I18nProvider,
+        null,
+        createElement(SubmapBbsSection, {
+          variant: "space",
+          bbs: [],
+          islands: [],
+          bbsName: "",
+          bbsMessage: "",
+          bbsPostType: "public",
+          bbsIslandId: "",
+          bbsPassword: "",
+          deleteIdx: 0,
+          bbsStatus: null,
+          onChangeName: noop,
+          onChangeMessage: noop,
+          onChangePostType: noop,
+          onChangeIslandId: noop,
+          onChangePassword: noop,
+          onChangeDeleteIdx: noop,
+          onSubmit: noop,
+          onDelete: noop,
+          ...props,
+        }),
+      ),
+    ),
+  );
+}
+
+describe("J22: 宇宙の掲示板の島選択欄に付く陣営の印 (Perl hako-io.cgi:73-81)", () => {
+  it("/api/space が所属陣営を返し、選択欄に印が付く", async () => {
+    const server = setupServer();
+    const isl = await mustCreate(server, "CampIsl", "pw");
+    isl.ally = 1;
+    const res = await server.app.request("/api/space");
+    const body = (await res.json()) as {
+      islands: Array<{
+        id: number;
+        name: string;
+        ally: number;
+        isBattleField: boolean;
+      }>;
+    };
+    expect(body.islands[0]).toMatchObject({ ally: 1, isBattleField: false });
+
+    const html = renderSpaceBbs({
+      islands: body.islands,
+      settings: { useLbbs: 1, lbbsAuth: 1, lbbsAnon: 0, allyFlg: 1 },
+    });
+    expect(html).toContain("＋ CampIsl島");
   });
 });
