@@ -2,6 +2,7 @@ import type { HistoryEvent, LogEvent } from "../../i18n";
 import {
   cleanupExchangeForRemovedIslands,
   computeWorldStatsSnapshot,
+  countTurnEndTerrain,
   type PunishQueueEntry,
   processExchangePenalties,
   processExchangeTurn,
@@ -10,6 +11,7 @@ import {
   recordPrizeMoney,
   recordShipSink,
   recordWorldStatsHistory,
+  type TurnEndTerrain,
   updateRankingsOnTurn,
 } from "../community";
 import {
@@ -627,6 +629,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       : null;
 
     // 6-3. qhako 災害・ペット怪獣戦後の最終再集計 (estimateE) および死滅判定
+    // 部門賞用の集計。Perl estimateE と同じく、海の裏地形の復帰と降伏による武装放棄より前に数える
+    const turnEndTerrain = new Map<number, TurnEndTerrain>();
     for (let i = 0; i < hako.islands.length; i++) {
       const island = hako.islands[order[i]];
       if (qhakoMode && isIslandFrozenForTurn(hako, island)) {
@@ -637,6 +641,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         // Perl hako-turn.cgi:9622-9630, 9669, 9689-9864 (estimateE):
         // 災害・ペット怪獣戦後の巨大施設・超巨大都市・富士山維持崩壊チェック、地下経済処理、最終集計を一括実行
         maintainFujiAround(island.lands);
+        turnEndTerrain.set(island.id, countTurnEndTerrain(hako, island));
         maintainMegaAndHugeFacilities(island, ctx);
         processUndergroundEconomy(ctx, island);
         // Perl hako-main.cgi:1280-1288 (writeIsland): 災害等で土管を失った地下スロットの出口座標をクリア
@@ -671,7 +676,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
     // 死滅島除外前に ターン杯占有清算 -> 降伏判定 -> ターン杯占有クリア の順で実行
     if (qhakoMode) {
       settleTurnPrizeOccupation(hako, { clearNation: false });
-      checkPossessVictory(ctx, hako);
+      checkPossessVictory(ctx, hako, turnEndTerrain);
       clearTurnPrizeOccupation(hako);
     }
 
@@ -746,7 +751,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     // 8-1. 部門賞・怪獣杯（人口ソート前: 前ターン順位順タイブレーク）
     if (qhakoMode) {
-      evaluateDepartmentPrizes(ctx, hako);
+      evaluateDepartmentPrizes(ctx, hako, turnEndTerrain);
       // Perl hako-turn.cgi:310-316: 死滅判定・部門賞後に怪獣杯を授与 (logPrize 歴史ログ込み)
       if (monsterCupChampionId !== null) {
         awardMonsterCup(ctx, hako, monsterCupChampionId);

@@ -1,3 +1,4 @@
+import type { TurnEndTerrain } from "../community";
 import coms from "../coms";
 import {
   getEffectivePossessThreshold,
@@ -883,7 +884,11 @@ export const POSSESS_WIN_MONEY = 99999;
 export const POSSESS_WIN_FOOD = 99999;
 export const POSSESS_WIN_WEAPON = 9999;
 
-export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
+export function checkPossessVictory(
+  ctx: TurnContext,
+  hako: Hakojima,
+  terrain?: ReadonlyMap<number, TurnEndTerrain>,
+): void {
   const possessThreshold = getEffectivePossessThreshold(hako);
   if (possessThreshold <= 0) return;
   const totalPoints = settings.islandSize * settings.islandSize;
@@ -951,6 +956,10 @@ export function checkPossessVictory(ctx: TurnContext, hako: Hakojima): void {
           settings.maxWeapon,
           attacker.weapon + POSSESS_WIN_WEAPON,
         );
+
+        // Perl hako-turn.cgi:9921: 降伏した島の発射可能数は 0 になる
+        const defenderTerrain = terrain?.get(defender.id);
+        if (defenderTerrain) defenderTerrain.missileK = 0;
 
         // 敗北島の武装放棄 (防衛施設・ミサイル基地・土管→花、海底基地→海) + 全マス nation=0 + 国連保護化 (evil=0)
         for (let x = 0; x < settings.islandSize; x++) {

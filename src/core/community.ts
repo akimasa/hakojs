@@ -1,3 +1,4 @@
+import { isIslandFrozenForTurn } from "./gameMode";
 import type Hakojima from "./Hakojima";
 import {
   bigMonsterSpec,
@@ -2137,6 +2138,94 @@ export function buildMaxPopRanking(
       };
     })
     .sort((a, b) => b.pop - a.pop);
+}
+
+/** Perl estimateE (hako-turn.cgi:9604-9959) が島ごとに数える、部門賞と統計用の地形の集計。 */
+export interface TurnEndTerrain {
+  missileK: number; // 発射可能数 (基地のレベルの合計)
+  oilfield: number; // 油田の数
+  yousyoku: number; // 養殖場の規模の合計
+  forestV: number; // 森の木の合計
+  flower: number;
+  haribote: number;
+  mons: number;
+  monument: number;
+  bank: number; // 預金の合計
+  ships: Map<number, number>; // この島にいる船の数 (所有島ID別)
+}
+
+export function countTurnEndTerrain(
+  hako: Hakojima,
+  island: Island.Island,
+): TurnEndTerrain {
+  const t: TurnEndTerrain = {
+    missileK: 0,
+    oilfield: 0,
+    yousyoku: 0,
+    forestV: 0,
+    flower: 0,
+    haribote: 0,
+    mons: 0,
+    monument: 0,
+    bank: 0,
+    ships: new Map(),
+  };
+  for (let x = 0; x < settings.islandSize; x++) {
+    for (let y = 0; y < settings.islandSize; y++) {
+      const cell = island.lands[x]?.[y];
+      if (!cell) continue;
+      const { kind, value } = cell;
+      if (kind >= Island.lands.Pirate && kind <= 116) {
+        const { ownerId } = shipSpec(value);
+        if (ownerId > 0) {
+          t.ships.set(ownerId, (t.ships.get(ownerId) ?? 0) + 1);
+        }
+      } else if (kind === Island.lands.Sea) {
+        if (value >= 10) t.yousyoku += value;
+      } else if (kind === Island.lands.Oil) {
+        if (value === 0) t.oilfield++;
+      } else if (kind === Island.lands.Forest) {
+        t.forestV += value;
+      } else if (kind === Island.lands.Flower) {
+        t.flower++;
+      } else if (
+        kind === Island.lands.Monument ||
+        kind === Island.lands.SMonument
+      ) {
+        t.monument++;
+      } else if (
+        kind === Island.lands.Base ||
+        kind === Island.lands.Sbase ||
+        kind === Island.lands.Dokan
+      ) {
+        // 土管の値の下2桁は、前のターン末に数えた地下基地の数
+        t.missileK += expToLevel(cell, hako);
+      } else if (kind === Island.lands.Defence) {
+        if (value === 3) t.missileK++;
+      } else if (kind === Island.lands.Haribote) {
+        t.haribote++;
+      } else if (kind === Island.lands.Monster) {
+        t.mons++;
+      } else if (kind === Island.lands.Bank) {
+        t.bank += value;
+      }
+    }
+  }
+  return t;
+}
+
+/** 残っている島の集計。Perl の estimateE が通らない Battle Field と凍結島は除く。 */
+export function countAllTurnEndTerrain(
+  hako: Hakojima,
+): Map<number, TurnEndTerrain> {
+  const map = new Map<number, TurnEndTerrain>();
+  for (const isl of hako.islands) {
+    if (isl.isBattleField || isl.id > 90 || isIslandFrozenForTurn(hako, isl)) {
+      continue;
+    }
+    map.set(isl.id, countTurnEndTerrain(hako, isl));
+  }
+  return map;
 }
 
 export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {

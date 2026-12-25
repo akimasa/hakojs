@@ -1,11 +1,14 @@
-import { recordVprize } from "../community";
+import {
+  countAllTurnEndTerrain,
+  recordVprize,
+  type TurnEndTerrain,
+} from "../community";
 import { isIslandFrozenForTurn, isSurvivalMode, isWarMode } from "../gameMode";
 import type Hakojima from "../Hakojima";
 import {
   chkAround,
   computeIslandMetrics,
   countAroundEX,
-  countYousyoku,
   encodeMonsterValue,
   encodeShipValue,
   getSeaCheckType,
@@ -16,7 +19,6 @@ import {
   replaceLandPreservingNation,
   resolveUnderseaLogLand,
   seaAround,
-  shipSpec,
 } from "../hex";
 import * as Island from "../Island";
 import { parsePrize } from "../prize";
@@ -986,6 +988,7 @@ export function finalizeQhakoIslandTurn(
 export function evaluateDepartmentPrizes(
   ctx: TurnContext,
   hako: Hakojima,
+  terrain: ReadonlyMap<number, TurnEndTerrain> = countAllTurnEndTerrain(hako),
 ): void {
   if (
     hako.islands.length === 0 ||
@@ -995,37 +998,11 @@ export function evaluateDepartmentPrizes(
     return;
   }
 
-  const countIslandCells = (
-    isl: Island.Island,
-    pred: (cell: Island.Land) => boolean,
-  ): number => {
-    let total = 0;
-    for (let x = 0; x < settings.islandSize; x++) {
-      for (let y = 0; y < settings.islandSize; y++) {
-        const cell = isl.lands[x]?.[y];
-        // estimateE の値なので、このターン末に裏地形から戻ったマスは数えない
-        if (cell && pred(cell) && !isRestoredCell(isl, x, y)) total++;
-      }
-    }
-    return total;
-  };
-
-  // 自島所有稼働船数を全島横断で集計 (Perl estimateS/ship)
+  // Perl hako-turn.cgi:9633-9641: 死滅・放棄した島にいる船は数え、Battle Field と凍結島にいる船は数えない
   const ownedShipCounts = new Map<number, number>();
-  for (const isl of hako.islands) {
-    for (let x = 0; x < settings.islandSize; x++) {
-      for (let y = 0; y < settings.islandSize; y++) {
-        const cell = isl.lands[x]?.[y];
-        if (cell && cell.kind >= 101 && cell.kind <= 116) {
-          const ownerId = shipSpec(cell.value).ownerId;
-          if (ownerId > 0) {
-            ownedShipCounts.set(
-              ownerId,
-              (ownedShipCounts.get(ownerId) ?? 0) + 1,
-            );
-          }
-        }
-      }
+  for (const { ships } of terrain.values()) {
+    for (const [ownerId, count] of ships) {
+      ownedShipCounts.set(ownerId, (ownedShipCounts.get(ownerId) ?? 0) + count);
     }
   }
 
@@ -1078,59 +1055,17 @@ export function evaluateDepartmentPrizes(
     (i) => i.farm + i.sfarm, // 0: 農業王 (Vprize1)
     (i) => i.factory + i.port + i.mountain, // 1: 工業王 (Vprize2: factory+port+mountain)
     (i) => i.tower, // 2: 商業王 (Vprize3)
-    (i) =>
-      countYousyoku(i) +
-      countIslandCells(
-        i,
-        (c) =>
-          c.kind === Island.lands.FishSShip ||
-          c.kind === Island.lands.FishMShip ||
-          c.kind === Island.lands.FishLShip,
-      ) *
-        10, // 3: 水産王 (Vprize4)
-    (i) => {
-      // 4: 森林王 (Vprize5: 木数合計 forestV)
-      let trees = 0;
-      for (let x = 0; x < settings.islandSize; x++) {
-        for (let y = 0; y < settings.islandSize; y++) {
-          const c = i.lands[x]?.[y];
-          if (c && c.kind === Island.lands.Forest) {
-            trees += c.value;
-          }
-        }
-      }
-      return trees;
-    },
-    (i) =>
-      countIslandCells(
-        i,
-        (c) => c.kind === Island.lands.Base || c.kind === Island.lands.Sbase,
-      ) +
-      i.underground.reduce(
-        (acc, slot) =>
-          acc + slot.grid.flat().filter((cell) => cell.kind === 7).length,
-        0,
-      ), // 5: ミサイル王 (Vprize6)
-    (i) => countIslandCells(i, (c) => c.kind === Island.lands.Haribote), // 6: ハリボテ王 (Vprize7)
-    (i) => countIslandCells(i, (c) => c.kind === Island.lands.Monster), // 7: 怪獣王 (Vprize8: 現存怪獣数)
-    (i) =>
-      i.oil +
-      i.seisei +
-      countIslandCells(i, (c) => c.kind === Island.lands.Oil) * 10, // 8: 石油王 (Vprize9)
+    (i) => terrain.get(i.id)?.yousyoku ?? 0, // 3: 水産王 (Vprize4: 養殖場の規模)
+    (i) => terrain.get(i.id)?.forestV ?? 0, // 4: 森林王 (Vprize5: 木数合計 forestV)
+    (i) => terrain.get(i.id)?.missileK ?? 0, // 5: ミサイル王 (Vprize6: 発射可能数)
+    (i) => terrain.get(i.id)?.haribote ?? 0, // 6: ハリボテ王 (Vprize7)
+    (i) => terrain.get(i.id)?.mons ?? 0, // 7: 怪獣王 (Vprize8: 現存怪獣数)
+    (i) => terrain.get(i.id)?.oilfield ?? 0, // 8: 石油王 (Vprize9: 油田の数)
     (i) => Math.max(0, i.score), // 9: 災害王 (Vprize10: Perl L270 準拠で累計人口減少 score2 > 0 のみ)
     (i) => ownedShipCounts.get(i.id) ?? 0, // 10: 船舶王 (Vprize11: 自島所有稼働船数)
-    (i) =>
-      countIslandCells(
-        i,
-        (c) =>
-          c.kind === Island.lands.Monument || c.kind === Island.lands.SMonument,
-      ), // 11: 記念碑王 (Vprize12)
+    (i) => terrain.get(i.id)?.monument ?? 0, // 11: 記念碑王 (Vprize12)
     (i) => computeSpaceScore(i.id), // 12: 宇宙王 (Vprize13: 重み付きスコア spa)
-    (i) =>
-      countIslandCells(
-        i,
-        (c) => c.kind === Island.lands.Flower || c.kind === Island.lands.Park,
-      ), // 13: 園芸王 (Vprize14)
+    (i) => terrain.get(i.id)?.flower ?? 0, // 13: 園芸王 (Vprize14: 花の数)
   ];
 
   const survival = isSurvivalMode(hako);
