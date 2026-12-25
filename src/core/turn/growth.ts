@@ -980,33 +980,32 @@ export function processEachHex(
         ctx,
         random: ctx.random,
       });
-      if (island.lands[x][y].kind === Island.lands.Monument) {
-        if (ctx.random(10000) === 0) {
-          const bhp = settings.monsterBHP[31] ?? 1;
-          const dhp = settings.monsterDHP[31] ?? 3;
-          const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
-          island.lands[x][y] = replaceLandPreservingNation(
-            island.lands[x][y],
-            Island.lands.Monster,
-            3100 + hp,
-          );
-          markGrowthMonsterSpawned(ctx, id, x, y);
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "disaster.monsterAppear",
-              island: name,
-              point: [x, y],
-              landKind,
-              landValue: lv,
-              monsterKind: 31,
-            },
-            id,
-          );
-        } else if (lv === 9) {
-          island.money += 300;
-          goldMonumentCount++;
-        }
+      // 超巨大都市へ発展した後も、碑としての抽選と収入は続く (5202-5210)
+      if (ctx.random(10000) === 0) {
+        const bhp = settings.monsterBHP[31] ?? 1;
+        const dhp = settings.monsterDHP[31] ?? 3;
+        const hp = bhp + (dhp > 0 ? ctx.random(dhp) : 0);
+        island.lands[x][y] = replaceLandPreservingNation(
+          island.lands[x][y],
+          Island.lands.Monster,
+          3100 + hp,
+        );
+        markGrowthMonsterSpawned(ctx, id, x, y);
+        ctx.logEvent(
+          {
+            v: 1,
+            kind: "disaster.monsterAppear",
+            island: name,
+            point: [x, y],
+            landKind,
+            landValue: lv,
+            monsterKind: 31,
+          },
+          id,
+        );
+      } else if (lv === 9) {
+        island.money += 300;
+        goldMonumentCount++;
       }
     } else if (landKind === Island.lands.Defence) {
       if (lv === 1) {

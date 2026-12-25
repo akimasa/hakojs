@@ -185,3 +185,31 @@ describe("[G4] 公害の連鎖が止まれば合体の確率も戻る (Perl hako
     expect(isl.lands[4][4].kind).toBe(LandKind.MegaFarm);
   });
 });
+
+describe("[G6] 超巨大都市へ発展した碑も、そのターンの収入と怪獣化の抽選を続ける (Perl hako-turn.cgi:5161-5210)", () => {
+  async function setupCenter() {
+    const { hako, isl } = await setup();
+    isl.pop = 12000;
+    isl.tower = 500;
+    isl.lands[6][6] = { kind: LandKind.Monument, value: 9 };
+    for (let dir = 1; dir < 7; dir++) {
+      const { sx, sy } = stepHex(6, 6, dir);
+      isl.lands[sx][sy] = { kind: LandKind.Megacity, value: dir };
+    }
+    return { hako, isl };
+  }
+
+  it("純金の碑なら300億円が入る", async () => {
+    const { hako, isl } = await setupCenter();
+    grow(hako, isl, (n) => (n === 4 ? 0 : highRandom(n)));
+    expect(isl.lands[6][6]).toEqual({ kind: LandKind.Hugecity, value: 9 });
+    expect(isl.money).toBe(1300);
+  });
+
+  it("1/10000 の抽選に当たると中心がゴールドゴーストになる", async () => {
+    const { hako, isl } = await setupCenter();
+    grow(hako, isl, (n) => (n === 4 || n === 10000 ? 0 : highRandom(n)));
+    expect(isl.lands[6][6].kind).toBe(LandKind.Monster);
+    expect(isl.money).toBe(1000);
+  });
+});
