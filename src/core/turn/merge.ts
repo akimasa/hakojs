@@ -562,7 +562,7 @@ export function tryMergeGiantPairAtHex(
               point: [x, y],
               targetPoint: [sx, sy],
               landKind: spec.baseKind,
-              landValue: 0,
+              landValue: preClampValue,
               amount: spec.mergedKind,
             },
             island.id,

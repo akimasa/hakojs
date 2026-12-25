@@ -19,7 +19,10 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
-import { maintainMegaAndHugeFacilities } from "../../../src/core/turn/merge";
+import {
+  maintainMegaAndHugeFacilities,
+  tryMergeGiantPairAtHex,
+} from "../../../src/core/turn/merge";
 import {
   processHexBank,
   processHexPollutionSpreadAndSeisei,
@@ -599,5 +602,23 @@ describe("[L3] 誘導弾の対象がいないとき", () => {
     expect(logs.map((l) => textOf(l.event))).toEqual([
       `Alpha島で予定されていた${ja.commands[coms.coms.missileMGM.id]}は、適当な怪獣がいなかったため中止されました。`,
     ]);
+  });
+});
+
+describe("[L5] 巨大地形への発展", () => {
+  it("names the merged town by its size, rounded for the API", async () => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[5][5] = { kind: LandKind.Town, value: 205 };
+    const partner = stepHex(5, 5, 1);
+    alpha.lands[partner.sx][partner.sy] = { kind: LandKind.Town, value: 200 };
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    tryMergeGiantPairAtHex(alpha, 5, 5, 205, 2, {
+      ctx,
+      random: () => 0,
+      strictPerl: true,
+    });
+    const [log] = logs;
+    expect(textOf(log.event)).toContain("の都市が巨大都市に発展しました。");
+    expect(sanitize(log.event)).toMatchObject({ landValue: 100 });
   });
 });
