@@ -1,4 +1,5 @@
 import {
+  chkAround,
   countAround,
   inBounds,
   replaceLandPreservingNation,
@@ -232,9 +233,11 @@ export function maintainMegaAndHugeFacilities(
 ): void {
   const lands = island.lands;
   const size = settings.islandSize;
+  let farmDeduct = 0;
 
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
+  // 崩れる区画は走査の順で変わるので、Perl と同じく行ごとに見る
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
       const cell = lands[x]?.[y];
       if (!cell) continue;
 
@@ -290,6 +293,10 @@ export function maintainMegaAndHugeFacilities(
                 Island.lands.Farm,
                 50,
               );
+              // Perl hako-turn.cgi:9773-9778: 崩れた農場は風車の2倍を付けずに 50 で数える
+              if (chkAround(lands, x, y, Island.lands.Windmill, 19)) {
+                farmDeduct += 50;
+              }
             }
             collapsed = true;
           }
@@ -309,6 +316,7 @@ export function maintainMegaAndHugeFacilities(
       }
     }
   }
+  island.farmDeduct = farmDeduct;
 }
 
 function findMergePartner(

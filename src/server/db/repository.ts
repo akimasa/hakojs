@@ -524,6 +524,7 @@ interface IslandMetaJson {
   oil?: number;
   weapon?: number;
   sfarm?: number;
+  farmDeduct?: number;
   tower?: number;
   seisei?: number;
   bank?: number;
@@ -584,6 +585,7 @@ function serializeIslandMeta(island: Island): string {
   if (island.oil) meta.oil = island.oil;
   if (island.weapon) meta.weapon = island.weapon;
   if (island.sfarm) meta.sfarm = island.sfarm;
+  if (island.farmDeduct) meta.farmDeduct = island.farmDeduct;
   if (island.tower) meta.tower = island.tower;
   if (island.seisei) meta.seisei = island.seisei;
   if (island.bank) meta.bank = island.bank;
@@ -657,6 +659,8 @@ function applyIslandMeta(island: Island, raw?: string): void {
     if (typeof meta.oil === "number") island.oil = meta.oil;
     if (typeof meta.weapon === "number") island.weapon = meta.weapon;
     if (typeof meta.sfarm === "number") island.sfarm = meta.sfarm;
+    if (typeof meta.farmDeduct === "number")
+      island.farmDeduct = meta.farmDeduct;
     if (typeof meta.tower === "number") island.tower = meta.tower;
     if (typeof meta.seisei === "number") island.seisei = meta.seisei;
     if (typeof meta.bank === "number") island.bank = meta.bank;

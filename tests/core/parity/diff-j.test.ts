@@ -213,3 +213,48 @@ describe("[G6] 超巨大都市へ発展した碑も、そのターンの収入�
     expect(isl.money).toBe(1000);
   });
 });
+
+describe("[G7] 超巨大都市が崩れる範囲と農場の集計 (Perl hako-turn.cgi:9599-9601, 9718-9789)", () => {
+  it("行ごとに調べるので、中心より上の行と左の区画は次のターンまで残る", async () => {
+    const { isl } = await setup();
+    isl.lands[8][8] = { kind: LandKind.Hugecity, value: 1 };
+    for (let dir = 1; dir < 7; dir++) {
+      const { sx, sy } = stepHex(8, 8, dir);
+      isl.lands[sx][sy] = { kind: LandKind.Hugecity, value: 50 };
+    }
+    isl.lands[7][8] = { kind: LandKind.Waste, value: 0 };
+    maintainMegaAndHugeFacilities(isl);
+    const kindAt = (dir: number) => {
+      const { sx, sy } = stepHex(8, 8, dir);
+      return isl.lands[sx][sy].kind;
+    };
+    expect(isl.lands[8][8].kind).toBe(LandKind.Monument);
+    expect([1, 6].map(kindAt)).toEqual([LandKind.Hugecity, LandKind.Hugecity]);
+    expect([2, 3, 4].map(kindAt)).toEqual([
+      LandKind.Town,
+      LandKind.Town,
+      LandKind.Town,
+    ]);
+  });
+
+  it("崩れた農場は風車が近くにあっても50で数え、次のターン末まで続く", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = { kind: LandKind.Hugecity, value: 80 };
+    isl.lands[6][5] = { kind: LandKind.Windmill, value: 0 };
+    maintainMegaAndHugeFacilities(isl);
+    estimateIsland(isl);
+    expect(isl.lands[5][5]).toEqual({ kind: LandKind.Farm, value: 50 });
+    expect(isl.farm).toBe(50);
+
+    // 保存して読み込み直しても変わらない
+    const repo = openNodeRepository(":memory:");
+    repo.saveAll(hako);
+    const reloaded = new Hakojima();
+    repo.loadInto(reloaded);
+    expect(mustGetIsland(reloaded, isl.id).farm).toBe(50);
+
+    maintainMegaAndHugeFacilities(isl);
+    estimateIsland(isl);
+    expect(isl.farm).toBe(100);
+  });
+});

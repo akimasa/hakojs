@@ -850,6 +850,11 @@ export function estimateIsland(
     restoreSeaBackingTerrain(island);
   }
 
+  if (qhakoMode) {
+    // Perl の $island->{'farm'} はターン末 (estimateE) の値のまま次のターンの収入と成長に使われる
+    farm = Math.max(0, farm - (island.farmDeduct ?? 0));
+  }
+
   // 代入
   island.pop = pop;
   island.area = area;

@@ -84,6 +84,7 @@ export class Island {
   public pop: number; // 人口
   public area: number; // 広さ
   public farm: number; // 農場
+  public farmDeduct?: number; // 直前のターン末に崩れた超巨大都市の農場のうち、風車の2倍を付けない分
   public factory: number; // 工場
   public mountain: number; // 採掘場
   public score: number;
