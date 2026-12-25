@@ -33,6 +33,7 @@ import {
 } from "../../../src/core/turn/qhakoMonsters";
 import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
 import {
+  executeOceanCommand,
   executeSpaceCommand,
   wideDamageSpace,
 } from "../../../src/core/turn/submaps";
@@ -727,4 +728,29 @@ describe("[C8][L6] 宇宙と海域のログ", () => {
     expect(textOf(old)).toBe("宇宙(1, 2)（Alpha島）：宇宙施設が独立蜂起。");
     expect(textOf(old, en)).toContain("Space (1, 2) (Alpha Island)");
   });
+});
+
+describe("[L13] 海域ミサイルの1発ごとのログ", () => {
+  it.each([
+    [
+      "protected island",
+      { kind: LandKind.OceanPlayer, value: 2, value2: 0 },
+      0,
+    ],
+    ["shield", { kind: LandKind.OceanPlayer, value: 2, value2: 3 }, 100],
+    ["uninhabited island", { kind: LandKind.OceanIsland, value: 0 }, 100],
+    ["sea", { kind: LandKind.Sea, value: 0 }, 100],
+  ] as Array<[string, Land, number]>)(
+    "logs only the summary for a shot at a %s",
+    async (_name, land, evil) => {
+      const { hako, alpha, beta } = await newHako();
+      beta.evil = evil;
+      alpha.lands[1][1] = { kind: LandKind.Base, value: 200 };
+      hako.oceanMap.grid[4][4] = land;
+      const { ctx, logs } = makeCtx(hako, () => 0);
+      const kind = coms.coms.oceanMissilePP.id;
+      executeOceanCommand(ctx, alpha, cmd(kind, { x: 4, y: 4, arg: 1 }), 50);
+      expect(logs.map((l) => l.event.kind)).toEqual(["qhako.missileSummary"]);
+    },
+  );
 });

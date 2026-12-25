@@ -681,31 +681,9 @@ export function executeOceanCommand(
           targetIsl.evil === 0;
         if (underUN) {
           mslogCtD++;
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "qhako.oceanEvent",
-              island: island.name,
-              eventKey: "missileSplash",
-              point: [tx, ty],
-            },
-            island.id,
-            OCEAN_LOG_ID,
-          );
         } else if ((cell.value2 ?? 0) > 0) {
           cell.value2 = (cell.value2 ?? 0) - 1;
           mslogCtD++;
-          ctx.logEvent(
-            {
-              v: 1,
-              kind: "qhako.oceanEvent",
-              island: island.name,
-              eventKey: "shieldHit",
-              point: [tx, ty],
-            },
-            island.id,
-            OCEAN_LOG_ID,
-          );
         } else {
           // Perl hako-turn.cgi:4103-4109: シールド0は1%で巨大ミサイル、99%で相手島の隕石カウント Meteo += 5
           if (ctx.random(100) === 0) {
@@ -730,17 +708,6 @@ export function executeOceanCommand(
       } else if (cell.kind === Island.lands.OceanIsland) {
         // Perl hako-turn.cgi:4114-4115: 無人島($HlandOcean)は空中爆破（消去しない）
         mslogCtD++;
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.oceanEvent",
-            island: island.name,
-            eventKey: "missileSplash",
-            point: [tx, ty],
-          },
-          island.id,
-          OCEAN_LOG_ID,
-        );
       } else if (cell.kind === Island.lands.OceanMonster) {
         // Perl hako-turn.cgi:4116-4155: 海域怪獣（monsterSpec デコード・ダメージ1固定・賞金2倍・経験値・餌・怪獣賞）
         const { kind: mKind, hp: curHp } = monsterSpec(cell.value);
@@ -825,17 +792,6 @@ export function executeOceanCommand(
           value2: 0,
           nation: 0,
         };
-        ctx.logEvent(
-          {
-            v: 1,
-            kind: "qhako.oceanEvent",
-            island: island.name,
-            eventKey: "missileSplash",
-            point: [tx, ty],
-          },
-          island.id,
-          OCEAN_LOG_ID,
-        );
       }
     }
   }

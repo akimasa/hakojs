@@ -4933,7 +4933,7 @@ describe("qhako parity w2_10: ocean missile strict cost boundary (>) and indepen
     expect((islB as typeof islB & { meteo?: number }).meteo ?? 0).toBe(0);
     expect(
       loggedEvents.some(
-        (e) => e.kind === "qhako.oceanEvent" && e.eventKey === "missileSplash",
+        (e) => e.kind === "qhako.missileSummary" && e.intercepted === 1,
       ),
     ).toBe(true);
 
