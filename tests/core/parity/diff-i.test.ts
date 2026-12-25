@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  recordMonsterKill,
+  recordPrizeMoney,
+} from "../../../src/core/community";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
 import { encodeShipValue } from "../../../src/core/hex";
@@ -19,15 +23,27 @@ import {
 import { turnMain } from "../../../src/core/turn/engine";
 import { evaluateDepartmentPrizes } from "../../../src/core/turn/qhakoEvents";
 import { spaceEstimate } from "../../../src/core/turn/submaps";
+import { createApp } from "../../../src/server/app";
+import { openNodeRepository } from "../../../src/server/db/node-driver";
+import type { GameRepository } from "../../../src/server/db/repository";
 import {
   makeEmptyLands,
   mustCreateIsland,
   mustGetIsland,
 } from "../../helpers/core";
 
+const repos: GameRepository[] = [];
+
 afterEach(() => {
   resetSettingsToDefaults();
+  while (repos.length > 0) repos.pop()?.close();
 });
+
+function openMemoryRepo(): GameRepository {
+  const repo = openNodeRepository(":memory:");
+  repos.push(repo);
+  return repo;
+}
 
 // 災害・天候などの確率イベントが起きにくい乱数
 const highRandom = (n: number) => Math.max(0, n - 1);
@@ -180,5 +196,54 @@ describe("[R2] 宇宙王はターンの開始時と終了時の宇宙資産点�
     expect(grown.spa).toBe(150 + 300);
     expect(lost.vprizes[12]).toBe(1);
     expect(grown.vprizes[12]).toBe(0);
+  });
+});
+
+describe("[R3] ロケットの報酬と、前の島の記録", () => {
+  it("ロケット打ち上げの報酬は賞金ランキングに記録されない (Perl hako-turn.cgi:1470-1484)", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Rocket"]);
+    const [isl] = islands;
+    hako.islandTurn = 3;
+    isl.weather = 1111;
+    isl.lands[3][3] = { kind: LandKind.Monument, value: 18 };
+    isl.commands[0] = {
+      kind: coms.coms.monument.id,
+      target: isl.id,
+      x: 3,
+      y: 3,
+      arg: 0,
+    };
+    turnMain(hako, { random: (n) => (n === 10 ? 0 : highRandom(n)) });
+    expect(isl.rocketLevel).toBe(1);
+    expect(isl.money).toBeGreaterThan(64999);
+    expect(hako.community.rankings.prizeMoney[isl.id]).toBeUndefined();
+    expect(hako.community.rankings.prizeMoneyEvents ?? []).toHaveLength(0);
+  });
+
+  it("島の開始ターン以前の撃退・賞金は順位に入らない (Perl ranking.cgi:241, 289)", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Reborn", "Old"]);
+    const [reborn, old] = islands;
+    for (const isl of islands) {
+      hako.islandTurn = 10;
+      recordMonsterKill(hako, isl.id, isl.id, 1);
+      recordPrizeMoney(hako, isl.id, "monster", 400);
+      hako.islandTurn = 40;
+      recordMonsterKill(hako, isl.id, isl.id, 1);
+      recordPrizeMoney(hako, isl.id, "monster", 30);
+    }
+    reborn.startTurn = 30; // 30ターンに同じIDで作り直された島
+    old.startTurn = 1;
+
+    const app = createApp(hako, openMemoryRepo());
+    const body = (await (await app.request("/api/ranking")).json()) as {
+      monsterKills: Array<{ id: number; count: number }>;
+      prizeMoneyRanking: Array<{ id: number; total: number }>;
+    };
+    const kills = new Map(body.monsterKills.map((r) => [r.id, r.count]));
+    const money = new Map(body.prizeMoneyRanking.map((r) => [r.id, r.total]));
+    expect(kills.get(reborn.id)).toBe(1);
+    expect(kills.get(old.id)).toBe(2);
+    expect(money.get(reborn.id)).toBe(30);
+    expect(money.get(old.id)).toBe(430);
   });
 });

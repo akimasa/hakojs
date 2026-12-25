@@ -748,6 +748,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
     expect(spaceJson.topIds[1]).toBe(idA);
 
     // Rankings: weighted monsters, ships, prize money, abandoned excluded, vprizes sorted by total
+    hako.islandTurn = 2; // 島の開始ターン以前の記録は順位に入らない (Perl ranking.cgi:241)
     recordMonsterKill(hako, idA, idA, 31); // own kill kind 31 -> 40pt
     recordMonsterKill(hako, idB, idA, 31); // ext kill kind 31 -> 20pt
     recordShipSink(hako, idA, 0, false); // ship kill pirate -> 6pt

@@ -2726,6 +2726,14 @@ export function createApiRoutes(
           return true;
         };
 
+        // 累計にはターンが無いので、前の島の記録 (turn <= sturn) が残っている島はイベントから数え直す
+        const hasPreviousOwnerEvent = (
+          events: ReadonlyArray<{ turn: number }>,
+          islandStartTurn: number,
+        ): boolean =>
+          islandStartTurn > 0 &&
+          events.some((ev) => ev.turn <= islandStartTurn);
+
         // 1. 怪獣撃退ランキング（種別ポイント重み・他島0.5倍・範囲外index 20pt丸め・現役島対象[predelete含む]）
         // Perl ranking.cgi:103, 466-476: index 32..35=宇宙怪獣、index 36=究想いのら、STミサイル撃退は除外
         const EXTRA_MONSTER_NAMES: Record<number, string> = {
@@ -2746,7 +2754,13 @@ export function createApiRoutes(
           .map((isl, _idx) => {
             const legacyDetail = rankings.monsterKillDetails?.[isl.id];
             const useEventsForIsland =
-              hasMonsterKillEvents && (startTurn > 1 || !legacyDetail);
+              hasMonsterKillEvents &&
+              (startTurn > 1 ||
+                !legacyDetail ||
+                hasPreviousOwnerEvent(
+                  monsterKillEvents.filter((ev) => ev.killerId === isl.id),
+                  isl.startTurn,
+                ));
             let detail:
               | { own: Record<number, number>; ext: Record<number, number> }
               | undefined;
@@ -2977,7 +2991,13 @@ export function createApiRoutes(
           .map((isl, _idx) => {
             const legacyDetail = rankings.prizeMoneyDetails?.[isl.id];
             const useEventsForIsland =
-              hasPrizeMoneyEvents && (startTurn > 1 || !legacyDetail);
+              hasPrizeMoneyEvents &&
+              (startTurn > 1 ||
+                !legacyDetail ||
+                hasPreviousOwnerEvent(
+                  prizeMoneyEvents.filter((ev) => ev.islandId === isl.id),
+                  isl.startTurn,
+                ));
             let detail: Partial<Record<PrizeMoneyCategory, number>> | undefined;
             if (useEventsForIsland) {
               const filtered: Partial<Record<PrizeMoneyCategory, number>> = {};

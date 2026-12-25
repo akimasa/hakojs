@@ -1261,8 +1261,8 @@ export function executeSingleCommand(
             island.prize = formatPrize(parsedPrize);
           }
           // Perl hako-turn.cgi:1478, 1482, 1565: 上限キャップ前に加算し、後続の cost 減算を反映
+          // 報酬は賞金ランキング (money.log) に記録しない (Perl hako-turn.cgi:1470-1484)
           island.money += reward;
-          ctx.addPrizeMoney?.(id, reward);
           ctx.logEvent(
             {
               v: 1,

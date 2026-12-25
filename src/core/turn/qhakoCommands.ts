@@ -697,7 +697,6 @@ export function executeQhakoCommand(
           island.prize = formatPrize(parsedPrize);
         }
         island.money += reward;
-        ctx.addPrizeMoney?.(id, reward);
         ctx.logEvent(
           {
             v: 1,

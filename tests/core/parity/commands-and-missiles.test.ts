@@ -684,7 +684,12 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     turnMain(hako, { random: (n) => (n === 10 ? 6 : safeRandom(n)) });
     expect(isl.rocketLevel).toBe(1);
     expect((parsePrize(isl.prize).flags & (1 << 9)) !== 0).toBe(true);
-    expect(hako.community.rankings.prizeMoney[id]).toBe(64999);
+    const rewards = () =>
+      hako.logData
+        .getLog()
+        .map((l) => /"kind":"qhako.rocket".*"reward":(\d+)/.exec(l.log)?.[1])
+        .filter((r) => r !== undefined && r !== "0");
+    expect(rewards()).toEqual(["64999"]);
 
     // 2回目成功は 54999億
     isl.lands[3][3] = { kind: LandKind.Monument, value: 18 };
@@ -697,7 +702,9 @@ describe("qhako parity agent-03 (Ch.3 commands, qhakoCommands, Afmissile, turn c
     };
     isl.weather = 1114;
     turnMain(hako, { random: (n) => (n === 10 ? 1 : safeRandom(n)) });
-    expect(hako.community.rankings.prizeMoney[id]).toBe(64999 + 54999);
+    expect(rewards()).toEqual(["64999", "54999"]);
+    // Perl hako-turn.cgi:1470-1484: 報酬は賞金ランキングに記録しない
+    expect(hako.community.rankings.prizeMoney[id]).toBeUndefined();
   });
 
   it("handles fireStation half-cost/undersea, undersea 4 facilities weather/upgrade/launch, and fast reclaim/destroy stages", async () => {

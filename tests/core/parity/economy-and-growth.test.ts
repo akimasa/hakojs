@@ -969,7 +969,7 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
         hako.community.rankings.prizeMoneyDetails?.[isl.id]?.treasure,
       ).toBe(650);
 
-      // 3. カテゴリ省略時の addPrizeMoney は後方互換で monster カテゴリに加算される
+      // 3. ロケット打ち上げの報酬は賞金ランキングに入らない (Perl hako-turn.cgi:1470-1484)
       isl.money = 20000;
       isl.weather = 1111;
       isl.lands[3][3] = { kind: LandKind.Monument, value: 18 };
@@ -983,13 +983,14 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       turnMain(hako, {
         random: (n) => (n === 10 ? 0 : n - 1),
       });
-      expect(hako.community.rankings.prizeMoneyDetails?.[isl.id]?.monster).toBe(
-        64999,
-      );
+      expect(isl.rocketLevel).toBe(1);
+      expect(
+        hako.community.rankings.prizeMoneyDetails?.[isl.id]?.monster,
+      ).toBeUndefined();
       expect(
         hako.community.rankings.prizeMoneyDetails?.[isl.id]?.treasure,
       ).toBe(650);
-      expect(hako.community.rankings.prizeMoney[isl.id]).toBe(650 + 64999);
+      expect(hako.community.rankings.prizeMoney[isl.id]).toBe(650);
     });
 
     it("supports propaganda repeat(arg>1), blocks sbase on undersea city/farm, maps present slot 0=Park / 1=Stadium", async () => {

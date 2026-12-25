@@ -2411,6 +2411,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     if (!islA || !islB) return;
 
     // 1. ランキング: index 36 = 究想いのら, index 32 = 宇宙怪獣(緑)
+    hako.islandTurn = 51; // 島の開始ターン以前の記録は順位に入らない (Perl ranking.cgi:241)
     recordMonsterKill(hako, idA, idA, 36);
     recordMonsterKill(hako, idA, idA, 32);
     // islB は ST ミサイルで討伐賞ビットだけ付いた状態 (monsterKillDetails 未記録) -> ランキングには計上されない
