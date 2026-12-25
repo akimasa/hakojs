@@ -578,6 +578,25 @@ const qhakoMonster = (e: QhakoEvent): LogPart =>
       : `Monster ${getMonsterName(e.monsterKind)}`,
   );
 
+const qhakoMonsterIs = (e: QhakoEvent, text: string): LogPart[] | null =>
+  e.monsterKind === undefined
+    ? null
+    : [qhakoMonster(e), " at ", qhakoPlace(e), text];
+
+const qhakoMonsterTrap = (e: QhakoEvent, text: string): LogPart[] | null =>
+  e.monsterKind === undefined || e.landKind === undefined
+    ? null
+    : [
+        qhakoMonster(e),
+        " reached the ",
+        qhakoLand(e),
+        " at ",
+        qhakoPlace(e),
+        ". The ",
+        qhakoLand(e),
+        text,
+      ];
+
 function qhakoMissileAbort(e: QhakoEvent, reason: string): LogPart[] | null {
   if (
     !e.target ||
@@ -969,6 +988,99 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     " disarmed and came under ",
     pBold("UN protection"),
     ".",
+  ],
+  monsterSplit: (e) => qhakoMonsterIs(e, " split in two."),
+  deathtrapKill: (e) =>
+    qhakoMonsterTrap(e, " went off, wiping it out without a trace!"),
+  deathtrapDamage: (e) => qhakoMonsterTrap(e, " went off and damaged it!"),
+  deathtrapResist: (e) =>
+    qhakoMonsterTrap(
+      e,
+      " went off, but it trampled on as if nothing had happened!",
+    ),
+  warpMonsterMiss: (e) =>
+    e.monsterKind === undefined && e.landKind === undefined
+      ? null
+      : [
+          e.monsterKind === undefined ? qhakoLand(e) : qhakoMonster(e),
+          ", which should have been warped away, ",
+          pBold("came back again"),
+          " to ",
+          qhakoPlace(e),
+          "!",
+        ],
+  monsterSelfDestruct: (e) =>
+    e.monsterKind === undefined || e.landKind === undefined
+      ? null
+      : [
+          qhakoMonster(e),
+          " moved to the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          ", suddenly swelled up and ",
+          pBold("exploded!"),
+        ],
+  monsterMoneyDrop: (e) =>
+    e.monsterKind === undefined ||
+    e.landKind === undefined ||
+    e.amount === undefined
+      ? null
+      : [
+          "The ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          " was trampled by ",
+          qhakoMonster(e),
+          ", which dropped ",
+          pBold(fmtMoney(e.amount)),
+          ".",
+        ],
+  monsterVanish: (e) => qhakoMonsterIs(e, " seems to have vanished."),
+  monsterWeaken: (e) => qhakoMonsterIs(e, " seems to have weakened."),
+  monsterEatFood: (e) =>
+    e.monsterKind === undefined || e.landKind === undefined
+      ? null
+      : [
+          qhakoMonster(e),
+          " moved to the ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          " and sucked up 5% of the island's food reserves",
+          ...(e.amount === undefined ? [] : [` (${fmtFood(e.amount)})`]),
+          ".",
+        ],
+  monsterMoveHidden: (e) =>
+    e.monsterKind === undefined || e.landKind === undefined
+      ? null
+      : [
+          "The ",
+          qhakoLand(e),
+          " at ",
+          qhakoPlace(e),
+          " was trampled by ",
+          qhakoMonster(e),
+          ".",
+        ],
+  osenMonsterMutate: (e) => qhakoEventTexts.bioMonsterMutate(e),
+  monsterHeal: (e) =>
+    qhakoMonsterIs(
+      e,
+      " seemed to concentrate, and its wounds healed before everyone's eyes.",
+    ),
+  kinoraDefeated: (e) => [
+    pBold(`Monster ${getLandName(lands.KInora, 0)}`),
+    " at ",
+    qhakoPlace(e),
+    " collapsed.",
+  ],
+  kinoraJump: (e) => [
+    pBold(`Monster ${getLandName(lands.KInora, 0)}`),
+    " jumped to ",
+    qhakoPlace(e),
+    " and crushed the surrounding hexes.",
   ],
 };
 

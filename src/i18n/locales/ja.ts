@@ -578,6 +578,31 @@ const qhakoMonster = (e: QhakoEvent): LogPart =>
     `怪獣${e.monsterKind === undefined ? "" : getMonsterName(e.monsterKind)}`,
   );
 
+const qhakoMonsterIs = (e: QhakoEvent, text: string): LogPart[] | null =>
+  e.monsterKind === undefined
+    ? null
+    : [qhakoPlace(e), "の", qhakoMonster(e), text];
+
+const qhakoMonsterTrap = (
+  e: QhakoEvent,
+  worked: string,
+  text: string,
+): LogPart[] | null =>
+  e.monsterKind === undefined || e.landKind === undefined
+    ? null
+    : [
+        qhakoMonster(e),
+        "が",
+        qhakoPlace(e),
+        "の",
+        qhakoLand(e),
+        "へ到達、",
+        qhakoLand(e),
+        `が作動${worked}`,
+        qhakoMonster(e),
+        text,
+      ];
+
 function qhakoMissileAbort(e: QhakoEvent, reason: string): LogPart[] | null {
   if (
     !e.target ||
@@ -964,6 +989,113 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     "は、武装放棄し",
     pBold("国連保護化"),
     "になりました。",
+  ],
+  // Perl hako-turn.cgi:10280
+  monsterSplit: (e) => qhakoMonsterIs(e, "が分裂しました。"),
+  // Perl logMonsMoveDeathtrap
+  deathtrapKill: (e) =>
+    qhakoMonsterTrap(e, "し", "は跡形も無く消え去りました！！"),
+  deathtrapDamage: (e) =>
+    qhakoMonsterTrap(e, "し", "はダメージを受けました！！"),
+  // Perl logMonsMoveDeathtrapM
+  deathtrapResist: (e) =>
+    qhakoMonsterTrap(
+      e,
+      "しましたが",
+      "は何事も無かったように踏み荒らしました！！",
+    ),
+  // Perl logWarpMonsMiss
+  warpMonsterMiss: (e) =>
+    e.monsterKind === undefined && e.landKind === undefined
+      ? null
+      : [
+          "転送したはずの",
+          e.monsterKind === undefined ? qhakoLand(e) : qhakoMonster(e),
+          "が",
+          qhakoPlace(e),
+          "に",
+          pBold("再び舞い戻ってきました！！"),
+        ],
+  // Perl logMonsZIBAKU
+  monsterSelfDestruct: (e) =>
+    e.monsterKind === undefined || e.landKind === undefined
+      ? null
+      : [
+          qhakoMonster(e),
+          "が",
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "へ移動した際、突然膨れたかと思うと一気に",
+          pBold("爆発しました！！"),
+        ],
+  // Perl logMonsMoney
+  monsterMoneyDrop: (e) =>
+    e.monsterKind === undefined ||
+    e.landKind === undefined ||
+    e.amount === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "が",
+          qhakoMonster(e),
+          "に踏み荒らされましたが、",
+          pBold(fmtMoney(e.amount)),
+          "を落としました。",
+        ],
+  // Perl hako-turn.cgi:10415
+  monsterVanish: (e) => qhakoMonsterIs(e, "は自然消滅したようです。"),
+  // Perl hako-turn.cgi:10428
+  monsterWeaken: (e) => qhakoMonsterIs(e, "は弱ったようです。"),
+  // Perl logMonsEAT
+  monsterEatFood: (e) =>
+    e.monsterKind === undefined || e.landKind === undefined
+      ? null
+      : [
+          qhakoMonster(e),
+          "が",
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "へ移動した際、恐ろしいほどの吸引力で島の備蓄食料の５％",
+          ...(e.amount === undefined ? [] : [`（${fmtFood(e.amount)}）`]),
+          "を吸い込み食べてしまいました。",
+        ],
+  // Perl hako-turn.cgi:10441 (logMonsMove): 迷彩いのらは座標を伏せる
+  monsterMoveHidden: (e) =>
+    e.monsterKind === undefined || e.landKind === undefined
+      ? null
+      : [
+          qhakoPlace(e),
+          "の",
+          qhakoLand(e),
+          "が",
+          qhakoMonster(e),
+          "に踏み荒らされました。",
+        ],
+  // Perl hako-turn.cgi:10454 (logMonsC)
+  osenMonsterMutate: (e) => qhakoEventTexts.bioMonsterMutate(e),
+  // Perl hako-turn.cgi:5411
+  monsterHeal: (e) =>
+    qhakoMonsterIs(
+      e,
+      "は、精神を集中したかと見えるとみるみる傷が回復しました。",
+    ),
+  // Perl hako-turn.cgi:10116
+  kinoraDefeated: (e) => [
+    qhakoPlace(e),
+    "の",
+    pBold(`怪獣${getLandName(lands.KInora, 0)}`),
+    "は力尽き、倒れました。",
+  ],
+  // Perl hako-turn.cgi:10167
+  kinoraJump: (e) => [
+    qhakoPlace(e),
+    "に",
+    pBold(`怪獣${getLandName(lands.KInora, 0)}`),
+    "がジャンプし周囲１へクスが踏みつけられました。",
   ],
 };
 

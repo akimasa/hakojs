@@ -434,3 +434,72 @@ describe("[C8] 工作員・コロニー・地下・ダミー命令", () => {
     expect(JSON.stringify(publicLogs)).not.toContain("undergroundPoint");
   });
 });
+
+describe("[C8] 怪獣", () => {
+  const step = async (
+    monster: [number, number],
+    land: { kind: number; value: number },
+    random: (n: number) => number,
+    turn = 11,
+  ) => {
+    const { hako, alpha } = await newHako();
+    hako.islandTurn = turn;
+    const dest = stepHex(5, 5, 1);
+    alpha.lands[5][5] = {
+      kind: LandKind.Monster,
+      value: encodeMonsterValue(...monster),
+    };
+    alpha.lands[dest.sx][dest.sy] = land;
+    const { ctx, logs } = makeCtx(hako, random);
+    processQhakoMonsters(ctx, hako, alpha, ...orderedPoints());
+    return { logs, at: `Alpha島(${dest.sx}, ${dest.sy})` };
+  };
+
+  it("names the monster and the deathtrap", async () => {
+    const { logs, at } = await step(
+      [1, 1],
+      { kind: LandKind.Deathtrap, value: 3 },
+      () => 0,
+    );
+    const name = `怪獣${ja.monsters[1]}`;
+    expect(textsOf(logs, "deathtrapKill")).toEqual([
+      `${name}が${at}のデストラップへ到達、デストラップが作動し${name}は跡形も無く消え去りました！！`,
+    ]);
+  });
+
+  it("names the trampled terrain when money is dropped", async () => {
+    const { logs, at } = await step(
+      [24, 1],
+      { kind: LandKind.Farm, value: 20 },
+      (n) => (n === 4 ? 1 : 0),
+    );
+    expect(textsOf(logs, "monsterMoneyDrop")).toEqual([
+      `${at}の農場が怪獣${ja.monsters[24]}に踏み荒らされましたが、2000億円を落としました。`,
+    ]);
+  });
+
+  it("hides only the coordinates of the camouflaged monster", async () => {
+    const { logs } = await step(
+      [26, 3],
+      { kind: LandKind.Farm, value: 20 },
+      () => 0,
+    );
+    expect(textsOf(logs, "monsterMoveHidden")).toEqual([
+      `Alpha島(?, ?)の農場が怪獣${ja.monsters[26]}に踏み荒らされました。`,
+    ]);
+  });
+
+  it("names the owner of the trampled ship", () => {
+    const event: LogEvent = {
+      v: 1,
+      kind: "growth.monsterTrample",
+      island: "Alpha",
+      point: [1, 2],
+      landKind: LandKind.FishSShip,
+      landValue: encodeShipValue(1, 1, 2),
+      landOwner: "Beta",
+      monsterKind: 1,
+    };
+    expect(textOf(event)).toContain("小型漁船(Beta島所属)");
+  });
+});
