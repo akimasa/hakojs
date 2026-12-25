@@ -1378,10 +1378,11 @@ export function executeSpaceCommand(
         } else if (dest.kind === Island.lands.Monster) {
           const spec = monsterSpec(dest.value);
           if (spec.hp <= 1) {
+            // Perl 3781-3784: 不満度は消さない (ターン末の spaceEstimate で0になる)
             space.grid[tx][ty] = {
               kind: Island.lands.Sea,
               value: 0,
-              value2: 0,
+              value2: dest.value2 ?? 0,
               nation: 0,
             };
             const expGain = settings.monsterExp[spec.kind] ?? 10;
@@ -2337,9 +2338,10 @@ export function spaceHex(
         const hp = bhp + (dhp > 0 ? safeRand(random, dhp) : 0);
         space.grid[x][y] = {
           kind: Island.lands.Monster,
+          // Perl 9178-9179: 地形だけを変えるので、所有者と不満度は次に動く (monmove) まで残る
           value: encodeMonsterValue(mKind, hp),
-          value2: 0,
-          nation: 0,
+          value2: cell.value2 ?? 0,
+          nation: cell.nation ?? 0,
         };
         ctx.logEvent(
           {
@@ -2352,24 +2354,24 @@ export function spaceHex(
           },
           SPACE_LOG_ID,
         );
-        continue;
-      }
-      const growMax = cell.value < 100 ? 18 : cell.value < 150 ? 9 : 3;
-      const nextVal = cell.value + random(growMax);
-      if (nextVal > 200) {
-        cell.value = 200;
-      } else if (nextVal <= 0) {
-        space.grid[x][y] = {
-          kind: Island.lands.SpaceUnit,
-          value: 10,
-          value2: cell.value2 ?? 0,
-          nation: cell.nation ?? 0,
-        };
       } else {
-        cell.value = nextVal;
-      }
-      if (owner) {
-        owner.spaceDissatisfaction++;
+        const growMax = cell.value < 100 ? 18 : cell.value < 150 ? 9 : 3;
+        const nextVal = cell.value + random(growMax);
+        if (nextVal > 200) {
+          cell.value = 200;
+        } else if (nextVal <= 0) {
+          space.grid[x][y] = {
+            kind: Island.lands.SpaceUnit,
+            value: 10,
+            value2: cell.value2 ?? 0,
+            nation: cell.nation ?? 0,
+          };
+        } else {
+          cell.value = nextVal;
+        }
+        if (owner) {
+          owner.spaceDissatisfaction++;
+        }
       }
     } else if (cell.kind === Island.lands.SpaceUnit && cell.value === 10) {
       // 完成ユニットの自動都市化 (1/10 & countGrow)

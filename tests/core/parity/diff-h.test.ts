@@ -16,6 +16,7 @@ import {
 import {
   executeSpaceCommand,
   generateRegeneratedOceanMap,
+  type SpaceSubmapState,
   spaceEstimate,
   spaceHex,
 } from "../../../src/core/turn/submaps";
@@ -265,5 +266,71 @@ describe("[U8][M4] 衛星の維持費切れと迎撃の燃料 (Perl hako-turn.cg
     spaceHex(ctx, hako, (n) => (n === 100 ? 0 : last(n)));
     expect(grid[2][2].nation).toBe(0);
     expect(isl.satellites[0]).toBe(1);
+  });
+});
+
+describe("[U10] 都市に出た宇宙怪獣は、動くまで所有者と不満度を残す (Perl hako-turn.cgi:9167-9304)", () => {
+  async function spawn(dis: number, rebel: boolean) {
+    const hako = new Hakojima();
+    const isl = await createIsland(hako, "U10");
+    isl.money = 9999;
+    isl.prize = "512,0,";
+    setSpace(hako, 2, 2, {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      value2: dis,
+      nation: isl.id,
+    });
+    (hako.spaceMap as SpaceSubmapState).area = 50;
+    const ctx = makeCtx(hako);
+    // 出現の抽選だけを当て、独立の抽選 (100) は rebel で決める
+    spaceHex(ctx, hako, (n) =>
+      n >= 10000 ? 1 : n === 100 && rebel ? 0 : last(n),
+    );
+    expect(hako.spaceMap.grid[2][2].kind).toBe(LandKind.Monster);
+    return { hako, isl, ctx, grid: hako.spaceMap.grid };
+  }
+
+  it("所有者と不満度を残し、次に動いたときに消す", async () => {
+    const { hako, isl, ctx, grid } = await spawn(50, false);
+    expect(grid[2][2]).toMatchObject({ value2: 50, nation: isl.id });
+    spaceHex(ctx, hako, last);
+    expect(grid[2][2].kind).toBe(LandKind.Sea);
+    const moved = grid.flat().filter((c) => c.kind === LandKind.Monster);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ value2: 0, nation: 0 });
+  });
+
+  it("出たターンにも独立の抽選をする", async () => {
+    const { grid } = await spawn(50, true);
+    expect(grid[2][2]).toMatchObject({ value2: 25, nation: 0 });
+  });
+
+  it("別の島の宇宙防衛施設は、所有者の残った怪獣へのミサイルを迎撃しない", async () => {
+    const { hako, isl, ctx, grid } = await spawn(0, false);
+    grid[2][2].value = Math.floor(grid[2][2].value / 100) * 100 + 5;
+    setSpace(hako, 2, 3, {
+      kind: LandKind.SpaceDefence,
+      value: 0,
+      nation: isl.id + 1,
+    });
+    setSpace(hako, 9, 9, {
+      kind: LandKind.SpaceBase,
+      value: 0,
+      nation: isl.id,
+    });
+    const hpAfterShot = () => {
+      executeSpaceCommand(
+        ctx,
+        isl,
+        { kind: coms.coms.spaceMissileGM.id, target: 0, x: 2, y: 2, arg: 1 },
+        100,
+      );
+      return grid[2][2].value % 100;
+    };
+    expect(hpAfterShot()).toBe(4);
+    // 所有者が消えた怪獣なら迎撃される
+    grid[2][2].nation = 0;
+    expect(hpAfterShot()).toBe(4);
   });
 });
