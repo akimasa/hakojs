@@ -2054,15 +2054,16 @@ export function MaintenancePage() {
                   </select>
                 </label>
                 <label>
-                  {isJa ? "占有勝敗%" : "Possess%"}{" "}
+                  {isJa ? "負けになる自島占有数" : "Defeat below own hexes"}{" "}
                   <input
                     type="number"
                     min={0}
-                    max={100}
+                    max={10000}
                     value={cfgPossess}
                     onChange={(e) => setCfgPossess(e.target.value)}
                     className="w-16"
-                  />
+                  />{" "}
+                  {isJa ? "マス未満 (0で無効)" : "hexes (0: off)"}
                 </label>
                 <label>
                   {isJa ? "デバッグ" : "Debug"}{" "}

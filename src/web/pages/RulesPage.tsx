@@ -643,7 +643,17 @@ export function buildPlayerRuleRows(
     ["maxWeapon", rules.maxWeapon],
     [labels.costChangeName, rules.costChangeName ?? 0],
     ["unProtectionTurns", rules.unProtectionTurns],
-    ["possessThreshold (%)", rules.possessThreshold],
+    // Perl hako-make.cgi:1801: 単位は割合ではなくマス数
+    [
+      isJa ? "負けになる自島占有数" : "Defeat when own hexes fall below",
+      rules.possessThreshold > 0
+        ? isJa
+          ? `${rules.possessThreshold}マス未満`
+          : `${rules.possessThreshold} hexes`
+        : isJa
+          ? "0 (負けになりません)"
+          : "0 (disabled)",
+    ],
     [labels.winMoney, rules.winMoney ?? 99999],
     [labels.winFood, rules.winFood ?? 99999],
     [labels.winWeapon, rules.winWeapon ?? 9999],
