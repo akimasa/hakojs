@@ -234,4 +234,21 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     expect(formatMonsterFound("qhako", undefined, true)).toBe("");
     expect(formatMonsterFound("classic", 3, true)).toBe("");
   });
+
+  it("[A12] 出口を失った地下を開発画面に出さず、番号は詰めない", async () => {
+    const { island, post } = await setup();
+    const grid = () =>
+      [0, 1, 2].map(() => [0, 1, 2].map(() => ({ kind: 0, value: 0 })));
+    island.underground = [
+      { x: -1, y: -1, grid: grid() },
+      { x: 3, y: 4, grid: grid() },
+      { x: 5, y: 5, grid: grid() },
+    ];
+    island.lands[3][4] = { kind: Island.lands.Dokan, value: 0 };
+    island.lands[5][5] = { kind: Island.lands.Waste, value: 0 };
+    const res = await post("login", {});
+    const data = (await res.json()).island as OwnerLoginResponse["island"];
+    expect(data.underground.map((s) => [s.no, s.x, s.y])).toEqual([[1, 3, 4]]);
+    expect(island.underground).toHaveLength(3);
+  });
 });

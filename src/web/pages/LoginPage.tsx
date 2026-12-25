@@ -1933,8 +1933,8 @@ export function LoginPage() {
                       className="border border-[#664422] bg-[#332211] p-2 text-xs text-[#eeddcc]"
                     >
                       <div className="mb-1 text-center font-mono">
-                        {localeCode === "ja" ? `地下${sIdx}` : `UG${sIdx}`} (
-                        {slot.x}, {slot.y})
+                        {localeCode === "ja" ? "地下" : "UG"}
+                        {slot.no ?? sIdx} ({slot.x}, {slot.y})
                       </div>
                       {[0, 1, 2].map((ry) => (
                         <div key={`oug-r-${ry}`} className="flex">

@@ -46,6 +46,7 @@ export interface UndergroundSlot {
   x: number; // 地上土管X (-1=観光者隠蔽)
   y: number; // 地上土管Y (-1=観光者隠蔽)
   grid: UndergroundCell[][]; // 3x3
+  no?: number; // 応答だけに付ける地下の番号 (Perl ugMap の $i。出口を失った地下を除いても番号は詰めない)
 }
 
 export interface PetMonster {

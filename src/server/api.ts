@@ -567,6 +567,12 @@ function toOwnerIsland(
     ...safeIsland,
     bbs: visibleBbs,
     lands,
+    // Perl hako-map.cgi:2746-2751 (ugMap): 地上に土管が無い地下は表示しない
+    underground: island.underground.flatMap((slot, no) =>
+      island.lands[slot.x]?.[slot.y]?.kind === LandKind.Dokan
+        ? [{ ...slot, no }]
+        : [],
+    ),
     fogActive,
     foggedWaste,
     solarWindActive,
