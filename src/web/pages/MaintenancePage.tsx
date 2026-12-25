@@ -516,6 +516,7 @@ export function MaintenancePage() {
   const { locale, localeCode, resolveApiError } = useI18n();
   const isJa = localeCode === "ja";
   const [password, setPassword] = useState("");
+  const [specialPassword, setSpecialPassword] = useState("");
   const [status, setStatus] = useState<ExtendedMaintenanceStatus | null>(null);
   const [epochSecInput, setEpochSecInput] = useState("");
   const [dtYear, setDtYear] = useState("");
@@ -1361,29 +1362,52 @@ export function MaintenancePage() {
                       ? isJa
                         ? "管理人あずかり状態を切り替えました。"
                         : "Freeze toggled."
-                      : "Freeze failed",
+                      : isJa
+                        ? "管理人あずかりの切替に失敗しました。"
+                        : "Freeze failed",
                   );
                   await refreshStatus(password);
                 }}
               >
                 {isJa ? "管理人あずかり(凍結切替)" : "Freeze / Unfreeze"}
               </button>
+              <input
+                type="password"
+                value={specialPassword}
+                onChange={(e) => setSpecialPassword(e.target.value)}
+                placeholder={
+                  isJa
+                    ? "特殊パスワード(強制削除)"
+                    : "Special Password (delete)"
+                }
+                aria-label={
+                  isJa
+                    ? "強制削除用の特殊パスワード"
+                    : "Special password for force delete"
+                }
+                className="w-44"
+              />
               <button
                 type="button"
                 className="classic-btn"
-                disabled={busy}
+                disabled={busy || specialPassword === ""}
                 onClick={async () => {
                   const res = await apiClient.api.maintenance[
                     "force-delete"
                   ].$post({
-                    json: { password, islandId: Number(targetId) },
+                    json: {
+                      password: specialPassword,
+                      islandId: Number(targetId),
+                    },
                   });
                   setMessage(
                     res.ok
                       ? isJa
                         ? "島を強制削除しました。"
                         : "Force deleted."
-                      : "Delete failed",
+                      : isJa
+                        ? "強制削除に失敗しました。特殊パスワードを確認してください。"
+                        : "Delete failed. Check the special password.",
                   );
                   await refreshStatus(password);
                 }}
@@ -1391,6 +1415,11 @@ export function MaintenancePage() {
                 {isJa ? "強制削除" : "Force Delete"}
               </button>
             </div>
+            <p className="text-xs">
+              {isJa
+                ? "※ この画面の操作は上のマスターパスワードで行います。特殊パスワードが通るのは強制削除だけです。"
+                : "Note: Actions here use the master password above. Only Force Delete takes the special password."}
+            </p>
 
             {frozenIslands.length > 0 && (
               <div className="p-2 border border-[var(--border-color)] bg-[var(--panel-bg)] text-xs">

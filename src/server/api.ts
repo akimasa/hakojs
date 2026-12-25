@@ -3786,8 +3786,9 @@ export function createApiRoutes(
         zValidator("json", adminPresentSchema),
         async (c) => {
           const body = c.req.valid("json");
-          // Perl hako-make.cgi:868: presentMain は特殊パスワード専用
-          if (!(await verifySpecialPassword(body.password))) {
+          // Perl hako-make.cgi:868, hako-io.cgi:100-133: checkPassword($HspecialPassword, ...) は
+          // salt が違うため特殊パスワードでは通らず、マスターパスワードだけが通る（以下の管理操作も同じ）
+          if (!(await verifyMasterPassword(body.password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           const isl = getIsland(hako, body.islandId);
@@ -3841,7 +3842,8 @@ export function createApiRoutes(
         zValidator("json", adminIslandTargetSchema),
         async (c) => {
           const body = c.req.valid("json");
-          if (!(await verifyAdminPassword(body.password))) {
+          // Perl hako-make.cgi:1361
+          if (!(await verifyMasterPassword(body.password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           const isl = getIsland(hako, body.islandId);
@@ -3859,8 +3861,8 @@ export function createApiRoutes(
         zValidator("json", adminPunishSchema),
         async (c) => {
           const body = c.req.valid("json");
-          // Perl hako-make.cgi:961: punishMain は特殊パスワード専用
-          if (!(await verifySpecialPassword(body.password))) {
+          // Perl hako-make.cgi:961
+          if (!(await verifyMasterPassword(body.password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           const isl = getIsland(hako, body.islandId);
@@ -3903,8 +3905,8 @@ export function createApiRoutes(
         zValidator("json", adminEditLandSchema),
         async (c) => {
           const body = c.req.valid("json");
-          // Perl hako-make.cgi:1150: lchangeMain は特殊パスワード専用
-          if (!(await verifySpecialPassword(body.password))) {
+          // Perl hako-make.cgi:1150
+          if (!(await verifyMasterPassword(body.password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           const isl = getIsland(hako, body.islandId);
@@ -3936,7 +3938,8 @@ export function createApiRoutes(
         zValidator("json", adminEditIslandSchema),
         async (c) => {
           const body = c.req.valid("json");
-          if (!(await verifyAdminPassword(body.password))) {
+          // Perl hako-make.cgi:1477
+          if (!(await verifyMasterPassword(body.password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           const isl = getIsland(hako, body.islandId);
@@ -3977,7 +3980,8 @@ export function createApiRoutes(
         zValidator("json", adminIslandTargetSchema),
         async (c) => {
           const body = c.req.valid("json");
-          if (!(await verifyAdminPassword(body.password))) {
+          // Perl hako-make.cgi:526-531: 島の強制削除は特殊パスワードだけ
+          if (!(await verifySpecialPassword(body.password))) {
             return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
           }
           const target = getIsland(hako, body.islandId);
@@ -3998,8 +4002,8 @@ export function createApiRoutes(
       )
       .post("/maintenance/bf", zValidator("json", adminBfSchema), async (c) => {
         const body = c.req.valid("json");
-        // Perl hako-make.cgi:804: Battle Field 作成は特殊パスワード (specialPassword) 専用認証
-        if (!(await verifySpecialPassword(body.password))) {
+        // Perl hako-make.cgi:804: 作成画面はマスターパスワードだけで開く
+        if (!(await verifyMasterPassword(body.password))) {
           return c.json(apiErr("MASTER_PASSWORD_INVALID"), 403);
         }
         const bfName = cutColumnEuc(sanitizeControlText(body.name).trim(), 32);

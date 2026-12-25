@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
-import type { Island, PetMonster } from "../../../src/core/Island";
+import {
+  type Island,
+  lands as LandKind,
+  type PetMonster,
+} from "../../../src/core/Island";
 import { createNewIsland } from "../../../src/core/islandActions";
 import { sanitizePetImageUrl } from "../../../src/core/lib";
-import {
+import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
@@ -84,5 +88,33 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
     expect(sanitizePetImageUrl("http://example.com/a.gif")).toBe(
       "http://example.com/a.gif",
     );
+  });
+
+  it("[W2] 管理操作はマスターパスワードだけ、強制削除は特殊パスワードだけで通る", async () => {
+    settings.masterPassword = "master-only";
+    settings.specialPassword = "special-only";
+    const isl = await addIsland("Admin");
+    const islandId = isl.id;
+    const masterOnly: Array<[string, Record<string, unknown>]> = [
+      ["present", { islandId, money: 1 }],
+      ["punish", { islandId, kind: 5 }],
+      ["edit-land", { islandId, x: 2, y: 2, kind: LandKind.Plains, value: 0 }],
+      ["freeze", { islandId }],
+      ["edit-island", { islandId, food: 5 }],
+      ["bf", { name: "Field", bfPassword: "p", bfPassword2: "p" }],
+    ];
+    for (const [name, body] of masterOnly) {
+      const path = `/api/maintenance/${name}`;
+      const denied = await post(path, { ...body, password: "special-only" });
+      expect([name, denied.status]).toEqual([name, 403]);
+      const ok = await post(path, { ...body, password: "master-only" });
+      expect([name, ok.status]).toEqual([name, 200]);
+    }
+    const path = "/api/maintenance/force-delete";
+    const denied = await post(path, { islandId, password: "master-only" });
+    expect(denied.status).toBe(403);
+    const ok = await post(path, { islandId, password: "special-only" });
+    expect(ok.status).toBe(200);
+    expect(hako.islands.some((i) => i.id === islandId)).toBe(false);
   });
 });

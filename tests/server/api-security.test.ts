@@ -165,7 +165,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "BF-One",
         preset: 2,
         bfPassword: "bfpw1",
@@ -631,7 +631,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         x: 3,
         y: 3,
@@ -655,7 +655,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         x: 3,
         y: 3,
@@ -673,7 +673,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "BF-Town",
         preset: 4,
         bfPassword: "bfpw",
@@ -697,7 +697,7 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.masterPassword,
+        password: settings.specialPassword,
         islandId: idA,
       }),
     });

@@ -1204,12 +1204,12 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     if (!islA) return;
     repo.saveAll(hako);
 
-    // Present with money/food/log using specialPassword
+    // Present with money/food/log using masterPassword
     const presRes = await app.request("/api/maintenance/present", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         money: 500,
         food: 300,
@@ -1226,7 +1226,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         kind: 10, // 究想いのら降臨
         x: 4,
@@ -1248,7 +1248,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         kind: 0,
         queued: true,
@@ -1263,7 +1263,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         x: 2,
         y: 2,
@@ -1277,7 +1277,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         x: 2,
         y: 2,
@@ -1287,12 +1287,12 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     });
     expect(badOsen.status).toBe(400);
 
-    // edit-island caps resources & sets ICSPACE (bit 512) with specialPassword
+    // edit-island caps resources & sets ICSPACE (bit 512) with masterPassword
     const editIsl = await app.request("/api/maintenance/edit-island", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         money: 99999999,
         food: -50,
@@ -1310,7 +1310,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "AdminTarget",
       }),
     });
@@ -1320,7 +1320,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "無人",
       }),
     });
@@ -1330,7 +1330,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "ValidBF",
         bfPassword: "p1",
         bfPassword2: "p2",
@@ -1343,7 +1343,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "ValidBF",
         bfPassword: "p1",
         bfPassword2: "p1",
@@ -2296,7 +2296,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     expect(viewBody.island.esa).toBe(3);
   });
 
-  it("enforces specialPassword-only auth on present/punish/edit-land, defaults punish to queue, always logs present history, and prevents specialPassword mutation on change error", async () => {
+  it("enforces masterPassword-only auth on present/punish/edit-land, defaults punish to queue, always logs present history, and prevents specialPassword mutation on change error", async () => {
     const { app, hako, repo } = setupServer();
     const idA = await mustCreateIsland(hako, "SpecAuthA", "pwA");
     const islA = getIsland(hako, idA);
@@ -2305,20 +2305,20 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
     islA.food = 200;
     repo.saveAll(hako);
 
-    // 1) masterPassword is rejected (403) on present, punish, and edit-land
+    // 1) specialPassword is rejected (403: Perl hako-io.cgi:100-133 の crypt salt 差) on present, punish, and edit-land
     for (const [path, payload] of [
       [
         "/api/maintenance/present",
-        { password: settings.masterPassword, islandId: idA, money: 100 },
+        { password: settings.specialPassword, islandId: idA, money: 100 },
       ],
       [
         "/api/maintenance/punish",
-        { password: settings.masterPassword, islandId: idA, kind: 10 },
+        { password: settings.specialPassword, islandId: idA, kind: 10 },
       ],
       [
         "/api/maintenance/edit-land",
         {
-          password: settings.masterPassword,
+          password: settings.specialPassword,
           islandId: idA,
           x: 2,
           y: 2,
@@ -2340,7 +2340,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         kind: 5,
       }),
@@ -2361,7 +2361,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         money: 100,
       }),
@@ -2373,7 +2373,7 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         slot: 2,
         count: 1,
@@ -2480,12 +2480,12 @@ describe("Agent-07 qhako parity: Commit 2 (owner fog, submap BBS, maintenance, r
   });
 });
 
-describe("qhako 5.54 parity (Wave 6: BF specialPassword-only auth, required hashed bfPassword, single-pass preset)", () => {
+describe("qhako 5.54 parity (Wave 6: BF masterPassword-only auth, required hashed bfPassword, single-pass preset)", () => {
   afterEach(() => {
     resetSettingsToDefaults();
   });
 
-  it("enforces specialPassword-only auth, requires bfPassword, hashes it, and applies preset directly", async () => {
+  it("enforces masterPassword-only auth, requires bfPassword, hashes it, and applies preset directly", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const repo = openNodeRepository(":memory:");
@@ -2494,35 +2494,35 @@ describe("qhako 5.54 parity (Wave 6: BF specialPassword-only auth, required hash
     settings.masterPassword = "master-only-pass";
     settings.specialPassword = "special-only-pass";
 
-    // masterPassword では 403 拒否 (Perl hako-make.cgi:804: specialPassword 専用)
-    const masterDenied = await app.request("/api/maintenance/bf", {
+    // specialPassword では 403 拒否 (Perl hako-make.cgi:804: 通るのはマスターだけ)
+    const specialDenied = await app.request("/api/maintenance/bf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.masterPassword,
-        name: "MasterDeniedBF",
+        password: settings.specialPassword,
+        name: "SpecialDeniedBF",
         bfPassword: "bfpw",
       }),
     });
-    expect(masterDenied.status).toBe(403);
+    expect(specialDenied.status).toBe(403);
 
     // bfPassword 未指定は 400 PASSWORD_REQUIRED
     const noPass = await app.request("/api/maintenance/bf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "NoPassBF",
       }),
     });
     expect(noPass.status).toBe(400);
 
-    // specialPassword + bfPassword + preset=2 (全て海) で初回から海地形が生成され、パスワードはハッシュ化保存される
+    // masterPassword + bfPassword + preset=2 (全て海) で初回から海地形が生成され、パスワードはハッシュ化保存される
     const okRes = await app.request("/api/maintenance/bf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         name: "SeaPresetBF",
         preset: 2,
         bfPassword: "secret-bf-pw",
@@ -2593,7 +2593,7 @@ describe("qhako 5.54 parity (Wave 6: BF specialPassword-only auth, required hash
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         islandId: b1,
-        password: settings.masterPassword,
+        password: settings.specialPassword,
       }),
     });
     expect(delRes.status).toBe(200);
@@ -2634,7 +2634,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         money: 500,
         food: -500,
@@ -2661,7 +2661,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         slot: 0,
         count: 0,
@@ -2790,7 +2790,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         kind: 0,
         x: 3,
@@ -2810,7 +2810,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         kind: 1,
         x: 3,
@@ -2836,7 +2836,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         kind: 8,
         x: 7,
@@ -2868,7 +2868,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         money: 200,
         log: "",
@@ -2882,7 +2882,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         food: 100,
       }),
@@ -2895,7 +2895,7 @@ describe("qhako 5.54 parity (MaintenancePage /api/maintenance/present schema & r
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        password: settings.specialPassword,
+        password: settings.masterPassword,
         islandId: idA,
         money: 300,
         log: "に運営から感謝の贈り物がありました。",
