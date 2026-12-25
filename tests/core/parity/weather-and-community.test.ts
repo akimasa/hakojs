@@ -4013,6 +4013,7 @@ describe("qhako Wave 4 parity: independent gameModeFlags across snapshot/missile
       islA.petMonster.spd = 20;
       islA.petMonster.away = true;
       islA.petMonster.targetId = islB.id;
+      islB.petMonster.targetId = islA.id;
       islB.petMonster.hp = 1;
       islB.petMonster.spd = 1;
     }

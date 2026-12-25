@@ -836,7 +836,6 @@ export function processPetMonsterBattles(
     (isl) =>
       !isIslandFrozenForTurn(hako, isl) && !isl.isBattleField && isl.id <= 90,
   );
-  const activeIdSet = new Set(activeIslands.map((isl) => isl.id));
 
   // Perl hako-turn.cgi:6520-6525: 怪獣餌取得フラグが立っている場合は餌スロット更新＋ログ出力 (logMonsESA)
   for (const isl of activeIslands) {
@@ -863,26 +862,23 @@ export function processPetMonsterBattles(
     returnPetIfOpponentMissing(ctx, isl.petMonster as PetMonsterExt | null);
   }
 
-  const paired = new Set<number>();
   const matchPairs: Array<[Island.Island, Island.Island]> = [];
 
   // 1. 相手指定遠征 (targetId) の1対1対戦を優先マッチング
-  for (const islA of activeIslands) {
-    const mA = islA.petMonster;
-    if (!mA?.away || mA.hp <= 0 || !mA.targetId || paired.has(islA.id)) {
+  // Perl hako-turn.cgi:6527-6563: 戦闘は防衛側の島の処理で行うため、遠征側の島が凍結中でも戦う
+  for (const islB of activeIslands) {
+    const mB = islB.petMonster;
+    if (!mB?.targetId || mB.away || mB.hp <= 0) {
       continue;
     }
-    const islB = hako.islands.find(
+    const islA = hako.islands.find(
       (i) =>
-        i.id === mA.targetId &&
-        activeIdSet.has(i.id) &&
-        !paired.has(i.id) &&
-        Boolean(i.petMonster) &&
+        i.id === mB.targetId &&
+        Boolean(i.petMonster?.away) &&
+        i.petMonster?.targetId === islB.id &&
         (i.petMonster?.hp ?? 0) > 0,
     );
-    if (islB) {
-      paired.add(islA.id);
-      paired.add(islB.id);
+    if (islA) {
       matchPairs.push([islA, islB]);
     }
   }
@@ -890,7 +886,6 @@ export function processPetMonsterBattles(
   // 2. 残りの遠征中怪獣同士を自動マッチング（targetId未指定の互換ケース）
   const freeFighters = activeIslands.filter(
     (i) =>
-      !paired.has(i.id) &&
       Boolean(i.petMonster?.away) &&
       // 遠征先があるのに対戦できない怪獣は、遠征先の凍結が解けるまで待つ (Perl hako-turn.cgi:6527-6541)
       !i.petMonster?.targetId &&

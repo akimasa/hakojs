@@ -321,3 +321,27 @@ describe("[B2] 遠征先が凍結中の怪獣は、凍結が解けるまで待�
     expect(pairB.atk).toMatchObject({ away: true, targetId: frozenB.id });
   });
 });
+
+describe("[B3] 遠征した側の島が凍結中でも、防衛側の島の処理で戦う (Perl hako-turn.cgi:6527-6563)", () => {
+  it("遠征側が凍結中なら戦い、防衛側が凍結中なら戦わない", async () => {
+    const { hako, islands } = await setup(["Atk", "Def"]);
+    const [attacker, defender] = islands;
+    const { atk, def } = startExpedition(attacker, defender, STRONG, WEAK);
+    const { ctx } = makeCtx(hako, 11);
+
+    defender.predelete = true;
+    processPetMonsterBattles(ctx, hako, () => 0);
+    expect(atk.wins).toBe(0);
+
+    defender.predelete = false;
+    attacker.predelete = true;
+    processPetMonsterBattles(ctx, hako, () => 0);
+    expect(atk).toMatchObject({
+      away: false,
+      targetId: undefined,
+      wins: 1,
+      winh: 1,
+    });
+    expect(def).toMatchObject({ targetId: undefined, loses: 1 });
+  });
+});
