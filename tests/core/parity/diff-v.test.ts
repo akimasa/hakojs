@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
+import { recordAccessStat } from "../../../src/core/community";
 import Hakojima from "../../../src/core/Hakojima";
 import { lands as LandKind } from "../../../src/core/Island";
 import { createBattleField } from "../../../src/core/islandActions";
@@ -224,5 +225,23 @@ describe("[Q10] 宇宙資産の点数", () => {
       ["Base", 300],
       ["Tied", 300],
     ]);
+  });
+});
+
+describe("[Q13] アクセス解析のブラウザ名", () => {
+  it("Chrome と Edge を分けて数える", () => {
+    applyRuleset("qhako", { topAxes: 2 });
+    const { hako } = setupServer();
+    const chrome =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const edge = `${chrome} Edg/131.0.0.0`;
+    recordAccessStat(hako, "/api/islands", { userAgent: chrome });
+    recordAccessStat(hako, "/api/islands", { userAgent: edge });
+    recordAccessStat(hako, "/api/islands", { userAgent: "x".repeat(5000) });
+    expect(hako.community.accessStats.byUa).toEqual({
+      [chrome]: 1,
+      [edge]: 1,
+      ["x".repeat(256)]: 1,
+    });
   });
 });

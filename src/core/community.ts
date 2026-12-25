@@ -607,7 +607,8 @@ export function recordAccessStat(
   if (!stats.byHost) stats.byHost = {};
   incrementCappedRecord(stats.byHost, normalizedHost || "none", 200);
 
-  const uaVal = meta?.userAgent ? meta.userAgent.slice(0, 80) : "";
+  // Perl hako-io.cgi:215 は全文を残す。違いは末尾に出る (Edge の "Edg/…" など) ので、異常な長さだけを切る
+  const uaVal = meta?.userAgent ? meta.userAgent.slice(0, 256) : "";
   if (!stats.byUa) stats.byUa = {};
   incrementCappedRecord(stats.byUa, uaVal || "none", 200);
 
