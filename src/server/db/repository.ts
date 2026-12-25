@@ -21,7 +21,11 @@ import {
 import type Log from "../../core/Log";
 import type { HistoryData, LogData } from "../../core/Log";
 import settings from "../../core/settings";
-import { loadSnapshot, serializeSnapshot } from "../../core/snapshot";
+import {
+  clearOceanShield,
+  loadSnapshot,
+  serializeSnapshot,
+} from "../../core/snapshot";
 import { ORDER_FLAGS_PERSIST_MASK } from "../../core/turn/economy";
 import { hasActiveDokanAt } from "../../core/turn/underground";
 import { parseLogEvent } from "../../i18n/events";
@@ -903,6 +907,7 @@ export class GameRepository {
     hako.oceanMap = oceanRow
       ? (JSON.parse(oceanRow.data_json) as SubmapState)
       : createSubmap(12);
+    clearOceanShield(hako.oceanMap);
     const spaceRow = this.driver.get<{ data_json: string }>(
       "SELECT data_json FROM submaps WHERE key = 'space'",
     );

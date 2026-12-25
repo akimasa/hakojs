@@ -35,7 +35,7 @@ describe("Maintenance ocean map preview & apply API", () => {
     if (!r1.ok || !r2.ok) {
       throw new Error("Failed to create test islands");
     }
-    // カスタムシールド耐久と海域BBSを設定して保持確認する
+    // 旧版のシールド耐久 (引き継がれない) と海域BBS (保持される) を設定する
     for (let x = 0; x < hako.oceanMap.size; x++) {
       for (let y = 0; y < hako.oceanMap.size; y++) {
         const cell = hako.oceanMap.grid[x][y];
@@ -81,7 +81,7 @@ describe("Maintenance ocean map preview & apply API", () => {
     expect(JSON.stringify(hako.oceanMap.grid)).toBe(beforeGridJson);
     expect(JSON.stringify(previewBody.currentGrid)).toBe(beforeGridJson);
 
-    // 現役島2つが配置され、id1 のシールド耐久(3)が引き継がれていること
+    // 現役島2つが配置され、旧版のシールド耐久が引き継がれないこと
     const foundPlayers = new Map<
       number,
       { x: number; y: number; shield?: number }
@@ -103,7 +103,7 @@ describe("Maintenance ocean map preview & apply API", () => {
     }
     expect(foundPlayers.has(id1)).toBe(true);
     expect(foundPlayers.has(id2)).toBe(true);
-    expect(foundPlayers.get(id1)?.shield).toBe(3);
+    expect(foundPlayers.get(id1)?.shield).toBe(0);
     expect(uninhabitedCount).toBeGreaterThanOrEqual(4);
     // 4象限すべてに島が分散配置されていること
     expect(quadrants.size).toBe(4);

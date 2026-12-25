@@ -288,7 +288,7 @@ export function placeIslandOnOceanMap(
   ocean.grid[px][py] = {
     kind: Island.lands.OceanPlayer,
     value: island.id,
-    value2: 5, // シールド耐久
+    value2: 0, // Perl hako-make.cgi:192-194: 耐久 (landValue2) は設定しない
     nation: island.id,
   };
   island.oceanX = px;
@@ -399,7 +399,7 @@ export function syncOceanMap(
 
 /**
  * 共通海域マップを偏りなく再生成したプレビュー用グリッドを返す（hako.oceanMap は変更しない）。
- * - 現役島はすべて配置し、既存のシールド耐久 (value2) を引き継ぐ
+ * - 現役島はすべて配置する
  * - 無人島とあわせて maxIsland 以上（最低でも 現役島数+4）の島をマップ全体へ均等に分散配置する
  */
 export function generateRegeneratedOceanMap(
@@ -418,22 +418,6 @@ export function generateRegeneratedOceanMap(
     grid,
     bbs: [],
   };
-
-  // 既存のシールド耐久 (value2) を引き継ぐ
-  const existingShields = new Map<number, number>();
-  if (hako.oceanMap?.grid) {
-    for (let x = 0; x < hako.oceanMap.size; x++) {
-      for (let y = 0; y < hako.oceanMap.size; y++) {
-        const cell = hako.oceanMap.grid[x]?.[y];
-        if (cell?.kind === Island.lands.OceanPlayer) {
-          const id = cell.value > 0 ? cell.value : (cell.nation ?? 0);
-          if (id > 0) {
-            existingShields.set(id, cell.value2 ?? 5);
-          }
-        }
-      }
-    }
-  }
 
   const innerSpan = Math.max(0, size - 2);
   const maxInnerCells = innerSpan * innerSpan;
@@ -502,7 +486,7 @@ export function generateRegeneratedOceanMap(
     grid[px][py] = {
       kind: Island.lands.OceanPlayer,
       value: isl.id,
-      value2: existingShields.get(isl.id) ?? 5,
+      value2: 0,
       nation: isl.id,
     };
   }

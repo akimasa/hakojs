@@ -147,6 +147,20 @@ export function getDebugSnapshotJson(hako: Hakojima): string | undefined {
   return serializeSnapshot(hako);
 }
 
+/**
+ * 旧版が島の配置時に入れていた海域のシールド耐久 (value2=5) を、読み込み時に取り除く。
+ * Perl には耐久を正の値にする処理が無いため (hako-turn.cgi:4099-4113)、残っている値はすべて旧版のもの。
+ */
+export function clearOceanShield(ocean: Hakojima["oceanMap"]): void {
+  for (const col of ocean.grid) {
+    for (const cell of col) {
+      if (cell.kind === lands.OceanPlayer && (cell.value2 ?? 0) > 0) {
+        cell.value2 = 0;
+      }
+    }
+  }
+}
+
 export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
   const json = JSON.parse(jsonstr) as HakojimaSnapshotInput;
 
@@ -248,6 +262,7 @@ export function loadSnapshot(hako: Hakojima, jsonstr: string): void {
     ? json.delayedCommands
     : [];
   hako.oceanMap = json.oceanMap ?? createSubmap(12);
+  clearOceanShield(hako.oceanMap);
   hako.spaceMap =
     json.spaceMap ?? createSpaceMap(settings.islandSize, hako.islandTurn);
   const defaultCommunity = createDefaultCommunityState();
