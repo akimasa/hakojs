@@ -5,6 +5,7 @@ import type {
   LocaleBundle,
   LogEvent,
   LogPart,
+  LogTrade,
   Point,
   PublicMoney,
 } from "../types";
@@ -631,6 +632,17 @@ function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
   ];
 }
 
+function fmtTrade({ resource, amount }: LogTrade): string {
+  const names = {
+    money: `資金${fmtMoney(amount)}`,
+    food: `食料${fmtFood(amount)}`,
+    ore: `鉱石${amount}トン`,
+    oil: `原油${amount}万バレル`,
+    weapon: `兵器${amount}万トン`,
+  };
+  return names[resource];
+}
+
 /** 宇宙の命令の中止理由 (Perl hako-turn.cgi:3829-3990) */
 const spaceAbortReasons: Record<string, string> = {
   occupyTerrain: "占領できない地形の",
@@ -1132,6 +1144,87 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     pBold(`怪獣${getLandName(lands.KInora, 0)}`),
     "がジャンプし周囲１へクスが踏みつけられました。",
   ],
+  // Perl exchange.cgi:969-972 (logExcDead1)
+  exchangeSellerAbandoned: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          `取引番号 ${e.amount} は`,
+          pName(fmtIsland(e.island)),
+          "が",
+          pBold("無人島"),
+          "になったために無効となりました。",
+        ],
+  // Perl exchange.cgi:975-978 (logExcDead2)
+  exchangeBidderAbandoned: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          `取引番号 ${e.amount} は`,
+          pName(fmtIsland(e.island)),
+          "が",
+          pBold("無人島"),
+          "になったために募集継続となりました。",
+        ],
+  // Perl exchange.cgi:981-984 (logExcLimit)
+  exchangeExpired: (e) =>
+    e.amount === undefined
+      ? null
+      : [`取引番号 ${e.amount} は応募がなかったために無効となりました。`],
+  // Perl exchange.cgi:987-991 (logExcSuccess)
+  exchangeSettled: (e) =>
+    e.amount === undefined || !e.target || !e.trade || !e.tradeFor
+      ? null
+      : [
+          `取引番号 ${e.amount} は`,
+          pName(e.detail === "merchant" ? e.island : fmtIsland(e.island)),
+          "が",
+          pBold(fmtTrade(e.trade)),
+          "、",
+          pName(fmtIsland(e.target)),
+          "が",
+          pBold(fmtTrade(e.tradeFor)),
+          "を交換することで成立しました。",
+          pBold(e.detail === "manual" ? "（手動取引）" : "（自動取引）"),
+        ],
+  // Perl exchange.cgi:994-1001 (logExcPenalty)
+  exchangeDefault: (e) =>
+    e.amount === undefined || !e.trade
+      ? null
+      : [
+          `取引番号 ${e.amount} は`,
+          pName(fmtIsland(e.island)),
+          "に",
+          pBold(fmtTrade(e.trade)),
+          "の備蓄がないことが判明！！",
+          ...(e.penalty === undefined
+            ? ["取引は行われませんでした。"]
+            : [
+                "箱庭資源取引委員会では",
+                pBold(`制裁発動(${e.penalty})`),
+                "を決定しました。",
+              ]),
+        ],
+  exchangePenaltyMonster: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          "箱庭資源取引委員会が",
+          pName(fmtIsland(e.island)),
+          "に制裁として",
+          pBold(`人造怪獣を${e.amount}匹`),
+          "送り込みました。",
+        ],
+  exchangePenaltyMonument: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          "箱庭資源取引委員会が",
+          pName(fmtIsland(e.island)),
+          "に制裁として",
+          pBold(`記念碑を${e.amount}個`),
+          "落としました。",
+        ],
 };
 
 type SubmapEvent = Extract<

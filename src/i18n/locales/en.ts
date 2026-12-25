@@ -5,6 +5,7 @@ import type {
   LocaleBundle,
   LogEvent,
   LogPart,
+  LogTrade,
   Point,
   PublicMoney,
 } from "../types";
@@ -629,6 +630,17 @@ function qhakoCancel(e: QhakoEvent, reason: LogPart[]): LogPart[] | null {
   ];
 }
 
+function fmtTrade({ resource, amount }: LogTrade): string {
+  const names = {
+    money: `${fmtMoney(amount)} of funds`,
+    food: `${fmtFood(amount)} of food`,
+    ore: `${fmtNum(amount)} t of ore`,
+    oil: `${fmtNum(amount * 10000)} bbl of oil`,
+    weapon: `${fmtNum(amount * 10000)} t of weapons`,
+  };
+  return names[resource];
+}
+
 const spaceAbortReasons: Record<string, string> = {
   occupyTerrain: "that terrain cannot be occupied",
   occupyCondition: "the conditions for occupation were not met",
@@ -1114,6 +1126,78 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
     qhakoPlace(e),
     " and crushed the surrounding hexes.",
   ],
+  exchangeSellerAbandoned: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          `Trade #${e.amount} became void because `,
+          pName(fmtIsland(e.island)),
+          " was abandoned.",
+        ],
+  exchangeBidderAbandoned: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          `Trade #${e.amount} is open again because `,
+          pName(fmtIsland(e.island)),
+          " was abandoned.",
+        ],
+  exchangeExpired: (e) =>
+    e.amount === undefined
+      ? null
+      : [`Trade #${e.amount} became void because there were no bids.`],
+  exchangeSettled: (e) =>
+    e.amount === undefined || !e.target || !e.trade || !e.tradeFor
+      ? null
+      : [
+          `Trade #${e.amount} was settled: `,
+          pName(e.detail === "merchant" ? e.island : fmtIsland(e.island)),
+          " gives ",
+          pBold(fmtTrade(e.trade)),
+          " and ",
+          pName(fmtIsland(e.target)),
+          " gives ",
+          pBold(fmtTrade(e.tradeFor)),
+          ". ",
+          pBold(e.detail === "manual" ? "(manual trade)" : "(automatic trade)"),
+        ],
+  exchangeDefault: (e) =>
+    e.amount === undefined || !e.trade
+      ? null
+      : [
+          `Trade #${e.amount}: `,
+          pName(fmtIsland(e.island)),
+          " turned out not to have ",
+          pBold(fmtTrade(e.trade)),
+          "! ",
+          ...(e.penalty === undefined
+            ? ["The trade did not take place."]
+            : [
+                "The Exchange Committee decided on ",
+                pBold(`sanctions (${e.penalty})`),
+                ".",
+              ]),
+        ],
+  exchangePenaltyMonster: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          "As a sanction, the Exchange Committee sent ",
+          pBold(`${e.amount} artificial monster(s)`),
+          " to ",
+          pName(fmtIsland(e.island)),
+          ".",
+        ],
+  exchangePenaltyMonument: (e) =>
+    e.amount === undefined
+      ? null
+      : [
+          "As a sanction, the Exchange Committee dropped ",
+          pBold(`${e.amount} monument(s)`),
+          " on ",
+          pName(fmtIsland(e.island)),
+          ".",
+        ],
 };
 
 type SubmapEvent = Extract<

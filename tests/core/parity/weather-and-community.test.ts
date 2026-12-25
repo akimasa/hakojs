@@ -4193,7 +4193,7 @@ describe("settleExchangeOffer manual mode defaulted player trade log (w6_06)", (
       newLogs.some(
         (l) =>
           l.log.includes("exchangeSettled") &&
-          l.log.includes("ManualSeller→ManualBuyer"),
+          l.log.includes('"island":"ManualSeller","target":"ManualBuyer"'),
       ),
     ).toBe(true);
     // 手動取引モードの島同士取引では制裁・exchangeDefault は発生しない

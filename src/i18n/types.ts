@@ -66,6 +66,12 @@ export type SearchResultOutcome =
   | "monster"
   | "none";
 
+/** 取引で渡す資源と量 */
+export interface LogTrade {
+  resource: "money" | "food" | "ore" | "oil" | "weapon";
+  amount: number;
+}
+
 export type LogEvent =
   | {
       v: 1;
@@ -728,6 +734,10 @@ export type LogEvent =
       monsterKind?: number;
       /** 同じ eventKey の中で文を分ける種別 */
       detail?: string;
+      /** 取引所のログ: 渡す資源、受け取る資源、制裁の回数 (制裁しないときは無し) */
+      trade?: LogTrade;
+      tradeFor?: LogTrade;
+      penalty?: number;
       prevMonsterKind?: number;
       winReason?: "win" | "bye";
       tournamentStage?: "final" | "semifinal" | "round";

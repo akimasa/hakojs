@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  type ExchangeOffer,
+  settleExchangeOffer,
+} from "../../../src/core/community";
 import coms from "../../../src/core/coms";
 import { processGameModePreSort } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
 import {
-  camouflageLands,
   encodeMonsterValue,
   encodeShipValue,
   stepHex,
@@ -19,7 +22,6 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
-import { turnMain } from "../../../src/core/turn/engine";
 import {
   maintainMegaAndHugeFacilities,
   tryMergeGiantPairAtHex,
@@ -28,11 +30,7 @@ import {
   processHexBank,
   processHexPollutionSpreadAndSeisei,
 } from "../../../src/core/turn/qhakoEvents";
-import {
-  processQhakoMonsters,
-  spawnKInoraMultiHex,
-} from "../../../src/core/turn/qhakoMonsters";
-import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
+import { processQhakoMonsters } from "../../../src/core/turn/qhakoMonsters";
 import {
   executeOceanCommand,
   executeSpaceCommand,
@@ -45,30 +43,12 @@ import {
   type LogEvent,
   parseLogEvent,
 } from "../../../src/i18n";
-import {
-  sanitizeLogForApi,
-  toPublicLandValue,
-} from "../../../src/i18n/publicLog";
-import { createApp } from "../../../src/server/app";
-import { openNodeRepository } from "../../../src/server/db/node-driver";
-import type { GameRepository } from "../../../src/server/db/repository";
+import { sanitizeLogForApi } from "../../../src/i18n/publicLog";
 import {
   makeEmptyLands,
   mustCreateIsland,
   mustGetIsland,
 } from "../../helpers/core";
-
-type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
-
-const repos: GameRepository[] = [];
-
-function setupServer() {
-  const repo = openNodeRepository(":memory:");
-  repos.push(repo);
-  const hako = new Hakojima();
-  repo.saveAll(hako);
-  return { app: createApp(hako, repo), hako, repo };
-}
 
 interface RecordedLog {
   event: LogEvent;
@@ -124,12 +104,6 @@ function runCommand(
   return { logs, result };
 }
 
-const post = (body: unknown) => ({
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
-
 const sanitize = (event: LogEvent, secret = false) =>
   parseLogEvent(sanitizeLogForApi(JSON.stringify(event), secret));
 
@@ -138,7 +112,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const repo of repos.splice(0)) repo.close();
   resetSettingsToDefaults();
 });
 
@@ -870,5 +843,88 @@ describe("[L10] トーナメントの敗退", () => {
         island: "Alpha",
       }),
     ).toBe("Alpha島、予選落ち。");
+  });
+});
+
+describe("[L29] 取引のログ", () => {
+  const settle = async (
+    stock: number,
+    offer: Partial<ExchangeOffer> = {},
+    overrides: {
+      exchangeAutoMode?: boolean;
+      exchangePenaltySwitch?: boolean;
+    } = {},
+  ) => {
+    const { hako, alpha, beta } = await newHako();
+    alpha.ore = 500;
+    beta.money = stock;
+    hako.community.settingsOverrides = {
+      ...hako.community.settingsOverrides,
+      ...overrides,
+    };
+    hako.community.offers.push({
+      id: 7,
+      sellerId: alpha.id,
+      sellResource: "ore",
+      sellAmount: 100,
+      wantResource: "money",
+      wantAmount: 200,
+      bidStage: 1,
+      bidderId: beta.id,
+      bidAmount: 300,
+      expireTurn: 99,
+      ...offer,
+    });
+    hako.logData.beginTurn();
+    settleExchangeOffer(hako, 7);
+    hako.logData.flushTurn();
+    return hako.logData
+      .getLog()
+      .map((l) => formatLogText(l.log, ja))
+      .filter((text) => text.startsWith("取引番号"));
+  };
+  const settled =
+    "取引番号 7 はAlpha島が鉱石100トン、Beta島が資金300億円を交換することで成立しました。";
+  const shortage = "取引番号 7 はBeta島に資金300億円の備蓄がないことが判明！！";
+
+  it("logs what was exchanged", async () => {
+    expect(await settle(1000)).toEqual([`${settled}（自動取引）`]);
+    expect(await settle(1000, {}, { exchangeAutoMode: false })).toEqual([
+      `${settled}（手動取引）`,
+    ]);
+    const npc = { sellerId: -1, npc: "鉱石組合" };
+    expect(await settle(1000, npc, { exchangeAutoMode: false })).toEqual([
+      "取引番号 7 は鉱石組合が鉱石100トン、Beta島が資金300億円を交換することで成立しました。（自動取引）",
+    ]);
+  });
+
+  it("logs what was short and the size of the sanction", async () => {
+    expect(await settle(100)).toContain(
+      `${shortage}箱庭資源取引委員会では制裁発動(3)を決定しました。`,
+    );
+  });
+
+  it("does not mention sanctions when they are turned off", async () => {
+    expect(await settle(100, {}, { exchangePenaltySwitch: false })).toContain(
+      `${shortage}取引は行われませんでした。`,
+    );
+  });
+
+  it("explains void and reopened trades", () => {
+    const base = {
+      v: 1,
+      kind: "qhako.event",
+      island: "Alpha",
+      amount: 7,
+    } as const;
+    expect(textOf({ ...base, eventKey: "exchangeExpired" })).toBe(
+      "取引番号 7 は応募がなかったために無効となりました。",
+    );
+    expect(textOf({ ...base, eventKey: "exchangeSellerAbandoned" })).toBe(
+      "取引番号 7 はAlpha島が無人島になったために無効となりました。",
+    );
+    expect(textOf({ ...base, eventKey: "exchangeBidderAbandoned" })).toBe(
+      "取引番号 7 はAlpha島が無人島になったために募集継続となりました。",
+    );
   });
 });
