@@ -30,6 +30,8 @@ export interface IslandMemo {
   monstersend2?: number;
   monstersend3?: number;
   monsEnsei?: number;
+  /** Perl hako-turn.cgi:2446: 防衛衛星がこのターンに迎撃した回数 ($island->{'eis4'} - 1)。燃料は spaceHex でまとめて引く */
+  defenseSatelliteHits?: number;
   /** Perl $island->{'esa'}: このターンに倒した怪獣の餌。ターン後半に island.esa へ移す（0 は移らない） */
   esaAcquired?: number;
   afMissile: number;

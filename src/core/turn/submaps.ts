@@ -100,12 +100,16 @@ function setSpaceDis(cell: Island.Land, value: number): void {
   setSpaceDisRaw(cell, clamped);
 }
 
+// 維持費切れで種類が0に変わったターン。保有数は変わる前の種類で数えてあるので、そのターンは減らさない
+const lapsedSatelliteTurn = new WeakMap<Island.Land, number>();
+
 function decrementSatelliteOwner(
   ctx: TurnContext,
   ownerId: number | undefined,
   cell: Island.Land,
 ): void {
   if (!ownerId || cell.kind !== Island.lands.SpaceSatellite) return;
+  if (lapsedSatelliteTurn.get(cell) === ctx.turn) return;
   const satType = getSatelliteType(cell);
   const owner = ctx.getIsland(ownerId);
   if (owner && satType >= 0 && satType < owner.satellites.length) {
@@ -2383,17 +2387,28 @@ export function spaceHex(
       const fuel = cell.value2 ?? 0;
       const satType = getSatelliteType(cell);
       if (fuel > 0) {
-        cell.value2 = fuel - 1;
+        // Perl 9202-9208: 防衛衛星は迎撃回数+1 を消費する。払うのは所有者ごとに最初に処理した1基だけ
+        const memo = owner ? ctx.islandMemo[owner.id] : undefined;
+        let used = 1;
+        if (satType === 4 && memo?.defenseSatelliteHits) {
+          used += memo.defenseSatelliteHits;
+          memo.defenseSatelliteHits = 0;
+        }
+        cell.value2 = Math.max(0, fuel - used);
         if (owner) {
           const upkeep = (satType + 1) * 50;
           owner.money -= upkeep;
           if (owner.money < 0) {
+            // Perl 9214-9217: 値を丸ごと0にするので、燃料だけでなく種類も0 (気象衛星) になる
             owner.money = 0;
+            cell.value = 0;
             cell.value2 = 0;
+            lapsedSatelliteTurn.set(cell, ctx.turn);
           }
         }
       } else {
-        decrementSatelliteOwner(ctx, cell.nation, cell);
+        // Perl の eis0〜eis4 はターン開始時の集計のままなので、落ちるターンの終わりまで効果は残る
+        // (satellites は spaceEstimate(1) で数え直す)
         space.grid[x][y] = {
           kind: Island.lands.Sea,
           value: 0,

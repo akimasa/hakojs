@@ -529,31 +529,6 @@ function countAegisPool(island: Island.Island): number {
   return pool;
 }
 
-// Perl hako-turn.cgi:2443-2449, 9202-9211: 防衛衛星 (eis4) 迎撃時のエネルギー消費反映
-// 同ターンの processSpaceTurn で基礎消費 -1 と合算され、残燃料 < 消費量なら即座に燃料切れ落下させる
-function consumeDefenseSatelliteFuel(
-  ctx: TurnContext,
-  targetIsland: Island.Island,
-): void {
-  const space = ctx.spaceMap;
-  if (!space) return;
-  for (let sx = 0; sx < space.size; sx++) {
-    for (let sy = 0; sy < space.size; sy++) {
-      const cell = space.grid[sx]?.[sy];
-      if (
-        cell &&
-        cell.kind === Island.lands.SpaceSatellite &&
-        cell.value === 4 &&
-        cell.nation === targetIsland.id &&
-        (cell.value2 ?? 0) > 0
-      ) {
-        cell.value2 = Math.max(0, (cell.value2 ?? 0) - 1);
-        return;
-      }
-    }
-  }
-}
-
 function getMissileWeaponCost(kind: number): number {
   const Commands = coms.coms;
   if (kind === Commands.missileGM.id || kind === Commands.missileMGM.id) {
@@ -1351,13 +1326,17 @@ export function executeQhakoMissileUnified(
           }
         }
 
-        // 防衛衛星 (satellites[4] = eis4) 1/2迎撃 & 燃料消費
+        // 防衛衛星 (satellites[4] = eis4) 1/2迎撃。燃料は spaceHex でまとめて消費する
         if (
           id !== target &&
           (tIsland.satellites[4] ?? 0) > 0 &&
           ctx.random(2) === 0
         ) {
-          consumeDefenseSatelliteFuel(ctx, tIsland);
+          const satMemo = ctx.islandMemo[tIsland.id];
+          if (satMemo) {
+            satMemo.defenseSatelliteHits =
+              (satMemo.defenseSatelliteHits ?? 0) + 1;
+          }
           mslogCtD++;
           continue;
         }

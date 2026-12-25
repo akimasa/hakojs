@@ -3200,7 +3200,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     ).toBe(true);
   });
 
-  it("drops defense satellite (eis4) in the same turn when intercept fuel consumption exhausts remaining fuel", async () => {
+  it("keeps defense satellite (eis4) for one more intercepting turn after interception exhausts its fuel (Perl hako-turn.cgi:9199-9225)", async () => {
     applyRuleset("qhako", { giveupTurn: 999, attackRestrictTurn: 0 });
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "SatAtk");
@@ -3226,7 +3226,7 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
     islA.lands[2][2] = { kind: LandKind.Base, value: 200 };
     islB.lands[6][6] = { kind: LandKind.Town, value: 50 };
 
-    // 防衛衛星の残燃料 = 2。2回迎撃すると残燃料0になり同ターンの spaceHex で即座に落下すること
+    // 防衛衛星の残燃料 = 2。2回迎撃すると残燃料0になるが、落ちるのは次のターンの spaceHex
     islB.satellites[4] = 1;
     hako.spaceMap.solarWindTurn = 100;
     hako.spaceMap.grid[2][2] = {
@@ -3236,21 +3236,34 @@ describe("qhako Wave 4 parity (ship sink Sea(0)+nation, gold ghost/S-monster HP,
       nation: idB,
     };
 
-    islA.commands[0] = {
-      kind: coms.coms.missilePP.id,
-      target: idB,
-      x: 6,
-      y: 6,
-      arg: 2,
+    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
+    const fireTurn = () => {
+      islA.commands[0] = {
+        kind: coms.coms.missilePP.id,
+        target: idB,
+        x: 6,
+        y: 6,
+        arg: 2,
+      };
+      // random(2)===0 で防衛衛星迎撃成功
+      turnMain(hako, {
+        random: (n) => (n === 2 || n === 7 ? 0 : safeRandom(n)),
+      });
     };
 
-    const safeRandom = (n: number) => (n > 0 ? n - 1 : 0);
-    // random(2)===0 で防衛衛星迎撃成功
-    turnMain(hako, {
-      random: (n) => (n === 2 || n === 7 ? 0 : safeRandom(n)),
+    fireTurn();
+    expect(hako.spaceMap.grid[2][2]).toMatchObject({
+      kind: LandKind.SpaceSatellite,
+      value: 4,
+      value2: 0,
     });
+    expect(islB.satellites[4]).toBe(1);
 
-    // 同ターン内に落下して海化し、保有数も0・落下ログが出ていること
+    // 次のターンも迎撃してから落下し、海化・保有数0・落下ログが出ていること
+    const townBefore = islB.lands[6][6].value;
+    fireTurn();
+    expect(islB.lands[6][6].kind).toBe(LandKind.Town);
+    expect(islB.lands[6][6].value).toBeGreaterThanOrEqual(townBefore);
     expect(hako.spaceMap.grid[2][2].kind).toBe(LandKind.Sea);
     expect(islB.satellites[4]).toBe(0);
     expect(

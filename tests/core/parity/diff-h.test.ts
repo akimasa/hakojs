@@ -16,6 +16,7 @@ import {
 import {
   executeSpaceCommand,
   generateRegeneratedOceanMap,
+  spaceEstimate,
   spaceHex,
 } from "../../../src/core/turn/submaps";
 
@@ -180,5 +181,89 @@ describe("[U6] 宇宙入植の人口上限は成長処理で丸める (Perl hako
 
     spaceHex(ctx, hako, last);
     expect(hako.spaceMap.grid[2][5].value).toBe(200);
+  });
+});
+
+describe("[U8][M4] 衛星の維持費切れと迎撃の燃料 (Perl hako-turn.cgi:9198-9225)", () => {
+  async function setup(name: string) {
+    const hako = new Hakojima();
+    const isl = await createIsland(hako, name);
+    isl.money = 5000;
+    hako.spaceMap.solarWindTurn = 100;
+    const satellite = (x: number, y: number, type: number, fuel: number) =>
+      setSpace(hako, x, y, {
+        kind: LandKind.SpaceSatellite,
+        value: type,
+        value2: fuel,
+        nation: isl.id,
+      });
+    return { hako, isl, satellite, grid: hako.spaceMap.grid };
+  }
+
+  it("[M4] 迎撃回数+1 の燃料を最初に処理した1基だけが払い、ほかは1だけ減る", async () => {
+    const { hako, isl, satellite, grid } = await setup("M4");
+    satellite(2, 2, 4, 20);
+    satellite(2, 3, 4, 20);
+    const ctx = makeCtx(hako);
+    ctx.islandMemo[isl.id].defenseSatelliteHits = 5;
+    spaceHex(ctx, hako, last);
+    expect([grid[2][2].value2, grid[2][3].value2]).toEqual([14, 19]);
+    expect(isl.money).toBe(5000 - 500);
+  });
+
+  it("[M4] 燃料を使い切ったターンは落ちず、維持費も払う", async () => {
+    const { hako, isl, satellite, grid } = await setup("M4b");
+    satellite(2, 2, 4, 3);
+    const ctx = makeCtx(hako);
+    ctx.islandMemo[isl.id].defenseSatelliteHits = 5;
+    spaceHex(ctx, hako, last);
+    expect(grid[2][2]).toMatchObject({
+      kind: LandKind.SpaceSatellite,
+      value: 4,
+      value2: 0,
+    });
+    expect(isl.money).toBe(5000 - 250);
+  });
+
+  it("[U8] 維持費を払えないと気象衛星になり、次のターンの終わりまでその効果が付く", async () => {
+    const { hako, isl, satellite, grid } = await setup("U8");
+    isl.money = 100;
+    satellite(2, 2, 3, 50);
+    const ctx = makeCtx(hako);
+    spaceEstimate(ctx, hako, 0, last);
+    spaceHex(ctx, hako, last);
+    expect(isl.money).toBe(0);
+    expect(grid[2][2]).toMatchObject({
+      kind: LandKind.SpaceSatellite,
+      value: 0,
+      value2: 0,
+    });
+    // このターンの効果は、元の種類のまま
+    expect(isl.satellites).toEqual([0, 0, 0, 1, 0]);
+    spaceEstimate(ctx, hako, 1, last);
+
+    hako.islandTurn++;
+    const next = makeCtx(hako);
+    spaceEstimate(next, hako, 0, last);
+    expect(isl.satellites).toEqual([1, 0, 0, 0, 0]);
+    spaceHex(next, hako, last);
+    expect(grid[2][2].kind).toBe(LandKind.Sea);
+    // 落ちたターンの天候・災害の処理まで効果が残り、ターン末の集計で消える
+    expect(isl.satellites).toEqual([1, 0, 0, 0, 0]);
+    spaceEstimate(next, hako, 1, last);
+    expect(isl.satellites).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it("[U8] 種類が変わったターンに独立しても、別の気象衛星の効果を消さない", async () => {
+    const { hako, isl, satellite, grid } = await setup("U8b");
+    isl.money = 0;
+    satellite(2, 2, 3, 50);
+    grid[2][2].dis = 120;
+    satellite(8, 8, 0, 50);
+    const ctx = makeCtx(hako);
+    spaceEstimate(ctx, hako, 0, last);
+    spaceHex(ctx, hako, (n) => (n === 100 ? 0 : last(n)));
+    expect(grid[2][2].nation).toBe(0);
+    expect(isl.satellites[0]).toBe(1);
   });
 });
