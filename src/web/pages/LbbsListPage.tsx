@@ -271,23 +271,35 @@ export function LbbsListPage() {
     let res: Response;
     if (target.kind === "island") {
       const isOwner = hasVid && vidNum === target.id && Boolean(password);
-      res = await fetch(`/api/island/${target.id}/bbs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode:
-            isOwner || isMasterOnly
-              ? "owner"
-              : effectivePassword
-                ? "foreigner"
-                : "tourist",
-          postType: pType,
-          name: author,
-          message: msg,
-          password: effectivePassword,
-          foreignerId: !isOwner && !isMasterOnly && hasVid ? vidNum : undefined,
-        }),
-      });
+      const postToIsland = (
+        mode: "owner" | "foreigner" | "tourist",
+        foreignerId?: number,
+      ) =>
+        fetch(`/api/island/${target.id}/bbs`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode,
+            postType: pType,
+            name: author,
+            message: msg,
+            password: effectivePassword,
+            foreignerId,
+          }),
+        });
+      if (isOwner || isMasterOnly) {
+        res = await postToIsland("owner");
+        if (isOwner && res.status === 403) {
+          // 島主として通らなくても、ゲスト用パスワードなら GUEST として記帳できる
+          // (Perl lbbslist.cgi:419 は自島への記帳も外国者モードで送る)
+          res = await postToIsland("foreigner", vidNum);
+        }
+      } else {
+        res = await postToIsland(
+          effectivePassword ? "foreigner" : "tourist",
+          hasVid ? vidNum : undefined,
+        );
+      }
     } else if (target.kind === "space") {
       res = await fetch("/api/space/bbs", {
         method: "POST",

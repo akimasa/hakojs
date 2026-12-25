@@ -217,3 +217,32 @@ describe("J17: 横断掲示板のパスワード違い (Perl lbbslist.cgi:277-28
     expect(await master.text()).toContain("秘密の本文");
   });
 });
+
+describe("J16: 横断掲示板からのゲスト用パスワードでの記帳 (Perl lbbslist.cgi:419, hako-map.cgi:555-576)", () => {
+  it("記帳した後の一覧の取得が通り、自島への記帳も GUEST として通る", async () => {
+    settings.guestPassword = "bbsPass";
+    const server = setupServer();
+    const own = await mustCreate(server, "OwnIsl", "own-pw");
+    const other = await mustCreate(server, "OtherIsl", "other-pw");
+    for (const target of [other, own]) {
+      const res = await server.post(`/api/island/${target.id}/bbs`, {
+        mode: "foreigner",
+        name: "客",
+        message: "ゲストの記帳",
+        password: "bbsPass",
+        foreignerId: own.id,
+      });
+      expect(res.status).toBe(200);
+      expect(target.bbs[0]).toMatch(/^0<GUEST<0>/);
+    }
+    const list = await server.post("/api/lbbs", {
+      viewerIslandId: own.id,
+      password: "bbsPass",
+    });
+    expect(list.status).toBe(200);
+    const body = (await list.json()) as LbbsBody;
+    expect(body.entries.filter((e) => e.speakerName === "GUEST")).toHaveLength(
+      2,
+    );
+  });
+});
