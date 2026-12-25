@@ -87,6 +87,17 @@ export function persistCreatedIslandSession(
 }
 
 /**
+ * Perl hako-main.cgi:1393-1396, 1929-1931 (cookieOutput) 準拠:
+ * 情報変更で新しいパスワードを入れたときは、それを覚える。変えていなければ何もしない。
+ * どの島を変えたかは見ない。失敗した変更の値まで覚える Perl の動きは再現しない。
+ */
+export function persistChangedPassword(newPassword: string): boolean {
+  if (newPassword === "") return false;
+  localStorage.setItem("password", newPassword);
+  return true;
+}
+
+/**
  * Perl hako-top.cgi:70-80 準拠の次回更新時刻・残り秒数の計算と経過時補正。
  */
 export function computeNextUpdateTime(
@@ -1185,6 +1196,9 @@ export function HomePage() {
         err?: string;
       };
       if (res.ok) {
+        if (persistChangedPassword(changePassword)) {
+          setLoginPassword(changePassword);
+        }
         setChangeName("");
         setChangeOwnerName("");
         setChangeOldPassword("");

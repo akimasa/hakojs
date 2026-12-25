@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
 import * as Island from "../../../src/core/Island";
@@ -21,6 +21,7 @@ import {
   getOceanCellMeta,
   getSpaceCellMeta,
 } from "../../../src/web/lib/submapMeta";
+import { persistChangedPassword } from "../../../src/web/pages/HomePage";
 
 const Lands = Island.lands;
 
@@ -173,5 +174,21 @@ describe("qhako 差分 X: 画面の文言と案内", () => {
     expect(en.ui.loginPage.orderFlagHelp.map((h) => h.lines.length)).toEqual(
       ja.ui.loginPage.orderFlagHelp.map((h) => h.lines.length),
     );
+  });
+
+  it("[Y15] 情報変更で変えたパスワードを覚え、変えていなければ前の値を残す", () => {
+    const store = new Map([["password", "old"]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    });
+    try {
+      expect(persistChangedPassword("")).toBe(false);
+      expect(store.get("password")).toBe("old");
+      expect(persistChangedPassword("new")).toBe(true);
+      expect(store.get("password")).toBe("new");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
