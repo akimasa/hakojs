@@ -537,6 +537,7 @@ export function MaintenancePage() {
   const [bfName, setBfName] = useState("BF1");
   const [bfPreset, setBfPreset] = useState("1");
   const [bfPassword, setBfPassword] = useState("");
+  const [bfPassword2, setBfPassword2] = useState("");
   const [bfOwnerName, setBfOwnerName] = useState("");
   const [lockOn, setLockOn] = useState(false);
   const [adminOnlyCreate, setAdminOnlyCreate] = useState(false);
@@ -1698,16 +1699,25 @@ export function MaintenancePage() {
                   type="password"
                   value={bfPassword}
                   onChange={(e) => setBfPassword(e.target.value)}
-                  placeholder={
-                    isJa ? "BFパスワード(任意)" : "BF Password (opt)"
-                  }
+                  placeholder={isJa ? "BFパスワード" : "BF Password"}
                   className="w-32"
+                />
+                <input
+                  type="password"
+                  value={bfPassword2}
+                  onChange={(e) => setBfPassword2(e.target.value)}
+                  placeholder={
+                    isJa ? "BFパスワード(確認)" : "BF Password (confirm)"
+                  }
+                  className="w-40"
                 />
                 <button
                   type="button"
                   className="classic-btn"
                   disabled={busy}
                   onClick={async () => {
+                    setMessage(null);
+                    setErrorMsg(null);
                     const res = await fetch("/api/maintenance/bf", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -1718,15 +1728,29 @@ export function MaintenancePage() {
                         ...(bfOwnerName.trim()
                           ? { ownerName: bfOwnerName.trim() }
                           : {}),
-                        ...(bfPassword ? { bfPassword } : {}),
+                        bfPassword,
+                        bfPassword2,
                       }),
                     });
+                    if (!res.ok) {
+                      const err = (await res.json()) as {
+                        errCode?: string;
+                        err?: string;
+                      };
+                      setErrorMsg(
+                        resolveApiError(
+                          err,
+                          isJa
+                            ? "Battle Fieldの作成に失敗しました。"
+                            : "BF failed",
+                        ),
+                      );
+                      return;
+                    }
+                    setBfPassword("");
+                    setBfPassword2("");
                     setMessage(
-                      res.ok
-                        ? isJa
-                          ? "Battle Fieldを作成しました。"
-                          : "BF created."
-                        : "BF failed",
+                      isJa ? "Battle Fieldを作成しました。" : "BF created.",
                     );
                     await refreshStatus(password);
                   }}

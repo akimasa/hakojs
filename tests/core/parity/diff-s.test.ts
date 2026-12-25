@@ -96,3 +96,24 @@ describe("[Z3] プレゼントは資金と食料だけ (Perl hako-make.cgi:861-9
     expect(island.presents).toEqual(before);
   });
 });
+
+describe("[Z20] Battle Field のパスワードは必須で、確認入力と一致させる (Perl hako-make.cgi:50-65)", () => {
+  it("空欄と不一致は、理由の分かるエラーになる", async () => {
+    const { hako, post } = setupServer();
+    const create = async (bfPassword: string, bfPassword2: string) => {
+      const res = await post("/api/maintenance/bf", {
+        password: settings.specialPassword,
+        name: "BF1",
+        preset: 1,
+        bfPassword,
+        bfPassword2,
+      });
+      return ((await res.json()) as { errCode?: string }).errCode;
+    };
+    expect(await create("", "")).toBe("PASSWORD_REQUIRED");
+    expect(await create("a", "b")).toBe("PASSWORD_MISMATCH");
+    expect(hako.islands).toHaveLength(0);
+    expect(await create("a", "a")).toBeUndefined();
+    expect(hako.islands).toHaveLength(1);
+  });
+});
