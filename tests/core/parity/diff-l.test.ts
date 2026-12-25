@@ -6,6 +6,11 @@ import {
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
 import {
+  createIslandMemo,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import { processHexBank } from "../../../src/core/turn/qhakoEvents";
+import {
   en,
   formatLogText,
   ja,
@@ -19,7 +24,7 @@ import {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
-import { mustCreateIsland } from "../../helpers/core";
+import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 type QhakoEvent = Extract<LogEvent, { kind: "qhako.event" }>;
 
@@ -31,6 +36,37 @@ function setupServer() {
   const hako = new Hakojima();
   repo.saveAll(hako);
   return { app: createApp(hako, repo), hako, repo };
+}
+
+interface RecordedLog {
+  event: LogEvent;
+  id: number;
+  targetId: number;
+  mode: "public" | "late" | "secret";
+}
+
+function makeCtx(hako: Hakojima, random: (n: number) => number) {
+  const logs: RecordedLog[] = [];
+  const islandMemo: TurnContext["islandMemo"] = {};
+  for (const isl of hako.islands) islandMemo[isl.id] = createIslandMemo();
+  const ctx: TurnContext = {
+    turn: hako.islandTurn,
+    hako,
+    islandMemo,
+    logData: hako.logData,
+    random,
+    getIsland: (id) => hako.islands.find((isl) => isl.id === id),
+    getAllIslands: () => hako.islands,
+    logEvent: (event, id, targetId = 0, mode = "public") => {
+      logs.push({ event, id, targetId, mode });
+    },
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+    oceanMap: hako.oceanMap,
+    spaceMap: hako.spaceMap,
+  };
+  return { ctx, logs };
 }
 
 const post = (body: unknown) => ({
@@ -156,5 +192,35 @@ describe("[V2] 森の自動伐採", () => {
       eventKey: "autoTree",
       island: "Alpha",
     });
+  });
+});
+
+describe("[V3] 銀行の公的資金救済", () => {
+  it("keeps the bank size out of the public log, including old saved logs", async () => {
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "Alpha");
+    const isl = mustGetIsland(hako, id);
+    isl.lands[4][4] = { kind: LandKind.Bank, value: 90 };
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    processHexBank(ctx, isl, 4, 4);
+    expect(isl.lands[4][4].value).toBe(45);
+    const pub = logs.find((l) => l.mode === "public");
+    expect(pub?.event).toMatchObject({
+      eventKey: "bankBailout",
+      point: "hidden",
+    });
+    expect(JSON.stringify(pub?.event)).not.toContain("45");
+
+    const old: LogEvent = {
+      v: 1,
+      kind: "qhako.event",
+      eventKey: "bankBailout",
+      island: "Alpha",
+      amount: 45,
+      point: "hidden",
+    };
+    expect(sanitize(old)).not.toHaveProperty("amount");
+    // 島主だけが見る機密ログは変えない
+    expect(sanitize(old, true)).toEqual(old);
   });
 });

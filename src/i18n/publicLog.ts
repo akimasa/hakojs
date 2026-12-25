@@ -18,6 +18,8 @@ const BASE_FIELDS = new Set(["v", "kind", "eventKey", "island"]);
 const LEGACY_HIDDEN_FIELDS: Record<string, readonly string[]> = {
   // 撃とうとした座標
   sss2Blocked: ["point"],
+  // 半減後の規模
+  bankBailout: ["amount"],
 };
 
 /**

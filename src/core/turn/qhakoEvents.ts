@@ -307,7 +307,8 @@ export function processHexBank(
     // 規模30以上は公的資金注入により規模半減で倒産回避（このターンは銀行収入なし）
     // Perl hako-turn.cgi:5246-5249: 公開ログは座標秘匿 (?, ?)、機密ログのみ実座標 (x, y)
     cell.value = Math.trunc(cell.value / 2);
-    logQhakoEvent(ctx, island, "bankBailout", cell.value, "hidden");
+    // 規模は公開ログに出さない
+    logQhakoEvent(ctx, island, "bankBailout", undefined, "hidden");
     ctx.logEvent(
       {
         v: 1,
