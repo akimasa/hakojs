@@ -2228,7 +2228,14 @@ export function countAllTurnEndTerrain(
   return map;
 }
 
-export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
+/**
+ * 箱庭諸島統計 (Perl estimateE, hako-turn.cgi:9951-9959)。人口に宇宙人口を含まない。
+ * ターン処理では、取引・換金の前、死滅島を除く前に呼ぶ。
+ */
+export function computeWorldStatsSnapshot(
+  hako: Hakojima,
+  terrain?: ReadonlyMap<number, TurnEndTerrain>,
+): WorldStatsSnapshot {
   let totalPop = 0;
   let totalMoney = 0;
   let totalArea = 0;
@@ -2253,34 +2260,22 @@ export function computeWorldStatsSnapshot(hako: Hakojima): WorldStatsSnapshot {
     if (isl.predelete || isTournamentBye || isl.isBattleField || isl.id > 90) {
       continue;
     }
-    totalPop += isl.pop;
+    totalPop += isl.pop - isl.popspace;
     totalMoney += isl.money;
     totalArea += isl.area;
     totalFarm += isl.farm;
     totalTower += isl.tower;
     totalIndustry += isl.factory + isl.port + isl.mountain;
-    // totalYousyoku は下のマップ走査で養殖場 (Sea, value >= 10) の規模合計を集計 (Perl hako-turn.cgi:9646-9648, 9958)
     // Perl hako-turn.cgi:9954: $allMissileA += $island->{'MissileA'} (発射総数、基地value合計ではない)
     const ext = isl as unknown as { missileA?: number };
     if (typeof ext.missileA === "number" && Number.isFinite(ext.missileA)) {
       totalMissileA += Math.max(0, ext.missileA);
     }
     // Perl hako-turn.cgi:9658, 9827, 9959: totalBank は銀行預金額合計、totalForest は森の木数 ($forestV) 合計
-    let forestTrees = 0;
-    for (let x = 0; x < settings.islandSize; x++) {
-      for (let y = 0; y < settings.islandSize; y++) {
-        const cell = isl.lands[x]?.[y];
-        if (!cell) continue;
-        if (cell.kind === Island.lands.Bank) {
-          totalBank += cell.value;
-        } else if (cell.kind === Island.lands.Forest) {
-          forestTrees += cell.value;
-        } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
-          totalYousyoku += cell.value;
-        }
-      }
-    }
-    totalForest += forestTrees;
+    const counts = terrain?.get(isl.id) ?? countTurnEndTerrain(hako, isl);
+    totalBank += counts.bank;
+    totalYousyoku += counts.yousyoku;
+    totalForest += counts.forestV;
   }
 
   return {
@@ -2319,11 +2314,6 @@ export function recordWorldStatsHistory(
     hako.community.worldStatsHistory[existingIdx] = snap;
   } else {
     hako.community.worldStatsHistory.push(snap);
-  }
-  if (hako.community.worldStatsHistory.length > 100) {
-    hako.community.worldStatsHistory = hako.community.worldStatsHistory.slice(
-      hako.community.worldStatsHistory.length - 100,
-    );
   }
 }
 

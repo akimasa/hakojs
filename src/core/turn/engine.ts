@@ -652,7 +652,8 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       // 死滅判定（Battle Field は人口0でも消滅しない）
       const memo = islandMemo[island.id];
       if (memo.dead === 1) {
-        island.pop = 0;
+        // qhako では下の統計に人口を数えてから、死滅島の除外で -100 にする
+        if (!qhakoMode) island.pop = 0;
       } else if (!isBf && island.pop === 0) {
         memo.dead = 1;
         // 死滅メッセージ
@@ -671,6 +672,11 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         });
       }
     }
+
+    // Perl hako-turn.cgi:9951-9959 (estimateE 内): 統計は取引・換金・宇宙人口の加算より前の値で、死滅島も含む
+    const worldStats = qhakoMode
+      ? computeWorldStatsSnapshot(hako, turnEndTerrain)
+      : null;
 
     // Perl hako-turn.cgi:9610-9618, 9875-9925 (estimateE 内):
     // 死滅島除外前に ターン杯占有清算 -> 降伏判定 -> ターン杯占有クリア の順で実行
@@ -737,8 +743,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
 
     // 8. ターン終盤フェイズ (Perl hako-turn.cgi:167-485 準拠)
     // 8-0. 毎ターンの「箱庭諸島統計」全体公開ログおよび部門賞ターンの統計履歴記録 (Perl hako-turn.cgi:167-182)
-    if (qhakoMode) {
-      const worldStats = computeWorldStatsSnapshot(hako);
+    if (worldStats) {
       hako.logData.logWorldStats({
         turn: hako.islandTurn,
         pop: worldStats.totalPop,

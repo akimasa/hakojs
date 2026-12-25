@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   recordMonsterKill,
   recordPrizeMoney,
+  recordWorldStatsHistory,
 } from "../../../src/core/community";
 import coms from "../../../src/core/coms";
 import Hakojima from "../../../src/core/Hakojima";
@@ -245,5 +246,50 @@ describe("[R3] ロケットの報酬と、前の島の記録", () => {
     expect(kills.get(old.id)).toBe(2);
     expect(money.get(reborn.id)).toBe(30);
     expect(money.get(old.id)).toBe(430);
+  });
+});
+
+describe("[R4] 箱庭諸島統計の時点と対象 (Perl hako-turn.cgi:167-182, 9951-9959)", () => {
+  it("宇宙人口を含まず、換金前の資金を使い、放棄した島も数える", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Stay", "Quit"]);
+    const [stay, quit] = islands;
+    for (const isl of islands) {
+      isl.lands[5][5] = { kind: LandKind.Bigcity, value: 0 }; // 人口 1000 で固定
+    }
+    stay.weapon = settings.maxWeapon + 1000; // ターン末に 6000 の資金に換わる
+    hako.spaceMap.solarWindTurn = 1000;
+    hako.spaceMap.grid[1][1] = {
+      kind: LandKind.SpaceCity,
+      value: 100,
+      nation: stay.id,
+    };
+    quit.commands[0] = {
+      kind: coms.coms.giveup.id,
+      target: 0,
+      x: 0,
+      y: 0,
+      arg: 0,
+    };
+    turnMain(hako, { random: highRandom });
+
+    const entry = hako.community.worldStatsHistory?.at(-1);
+    expect(hako.islands).toEqual([stay]);
+    expect(stay.popspace).toBeGreaterThan(0);
+    expect(stay.pop).toBe(1000 + stay.popspace);
+    expect(entry?.totalPop).toBe(2000);
+    expect(entry?.totalArea).toBe(2);
+    expect(entry?.islandCount).toBe(2);
+    // 換金の 6000 を含む stay と、除外済みの quit の、ターン末の資金の合計より少ない
+    expect(entry?.totalMoney).toBeLessThan(stay.money + quit.money - 5000);
+    expect(entry?.totalMoney).toBeGreaterThan(quit.money);
+  });
+
+  it("履歴は100件を超えても消えない", async () => {
+    const { hako } = await setupPrizeTurn(["Solo"]);
+    for (let i = 1; i <= 120; i++) {
+      hako.islandTurn = settings.turnPrizeVarious * i;
+      recordWorldStatsHistory(hako);
+    }
+    expect(hako.community.worldStatsHistory).toHaveLength(120);
   });
 });
