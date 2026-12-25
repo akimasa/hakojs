@@ -22,6 +22,7 @@ import {
   isSss2ActiveTurn,
 } from "./missile";
 import { MONSTER_DESTROY } from "./qhakoMonsters";
+import { getTurnStart } from "./turnStart";
 
 // Perl init-game.cgi:924 特殊命令（海獣掃討艇用SPP）
 export const COM_SPECIAL_SPP = 200;
@@ -276,7 +277,7 @@ function isFishingShip(kind: Island.lands): boolean {
  * Perl hako-turn.cgi:9399-9410 ($island->{'fishShip'}) 準拠:
  * 海賊船出現率補正に加算される 7 艦種（漁船3種・豪華客船・掃討艇・イージス艦・海底探査船）。
  */
-function isPirateRateShip(kind: Island.lands): boolean {
+export function isPirateRateShip(kind: Island.lands): boolean {
   return (
     isFishingShip(kind) ||
     kind === Island.lands.Titanic ||
@@ -1151,7 +1152,7 @@ function runShipActionStep(
     }
   } else if (
     shipKind === Island.lands.IceFloe &&
-    !ctx.islandMemo[island.id]?.shipsUncounted
+    getTurnStart(ctx, island).titanics > 0
   ) {
     // 3. 流氷の隣接豪華客船沈没 (Perl hako-turn.cgi:10585-10600)
     for (let d = 1; d <= 6; d++) {
@@ -1585,36 +1586,16 @@ export function processShipSpawns(
   }
 
   const lands = island.lands;
-  const size = settings.islandSize;
   const ext = island as QhakoShipIslandExt;
 
-  // 島内の宝船・客船・海賊出現率対象7艦種カウント (Perl hako-turn.cgi:9398-9410)
-  let treasureCount = 0;
-  let titanicCount = 0;
-  let fishShipCount = 0;
-  const shipsUncounted = ctx.islandMemo[island.id]?.shipsUncounted;
-  for (let x = 0; x < size && !shipsUncounted; x++) {
-    for (let y = 0; y < size; y++) {
-      const k = lands[x][y].kind;
-      if (k === Island.lands.TreasureS) {
-        treasureCount++;
-      } else {
-        if (k === Island.lands.Titanic) {
-          titanicCount++;
-        }
-        if (isPirateRateShip(k)) {
-          fishShipCount++;
-        }
-      }
-    }
-  }
-
-  // ターン開始時に宝船が既に存在していた場合のみ海賊船出現確率2倍 (Perl hako-turn.cgi:6259-6276)
-  const hadTreasureAtStart = treasureCount > 0;
+  // 島内の宝船・客船・海賊出現率対象7艦種はターン開始時の数を使う (Perl hako-turn.cgi:6259-6280, 9398-9410)
+  const start = getTurnStart(ctx, island);
+  // ターン開始時に宝船が既に存在していた場合のみ海賊船出現確率2倍
+  const hadTreasureAtStart = start.treasureShips > 0;
 
   // 1. 宝船自然出現（宝船不在時: (1 + titanic * 0.4) / 1000）
-  if (treasureCount === 0) {
-    if (ctx.random(1000) < settings.disTreasureS + titanicCount * 0.4) {
+  if (!hadTreasureAtStart) {
+    if (ctx.random(1000) < settings.disTreasureS + start.titanics * 0.4) {
       const { sx, sy } = shipAppear(lands, ctx.random(4));
       const dst = lands[sx][sy];
       const under = extractShipUnderTerrain(dst);
@@ -1626,7 +1607,6 @@ export function processShipSpawns(
         value2: under.value2,
         ...(dst.nation ? { nation: dst.nation } : {}),
       };
-      treasureCount++;
       ctx.logEvent(
         {
           v: 1,
@@ -1646,7 +1626,7 @@ export function processShipSpawns(
   const effectiveDisPirate =
     settings.disPirate * (isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1);
   const pirateRange = hadTreasureAtStart ? 500 : 1000;
-  const fishship = fishShipCount < 10 ? 0 : fishShipCount;
+  const fishship = start.pirateRateShips < 10 ? 0 : start.pirateRateShips;
   let shipRoll = ctx.random(pirateRange);
   const queueTotal = (): number =>
     (ext.piratesend ?? 0) +

@@ -18,7 +18,6 @@ import {
   HEX_RANGE_2,
   HEX_RANGE_3,
   inBounds,
-  isRestoredCell,
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
@@ -34,6 +33,7 @@ import settings, { isQhakoRuleset } from "../settings";
 import { parseWeather } from "../weather";
 import type { TurnContext } from "./context";
 import { setIslandRefugeeAchive } from "./qhakoEvents";
+import { collectTurnStart, getTurnStart } from "./turnStart";
 
 type MissileEventPayload = Extract<
   LogEvent,
@@ -109,7 +109,7 @@ export function getAegisPool(island: Island.Island, turn: number): number {
   if (entry && entry.turn === turn) {
     return entry.remaining;
   }
-  const initial = countAegisPool(island);
+  const initial = collectTurnStart(island).aegis;
   aegisPoolState.set(island, { turn, remaining: initial });
   return initial;
 }
@@ -452,31 +452,6 @@ function isLaunchBaseCell(cell: Island.Land): boolean {
   );
 }
 
-export function calcMissileCapacity(island: Island.Island): number {
-  let total = 0;
-  const linkedCoords = new Set<string>();
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = island.lands[x][y];
-      if (isLaunchBaseCell(cell) && !isRestoredCell(island, x, y)) {
-        total += getLaunchBaseLevel(island, x, y);
-        if (cell.kind === Island.lands.Dokan) {
-          linkedCoords.add(`${x},${y}`);
-        }
-      }
-    }
-  }
-  for (const slot of island.underground) {
-    if (linkedCoords.has(`${slot.x},${slot.y}`)) continue;
-    for (const row of slot.grid) {
-      for (const cell of row) {
-        if (cell.kind === 7) total++;
-      }
-    }
-  }
-  return total;
-}
-
 function countUnderseaDefenceAround(
   lands: Island.Land[][],
   x: number,
@@ -493,23 +468,6 @@ function countUnderseaDefenceAround(
     }
   }
   return count;
-}
-
-function countAegisPool(island: Island.Island): number {
-  let pool = 0;
-  const lands = island.lands;
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = lands[x][y];
-      if (cell.kind === Island.lands.AegisShip) {
-        const spec = shipSpec(cell.value);
-        if (spec.order === 0 && spec.ownerId === island.id) {
-          pool += 5;
-        }
-      }
-    }
-  }
-  return pool;
 }
 
 function getMissileWeaponCost(kind: number): number {
@@ -561,24 +519,6 @@ function isDestructiveMissile(kind: number): boolean {
     kind === Commands.missilePLD.id ||
     kind === Commands.missileNCM.id
   );
-}
-
-function findTrumpPair(
-  lands: Island.Land[][],
-  cardNumber: number,
-  excludeX: number,
-  excludeY: number,
-): boolean {
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      if (x === excludeX && y === excludeY) continue;
-      const c = lands[x][y];
-      if (c.kind === Island.lands.Trump && c.value === cardNumber) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 // Perl hako-turn.cgi:10812-10891: 転移装置 (Warp) からのミサイル(z=11) / 隕石(z=12) 転送先解決
@@ -892,8 +832,7 @@ export function executeQhakoMissileUnified(
   let ncmFired = false;
   if (kind === Commands.missileNCM.id) {
     if (id !== target && !ctx.warMode && !isAntiNukeDisabled(ctx.hako)) {
-      const targetMissileK = calcMissileCapacity(tIsland);
-      if (targetMissileK < 30) {
+      if (getTurnStart(ctx, tIsland).missileK < 30) {
         ctx.logEvent(
           {
             v: 1,
@@ -1702,6 +1641,9 @@ export function executeQhakoMissileUnified(
         if (!seaType) {
           tIsland.area--;
         }
+        if (tL === Island.lands.Trump) {
+          getTurnStart(ctx, tIsland).trump[tLv] = false;
+        }
         continue;
       }
 
@@ -1963,12 +1905,8 @@ export function executeQhakoMissileUnified(
             ept = 4;
           }
         } else if (tL === Island.lands.Town) {
-          const hasHospital =
-            !sanction &&
-            (tIsland.hospital > 0 ||
-              countAround(tLand, tx, ty, Island.lands.Hospital, HEX_RANGE_2) >
-                0);
-          const p = hasHospital ? 80 : 100;
+          // hospital はターン開始時の estimateIsland の値 (Perl hako-turn.cgi:2815-2816)
+          const p = !sanction && tIsland.hospital > 0 ? 80 : 100;
           nextVal -= p * mult;
           if (nextVal < 1) {
             broken = true;
@@ -2441,6 +2379,7 @@ export function executeQhakoMissileUnified(
         continue;
       } else if (tL === Island.lands.Trump && tLv === 0) {
         // トランプめくり (1..14) & ペア賞金 / ジョーカー (Perl hako-turn.cgi:3024-3080)
+        const { trump } = getTurnStart(ctx, tIsland);
         const tNumber = ctx.random(14) + 1;
         tLand[tx][ty].value = tNumber;
         emitDetailLog({
@@ -2455,9 +2394,7 @@ export function executeQhakoMissileUnified(
         if (
           !isTrumpCancelled(tIsland, turn) &&
           tNumber <= 13 &&
-          (sanction
-            ? sanction.trumpNumbers.has(tNumber)
-            : findTrumpPair(tLand, tNumber, tx, ty))
+          (sanction ? sanction.trumpNumbers.has(tNumber) : trump[tNumber])
         ) {
           if (tNumber < 6) {
             island.money += 10000;
@@ -2538,13 +2475,16 @@ export function executeQhakoMissileUnified(
           ctx.islandMemo[id].monstersend2 =
             (ctx.islandMemo[id].monstersend2 ?? 0) + 1;
         } else {
-          sanction?.trumpNumbers.add(tNumber);
+          // Perl 3078: 揃って荒地になったマスの札も、めくれたものとして残る
+          if (sanction) sanction.trumpNumbers.add(tNumber);
+          else trump[tNumber] = true;
         }
         continue;
       }
       if (tL === Island.lands.Trump) {
         // Perl hako-turn.cgi:3090: めくったトランプが壊れたら番号の記録も消す
-        sanction?.trumpNumbers.delete(tLv);
+        if (sanction) sanction.trumpNumbers.delete(tLv);
+        else getTurnStart(ctx, tIsland).trump[tLv] = false;
       }
 
       // 破壊完了後の経験値・難民・銀行報酬・占有・地形更新 (Perl L3092-3143)

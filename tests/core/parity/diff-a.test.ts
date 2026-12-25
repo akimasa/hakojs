@@ -22,7 +22,6 @@ import {
 } from "../../../src/core/turn/context";
 import { applyQhakoIncome } from "../../../src/core/turn/economy";
 import { turnMain } from "../../../src/core/turn/engine";
-import { calcMissileCapacity } from "../../../src/core/turn/missile";
 import {
   clearKInoraMultiHex,
   computeMissileK,
@@ -277,7 +276,7 @@ describe("[G11] 戻った地形は次のターン末まで集計に入らない"
     sinkAll();
     expect(isl.lands[7][5].kind).toBe(LandKind.Sbase);
     expect([isl.pop, isl.farm, countYousyoku(isl)]).toEqual([100, 0, 0]);
-    expect([computeMissileK(isl), calcMissileCapacity(isl)]).toEqual([0, 0]);
+    expect(computeMissileK(isl)).toBe(0);
     expect(computeIslandMetrics(isl).seaRate).toBe(0);
   });
 

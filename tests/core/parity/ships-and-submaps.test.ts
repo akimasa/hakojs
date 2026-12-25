@@ -895,7 +895,7 @@ describe("Agent-05: Group 1 - Space map Perl parity (submaps.ts)", () => {
     expect(islA.commands[0]?.kind).toBe(coms.coms.spaceLaunch.id);
     expect(islA.commands[0]?.arg).toBe(2);
 
-    // 3. 衛星占領・破壊時の island.satellites 整合
+    // 3. 衛星占領。island.satellites は開始時の値のまま (Perl hako-turn.cgi:3856-3858, 9055-9063)
     hako.spaceMap.grid[5][5] = {
       kind: LandKind.SpaceSatellite,
       value: 2,
@@ -911,8 +911,8 @@ describe("Agent-05: Group 1 - Space map Perl parity (submaps.ts)", () => {
       coms.coms.spaceOccupy.cost,
     );
     expect(occRes).toBe(1);
-    expect(islB.satellites[2]).toBe(0);
-    expect(islA.satellites[2]).toBe(1);
+    expect(islB.satellites[2]).toBe(1);
+    expect(islA.satellites[2]).toBe(0);
 
     // 4. 戦争モード時の宇宙/海域ミサイル兵器消費 (cost < 500 -> int(cost / 10))
     settings.gameMode = "war";
@@ -2422,7 +2422,8 @@ describe("Wave 5 parity: towerD/kaiteipop/earthAttack/shared-rMon, treasure/ghos
     // random(100) < prob (3) となるよう 0 を返す
     spaceHex(ctxEst, hako, () => 0);
     expect(hako.spaceMap.grid[2][2].nation).toBe(0);
-    expect(islA.satellites[0]).toBe(0);
+    // 衛星の効果は次の spaceEstimate まで残る (Perl hako-turn.cgi:9055-9063)
+    expect(islA.satellites[0]).toBe(1);
     expect(getSpaceDis(hako.spaceMap.grid[2][2])).toBe(25); // 50 - 25
     expect(hako.spaceMap.grid[2][2].value2).toBe(59); // 燃料 -1 のみ
     // 隣接同所属衛星 +10、他所属衛星 -5
@@ -2946,8 +2947,8 @@ describe("qhako 5.54 parity (spaceOccupy SpaceSatellite dissatisfaction vs fuel)
     );
     expect(sucRes).toBe(1);
     expect(hako.spaceMap.grid[5][5].nation).toBe(idA);
-    expect(islB.satellites[2]).toBe(0);
-    expect(islA.satellites[2]).toBe(1);
+    expect(islB.satellites[2]).toBe(1);
+    expect(islA.satellites[2]).toBe(0);
     expect(hako.spaceMap.grid[5][5].value2).toBe(85);
     expect(getSpaceDis(hako.spaceMap.grid[5][5])).toBe(35);
     expect(hako.spaceMap.grid[5][5].dis).toBe(35);
@@ -3121,7 +3122,7 @@ describe("spaceLaunch overwriting SpaceSatellite (w2_09)", () => {
     resetSettingsToDefaults();
   });
 
-  it("decrements owner satellite count and derives dissatisfaction from dis rather than fuel value2", async () => {
+  it("derives dissatisfaction from dis rather than fuel value2", async () => {
     applyRuleset("qhako");
     const hako = new Hakojima();
     const idA = await mustCreateIsland(hako, "LaunchSat");
@@ -3158,7 +3159,7 @@ describe("spaceLaunch overwriting SpaceSatellite (w2_09)", () => {
       coms.coms.spaceLaunch.cost,
     );
     expect(res).toBe(1);
-    expect(islA.satellites[2]).toBe(0);
+    expect(islA.satellites[2]).toBe(1); // 次の spaceEstimate まで変わらない
     expect(hako.spaceMap.grid[4][4]).toEqual({
       kind: LandKind.SpaceUnit,
       value: 0,

@@ -102,37 +102,6 @@ function setSpaceDis(cell: Island.Land, value: number): void {
   setSpaceDisRaw(cell, clamped);
 }
 
-// 維持費切れで種類が0に変わったターン。保有数は変わる前の種類で数えてあるので、そのターンは減らさない
-const lapsedSatelliteTurn = new WeakMap<Island.Land, number>();
-
-function decrementSatelliteOwner(
-  ctx: TurnContext,
-  ownerId: number | undefined,
-  cell: Island.Land,
-): void {
-  if (!ownerId || cell.kind !== Island.lands.SpaceSatellite) return;
-  if (lapsedSatelliteTurn.get(cell) === ctx.turn) return;
-  const satType = getSatelliteType(cell);
-  const owner = ctx.getIsland(ownerId);
-  if (owner && satType >= 0 && satType < owner.satellites.length) {
-    owner.satellites[satType] = Math.max(
-      0,
-      (owner.satellites[satType] ?? 0) - 1,
-    );
-  }
-}
-
-function incrementSatelliteOwner(
-  owner: Island.Island | undefined,
-  cell: Island.Land,
-): void {
-  if (!owner || cell.kind !== Island.lands.SpaceSatellite) return;
-  const satType = getSatelliteType(cell);
-  if (satType >= 0 && satType < owner.satellites.length) {
-    owner.satellites[satType] = (owner.satellites[satType] ?? 0) + 1;
-  }
-}
-
 function inSubmapBounds(size: number, x: number, y: number): boolean {
   return x >= 0 && x < size && y >= 0 && y < size;
 }
@@ -1119,9 +1088,6 @@ export function wideDamageSpace(
     }
     const prevKind = cell.kind;
     const prevValue = cell.value;
-    if (prevKind === Island.lands.SpaceSatellite && cell.nation) {
-      decrementSatelliteOwner(ctx, cell.nation, cell);
-    }
     if (mode === 0 || i === 0) {
       space.grid[sx][sy] = {
         kind: Island.lands.Sea,
@@ -1164,16 +1130,21 @@ export function wideDamageSpace(
   }
 }
 
-function hasSpaceFactory(space: Island.SubmapState, islandId: number): boolean {
-  for (let x = 0; x < space.size; x++) {
-    for (let y = 0; y < space.size; y++) {
-      const c = space.grid[x][y];
-      if (c.kind === Island.lands.SpaceFactory && c.nation === islandId) {
-        return true;
-      }
-    }
-  }
-  return false;
+/**
+ * ターン開始時に宇宙工場を持っていたか (Perl の $island->{'sfactory'}、hako-turn.cgi:3944, 3965)。
+ * spaceEstimate(0) を通さない単体の呼び出しでは、今の宇宙から判定する。
+ */
+function hadSpaceFactory(
+  space: Island.SubmapState,
+  island: Island.Island,
+): boolean {
+  const atStart = (island as SpaceIslandExt).spaceHasFactory;
+  if (atStart !== undefined) return atStart === 1;
+  return space.grid.some((col) =>
+    col.some(
+      (c) => c.kind === Island.lands.SpaceFactory && c.nation === island.id,
+    ),
+  );
 }
 
 export function executeSpaceCommand(
@@ -1527,12 +1498,6 @@ export function executeSpaceCommand(
               curFuel < minThreshold ? "missileDestroyed" : "missileDamaged",
             );
             if (curFuel < minThreshold) {
-              const prevOwner = dest.nation
-                ? ctx.getIsland(dest.nation)
-                : undefined;
-              if (prevOwner && (prevOwner.satellites[dest.value] ?? 0) > 0) {
-                prevOwner.satellites[dest.value]--;
-              }
               space.grid[tx][ty] = {
                 kind: Island.lands.SpaceUnit,
                 value: 10,
@@ -1544,7 +1509,6 @@ export function executeSpaceCommand(
               // Perl hako-turn.cgi:3747: 宇宙衛星も非破壊被弾時に不満度 +8
               setSpaceDisRaw(dest, getSpaceDis(dest) + 8);
               if (ctx.random(5) === 0) {
-                decrementSatelliteOwner(ctx, dest.nation, dest);
                 dest.nation = 0;
               }
             }
@@ -1670,10 +1634,6 @@ export function executeSpaceCommand(
       }
       island.money -= cost;
       if (ctx.random(count) === 0) {
-        if (dest.kind === Island.lands.SpaceSatellite) {
-          decrementSatelliteOwner(ctx, dest.nation, dest);
-          incrementSatelliteOwner(island, dest);
-        }
         dest.nation = island.id;
         setSpaceDisRaw(dest, getSpaceDis(dest) - 20);
       } else {
@@ -1756,7 +1716,6 @@ export function executeSpaceCommand(
         targetCell.kind !== Island.lands.SpaceEarth &&
         targetCell.nation !== island.id
       ) {
-        decrementSatelliteOwner(ctx, targetCell.nation, targetCell);
         space.grid[x][y] = { kind: Island.lands.Sea, value: 0 };
       }
       if (satCell) satCell.value2 = curEn - 20;
@@ -1808,7 +1767,6 @@ export function executeSpaceCommand(
       return 0;
     }
     const wasOwn = dest.nation === island.id;
-    decrementSatelliteOwner(ctx, dest.nation, dest);
     island.money -= cost;
     space.grid[x][y] = {
       kind: Island.lands.Sea,
@@ -1838,8 +1796,7 @@ export function executeSpaceCommand(
       return 0;
     }
     if (dest.kind !== Island.lands.SpaceUnit) {
-      // Perl hako-turn.cgi:3869-3880,3997-3999: 衛星上書き時は衛星保有数を減算し、燃料ではなく不満度(getSpaceDis)から-30する
-      decrementSatelliteOwner(ctx, dest.nation, dest);
+      // Perl hako-turn.cgi:3869-3880,3997-3999: 衛星上書き時は燃料ではなく不満度(getSpaceDis)から-30する
       space.grid[x][y] = {
         kind: Island.lands.SpaceUnit,
         value: 0,
@@ -1905,7 +1862,7 @@ export function executeSpaceCommand(
       return 0;
     }
   } else if (kind === Commands.spaceBase.id) {
-    if (!hasSpaceFactory(space, island.id)) {
+    if (!hadSpaceFactory(space, island)) {
       return 0;
     }
     if (dest.kind === Island.lands.SpaceBase) {
@@ -1940,22 +1897,16 @@ export function executeSpaceCommand(
       return 0;
     }
   } else if (kind >= Commands.satWeather.id && kind <= Commands.satDefence.id) {
-    if (!hasSpaceFactory(space, island.id)) {
+    if (!hadSpaceFactory(space, island)) {
       return 0;
     }
     const satIdx = kind - Commands.satWeather.id;
     if (dest.kind === Island.lands.SpaceSatellite) {
       // 追加建設: 燃料 +75 (上限200) & 不満度 -30
-      const prevNation = dest.nation ?? 0;
       dest.value2 = Math.min(200, (dest.value2 ?? 0) + 75);
       setSpaceDisRaw(dest, getSpaceDis(dest) - 30);
       dest.nation = island.id;
-      if (prevNation !== island.id) {
-        decrementSatelliteOwner(ctx, prevNation, dest);
-        incrementSatelliteOwner(island, dest);
-      }
     } else if (isBuildBase) {
-      island.satellites[satIdx] = (island.satellites[satIdx] ?? 0) + 1;
       // Perl hako-turn.cgi:3950-3954, 3997: 新規建設時も既存セルの不満度から -30 を引き継ぐ
       space.grid[x][y] = {
         kind: Island.lands.SpaceSatellite,
@@ -2466,7 +2417,6 @@ export function spaceHex(
             owner.money = 0;
             cell.value = 0;
             cell.value2 = 0;
-            lapsedSatelliteTurn.set(cell, ctx.turn);
           }
         }
       } else {
@@ -2590,9 +2540,6 @@ export function spaceHex(
           SPACE_LOG_ID,
         );
       } else {
-        if (destKind === Island.lands.SpaceSatellite && destCell.nation) {
-          decrementSatelliteOwner(ctx, destCell.nation, destCell);
-        }
         space.grid[destX][destY] = {
           kind: Island.lands.Monster,
           value: cell.value,
@@ -2656,9 +2603,6 @@ export function spaceHex(
       if (random(100) < prob) {
         const prevNation = currentCell.nation;
         setSpaceDis(currentCell, dis - 25);
-        if (currentCell.kind === Island.lands.SpaceSatellite) {
-          decrementSatelliteOwner(ctx, prevNation, currentCell);
-        }
         currentCell.nation = 0;
         ctx.logEvent(
           {

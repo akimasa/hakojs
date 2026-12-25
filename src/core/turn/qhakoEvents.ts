@@ -38,6 +38,7 @@ import {
   processQhakoRedTide,
 } from "./disasters";
 import { capAndConvertResources, getQhakoEconomyMeta } from "./economy";
+import { getTurnStart } from "./turnStart";
 
 const WEATHER_NAMES = ["快晴", "晴れ", "曇り", "濃霧", "雨", "大雨"] as const;
 
@@ -162,20 +163,7 @@ export function evaluatePreHexQhakoEvents(
   _rpx: number[],
   _rpy: number[],
 ): PreHexQhakoEventState {
-  const lands = island.lands;
-
-  let slumPop = 0;
-  let fujiCount = 0;
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = lands[x][y];
-      if (cell.kind === Island.lands.Slum) {
-        slumPop += cell.value;
-      } else if (cell.kind === Island.lands.Fuji) {
-        fujiCount++;
-      }
-    }
-  }
+  const { slumPop, fujiEventBonus } = getTurnStart(ctx, island);
 
   // Perl hako-turn.cgi:4708-4711: (farm + factory + port + mountain + tower) * 13 + achive * 30
   const jobs =
@@ -232,7 +220,7 @@ export function evaluatePreHexQhakoEvents(
   // 良性ランダムイベント判定 (Perl hako-turn.cgi:4784-4829: 5%確率+富士山*2%)
   // 翼竜・流氷・夫婦岩はここでは予約フラグのみ立て、doIslandProcess の shipAppear (L6283-6325) で配置＋出現ログ出力する
   let event = false;
-  if (ctx.random(100) < 5 + fujiCount * 2) {
+  if (ctx.random(100) < 5 + fujiEventBonus) {
     event = true;
     const eve = ctx.random(100);
     if (eve < 10) {
@@ -916,9 +904,11 @@ export function finalizeQhakoIslandTurn(
       }
     }
   }
-  const kaiteiPop = popSea > island.pop - popSea;
-  // Perl hako-turn.cgi:9581, 6943-6960: 陸地面積0 (全海底島) のときは森割合デフォルト 7% を維持
-  const forestRate = island.area === 0 ? 7 : metrics.forestRate;
+  // Perl の $island->{'kaiteipop'} はターンの開始時か終了時に海底の人口が多ければ立つ (hako-turn.cgi:9561, 9865)。
+  // $island->{'forest'} は開始時 (9581) の値のまま変わらない
+  const start = getTurnStart(ctx, island);
+  const kaiteiPop = start.seaPopDominant || popSea > island.pop - popSea;
+  const { forestRate } = start;
 
   // Perl hako-turn.cgi:9867-9871 (estimateE): 終了時ステータスで towerD を再計算して島民意見へ反映
   const endTowerD =

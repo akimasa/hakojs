@@ -46,7 +46,7 @@ import {
   type TurnContext,
 } from "./context";
 import { processIslandDisastersAndPrizes } from "./disasters";
-import { applyQhakoIncome, countBonusFacilities } from "./economy";
+import { applyQhakoIncome } from "./economy";
 import { processEachHex } from "./growth";
 import {
   maintainFujiAround,
@@ -77,6 +77,7 @@ import {
   spaceHex,
   syncOceanMap,
 } from "./submaps";
+import { clearShipCounts, collectTurnStart } from "./turnStart";
 import {
   cleanupOrphanedUndergroundSlots,
   processUndergroundEconomy,
@@ -294,6 +295,7 @@ export function resetBattleFieldStatus(island: Island.Island): void {
   island.school = 0;
   island.popspace = 0;
   island.spa = 0;
+  island.turnEnd = { missileK: 0, yousyoku: 0 };
 
   island.evil = 200;
   island.zyuni = 0;
@@ -432,27 +434,29 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       if (qhakoMode && !isIslandFrozenForTurn(hako, island)) {
         maintainStartOfTurnMegaPairs(island);
       }
+      const { farm, mountain } = island;
       estimateIsland(island, {
         includeUgOilInFactory:
           !qhakoMode || isIslandFrozenForTurn(hako, island),
         restoreSeaBacking: false,
         settleSlum: true,
       });
+      if (qhakoMode && island.turnEnd) {
+        // Perl estimateS は農場と採掘場を数えず、前のターン末 (estimateE) の値が収入と失業者の計算に使われる
+        island.farm = farm;
+        island.mountain = mountain;
+      }
+      const start = qhakoMode ? collectTurnStart(island, hako) : undefined;
+      islandMemo[island.id].start = start;
       // 制裁9: 船強制退避 (Perl hako-turn.cgi:9387-9397 estimateS 内)
       // Perl は船のマスで退避と裏地形の復帰だけを行って次のマスへ進むため、出てきた地形も、
       // 無所属の船・この島へ帰ってきた船も、このターンは数えない。集計を済ませてから退避させる。
-      let evacuatedFacilities:
-        | ReturnType<typeof countBonusFacilities>
-        | undefined;
-      if (punishByIsland.get(island.id)?.kind === 9) {
-        evacuatedFacilities = {
-          ...countBonusFacilities(island),
-          hasTreasureShip: false,
-        };
+      const evacuated = punishByIsland.get(island.id)?.kind === 9;
+      if (evacuated) {
+        if (start) clearShipCounts(start);
         evacuateIslandShips(ctx, island);
-        islandMemo[island.id].shipsUncounted = true;
-        setAegisPool(island, hako.islandTurn, 0);
       }
+      if (start) setAegisPool(island, hako.islandTurn, start.aegis);
       // ターン開始前の人口・資金・食料・宇宙賞保有状態・怪獣存在フラグをメモる (収入処理前: Perl L76-79, L9485)
       islandMemo[island.id].oldPop = island.pop;
       if (qhakoMode) {
@@ -484,13 +488,13 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         island.turnsu++;
         // 海獣掃討艇の発射プール集計と他島海賊船・海獣への自動迎撃 ($HcomSpecialSPP) キュー先頭挿入
         // (Perl hako-turn.cgi:9410-9422, 9483-9486 estimateS 準拠)
-        enqueueSpecialSppCommands(island, islandMemo[island.id].shipsUncounted);
+        enqueueSpecialSppCommands(island, evacuated);
         applyQhakoIncome(island, randomFn, {
           rankIndex: order[i],
           turn: hako.islandTurn,
           memo: islandMemo[island.id],
           logEvent: ctx.logEvent,
-          facilities: evacuatedFacilities,
+          start,
         });
       } else {
         if (!isBattleFieldIsland(island)) {
@@ -551,7 +555,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
       }
       const isBf = qhakoMode && isBattleFieldIsland(island);
       if (qhakoMode) {
-        advanceWeather(island, randomFn);
+        advanceWeather(island, randomFn, islandMemo[island.id].start);
       }
       const punishEntry = punishByIsland.get(island.id);
       processEachHex(
@@ -646,7 +650,12 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
         // Perl hako-turn.cgi:9622-9630, 9669, 9689-9864 (estimateE):
         // 災害・ペット怪獣戦後の巨大施設・超巨大都市・富士山維持崩壊チェック、地下経済処理、最終集計を一括実行
         maintainFujiAround(island.lands);
-        turnEndTerrain.set(island.id, countTurnEndTerrain(hako, island));
+        const terrain = countTurnEndTerrain(hako, island);
+        turnEndTerrain.set(island.id, terrain);
+        island.turnEnd = {
+          missileK: terrain.missileK,
+          yousyoku: terrain.yousyoku,
+        };
         maintainMegaAndHugeFacilities(island, ctx);
         processUndergroundEconomy(ctx, island);
         // Perl hako-main.cgi:1280-1288 (writeIsland): 災害等で土管を失った地下スロットの出口座標をクリア

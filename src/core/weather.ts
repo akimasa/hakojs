@@ -97,8 +97,8 @@ export function isWinterMonth(turn: number): boolean {
   return month < 4 || month > 11;
 }
 
-function computeForestPercentAndTenki(island: Island): {
-  forestPct: number;
+function computeForestRateAndTenki(island: Island): {
+  forestRate: number;
   tenki: number;
 } {
   const size = settings.islandSize;
@@ -132,13 +132,15 @@ function computeForestPercentAndTenki(island: Island): {
   }
 
   const area = island.area;
-  const forestPct = area <= 0 ? 7 : Math.trunc((forestTiles * 100) / area);
-  return { forestPct, tenki };
+  const forestRate = area <= 0 ? 7 : Math.trunc((forestTiles * 100) / area);
+  return { forestRate, tenki };
 }
 
 export function advanceWeather(
   island: Island,
   random: (n: number) => number,
+  /** ターン開始時の集計 (Perl の $island->{'forest'}, {'tenki'})。省略時は今の地形から数える */
+  start?: { forestRate: number; tenki: number },
 ): void {
   const parsed = parseWeather(island.weather);
   const prevToday = parsed.today;
@@ -186,8 +188,8 @@ export function advanceWeather(
   }
 
   // Perl hako-turn.cgi:4714-4755: 森割合 + 気象衛星(eis0) + てるてる補正で保水力 whp 算出
-  const { forestPct, tenki } = computeForestPercentAndTenki(island);
-  let fp = forestPct;
+  const { forestRate, tenki } = start ?? computeForestRateAndTenki(island);
+  let fp = forestRate;
   if ((island.satellites[0] ?? 0) > 0) {
     fp += 5;
   }

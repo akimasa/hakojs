@@ -20,6 +20,7 @@ import { expToLevel } from "../lands";
 import { addMonsterPrize, formatPrize, parsePrize } from "../prize";
 import settings from "../settings";
 import type { TurnContext } from "./context";
+import { getTurnStart } from "./turnStart";
 
 // Perl init-game.cgi:333-337 @HmonsterL1..L5（人口 1000/2500/4000/6000/8000）
 export const MONSTER_L1: readonly number[] = [1, 2];
@@ -1146,7 +1147,7 @@ export function spawnMissileOverloadMonster(
   if (settings.disMonster <= 0 || r <= 9969) {
     return false;
   }
-  const missileK = computeMissileK(island, ctx.warMode);
+  const { missileK } = getTurnStart(ctx, island);
   const overloadKind =
     missileK >= 30 ? selectMissileOverloadMonsterKind(r) : null;
   if (overloadKind === null) {

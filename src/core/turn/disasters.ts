@@ -8,7 +8,6 @@ import {
   HEX_RANGE_3,
   HEX_RANGE_4,
   inBounds,
-  isRestoredCell,
   isSeaKind,
   isUnderseaCityOrFarm,
   monsterSpec,
@@ -43,6 +42,7 @@ import {
   restoreUnderTerrain,
 } from "./qhakoShips";
 import { getEarthAttackCount } from "./submaps";
+import { getTurnStart } from "./turnStart";
 
 // Perl init-game.cgi:305-337: 5段階怪獣出現ホワイトリスト
 const QHAKO_MONSTER_BORDERS = [1000, 2500, 4000, 6000, 8000] as const;
@@ -53,57 +53,6 @@ const QHAKO_MONSTER_L4 = [1, 3, 4, 5, 6, 7, 8, 9, 10, 24, 26] as const;
 const QHAKO_MONSTER_L5 = [3, 4, 5, 6, 7, 8, 9, 10, 19, 24, 26, 27] as const;
 
 export type { ForcedPunish };
-
-function isKaiteiPopDominant(island: Island.Island): boolean {
-  const lands = island.lands;
-  let landPop = 0;
-  let seaPop = 0;
-  const size = settings.islandSize;
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
-      const c = lands[x]?.[y];
-      if (!c) continue;
-      if (c.kind === Island.lands.Town) {
-        landPop += Math.min(200, c.value);
-      } else if (c.kind === Island.lands.Slum) {
-        landPop += c.value;
-      } else if (c.kind === Island.lands.Bigcity) {
-        landPop += 1000;
-      } else if (c.kind === Island.lands.Megacity) {
-        landPop += 300;
-      } else if (c.kind === Island.lands.Hugecity) {
-        if (c.value < 60) {
-          landPop += 400;
-        }
-      } else if (c.kind === Island.lands.Tcity) {
-        landPop += 300;
-      } else if (c.kind === Island.lands.Oil && c.value >= 35) {
-        seaPop += c.value;
-      } else if (c.kind === Island.lands.Sea && c.kind2 === Island.lands.Town) {
-        seaPop += c.value2 ?? 0;
-      }
-    }
-  }
-  for (const slot of island.underground) {
-    if (
-      slot.x < 0 ||
-      slot.x >= size ||
-      slot.y < 0 ||
-      slot.y >= size ||
-      lands[slot.x]?.[slot.y]?.kind !== Island.lands.Dokan
-    ) {
-      continue;
-    }
-    for (const row of slot.grid) {
-      for (const ugCell of row) {
-        if (ugCell.kind === 4) {
-          landPop += Math.min(100, ugCell.value);
-        }
-      }
-    }
-  }
-  return seaPop > landPop;
-}
 
 function applyMeteoImpact(
   ctx: TurnContext,
@@ -299,19 +248,8 @@ export function processQhakoRedTide(
   const lands = island.lands;
   const size = settings.islandSize;
   const totalPoints = size * size;
-  let yousyoku = 0;
-  for (let x = 0; x < size; x++) {
-    for (let y = 0; y < size; y++) {
-      const c = lands[x][y];
-      if (
-        c.kind === Island.lands.Sea &&
-        c.value >= 10 &&
-        !isRestoredCell(island, x, y)
-      ) {
-        yousyoku += c.value;
-      }
-    }
-  }
+  // Perl の $island->{'yousyoku'}: 前のターン末の値
+  const { yousyoku } = getTurnStart(ctx, island);
 
   const disHalf = isDisasterHalvingTurn(ctx.turn) ? 0.5 : 1;
   const baseAkasio = settings.disAkasio * disHalf;
@@ -1014,7 +952,7 @@ export function processIslandDisastersAndPrizes(
         if (
           qhakoMode &&
           !spawned &&
-          (isKaiteiPopDominant(island) || earthAttackCount > 0)
+          (getTurnStart(ctx, island).seaPopDominant || earthAttackCount > 0)
         ) {
           for (let i = 0; i < totalPoints; i++) {
             const bx = rpx[i];

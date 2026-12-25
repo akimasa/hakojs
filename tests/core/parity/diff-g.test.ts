@@ -33,6 +33,10 @@ import {
   processShipSpawns,
   type QhakoShipIslandExt,
 } from "../../../src/core/turn/qhakoShips";
+import {
+  clearShipCounts,
+  collectTurnStart,
+} from "../../../src/core/turn/turnStart";
 import type { LogEvent } from "../../../src/i18n";
 import {
   makeEmptyLands,
@@ -397,7 +401,9 @@ describe("[S7] 船の強制退避を受けたターンは、島の船と船の�
     const { ctx } = makeCtx(hako, (n) => n - 1);
     processShipSpawns(ctx, isl);
     expect(treasures()).toBe(1);
-    ctx.islandMemo[id].shipsUncounted = true;
+    const start = collectTurnStart(isl);
+    clearShipCounts(start);
+    ctx.islandMemo[id].start = start;
     processShipSpawns(ctx, isl);
     expect(treasures()).toBe(2);
   });

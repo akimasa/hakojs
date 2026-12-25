@@ -967,6 +967,7 @@ export function checkPossessVictory(
         // Perl hako-turn.cgi:9921: 降伏した島の発射可能数は 0 になる
         const defenderTerrain = terrain?.get(defender.id);
         if (defenderTerrain) defenderTerrain.missileK = 0;
+        if (defender.turnEnd) defender.turnEnd.missileK = 0;
 
         // 敗北島の武装放棄 (防衛施設・ミサイル基地・土管→花、海底基地→海) + 全マス nation=0 + 国連保護化 (evil=0)
         for (let x = 0; x < settings.islandSize; x++) {

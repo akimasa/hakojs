@@ -14,7 +14,12 @@ import {
   processGameModeTurnEnd,
 } from "../../../src/core/gameMode";
 import Hakojima from "../../../src/core/Hakojima";
-import { encodeShipValue, monsterSpec, shipSpec } from "../../../src/core/hex";
+import {
+  encodeShipValue,
+  estimateIsland,
+  monsterSpec,
+  shipSpec,
+} from "../../../src/core/hex";
 import {
   checkPassLocalBbs,
   createBattleField,
@@ -1030,6 +1035,7 @@ describe("qhako 5.54 parity (agent-01 Group 1: turn phase order, repeatTurn, dis
       hospital: 0,
       orderFlags: 0,
       commands: [],
+      underground: [],
     } as unknown as Parameters<typeof advanceWeather>[0];
     advanceWeather(islandA, (n) => (n === 10 ? 1 : 0));
     expect(parseWeather(islandA.weather).whp).toBe(8);
@@ -1119,6 +1125,7 @@ describe("qhako 5.54 parity (agent-01 Group 2: economy, growth, events, merge, d
     isl.lands[1][1] = { kind: lands.Bigcity, value: 200 };
     isl.lands[2][2] = { kind: lands.TreasureS, value: 0 };
     isl.lands[3][3] = { kind: lands.Slum, value: 135 }; // >= 130 -> 自動復帰
+    estimateIsland(isl, { settleSlum: true });
     isl.pop = 2000;
     isl.farm = 50;
     isl.money = 1000;

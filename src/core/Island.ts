@@ -150,6 +150,8 @@ export class Island {
   public cmdId: number; // 最終コマンド入力クッキーID (Perl $island->{'cmdId'})
   public cmdtime: number; // 最終コマンド入力UNIX秒 (Perl $island->{'cmdtime'})
 
+  /** 前のターン末に数えたミサイル保有数と養殖場 (Perl estimateE)。次のターンの間使う。無ければ今の地形から数える */
+  public turnEnd?: { missileK: number; yousyoku: number };
   public restoredCells?: Array<[number, number]>; // 直前のターン末に裏地形から戻ったマス (次のターン末まで農場・養殖場・ミサイル数に数えない)
 
   constructor() {

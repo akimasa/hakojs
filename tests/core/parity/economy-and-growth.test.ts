@@ -49,6 +49,7 @@ import {
   evaluateDepartmentPrizes,
   processQhakoDisastersAndEvents,
 } from "../../../src/core/turn/qhakoEvents";
+import { collectTurnStart } from "../../../src/core/turn/turnStart";
 import { processUndergroundEconomy } from "../../../src/core/turn/underground";
 import { formatLogText, getLocale, parseLogEvent } from "../../../src/i18n";
 
@@ -265,13 +266,14 @@ describe("qhako 5.54 parity (agent-02: economy, growth, merge, underground, engi
       isl.lands[5][6] = { kind: LandKind.Trump, value: 14 };
       isl.money = 0;
 
-      const meta = applyQhakoIncome(isl, () => 0);
+      applyQhakoIncome(isl, () => 0);
       expect(isl.ore).toBe(0);
       expect(isl.oil).toBe(0);
-      expect(meta.fujiEventBonus).toBe(6); // 3マス × 2
-      expect(meta.trumpFlags[7]).toBe(true);
-      expect(meta.trumpFlags[14]).toBe(true);
-      expect(meta.trumpFlags[1]).toBe(false);
+      const start = collectTurnStart(isl);
+      expect(start.fujiEventBonus).toBe(6); // 3マス × 2
+      expect(start.trump[7]).toBe(true);
+      expect(start.trump[14]).toBe(true);
+      expect(start.trump[1]).toBe(false);
     });
 
     it("removes custom weatherFactor and matches Perl weapon/money branching (hako-turn.cgi:627-637, 693-723)", async () => {
@@ -1686,14 +1688,15 @@ describe("qhako 5.54 parity (estimateIsland: Town/Bigcity/Megacity/Hugecity/Tcit
     isl.money = 100;
     isl.food = 1000;
     isl.ore = settings.maxOre + 50; // overflowing ore should NOT be clamped inside applyQhakoIncome
-    const meta = applyQhakoIncome(isl, () => 999);
+    applyQhakoIncome(isl, () => 999);
 
     // No port*10, Tcity+25, Fuji+30, Flower+12, Trump income
     expect(isl.money).toBe(100);
     // Fuji event bonus & Trump flags are still tracked
-    expect(meta.fujiEventBonus).toBe(2);
-    expect(meta.trumpFlags[7]).toBe(true);
-    expect(meta.trumpFlags[14]).toBe(true);
+    const start = collectTurnStart(isl);
+    expect(start.fujiEventBonus).toBe(2);
+    expect(start.trump[7]).toBe(true);
+    expect(start.trump[14]).toBe(true);
     // Food: +700 (all-farm) - trunc(700 * 0.2) = +560 (NO -40 Hugecity extra food!)
     expect(isl.food).toBe(1000 + 700 - Math.trunc(700 * settings.eatenFood));
     // Overflowing ore is NOT capped/converted during applyQhakoIncome

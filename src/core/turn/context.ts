@@ -10,6 +10,7 @@ import type * as Island from "../Island";
 import type Log from "../Log";
 import type { LogMode } from "../Log";
 import settings, { isQhakoRuleset } from "../settings";
+import type { TurnStartStats } from "./turnStart";
 
 export interface ForcedPunish {
   kind: number;
@@ -48,8 +49,8 @@ export interface IslandMemo {
   pendingPunish?: ForcedPunish;
   spawnedMonstersInGrowth?: Set<string>;
   spawnedShipsInGrowth?: Set<string>;
-  /** Perl hako-turn.cgi:9387-9397: 制裁9 (船の強制退避) を受け、このターンは島の船を1隻も数えない */
-  shipsUncounted?: boolean;
+  /** ターン開始時の集計。qhako のターン処理でだけ入る。読むときは getTurnStart を使う */
+  start?: TurnStartStats;
 }
 
 export interface TurnContext {

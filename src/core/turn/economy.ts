@@ -1,13 +1,9 @@
-import {
-  countAround,
-  getEstimatedUgOilInFactory,
-  inBounds,
-  isRestoredCell,
-} from "../hex";
+import { getEstimatedUgOilInFactory, inBounds } from "../hex";
 import * as Island from "../Island";
 import settings from "../settings";
 import { parseWeather } from "../weather";
 import type { IslandMemo, TurnContext } from "./context";
+import { collectTurnStart, type TurnStartStats } from "./turnStart";
 
 export const ORDER_FLAG_STOP_ORE = 1;
 export const ORDER_FLAG_STOP_OIL = 2;
@@ -26,8 +22,6 @@ export const ORDER_FLAG_OIL_MONEY = 2048; // bit 11: 油田は資金を生産す
 export interface QhakoEconomyMeta {
   slumPop: number;
   goldenAge: boolean;
-  fujiEventBonus: number;
-  trumpFlags: boolean[];
   towerD: number;
   hasTreasureShip: boolean;
   ugOilProcessedInEconomy: boolean;
@@ -41,8 +35,8 @@ export interface QhakoIncomeOptions {
   turn?: number;
   memo?: IslandMemo;
   logEvent?: TurnContext["logEvent"];
-  /** 収入処理より前の時点で数えた施設。省略時は今の地形から数える */
-  facilities?: ReturnType<typeof countBonusFacilities>;
+  /** ターン開始時の集計。省略時は今の地形から数える */
+  start?: TurnStartStats;
 }
 
 const economyMetaStore = new WeakMap<Island.Island, QhakoEconomyMeta>();
@@ -53,12 +47,8 @@ export function getQhakoEconomyMeta(
   return economyMetaStore.get(island);
 }
 
-function countActiveUndergroundResources(island: Island.Island): {
-  ugOilFactory: number;
-  ugBases: number;
-} {
+function countUgOilFactory(island: Island.Island): number {
   let ugOilFactory = 0;
-  let ugBases = 0;
   for (const slot of island.underground) {
     if (
       !inBounds(slot.x, slot.y) ||
@@ -70,79 +60,11 @@ function countActiveUndergroundResources(island: Island.Island): {
       for (const cell of row) {
         if (cell.kind === 8) {
           ugOilFactory += cell.value;
-        } else if (cell.kind === 7) {
-          ugBases++;
         }
       }
     }
   }
-  return { ugOilFactory, ugBases };
-}
-
-export function countBonusFacilities(island: Island.Island): {
-  slumPop: number;
-  windmillFarmBonus: number;
-  fujiEventBonus: number;
-  trumpFlags: boolean[];
-  hasTreasureShip: boolean;
-  surfaceMissileK: number;
-  yousyoku: number;
-} {
-  let slumPop = 0;
-  let windmillFarmBonus = 0;
-  let fujiEventBonus = 0;
-  const trumpFlags = Array<boolean>(16).fill(false);
-  let hasTreasureShip = false;
-  let surfaceMissileK = 0;
-  let yousyoku = 0;
-
-  for (let x = 0; x < settings.islandSize; x++) {
-    for (let y = 0; y < settings.islandSize; y++) {
-      const cell = island.lands[x]?.[y];
-      if (!cell) continue;
-      if (cell.kind === Island.lands.Slum) {
-        // Perl hako-turn.cgi:9487-9494: スラム規模130以上は通常都市へ自動復帰
-        if (cell.value >= 130) {
-          cell.kind = Island.lands.Town;
-        } else {
-          slumPop += cell.value;
-        }
-      } else if (cell.kind === Island.lands.Farm) {
-        // 風車が周囲2hexにあれば農場生産力2倍
-        if (countAround(island.lands, x, y, Island.lands.Windmill, 19) > 0) {
-          windmillFarmBonus += Math.max(10, cell.value);
-        }
-      } else if (
-        cell.kind === Island.lands.Base ||
-        cell.kind === Island.lands.Sbase ||
-        (cell.kind === Island.lands.Defence && cell.value === 3)
-      ) {
-        if (!isRestoredCell(island, x, y)) surfaceMissileK++;
-      } else if (cell.kind === Island.lands.Fuji) {
-        // Perl (hako-turn.cgi:9532-9534): 富士山1マスごとに event += 2（3マス構造で最大+6、固定収入なし）
-        fujiEventBonus += 2;
-      } else if (cell.kind === Island.lands.Trump) {
-        // Perl (hako-turn.cgi:9535-9538): トランプ番号ごとのフラグ配列を集計（固定収入なし）
-        if (cell.value >= 1 && cell.value <= 14) {
-          trumpFlags[cell.value] = true;
-        }
-      } else if (cell.kind === Island.lands.TreasureS) {
-        hasTreasureShip = true;
-      } else if (cell.kind === Island.lands.Sea && cell.value >= 10) {
-        // Perl estimateE (hako-turn.cgi:9646-9648): 養殖場 ($yousyoku)
-        if (!isRestoredCell(island, x, y)) yousyoku += cell.value;
-      }
-    }
-  }
-  return {
-    slumPop,
-    windmillFarmBonus,
-    fujiEventBonus,
-    trumpFlags,
-    hasTreasureShip,
-    surfaceMissileK,
-    yousyoku,
-  };
+  return ugOilFactory;
 }
 
 /**
@@ -156,18 +78,10 @@ export function applyQhakoIncome(
   randomFn: (n: number) => number = (n) => Math.floor(Math.random() * n),
   options?: QhakoIncomeOptions,
 ): QhakoEconomyMeta {
-  const {
-    slumPop,
-    windmillFarmBonus,
-    fujiEventBonus,
-    trumpFlags,
-    hasTreasureShip,
-    surfaceMissileK,
-    yousyoku,
-  } = options?.facilities ?? countBonusFacilities(island);
-
-  const { ugOilFactory, ugBases } = countActiveUndergroundResources(island);
-  const missileK = surfaceMissileK + ugBases;
+  const start = options?.start ?? collectTurnStart(island);
+  const { slumPop, missileK, yousyoku } = start;
+  const hasTreasureShip = start.treasureShips > 0;
+  const ugOilFactory = countUgOilFactory(island);
 
   // Perl (hako-turn.cgi:646-657): evil の毎ターン増減と黄金期判定
   if (missileK === 0) {
@@ -284,7 +198,6 @@ export function applyQhakoIncome(
   let ugOilProcessedInEconomy = false;
 
   // 1. 食料生産（農場・巨大農場・海底農場は10倍、養殖場 yousyoku は1倍: Perl hako-turn.cgi:618）
-  void windmillFarmBonus;
   const farmCap = island.farm * 10 + island.sfarm + yousyoku;
   if (remainingPop > farmCap) {
     island.food += Math.trunc(farmCap * harvestMult);
@@ -353,8 +266,6 @@ export function applyQhakoIncome(
   const meta: QhakoEconomyMeta = {
     slumPop,
     goldenAge,
-    fujiEventBonus,
-    trumpFlags,
     towerD,
     hasTreasureShip,
     ugOilProcessedInEconomy,

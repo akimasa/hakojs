@@ -2,7 +2,6 @@ import coms from "../coms";
 import { isTournamentMode } from "../gameMode";
 import {
   chkAround,
-  computeIslandMetrics,
   countAround,
   countAroundEX,
   countGrow,
@@ -42,6 +41,7 @@ import {
   processHexSeaInoraAndBalloon,
 } from "./qhakoEvents";
 import { getShipMeta, isShipKind } from "./qhakoShips";
+import { getTurnStart } from "./turnStart";
 
 function countAroundWithMinValue(
   lands: Island.Land[][],
@@ -542,7 +542,7 @@ export function processEachHex(
       }
     }
     ecoMeta = getQhakoEconomyMeta(island);
-    kaiteiRate = computeIslandMetrics(island, undefined, true).seaRate;
+    kaiteiRate = getTurnStart(ctx, island).seaRate;
     // 洪水・日照り補正 (Perl hako-turn.cgi:4756-4767, 4842-4851)
     // advanceWeather が洪水時に whp=8、日照り時に whp=1 へリセットするため確定フラグを参照する
     if (wFlags?.floodTriggered) {
