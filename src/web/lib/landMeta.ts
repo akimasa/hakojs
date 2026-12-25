@@ -23,6 +23,8 @@ export interface LandMeta {
 export interface LandMetaOptions {
   viewerIslandId?: number;
   islandNameMap?: ReadonlyMap<number, string>;
+  /** 観光画面。Perl のマウスを乗せたときの案内(tempNavi)の文言にする */
+  tourist?: boolean;
 }
 
 export { WEATHER_ICON_URLS } from "./weatherIcons";
@@ -243,6 +245,8 @@ export function getLandMeta(
   }
   const { kind, value } = data;
   const symbol = locale.lands.symbol(kind, value);
+  // Perl hako-map.cgi:1326-1330: 海底都市は、案内だけ「規模」が付く
+  const seaCitySuffix = options?.tourist ? "規模" : "";
 
   if (kind === Lands.Sea) {
     if (data.kind2 === Lands.Town) {
@@ -250,7 +254,7 @@ export function getLandMeta(
       return {
         image: "/img/land19.gif",
         alt: isJa
-          ? `海底都市(${pop}${settings.unitPop})`
+          ? `海底都市(${pop}${settings.unitPop}${seaCitySuffix})`
           : `Undersea City (${pop}00)`,
         symbol: locale.lands.symbol(Lands.Town, pop),
         tileClass: "bg-[#3377bb] text-[#ffffcc] border-[#115599]",
@@ -280,7 +284,11 @@ export function getLandMeta(
       // 浅瀬
       return {
         image: "/img/land14.gif",
-        alt: locale.lands.seaShallowAlt,
+        // Perl hako-map.cgi:1100
+        alt:
+          isJa && settings.ruleset === "qhako"
+            ? "海(浅瀬)"
+            : locale.lands.seaShallowAlt,
         symbol,
         tileClass: "bg-[#66cccc] text-[#004466] border-[#44aaaa]",
       };
@@ -490,7 +498,7 @@ export function getLandMeta(
       return {
         image: "/img/land19.gif",
         alt: isJa
-          ? `海底都市(${value}${settings.unitPop})`
+          ? `海底都市(${value}${settings.unitPop}${seaCitySuffix})`
           : `Undersea City (${value}00)`,
         symbol,
         tileClass: "bg-[#3377bb] text-[#ffffcc] border-[#115599]",
@@ -570,7 +578,8 @@ export function getLandMeta(
         : `Slum (${value}00)`;
     } else if (kind === Lands.Tower) {
       alt = isJa
-        ? `商業ビル(${value}0${settings.unitPop}規模)`
+        ? // Perl hako-map.cgi:1181-1183: 案内の見出しは「商業」
+          `${options?.tourist ? "商業" : "商業ビル"}(${value}0${settings.unitPop}規模)`
         : `Commercial Tower (${value}000)`;
     } else if (kind === Lands.Port) {
       alt = isJa
@@ -617,9 +626,11 @@ export function getLandMeta(
     } else if (kind === Lands.Warp) {
       if (value > 0) {
         const destName = options?.islandNameMap?.get(value);
-        const destLabel = destName
-          ? locale.format.islandName(destName)
-          : `#${value}`;
+        // Perl hako-map.cgi:1254: 行き先の島がもう無いときは、名前が空のまま「島」だけが出る
+        const destLabel =
+          destName || options?.islandNameMap
+            ? locale.format.islandName(destName ?? "").trim()
+            : `#${value}`;
         alt = isJa ? `転移装置 (${destLabel})` : `Warp Gate (${destLabel})`;
       } else {
         alt = isJa ? "転移装置" : "Warp Gate";
@@ -700,7 +711,7 @@ export function getLandMeta(
               : "/img/land46.gif";
         alt = isJa ? `巨大ビル−${dir}` : `Mega Tower (${dir})`;
       } else {
-        image = value >= 150 ? "/img/land46.gif" : "/img/land45.gif";
+        image = "/img/land46.gif";
       }
     } else if (kind === Lands.MegaFact) {
       if (value >= 1 && value <= 6) {

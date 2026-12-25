@@ -284,6 +284,7 @@ export function IslandPage() {
           viewerIslandId={activeViewerId}
           islandNameMap={islandNameMap}
           transparentOwnShips={authVerified && transparentOwnShips}
+          tourist={true}
         />
       </div>
 

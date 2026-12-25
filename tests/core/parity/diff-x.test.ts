@@ -4,7 +4,7 @@ import Hakojima from "../../../src/core/Hakojima";
 import * as Island from "../../../src/core/Island";
 import { createNewIsland } from "../../../src/core/islandActions";
 import { getCamouflagedIsland } from "../../../src/core/queries";
-import {
+import settings, {
   applyRuleset,
   resetSettingsToDefaults,
 } from "../../../src/core/settings";
@@ -13,6 +13,9 @@ import {
   type TurnContext,
 } from "../../../src/core/turn/context";
 import { executeUndergroundCommand } from "../../../src/core/turn/underground";
+import { ja } from "../../../src/i18n/locales/ja";
+import type { SummarySettings } from "../../../src/web/lib/api";
+import { getLandMeta } from "../../../src/web/lib/landMeta";
 
 const Lands = Island.lands;
 
@@ -78,5 +81,39 @@ describe("qhako 差分 X: 画面の文言と案内", () => {
     expect(dig(6)).toBe(1);
     expect(slotAt(6)).toBe(0);
     expect(shown()).toEqual([2, 4]);
+  });
+
+  const landText = (
+    kind: number,
+    value: number,
+    options?: Parameters<typeof getLandMeta>[4],
+  ) =>
+    getLandMeta(
+      { kind, value },
+      settings as unknown as SummarySettings,
+      ja,
+      1,
+      options,
+    );
+
+  it("[Y7] マスの説明文を Perl に合わせる", () => {
+    expect(landText(Lands.Sea, 1).alt).toBe("海(浅瀬)");
+    expect(landText(Lands.Megatower, 7).image).toBe("/img/land46.gif");
+    const islandNameMap = new Map([[1, "甲"]]);
+    expect(landText(Lands.Warp, 1, { islandNameMap }).alt).toBe(
+      "転移装置 (甲島)",
+    );
+    expect(landText(Lands.Warp, 9, { islandNameMap }).alt).toBe(
+      "転移装置 (島)",
+    );
+    // 観光画面の案内だけ文言が違う
+    expect(landText(Lands.Oil, 40).alt).toBe("海底都市(4000人)");
+    expect(landText(Lands.Oil, 40, { tourist: true }).alt).toBe(
+      "海底都市(4000人規模)",
+    );
+    expect(landText(Lands.Tower, 5).alt).toBe("商業ビル(5000人規模)");
+    expect(landText(Lands.Tower, 5, { tourist: true }).alt).toBe(
+      "商業(5000人規模)",
+    );
   });
 });

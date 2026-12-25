@@ -37,6 +37,7 @@ interface IslandMapProps {
   viewerIslandId?: number;
   islandNameMap?: ReadonlyMap<number, string>;
   transparentOwnShips?: boolean;
+  tourist?: boolean;
 }
 
 export function IslandMap({
@@ -54,6 +55,7 @@ export function IslandMap({
   viewerIslandId,
   islandNameMap,
   transparentOwnShips = false,
+  tourist = false,
 }: IslandMapProps) {
   const { locale } = useI18n();
   const [naviText, setNaviText] = useState("");
@@ -158,6 +160,7 @@ export function IslandMap({
               const meta = getLandMeta(cell, settings, locale, turn, {
                 viewerIslandId,
                 islandNameMap,
+                tourist,
               });
               const underCell =
                 cell.kind2 === Lands.Town || cell.kind2 === Lands.Farm
