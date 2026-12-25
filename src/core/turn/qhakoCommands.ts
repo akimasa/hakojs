@@ -1300,9 +1300,9 @@ export function executeQhakoCommand(
     [Commands.sellOre.id]: { resource: "ore", action: "sell", rate: 1 },
     [Commands.aidOre.id]: { resource: "ore", action: "aid", rate: 1 },
     [Commands.sellOil.id]: { resource: "oil", action: "sell", rate: 2 },
-    [Commands.aidOil.id]: { resource: "oil", action: "aid", rate: 1 },
+    [Commands.aidOil.id]: { resource: "oil", action: "aid", rate: 2 },
     [Commands.sellWeapon.id]: { resource: "weapon", action: "sell", rate: 6 },
-    [Commands.aidWeapon.id]: { resource: "weapon", action: "aid", rate: 1 },
+    [Commands.aidWeapon.id]: { resource: "weapon", action: "aid", rate: 6 },
   };
   const resOp = resourceOps[kind];
   if (resOp) {
@@ -1310,7 +1310,8 @@ export function executeQhakoCommand(
     const available = island[resOp.resource];
     const amount = Math.max(0, Math.min(units, available));
 
-    if (resOp.action === "sell") {
+    // Perl hako-turn.cgi:3367, 3395: 目標が自島なら援助ではなく売却になる
+    if (resOp.action === "sell" || target === id) {
       // Perl hako-turn.cgi:3396-3416: 在庫 0 でも amount=0 で売却ログを出力
       island[resOp.resource] -= amount;
       island.money += amount * resOp.rate;
