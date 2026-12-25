@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import coms from "../../../src/core/coms";
+import Hakojima from "../../../src/core/Hakojima";
+import { estimateIsland, stepHex } from "../../../src/core/hex";
+import type * as Island from "../../../src/core/Island";
+import { lands as LandKind } from "../../../src/core/lands";
+import {
+  applyRuleset,
+  resetSettingsToDefaults,
+} from "../../../src/core/settings";
+import {
+  createIslandMemo,
+  randomPointArray,
+  type TurnContext,
+} from "../../../src/core/turn/context";
+import { turnMain } from "../../../src/core/turn/engine";
+import { processEachHex } from "../../../src/core/turn/growth";
+import { maintainMegaAndHugeFacilities } from "../../../src/core/turn/merge";
+import { openNodeRepository } from "../../../src/server/db/node-driver";
+import {
+  makeEmptyLands,
+  mustCreateIsland,
+  mustGetIsland,
+} from "../../helpers/core";
+
+// 災害・天候などの確率イベントが起きにくい乱数
+const highRandom = (n: number) => Math.max(0, n - 1);
+
+async function setup(): Promise<{ hako: Hakojima; isl: Island.Island }> {
+  const hako = new Hakojima();
+  hako.islandTurn = 10;
+  const isl = mustGetIsland(hako, await mustCreateIsland(hako, "GrowIsle"));
+  isl.lands = makeEmptyLands();
+  isl.money = 1000;
+  isl.food = 1000;
+  isl.evil = 10;
+  isl.weather = 2224; // 曇り
+  return { hako, isl };
+}
+
+/** 左上から行ごとに成長処理を1回通す */
+function grow(
+  hako: Hakojima,
+  isl: Island.Island,
+  random: (n: number) => number = highRandom,
+  propaganda = 0,
+): void {
+  const { rpx, rpy } = randomPointArray();
+  const order = rpx
+    .map((x, i) => ({ x, y: rpy[i] }))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const memo = createIslandMemo();
+  memo.propaganda = propaganda;
+  const ctx: TurnContext = {
+    turn: hako.islandTurn,
+    logData: hako.logData,
+    islandMemo: { [isl.id]: memo },
+    getIsland: () => isl,
+    random,
+    logEvent: () => {},
+    pushHistoryEvent: () => {},
+    logPrize: () => {},
+    enqueueDelayedCommand: () => {},
+  };
+  processEachHex(
+    ctx,
+    isl,
+    order.map((p) => p.x),
+    order.map((p) => p.y),
+  );
+}
+
+beforeEach(() => {
+  applyRuleset("qhako");
+});
+
+afterEach(() => {
+  resetSettingsToDefaults();
+});
+
+describe("[G1] 海底都市は町と同じ成長処理を通る (Perl hako-turn.cgi:4893-5043)", () => {
+  const city = (value2: number): Island.Land => ({
+    kind: LandKind.Sea,
+    value: 0,
+    kind2: LandKind.Town,
+    value2,
+  });
+
+  it("維持費として資金1と規模×0.2の食料を払い、周囲の森の補正を受けて育つ", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = city(50);
+    isl.lands[6][5] = { kind: LandKind.Forest, value: 10 };
+    grow(hako, isl);
+    expect(isl.money).toBe(999);
+    expect(isl.food).toBe(990);
+    expect(isl.lands[5][5]).toEqual(city(62)); // 50 + 12
+  });
+
+  it("規模100以上も条件が良ければ育ち、上限は200", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = city(100);
+    isl.lands[9][9] = city(199);
+    grow(hako, isl, highRandom, 1);
+    expect(isl.lands[5][5].value2).toBe(104);
+    expect(isl.lands[9][9].value2).toBe(200);
+  });
+
+  it("食料不足で35未満になると、占有を残して海に戻る", async () => {
+    const { hako, isl } = await setup();
+    isl.food = -1;
+    isl.lands[5][5] = { ...city(35), nation: 7 };
+    grow(hako, isl);
+    expect(isl.lands[5][5]).toEqual({
+      kind: LandKind.Sea,
+      value: 0,
+      nation: 7,
+    });
+  });
+
+  it("以前の処理で35未満になって保存された海底都市も、減る条件でなければ育つ", async () => {
+    const { hako, isl } = await setup();
+    isl.lands[5][5] = city(20);
+    grow(hako, isl);
+    expect(isl.lands[5][5]).toEqual(city(30));
+  });
+});

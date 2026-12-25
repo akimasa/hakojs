@@ -623,12 +623,22 @@ export function processEachHex(
     const y = rpy[i];
     let landKind = island.lands[x][y].kind;
     let lv = island.lands[x][y].value;
+    // 海底都市 (Sea + kind2=Town) は Perl の $HlandOil (lv >= 35) として成長させる
+    const isUnderseaCity =
+      qhakoMode &&
+      landKind === Island.lands.Sea &&
+      island.lands[x][y].kind2 === Island.lands.Town;
+    if (isUnderseaCity) {
+      landKind = Island.lands.Oil;
+      lv = island.lands[x][y].value2 ?? 35;
+    }
 
     if (
       qhakoMode &&
       (landKind === Island.lands.Town ||
         landKind === Island.lands.Slum ||
         isGiantPairTerrain(landKind) ||
+        isUnderseaCity ||
         (landKind === Island.lands.Oil && lv >= 35))
     ) {
       // Perl (hako-turn.cgi:4897-4917) 準拠:
@@ -754,7 +764,7 @@ export function processEachHex(
         localPop3 -= 3;
       }
 
-      if (landKind === Island.lands.Oil && lv >= 35) {
+      if (landKind === Island.lands.Oil) {
         // 海底都市維持費 (Perl L4954-4965)
         island.money -= 1;
         island.food -= Math.trunc(lv * settings.eatenFood);
@@ -865,7 +875,12 @@ export function processEachHex(
             }
           }
         }
-        island.lands[x][y].value = lv;
+        if (isUnderseaCity) {
+          // 上限 200 は通常地形のクランプ (Perl hako-turn.cgi:5468-5472) に相当
+          island.lands[x][y].value2 = Math.min(200, lv);
+        } else {
+          island.lands[x][y].value = lv;
+        }
         // スラム街が lv >= 130 に成長したら町へ復帰 (Perl L9799)
         if (landKind === Island.lands.Slum && lv >= 130) {
           island.lands[x][y].kind = Island.lands.Town;
@@ -1416,22 +1431,6 @@ export function processEachHex(
             },
             id,
           );
-        }
-      } else if (
-        landKind === Island.lands.Sea &&
-        island.lands[x][y].kind2 === Island.lands.Town
-      ) {
-        const subLv = island.lands[x][y].value2 ?? 10;
-        if (addpop < 0) {
-          const nextLv = subLv - (ctx.random(10) + 1);
-          if (nextLv <= 0) {
-            island.lands[x][y].kind2 = 0;
-            island.lands[x][y].value2 = 0;
-          } else {
-            island.lands[x][y].value2 = nextLv;
-          }
-        } else if (subLv < 100) {
-          island.lands[x][y].value2 = Math.min(100, subLv + ctx.random(5) + 1);
         }
       } else if (landKind === Island.lands.Seisei) {
         // 精製場収入・枯渇判定 (Perl hako-turn.cgi:5370-5383)
