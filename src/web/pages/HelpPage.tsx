@@ -123,8 +123,10 @@ const TERRAIN_ROWS: readonly RefRow[] = [
     nameEn: "Myhome / Flower / Trump / Monument / Rocket Pad",
     statJa: "装飾・宇宙進出",
     statEn: "Decor & Space Launch",
-    descJa: "マイホームはプロフィール画像を表示。ロケット台Lv7で宇宙進出可能。",
-    descEn: "Myhome renders your profile icon. Rocket Pad Lv7 unlocks Space.",
+    descJa:
+      "マイホームはプロフィール画像を表示。ロケット台はLv1から打ち上げでき、成功すると宇宙進出可能。",
+    descEn:
+      "Myhome renders your profile icon. A Rocket Pad can launch from Lv1; success unlocks Space.",
   },
   {
     icon: "/img/land57.gif",
@@ -137,7 +139,7 @@ const TERRAIN_ROWS: readonly RefRow[] = [
   },
 ];
 
-const SHIP_ROWS: readonly RefRow[] = [
+export const SHIP_ROWS: readonly RefRow[] = [
   {
     icon: "/img/ship01.gif",
     nameJa: "海賊船",
@@ -151,8 +153,8 @@ const SHIP_ROWS: readonly RefRow[] = [
     icon: "/img/ship02.gif",
     nameJa: "海獣掃討艇",
     nameEn: "Monster Sweeper",
-    statJa: "HP3 / 建造・派遣",
-    statEn: "HP 3 / Buildable",
+    statJa: "HP2 / 建造・派遣",
+    statEn: "HP 2 / Buildable",
     descJa: "怪獣への対抗・掃討に特化した艦船。",
     descEn: "Specialized vessel for engaging and sweeping monsters.",
   },
@@ -160,8 +162,8 @@ const SHIP_ROWS: readonly RefRow[] = [
     icon: "/img/ship03.gif",
     nameJa: "イージス艦",
     nameEn: "Aegis Cruiser",
-    statJa: "HP5 / 防空艦",
-    statEn: "HP 5 / Air Defense",
+    statJa: "HP4 / 防空艦",
+    statEn: "HP 4 / Air Defense",
     descJa: "高い耐久と広域ミサイル迎撃能力を持つ主力防衛艦。",
     descEn: "High-HP fleet air-defense vessel with missile interception.",
   },
@@ -169,31 +171,33 @@ const SHIP_ROWS: readonly RefRow[] = [
     icon: "/img/ship04.gif",
     nameJa: "海底探査船",
     nameEn: "Seabed Probe",
-    statJa: "HP2 / 隠密艦",
-    statEn: "HP 2 / Stealth",
-    descJa: "他島からは海に見える隠密艦。海底資源探査や偵察に利用。",
-    descEn: "Camouflaged as sea to other islands; used for recon and probing.",
+    statJa: "HP2 / 探査艦",
+    statEn: "HP 2 / Survey",
+    descJa: "海底資源探査や偵察に利用。他島からも船として見える。",
+    descEn: "Used for recon and probing; visible as a ship to other islands.",
+  },
+  {
+    icon: "/img/land0.gif",
+    nameJa: "幽霊船",
+    nameEn: "Ghost Ship",
+    statJa: "HP1 / 特殊出現",
+    statEn: "HP 1 / Special",
+    descJa:
+      "海域・島近海に現れる謎の艦船。海に見える。撃沈で報酬を得られることがある。",
+    descEn:
+      "Mysterious wandering vessel camouflaged as sea; sinking it may yield rewards.",
   },
   {
     icon: "/img/ship08.gif",
-    nameJa: "幽霊船",
-    nameEn: "Ghost Ship",
-    statJa: "HP4 / 特殊出現",
-    statEn: "HP 4 / Special",
-    descJa: "海域・島近海に現れる謎の艦船。撃沈で報酬を得られることがある。",
-    descEn: "Mysterious wandering vessel; sinking it may yield rewards.",
-  },
-  {
-    icon: "/img/ship09.gif",
     nameJa: "宝船",
     nameEn: "Treasure Ship",
-    statJa: "HP2 / 幸運艦",
-    statEn: "HP 2 / Lucky",
+    statJa: "HP1 / 幸運艦",
+    statEn: "HP 1 / Lucky",
     descJa: "来航すると資金・資源ボーナスをもたらす幸運の船。",
     descEn: "Brings bonus funds or resources when visiting.",
   },
   {
-    icon: "/img/ship10.gif",
+    icon: "/img/ship09.gif",
     nameJa: "小型漁船 / 中型漁船 / 大型漁船",
     nameEn: "Small / Medium / Large Fishing Boat",
     statJa: "HP1〜3 / 食料収入",
@@ -202,7 +206,7 @@ const SHIP_ROWS: readonly RefRow[] = [
     descEn: "Harvests seafood every turn to supplement island food.",
   },
   {
-    icon: "/img/ship13.gif",
+    icon: "/img/ship12.gif",
     nameJa: "翼竜",
     nameEn: "Winged Dragon",
     statJa: "HP4 / 飛来ユニット",
@@ -211,7 +215,7 @@ const SHIP_ROWS: readonly RefRow[] = [
     descEn: "Aerial creature patrolling sea hexes.",
   },
   {
-    icon: "/img/ship14.gif",
+    icon: "/img/ship13.gif",
     nameJa: "流氷 / 夫婦岩",
     nameEn: "Ice Floe / Couple Rock",
     statJa: "冬季・景観オブジェクト",
@@ -223,8 +227,8 @@ const SHIP_ROWS: readonly RefRow[] = [
     icon: "/img/ship15.gif",
     nameJa: "豪華客船",
     nameEn: "Luxury Liner",
-    statJa: "HP4 / 観光収入",
-    statEn: "HP 4 / Tourism",
+    statJa: "HP2 / 観光収入",
+    statEn: "HP 2 / Tourism",
     descJa: "寄港中に観光収入を生み出す大型客船。",
     descEn: "Generates tourism revenue while cruising near your island.",
   },
@@ -232,37 +236,38 @@ const SHIP_ROWS: readonly RefRow[] = [
     icon: "/img/ship161.gif",
     nameJa: "海風船",
     nameEn: "Sea Balloon",
-    statJa: "HP1 / 漂流ユニット",
-    statEn: "HP 1 / Drifter",
+    statJa: "HP1〜6 (出現時に決まる) / 漂流ユニット",
+    statEn: "HP 1–6 (random) / Drifter",
     descJa: "風に乗って漂流する特殊海上オブジェクト。",
     descEn: "Special drifting balloon over sea tiles.",
   },
 ];
 
-const MONSTER_SPECIAL_DESC_JA: Record<number, string> = {
+// Perl init-game.cgi:354-364 準拠
+export const MONSTER_SPECIAL_DESC_JA: Record<number, string> = {
   0: "特になし",
   1: "足が速い（最大2歩）",
   2: "足がとても速い",
   3: "奇数ターン硬化",
   4: "偶数ターン硬化",
-  5: "分裂・増殖系",
-  6: "再生・回復系",
-  7: "高火力・広域破壊",
+  5: "常に硬化（攻撃は25%の確率でだけ当たる）",
+  6: "命令の処理より先に移動（最大1歩）",
+  7: "命令の処理より先に移動（何歩歩くか不定）",
   8: "濃霧発生（周囲1ヘクス隠蔽）",
-  9: "特殊耐性・上位種",
+  9: "毎ターン体力を全回復",
 };
 
-const MONSTER_SPECIAL_DESC_EN: Record<number, string> = {
+export const MONSTER_SPECIAL_DESC_EN: Record<number, string> = {
   0: "None",
   1: "Fast (up to 2 steps)",
   2: "Very fast",
   3: "Hardened on odd turns",
   4: "Hardened on even turns",
-  5: "Split / multiply",
-  6: "Regeneration",
-  7: "Heavy / wide damage",
+  5: "Always hardened (attacks land only 25% of the time)",
+  6: "Moves before commands are processed (up to 1 step)",
+  7: "Moves before commands are processed (any number of steps)",
   8: "Fog aura (conceals adjacent hexes)",
-  9: "High resistance / elite",
+  9: "Fully recovers HP every turn",
 };
 
 export function HelpPage() {
@@ -536,8 +541,8 @@ export function HelpPage() {
           <ul className="list-disc pl-6 space-y-1">
             <li>
               {isJa
-                ? "ロケット台をLv7まで建設し打ち上げに成功すると、16×16の共通宇宙マップ（/space）で開発が可能になります。"
-                : "Launching a Lv7 Rocket Pad unlocks development on the 16x16 shared Space map (/space)."}
+                ? "ロケット台の打ち上げに成功すると、16×16の共通宇宙マップ（/space）で開発が可能になります。打ち上げはLv1からでき、成功率はLv1で10%、Lv7で70%です。"
+                : "A successful Rocket Pad launch unlocks development on the 16x16 shared Space map (/space). You can launch from Lv1; the success rate is 10% at Lv1 and 70% at Lv7."}
             </li>
             <li>
               {isJa
@@ -546,13 +551,13 @@ export function HelpPage() {
             </li>
             <li>
               {isJa
-                ? "人工衛星5種: 気象衛星・偵察衛星・軍事衛星・資源衛星・防衛衛星を保有でき、宇宙不満度が高まると生産低下や離反リスクが発生します。"
-                : "5 Satellite types provide recon, defense, and resource bonuses; high Space Dissatisfaction lowers efficiency."}
+                ? "人工衛星5種: 気象衛星・観測衛星・迎撃衛星・軍事衛星・防衛衛星を保有でき、宇宙不満度が高まると生産低下や離反リスクが発生します。"
+                : "5 Satellite types (Weather, Recon, Intercept, Military, Defense) can be deployed; high Space Dissatisfaction lowers efficiency."}
             </li>
             <li>
               {isJa
-                ? "太陽風予報: 40ターン周期の終盤（38〜39T）に太陽風が発生し、宇宙施設の稼働や衛星に影響します。"
-                : "Solar Wind: Occurs near the end of each 40-turn cycle (turns 38–39 mod 40) and affects space operations."}
+                ? "太陽風予報: 太陽風は前回の終了から30〜59ターン後に始まります。発生中は宇宙系の命令がすべて中止になり、衛星も機能しません。"
+                : "Solar Wind: Starts 30–59 turns after the previous one ends. While it blows, all space commands are cancelled and satellites stop working."}
             </li>
           </ul>
         </section>
@@ -707,7 +712,7 @@ export function HelpPage() {
                     : "Input for Refineries & Factories"}
                 </td>
                 <td>
-                  {isJa ? "購入: 2億/個 ・ 売却: 5億/個" : "Buy: 2 / Sell: 5"}
+                  {isJa ? "購入: 2億/個 ・ 売却: 1億/個" : "Buy: 2 / Sell: 1"}
                 </td>
               </tr>
               <tr>
@@ -723,7 +728,7 @@ export function HelpPage() {
                     : "Factory upkeep, Weapons, Ships"}
                 </td>
                 <td>
-                  {isJa ? "購入: 5億/個 ・ 売却: 5億/個" : "Buy: 5 / Sell: 5"}
+                  {isJa ? "購入: 5億/個 ・ 売却: 2億/個" : "Buy: 5 / Sell: 2"}
                 </td>
               </tr>
               <tr>
@@ -735,9 +740,7 @@ export function HelpPage() {
                     : "Advanced Missiles, Military Power, Shipbuilding"}
                 </td>
                 <td>
-                  {isJa
-                    ? "購入: 24億/個 ・ 売却: 10億/個"
-                    : "Buy: 24 / Sell: 10"}
+                  {isJa ? "購入: 24億/個 ・ 売却: 6億/個" : "Buy: 24 / Sell: 6"}
                 </td>
               </tr>
             </tbody>

@@ -20,6 +20,10 @@ import {
   POPUP_QHAKO_DEVELOP_IDS,
   shouldStoreCoord2,
 } from "../../../src/web/lib/commandEditor";
+import {
+  MONSTER_SPECIAL_DESC_JA,
+  SHIP_ROWS,
+} from "../../../src/web/pages/HelpPage";
 
 const C = coms.coms;
 
@@ -182,5 +186,36 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     }
     expect(POPUP_QHAKO_BUILD_IDS).toContain(C.shipBuild.id);
     expect(POPUP_QHAKO_DEVELOP_IDS).not.toContain(C.shipBuild.id);
+  });
+
+  it("[I9] ヘルプの船の耐久・画像と怪獣の特殊能力が実際の処理と同じ", () => {
+    const rows = new Map(
+      SHIP_ROWS.map((r) => [
+        r.nameJa,
+        [r.icon, r.statJa.split(" / ")[0], r.statEn.split(" / ")[0]],
+      ]),
+    );
+    // Perl init-game.cgi:603 (@HshipHP), 631-634 (@HshipImage)
+    const expected: Array<[string, string, string]> = [
+      ["海賊船", "ship01", "3"],
+      ["海獣掃討艇", "ship02", "2"],
+      ["イージス艦", "ship03", "4"],
+      ["海底探査船", "ship04", "2"],
+      ["幽霊船", "land0", "1"],
+      ["宝船", "ship08", "1"],
+      ["翼竜", "ship12", "4"],
+      ["豪華客船", "ship15", "2"],
+    ];
+    for (const [name, image, hp] of expected) {
+      expect(rows.get(name)).toEqual([
+        `/img/${image}.gif`,
+        `HP${hp}`,
+        `HP ${hp}`,
+      ]);
+    }
+    expect(MONSTER_SPECIAL_DESC_JA[5]).toContain("25%");
+    expect(MONSTER_SPECIAL_DESC_JA[6]).toContain("命令の処理より先に移動");
+    expect(MONSTER_SPECIAL_DESC_JA[7]).toContain("命令の処理より先に移動");
+    expect(MONSTER_SPECIAL_DESC_JA[9]).toContain("全回復");
   });
 });
