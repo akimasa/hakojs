@@ -1074,8 +1074,11 @@ export function executeQhakoMissileUnified(
   let bx = 0;
   let by = 0;
 
+  // Perl hako-turn.cgi:2270-2271: 1件目の継続判定は兵器払いでも資金 ($island->{'money'}) を見る。
+  // 兵器が1発分に満たないときは基地を見つけたうえで「0発発射」になる
   while (
-    ((arg > 0 && canAfford()) || (renzoku === 1 && canAfford())) &&
+    ((arg > 0 && island.money >= costSpec.unitCost) ||
+      (renzoku === 1 && canAfford())) &&
     (specialSpp || count < totalPoints)
   ) {
     let level: number;

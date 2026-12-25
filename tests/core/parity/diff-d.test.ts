@@ -152,4 +152,32 @@ describe("qhako parity: ミサイル差分 (グループD)", () => {
     expect(executeCommand(zero.ctx, isl, rpx, rpy)).toBe(0);
     expect(zero.ctx.islandMemo[isl.id].afMissile).toBe(2);
   });
+
+  it("[M5] 戦争モードで残り兵器が1発分に満たないと0発発射で発射済みになる (Perl 2259-2271)", async () => {
+    const { hako, islands } = await setup(["WarAtk", "WarDef"]);
+    const [atk, def] = islands;
+    atk.lands[1][1] = { kind: LandKind.Base, value: 0 };
+    const { rpx, rpy } = makeOrderedGrid();
+
+    const pp = makeCtx(hako, true);
+    atk.weapon = 2; // 命令分の1を引いた残り1 < 単価/10
+    queue(atk, [C.missilePP.id], def.id);
+    expect(executeCommand(pp.ctx, atk, rpx, rpy)).toBe(0);
+    expect(pp.ctx.islandMemo[atk.id].afMissile).toBe(2);
+    expect(atk.missileA).toBe(0);
+    expect(atk.weapon).toBe(1);
+    expect(pp.events.some((e) => e.kind === "missile.noBase")).toBe(false);
+
+    const st = makeCtx(hako, true);
+    atk.weapon = 2;
+    queue(atk, [C.missileST.id], def.id);
+    expect(executeCommand(st.ctx, atk, rpx, rpy)).toBe(1);
+
+    // 命令ごとの兵器そのものが足りないときは中止のまま
+    const none = makeCtx(hako, true);
+    atk.weapon = 0;
+    queue(atk, [C.missilePP.id], def.id);
+    expect(executeCommand(none.ctx, atk, rpx, rpy)).toBe(0);
+    expect(none.ctx.islandMemo[atk.id].afMissile).toBe(0);
+  });
 });
