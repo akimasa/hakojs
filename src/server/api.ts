@@ -3264,7 +3264,8 @@ export function createApiRoutes(
           savedHistory.at(-1)?.turn === hako.islandTurn
             ? savedHistory
             : [...savedHistory, computeWorldStatsSnapshot(hako)];
-        const delayedCommands = hako.delayedCommands.map((dc) => ({
+        // Perl history.cgi:632-670: 一覧は全項目を誰にでも見せる。保存用の id だけ除く
+        const delayedCommands = hako.delayedCommands.map(({ id, ...dc }) => ({
           ...dc,
           islandName: getIsland(hako, dc.islandId)?.name ?? "",
           targetName: getIsland(hako, dc.target)?.name ?? "",

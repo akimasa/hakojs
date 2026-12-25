@@ -913,7 +913,7 @@ export class GameRepository {
 
     this.ensureDelayedTurn2Column();
     const delayedRows = this.driver.all<DelayedCommandRow>(
-      "SELECT id, execute_turn, turn2, island_id, kind, target, x, y, arg, tx, ty FROM delayed_commands ORDER BY execute_turn ASC, id ASC",
+      "SELECT id, execute_turn, turn2, island_id, kind, target, x, y, arg, tx, ty FROM delayed_commands ORDER BY id ASC",
     );
     hako.delayedCommands = delayedRows.map((row): DelayedCommand => {
       const cmd: DelayedCommand = {

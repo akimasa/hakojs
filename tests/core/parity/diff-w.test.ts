@@ -9,6 +9,7 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { turnMain } from "../../../src/core/turn/engine";
 import {
   executeSpaceCommand,
   OCEAN_LOG_ID,
@@ -17,6 +18,7 @@ import {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
+import { sortDelayedCommands } from "../../../src/web/pages/HistoryPage";
 import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 const C = coms.coms;
@@ -60,6 +62,7 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
         kind: "qhako.shipEvent",
         island: "宇宙海域",
         eventKey: "returned",
+        shipKind: 101,
         point: [1, 1],
       },
       turn,
@@ -150,5 +153,66 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
       ["solarWindAbort", id, 0],
       ["missile.noBase", id, 0],
     ]);
+  });
+
+  it("[Q32] SSS2 の予約は計画の目標を残し、目標の島が消えても自島で発動する", async () => {
+    applyRuleset("qhako", { attackRestrictTurn: 0 });
+    const hako = new Hakojima();
+    const id = await mustCreateIsland(hako, "A");
+    const targetId = await mustCreateIsland(hako, "B");
+    const island = mustGetIsland(hako, id);
+    island.money = 1000000;
+    island.food = 100000;
+    island.commands[0] = {
+      kind: C.colonyDrop.id,
+      target: targetId,
+      x: 1,
+      y: 1,
+      arg: 2,
+    };
+    turnMain(hako);
+    for (const dc of hako.delayedCommands) dc.id = 7;
+    const app = setupApp(hako);
+    const body = await (await app.request("/api/stats")).json();
+    expect(body.delayedCommands).toHaveLength(1);
+    expect(body.delayedCommands[0]).toMatchObject({
+      islandId: id,
+      target: targetId,
+      targetName: "B",
+      arg: 2,
+    });
+    expect(body.delayedCommands[0]).not.toHaveProperty("id");
+
+    hako.islands = hako.islands.filter((i) => i.id !== targetId);
+    turnMain(hako);
+    expect(hako.delayedCommands).toHaveLength(0);
+    expect(
+      hako.logData
+        .getIslandLogs(id, false, hako.islandTurn)
+        .some((l) => JSON.parse(l.log).eventKey === "sss2"),
+    ).toBe(true);
+  });
+
+  it("[Q32] 一覧は登録の新しい順で、発動ターンでは並べ替えず、保存しても変わらない", () => {
+    const hako = new Hakojima();
+    const cmd = (islandId: number, executeTurn: number) => ({
+      executeTurn,
+      turn2: 5,
+      islandId,
+      kind: C.spyAgent.id,
+      target: 1,
+      x: 0,
+      y: 0,
+      arg: 0,
+    });
+    hako.delayedCommands = [cmd(1, 9), cmd(2, 6), cmd(3, 8)];
+    const repo = openNodeRepository(":memory:");
+    repos.push(repo);
+    repo.saveAll(hako);
+    const loaded = new Hakojima();
+    repo.loadInto(loaded);
+    expect(
+      sortDelayedCommands(loaded.delayedCommands).map((c) => c.islandId),
+    ).toEqual([3, 2, 1]);
   });
 });

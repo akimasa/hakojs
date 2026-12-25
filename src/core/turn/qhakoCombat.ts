@@ -474,7 +474,8 @@ export function executeQhakoCombatCommand(
           turn2: turn,
           islandId: id,
           kind,
-          target: id,
+          // Perl hako-turn.cgi:2081: 計画の目標をそのまま登録する (一覧に出る。発動は自島)
+          target,
           x,
           y,
           arg: 2,

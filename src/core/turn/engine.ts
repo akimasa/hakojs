@@ -14,6 +14,7 @@ import {
   type TurnEndTerrain,
   updateRankingsOnTurn,
 } from "../community";
+import coms from "../coms";
 import {
   getEffectiveUnitTime,
   isAllyFeatureEnabled,
@@ -222,7 +223,9 @@ function processDelayedCommands(
     if (!island) {
       continue;
     }
-    if (item.target > 0 && !getIsland(hako, item.target)) {
+    // SSS2 の予約 (コロニー落し・数量2) は自島で発動するので、目標の島が消えていても止めない
+    const isSss2 = item.kind === coms.coms.colonyDrop.id && item.arg === 2;
+    if (!isSss2 && item.target > 0 && !getIsland(hako, item.target)) {
       continue;
     }
     executeSingleCommand(

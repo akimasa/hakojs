@@ -420,21 +420,11 @@ export const WORLD_CHART_METRICS: ReadonlyArray<{
 
 /**
  * Perl history.cgi:632-670 (tempCommandLate):
- * ターン差命令を降順（発動ターン降順 → 登録ターン降順 → 元の格納順の逆順）で並べる。
+ * ターン差命令を格納順の逆（登録の新しい順。同じターンに届く命令の処理順と同じ）に並べる。
+ * Perl がファイルを書き直すたびに並びが反転する不具合は再現しない。
  */
-export function sortDelayedCommands<
-  T extends { executeTurn: number; turn2?: number; registeredTurn?: number },
->(commands: ReadonlyArray<T>): T[] {
-  return commands
-    .map((cmd, idx) => ({ cmd, idx }))
-    .sort(
-      (a, b) =>
-        b.cmd.executeTurn - a.cmd.executeTurn ||
-        (b.cmd.turn2 ?? b.cmd.registeredTurn ?? 0) -
-          (a.cmd.turn2 ?? a.cmd.registeredTurn ?? 0) ||
-        b.idx - a.idx,
-    )
-    .map((entry) => entry.cmd);
+export function sortDelayedCommands<T>(commands: ReadonlyArray<T>): T[] {
+  return [...commands].reverse();
 }
 
 export function DelayedCommandsSection({
