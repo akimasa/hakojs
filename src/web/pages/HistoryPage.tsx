@@ -427,6 +427,16 @@ export function sortDelayedCommands<T>(commands: ReadonlyArray<T>): T[] {
   return [...commands].reverse();
 }
 
+/**
+ * 全島の現在値の「統計一覧」を出すか。
+ * Perl history.cgi:69-116 の画面には無い（同じ値はトップページの一覧にある）ので、qhako では出さない。
+ */
+export function showsIslandStatistics(
+  settings: Pick<SummarySettings, "ruleset"> | null,
+): boolean {
+  return settings !== null && settings.ruleset !== "qhako";
+}
+
 export function DelayedCommandsSection({
   turn,
   commands,
@@ -749,54 +759,56 @@ export function HistoryPage() {
 
       {stats && (
         <>
-          <section>
-            <h2>
-              {isJa
-                ? `統計一覧 (Turn ${stats.turn})`
-                : `Island Statistics (Turn ${stats.turn})`}
-            </h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>{locale.ui.home.colIsland}</th>
-                  <th>{locale.ui.home.colPop}</th>
-                  <th>{isJa ? "人口比" : "Pop Bar"}</th>
-                  <th>{locale.ui.home.colArea}</th>
-                  <th>{locale.ui.header.money}</th>
-                  <th>{locale.ui.header.food}</th>
-                  <th>{locale.ui.header.farm}</th>
-                  <th>{locale.ui.header.factory}</th>
-                  <th>{locale.ui.header.mountain}</th>
-                  <th>{locale.ui.header.tower}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.islands.map((i) => (
-                  <tr key={i.id}>
-                    <td>{locale.format.islandName(i.name)}</td>
-                    <td>{locale.format.popWithUnit(i.pop)}</td>
-                    <td className="w-28">
-                      <div className="w-full h-3 bg-[#ddeeee] border border-[var(--border-color)]">
-                        <div
-                          className="h-full bg-[#3388cc]"
-                          style={{
-                            width: `${Math.round((i.pop / maxPop) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                    </td>
-                    <td>{locale.format.area(i.area)}</td>
-                    <td>{locale.format.publicMoney(i.money) ?? "-"}</td>
-                    <td>{locale.format.food(i.food)}</td>
-                    <td>{i.farm ?? 0}</td>
-                    <td>{i.factory ?? 0}</td>
-                    <td>{i.mountain ?? 0}</td>
-                    <td>{i.tower ?? 0}</td>
+          {showsIslandStatistics(settings) && (
+            <section>
+              <h2>
+                {isJa
+                  ? `統計一覧 (Turn ${stats.turn})`
+                  : `Island Statistics (Turn ${stats.turn})`}
+              </h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>{locale.ui.home.colIsland}</th>
+                    <th>{locale.ui.home.colPop}</th>
+                    <th>{isJa ? "人口比" : "Pop Bar"}</th>
+                    <th>{locale.ui.home.colArea}</th>
+                    <th>{locale.ui.header.money}</th>
+                    <th>{locale.ui.header.food}</th>
+                    <th>{locale.ui.header.farm}</th>
+                    <th>{locale.ui.header.factory}</th>
+                    <th>{locale.ui.header.mountain}</th>
+                    <th>{locale.ui.header.tower}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                </thead>
+                <tbody>
+                  {stats.islands.map((i) => (
+                    <tr key={i.id}>
+                      <td>{locale.format.islandName(i.name)}</td>
+                      <td>{locale.format.popWithUnit(i.pop)}</td>
+                      <td className="w-28">
+                        <div className="w-full h-3 bg-[#ddeeee] border border-[var(--border-color)]">
+                          <div
+                            className="h-full bg-[#3388cc]"
+                            style={{
+                              width: `${Math.round((i.pop / maxPop) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </td>
+                      <td>{locale.format.area(i.area)}</td>
+                      <td>{locale.format.publicMoney(i.money) ?? "-"}</td>
+                      <td>{locale.format.food(i.food)}</td>
+                      <td>{i.farm ?? 0}</td>
+                      <td>{i.factory ?? 0}</td>
+                      <td>{i.mountain ?? 0}</td>
+                      <td>{i.tower ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           {worldHistory.length > 0 && (
             <section>

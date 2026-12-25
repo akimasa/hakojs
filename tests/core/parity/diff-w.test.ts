@@ -18,7 +18,10 @@ import {
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
 import type { GameRepository } from "../../../src/server/db/repository";
-import { sortDelayedCommands } from "../../../src/web/pages/HistoryPage";
+import {
+  showsIslandStatistics,
+  sortDelayedCommands,
+} from "../../../src/web/pages/HistoryPage";
 import { mustCreateIsland, mustGetIsland } from "../../helpers/core";
 
 const C = coms.coms;
@@ -214,5 +217,11 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
     expect(
       sortDelayedCommands(loaded.delayedCommands).map((c) => c.islandId),
     ).toEqual([3, 2, 1]);
+  });
+
+  it("[Q23] 履歴画面の「統計一覧」は qhako では出さない", () => {
+    expect(showsIslandStatistics({ ruleset: "qhako" })).toBe(false);
+    expect(showsIslandStatistics({ ruleset: "classic" })).toBe(true);
+    expect(showsIslandStatistics(null)).toBe(false);
   });
 });
