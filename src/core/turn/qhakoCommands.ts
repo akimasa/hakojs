@@ -27,6 +27,12 @@ export function isWeatherAbortedCommand(
   return weatherAbortedAtTurn.get(command) === turn;
 }
 
+export function hasMyhome(island: Island.Island): boolean {
+  return island.lands.some((col) =>
+    col.some((cell) => cell.kind === Island.lands.Myhome),
+  );
+}
+
 export function slideBackRepeatCommand(
   ctx: TurnContext,
   island: Island.Island,
@@ -1187,16 +1193,8 @@ export function executeQhakoCommand(
         });
         return 0;
       }
-      let hasMyhome = false;
-      for (let mx = 0; mx < settings.islandSize && !hasMyhome; mx++) {
-        for (let my = 0; my < settings.islandSize; my++) {
-          if (island.lands[mx][my].kind === Island.lands.Myhome) {
-            hasMyhome = true;
-            break;
-          }
-        }
-      }
-      if (hasMyhome) {
+      // Perl hako-turn.cgi:1551-1553: ターン開始時の有無で判定（同じターンに壊れても建て直せない）
+      if (ctx.islandMemo[island.id]?.hadMyhome ?? hasMyhome(island)) {
         return 0;
       }
       island.lands[x][y] = replaceLandPreservingNation(

@@ -12,6 +12,8 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { turnMain } from "../../../src/core/turn/engine";
+import { cleanupOrphanedUndergroundSlots } from "../../../src/core/turn/underground";
 import type { LogEvent } from "../../../src/i18n";
 import {
   makeEmptyLands,
@@ -107,5 +109,75 @@ describe("qhako Perl diff parity: group C (C6, K1, K3, K4, K8)", () => {
     expect(isl.lands[3][0].kind).toBe(LandKind.Waste);
     expect(isl.lands[6][0].kind).toBe(LandKind.Waste);
     expect(isl.lands[7][0].kind).toBe(LandKind.Plains);
+  });
+
+  it("[K1] silently refuses to rebuild a Dokan destroyed in the same turn, then allows it next turn without stale facilities", async () => {
+    const { hako, id, isl } = await setupIsland("DokanRebuild");
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[6][6] = { kind: LandKind.Town, value: 100 };
+    const dokan: Command = {
+      kind: coms.coms.dokan.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    const { ctx } = makeCtx(hako);
+    expect(executeSingleCommand(ctx, isl, dokan, [], [])).toBe(1);
+    isl.underground[0].grid[0][1] = { kind: 5, value: 10 };
+    // 壊れた古い枠がほかにもあり、再利用の候補が複数ある状態
+    isl.underground.push({
+      x: -1,
+      y: -1,
+      grid: structuredClone(isl.underground[0].grid),
+    });
+
+    // 同じターンに壊れた: 出口座標が残っているので、費用もログも無く中止
+    isl.lands[4][4] = { kind: LandKind.Plains, value: 0 };
+    const money = isl.money;
+    const { ctx: ctx2, events } = makeCtx(hako);
+    expect(executeSingleCommand(ctx2, isl, dokan, [], [])).toBe(0);
+    expect(isl.lands[4][4].kind).toBe(LandKind.Plains);
+    expect(isl.money).toBe(money);
+    expect(events).toEqual([]);
+
+    // ターン終了時に座標が消え、次のターンは建つ。同じ座標の枠は1つだけで、古い施設は残らない
+    cleanupOrphanedUndergroundSlots(isl);
+    expect(executeSingleCommand(ctx2, isl, dokan, [], [])).toBe(1);
+    const slots = isl.underground.filter((s) => s.x === 4 && s.y === 4);
+    expect(slots).toHaveLength(1);
+    expect(slots[0].grid[0][1]).toEqual({ kind: 3, value: 0 });
+  });
+
+  it("[K1] judges the one-Myhome limit by the turn-start state", async () => {
+    const { hako, id, isl } = await setupIsland("MyhomeRebuild");
+    isl.lands[4][4] = { kind: LandKind.Myhome, value: 0 };
+    isl.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    isl.lands[6][6] = { kind: LandKind.Town, value: 100 };
+    const prepare2: Command = {
+      kind: coms.coms.prepare2.id,
+      target: id,
+      x: 4,
+      y: 4,
+      arg: 0,
+    };
+    const myhome: Command = {
+      kind: coms.coms.myhome.id,
+      target: id,
+      x: 5,
+      y: 5,
+      arg: 0,
+    };
+    // 1ターン目: 壊した直後の建て直しは中止
+    isl.commands = [prepare2, { ...myhome }];
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(isl.lands[4][4].kind).not.toBe(LandKind.Myhome);
+    expect(isl.lands[5][5].kind).not.toBe(LandKind.Myhome);
+
+    // 2ターン目: ターン開始時に無いので建つ
+    isl.lands[5][5] = { kind: LandKind.Plains, value: 0 };
+    isl.commands = [{ ...myhome }];
+    turnMain(hako, { random: (n) => (n > 0 ? n - 1 : 0) });
+    expect(isl.lands[5][5].kind).toBe(LandKind.Myhome);
   });
 });

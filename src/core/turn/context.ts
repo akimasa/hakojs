@@ -38,6 +38,8 @@ export interface IslandMemo {
   /** Perl hako-turn.cgi:846, 9485: ターン開始時 (estimateS) に通常怪獣 (Monster) が存在したフラグ */
   monsmgmflg?: boolean;
   autoMgmChecked?: boolean;
+  /** Perl hako-turn.cgi:9525: ターン開始時 (estimateS) にマイホームが存在したフラグ */
+  hadMyhome?: boolean;
   prepareCount: number;
   seichiPoints?: SeichiLogPoint[];
   weatherAbortRemaining: number;

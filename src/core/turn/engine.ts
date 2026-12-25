@@ -53,6 +53,7 @@ import {
 import { clearTrumpCancelled } from "./missile";
 import { awardMonsterCup, processPetMonsterBattles } from "./monsterBattle";
 import { checkPossessVictory } from "./qhakoCombat";
+import { hasMyhome } from "./qhakoCommands";
 import {
   evaluateDepartmentPrizes,
   finalizeQhakoIslandTurn,
@@ -424,6 +425,7 @@ export function turnMain(hako: Hakojima, options?: TurnOptions): void {
           }
         }
         islandMemo[island.id].monsmgmflg = hasWildMonster;
+        islandMemo[island.id].hadMyhome = hasMyhome(island);
         recordTurnStartBalance(
           island,
           island.money,

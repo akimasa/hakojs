@@ -130,10 +130,11 @@ export function executeUndergroundCommand(
     }
 
     // Perl hako-turn.cgi:1335-1346: 同一座標重複拒否＆消滅スロット再利用
+    // 出口座標はターン終了時まで残るため、同じターンに壊れた土管の座標も「既にある」扱いになる
     let reuseIdx = -1;
     for (let i = 0; i < island.underground.length; i++) {
       const s = island.underground[i];
-      if (s.x === x && s.y === y && hasActiveDokanAt(island, s.x, s.y)) {
+      if (s.x === x && s.y === y) {
         return 0;
       }
       if (!hasActiveDokanAt(island, s.x, s.y)) {
