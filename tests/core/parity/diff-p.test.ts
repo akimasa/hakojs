@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { recordWorldStatsHistory } from "../../../src/core/community";
 import Hakojima from "../../../src/core/Hakojima";
 import { encodeMonsterValue, encodeShipValue } from "../../../src/core/hex";
 import {
@@ -282,5 +283,16 @@ describe("qhako parity (グループP: 公開される情報・管理操作・�
       expect(pet).not.toHaveProperty("special");
     }
     expect(isl.petMonster).toMatchObject({ winh: 2, special: 3 });
+  });
+
+  it("[O8] 統計は20ターンごとの記録だけを返し、今の値の行を付けない", async () => {
+    await addIsland("Stat");
+    hako.islandTurn = 20;
+    recordWorldStatsHistory(hako);
+    hako.islandTurn = 27;
+    const stats = await (await app.request("/api/stats")).json();
+    for (const key of ["worldStatsHistory", "worldHistory"]) {
+      expect(stats[key].map((s: { turn: number }) => s.turn)).toEqual([20]);
+    }
   });
 });

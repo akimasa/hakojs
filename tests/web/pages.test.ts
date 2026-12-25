@@ -307,7 +307,7 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
       expect(normalized[0]?.totalForest).toBe(500);
     });
 
-    it("handles PublicMoney | null in fallback island aggregation", () => {
+    it("returns no world stats rows when there is no saved history", () => {
       const normalized = normalizeWorldStatsHistory({
         turn: 5,
         islands: [
@@ -317,23 +317,13 @@ describe("Agent 10 qhako 5.54 parity fixes", () => {
             weather: 1111,
             pop: 100,
             area: 20,
-            money: { kind: "approx", value: 3000 },
+            money: null,
             food: 500,
           },
-          {
-            id: 2,
-            name: "B",
-            weather: 1111,
-            pop: 200,
-            area: 30,
-            money: null,
-            food: 600,
-          },
         ],
+        worldStatsHistory: [],
       });
-      expect(normalized).toHaveLength(1);
-      expect(normalized[0]?.totalPop).toBe(300);
-      expect(normalized[0]?.totalMoney).toBe(3000);
+      expect(normalized).toEqual([]);
     });
 
     it("aligns weather history header turns without 1-turn offset and caps at 11", () => {

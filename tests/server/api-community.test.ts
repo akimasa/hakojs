@@ -7,6 +7,7 @@ import {
   recordPrizeMoney,
   recordShipSink,
   recordVprize,
+  recordWorldStatsHistory,
   updateRankingsOnTurn,
 } from "../../src/core/community";
 import Hakojima from "../../src/core/Hakojima";
@@ -176,6 +177,8 @@ describe("Agent-07 qhako parity: Commit 1 (ranking, stats, camp, exchange, profi
       islA.oil = 888;
       islA.weapon = 999;
     }
+    hako.islandTurn = 20;
+    recordWorldStatsHistory(hako);
 
     settings.hideMoneyMode = 2;
     const res = await app.request("/api/stats");

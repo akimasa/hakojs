@@ -3221,12 +3221,12 @@ export function createApiRoutes(
           tower: i.tower,
         }));
         const savedHistory = hako.community.worldStatsHistory ?? [];
-        const currentSnapshot = computeWorldStatsSnapshot(hako);
+        // Perl history.cgi:420-431: 統計の表は20ターンごとの記録だけで、今の値の行は無い
         const worldStatsHistory =
-          savedHistory.length > 0 &&
-          savedHistory[savedHistory.length - 1]?.turn === currentSnapshot.turn
+          settings.ruleset === "qhako" ||
+          savedHistory.at(-1)?.turn === hako.islandTurn
             ? savedHistory
-            : [...savedHistory, currentSnapshot];
+            : [...savedHistory, computeWorldStatsSnapshot(hako)];
         const delayedCommands = hako.delayedCommands.map((dc) => ({
           ...dc,
           islandName: getIsland(hako, dc.islandId)?.name ?? "",

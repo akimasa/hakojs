@@ -804,7 +804,8 @@ describe("Agent-08 qhako parity: security, permissions, exchange, camp, maintena
       worldStatsHistory: Array<{ turn: number; totalPop: number }>;
     };
     expect(statsJson.worldStatsHistory.some((s) => s.turn === 20)).toBe(true);
-    expect(statsJson.worldStatsHistory.some((s) => s.turn === 25)).toBe(true);
+    // Perl history.cgi:420-431: 20ターンごとの記録だけで、今の値の行は付かない
+    expect(statsJson.worldStatsHistory.some((s) => s.turn === 25)).toBe(false);
 
     // Profiles: lastModify descending sort & owner fetch of hidden profile
     await app.request(`/api/profiles/${idA}`, {

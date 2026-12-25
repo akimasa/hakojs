@@ -130,25 +130,7 @@ export function normalizeWorldStatsHistory(
       totalForest: rec.totalForest ?? 0,
     }));
   }
-  if (stats.islands.length === 0) return [];
-  const sum = (fn: (i: StatsResponse["islands"][number]) => number) =>
-    stats.islands.reduce((acc, i) => acc + fn(i), 0);
-  return [
-    {
-      turn: stats.turn,
-      islandCount: stats.islands.length,
-      totalPop: sum((i) => i.pop),
-      totalMoney: sum((i) => i.money?.value ?? 0),
-      totalArea: sum((i) => i.area),
-      totalBank: 0,
-      totalMissileA: 0,
-      totalFarm: sum((i) => i.farm ?? 0),
-      totalTower: sum((i) => i.tower ?? 0),
-      totalIndustry: sum((i) => i.factory ?? 0),
-      totalYousyoku: 0,
-      totalForest: 0,
-    },
-  ];
+  return [];
 }
 
 /**
