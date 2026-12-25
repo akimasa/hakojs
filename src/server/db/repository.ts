@@ -539,6 +539,7 @@ interface IslandMetaJson {
   weatherHistory?: number[];
   presents?: number[];
   vprizes?: number[];
+  status?: number;
   rankPoint?: number;
   rocketLevel?: number;
   disasterCount?: number;
@@ -601,6 +602,7 @@ function serializeIslandMeta(island: Island): string {
     meta.weatherHistory = island.weatherHistory;
   if (island.presents.some((v) => v !== 0)) meta.presents = island.presents;
   if (island.vprizes.some((v) => v !== 0)) meta.vprizes = island.vprizes;
+  if (island.status) meta.status = island.status;
   if (island.rankPoint) meta.rankPoint = island.rankPoint;
   if (island.rocketLevel) meta.rocketLevel = island.rocketLevel;
   if (island.disasterCount) meta.disasterCount = island.disasterCount;
@@ -677,6 +679,7 @@ function applyIslandMeta(island: Island, raw?: string): void {
       island.weatherHistory = meta.weatherHistory;
     if (Array.isArray(meta.presents)) island.presents = meta.presents;
     if (Array.isArray(meta.vprizes)) island.vprizes = meta.vprizes;
+    if (typeof meta.status === "number") island.status = meta.status;
     if (typeof meta.rankPoint === "number") island.rankPoint = meta.rankPoint;
     if (typeof meta.rocketLevel === "number")
       island.rocketLevel = meta.rocketLevel;

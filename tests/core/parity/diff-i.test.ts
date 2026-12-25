@@ -319,3 +319,29 @@ describe("[R6] 陣営の統計履歴 (Perl hako-turn.cgi:479-511)", () => {
     ]);
   });
 });
+
+/** 保存してから別の世界へ読み込む (再起動や Workers での読み込み直しに当たる)。 */
+function reload(repo: GameRepository, hako: Hakojima): Hakojima {
+  repo.saveAll(hako);
+  const loaded = new Hakojima();
+  expect(repo.loadInto(loaded)).toBe(true);
+  return loaded;
+}
+
+describe("[D3] 今の期間に取っている部門賞 (status) の保存 (Perl hako-main.cgi:717, 1150)", () => {
+  it("読み込み直しても残り、保存していない古いデータでは0になる", async () => {
+    const { hako, islands } = await setupPrizeTurn(["Holder", "None"]);
+    const [holder, none] = islands;
+    holder.status = (1 << 0) | (1 << 13);
+    const repo = openMemoryRepo();
+    const loaded = reload(repo, hako);
+    expect(mustGetIsland(loaded, holder.id).status).toBe(holder.status);
+    expect(mustGetIsland(loaded, none.id).status).toBe(0);
+
+    // 計画の保存だけでも消えない
+    repo.saveCommands(holder.id, holder.commands, holder);
+    const again = new Hakojima();
+    repo.loadInto(again);
+    expect(mustGetIsland(again, holder.id).status).toBe(holder.status);
+  });
+});
