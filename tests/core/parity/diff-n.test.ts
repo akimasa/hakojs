@@ -24,6 +24,7 @@ import {
   MONSTER_SPECIAL_DESC_JA,
   SHIP_ROWS,
 } from "../../../src/web/pages/HelpPage";
+import { formatMonsterFound } from "../../../src/web/pages/HomePage";
 
 const C = coms.coms;
 
@@ -225,5 +226,12 @@ describe("qhako 差分 N: 開発画面と表示", () => {
     const body = await (await app.request("/api/space")).json();
     expect(body.islands).toHaveLength(1);
     expect(body.islands[0]).not.toHaveProperty("spaceDissatisfaction");
+  });
+
+  it("[L12] 怪獣がいる島だけ島名の横に「(怪獣N)」を付ける", () => {
+    expect(formatMonsterFound("qhako", 3, true)).toBe("(怪獣3)");
+    expect(formatMonsterFound("qhako", 0, true)).toBe("");
+    expect(formatMonsterFound("qhako", undefined, true)).toBe("");
+    expect(formatMonsterFound("classic", 3, true)).toBe("");
   });
 });

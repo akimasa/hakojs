@@ -51,6 +51,16 @@ import {
 } from "../lib/skinPrefs";
 import { WEATHER_ICON_URLS } from "../lib/weatherIcons";
 
+/** Perl hako-top.cgi:399-404, 553: 怪獣がいる島だけ、島名の直後に「(怪獣N)」を付ける */
+export function formatMonsterFound(
+  ruleset: string | undefined,
+  monsterCount: number | undefined,
+  isJa: boolean,
+): string {
+  if (ruleset !== "qhako" || !monsterCount || monsterCount <= 0) return "";
+  return isJa ? `(怪獣${monsterCount})` : ` (Monsters: ${monsterCount})`;
+}
+
 /**
  * Perl hako-top.cgi:374, 550 準拠:
  * 順位セルの括弧内には累計順位ポイント (rankPoint) ではなく前ターン順位 (prevRank / zyuni) を表示する (M34)。
@@ -1409,6 +1419,11 @@ export function HomePage() {
         locale.ui.header.weatherNames[weatherInfo.today] ?? "";
       const ownerLink = buildOwnerProfileLink(island.id, island.ownerName);
 
+      const monsterFound = formatMonsterFound(
+        summary?.settings.ruleset,
+        island.monsterCount,
+        isJa,
+      );
       const rankSubText = resolveHomeRankSubText(
         summary?.settings.ruleset,
         islandExt,
@@ -1434,6 +1449,7 @@ export function HomePage() {
                 {locale.format.islandName(island.name)}
                 {island.absent > 0 && `(${island.absent})`}
               </Link>
+              {monsterFound && <b>{monsterFound}</b>}
               {island.predelete && (
                 <span className="ml-1 text-xs font-bold text-[#cc0000]">
                   {isJa ? "【管理人あずかり】" : "[Admin Custody]"}
