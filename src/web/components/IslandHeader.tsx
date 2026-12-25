@@ -54,8 +54,6 @@ interface IslandHeaderProps {
     allex?: number;
     warExp?: number;
     turnsu?: number;
-    zyuni?: number;
-    prevRank?: number;
     solarWindActive?: boolean;
   };
   settings?: SummarySettings;
@@ -229,17 +227,16 @@ export function IslandHeader({
         ? String(missileA)
         : secretText;
 
-    // Perl hako-map.cgi:708-709, 807: 新規島(turnsu===0 && pop===10)は順位 "-"、順位欄は "${rank}(${zyuni})"
+    // Perl hako-map.cgi:708-709, 807: 新規島(turnsu===0 && pop===10)は順位 "-"、順位欄は "順位(順位点)" (Perl の zyuni は順位点)
     const isNewIsland = island.turnsu === 0 && island.pop === 10;
     const baseRankText = isNewIsland
       ? "-"
       : island.rank && island.rank > 0
         ? String(island.rank)
         : "-";
-    const rankSubValue = island.zyuni ?? island.prevRank;
     const rankDisplay =
-      rankSubValue !== undefined
-        ? `${baseRankText}(${rankSubValue})`
+      island.rankPoint !== undefined
+        ? `${baseRankText}(${island.rankPoint})`
         : baseRankText;
 
     // Perl hako-map.cgi:727, 743-748: 養殖場規模 ($island->{'yousyoku'})

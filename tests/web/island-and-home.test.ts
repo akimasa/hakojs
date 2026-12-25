@@ -442,14 +442,11 @@ describe("qhako parity agent 09 - Group 1 (Dev/Visit/Command/Modal/LocalBbs)", (
     expect(memoryStorage.get("password")).toBe("new-pw");
   });
 
-  it("M34: resolveHomeRankSubText renders prevRank rather than rankPoint in qhako ruleset", () => {
-    expect(
-      resolveHomeRankSubText("qhako", { prevRank: 4, rankPoint: 999 }),
-    ).toBe("(4)");
-    expect(resolveHomeRankSubText("qhako", { rankPoint: 999 })).toBeNull();
-    expect(
-      resolveHomeRankSubText("classic", { prevRank: 4, rankPoint: 999 }),
-    ).toBeNull();
+  it("Q6: resolveHomeRankSubText renders rankPoint (Perl zyuni) in qhako ruleset", () => {
+    expect(resolveHomeRankSubText("qhako", { rankPoint: 999 })).toBe("(999)");
+    expect(resolveHomeRankSubText("qhako", { rankPoint: 0 })).toBe("(0)");
+    expect(resolveHomeRankSubText("qhako", {})).toBeNull();
+    expect(resolveHomeRankSubText("classic", { rankPoint: 999 })).toBeNull();
   });
 
   it("computes pet growth stage labels and filters infoExchange2 by rtime <= cmdtime", () => {
@@ -640,7 +637,7 @@ describe("qhako parity agent 09 - Group 2 (HomePage)", () => {
           id: 1,
           name: "PerlParity",
           rank: 2,
-          zyuni: 15,
+          rankPoint: 15,
           turnsu: 10,
           pop: 120,
           money: 5000,
@@ -746,15 +743,14 @@ describe("qhako parity: pet monster growth stage (skl) and imageUrl sanitization
 });
 
 describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean sea nation tooltip, MapStatsTable fog & occupancy)", () => {
-  it("renders '-' for new island (turnsu=0, pop=10), shows rank(zyuni/prevRank) instead of rankPoint, and reveals server missileK/missileA for admin tourist", () => {
+  it("renders '-' for new island (turnsu=0, pop=10), shows rank(rankPoint), and reveals server missileK/missileA for admin tourist", () => {
     const newIslHtml = renderWithProviders(
       createElement(IslandHeader, {
         island: {
           id: 5,
           name: "NewIsl",
           rank: 5,
-          zyuni: 0,
-          rankPoint: 99,
+          rankPoint: 0,
           turnsu: 0,
           pop: 10,
           money: null,
@@ -769,7 +765,6 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
       }),
     );
     expect(newIslHtml).toContain("<td>-(0)</td>");
-    expect(newIslHtml).not.toContain("<td>-(99)</td>");
 
     const adminVisitHtml = renderWithProviders(
       createElement(IslandHeader, {
@@ -777,7 +772,6 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
           id: 2,
           name: "TargetIsl",
           rank: 3,
-          zyuni: 7,
           rankPoint: 120,
           turnsu: 25,
           pop: 3000,
@@ -795,34 +789,9 @@ describe("qhako 5.54 parity (IslandHeader new-island rank/admin military, Ocean 
         settings: { ...baseSettings, hideMoneyMode: 0 },
       }),
     );
-    expect(adminVisitHtml).toContain("<td>3(7)</td>");
-    expect(adminVisitHtml).not.toContain("<td>3(120)</td>");
+    expect(adminVisitHtml).toContain("<td>3(120)</td>");
     expect(adminVisitHtml).toContain("<td>7</td>");
     expect(adminVisitHtml).toContain("<td>4</td>");
-
-    const prevRankFallbackHtml = renderWithProviders(
-      createElement(IslandHeader, {
-        island: {
-          id: 3,
-          name: "PrevRankIsl",
-          rank: 2,
-          prevRank: 5,
-          rankPoint: 999,
-          turnsu: 12,
-          pop: 1500,
-          money: null,
-          food: 500,
-          area: 30,
-          farm: 10,
-          factory: 5,
-          mountain: 2,
-          weather: 1114,
-        },
-        settings: { ...baseSettings, hideMoneyMode: 0 },
-      }),
-    );
-    expect(prevRankFallbackHtml).toContain("<td>2(5)</td>");
-    expect(prevRankFallbackHtml).not.toContain("<td>2(999)</td>");
   });
 
   it("computes fallback missileK in IslandHeader using war-mode baseLevelUp/sBaseLevelUp", () => {

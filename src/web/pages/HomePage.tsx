@@ -59,14 +59,15 @@ export function formatMonsterFound(
 
 /**
  * Perl hako-top.cgi:374, 550 準拠:
- * 順位セルの括弧内には累計順位ポイント (rankPoint) ではなく前ターン順位 (prevRank / zyuni) を表示する (M34)。
+ * 順位セルの括弧内には順位点を表示する。Perl の $island->{'zyuni'} は順位ではなく順位点 (hako-turn.cgi:669) で、
+ * hakojs の rankPoint にあたる (hakojs の zyuni は順位)。
  */
 export function resolveHomeRankSubText(
   ruleset: string | undefined,
-  island: { prevRank?: number; rankPoint?: number },
+  island: { rankPoint?: number },
 ): string | null {
-  if (ruleset === "qhako" && island.prevRank !== undefined) {
-    return `(${island.prevRank})`;
+  if (ruleset === "qhako" && island.rankPoint !== undefined) {
+    return `(${island.rankPoint})`;
   }
   return null;
 }
@@ -1381,7 +1382,6 @@ export function HomePage() {
         : [];
       const islandExt = island as typeof island & {
         turnsu?: number;
-        prevRank?: number;
         winP?: number;
         loseP?: number;
         possess?: number;
@@ -1403,7 +1403,7 @@ export function HomePage() {
       );
       const rankSubText = resolveHomeRankSubText(
         summary?.settings.ruleset,
-        islandExt,
+        island,
       );
 
       return (

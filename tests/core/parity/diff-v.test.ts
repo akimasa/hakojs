@@ -1,6 +1,13 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import Hakojima from "../../../src/core/Hakojima";
 import { createBattleField } from "../../../src/core/islandActions";
+import {
+  getCamouflagedIsland,
+  getIslandsCamouflagedSummary,
+  getSummary,
+} from "../../../src/core/queries";
 import {
   applyRuleset,
   resetSettingsToDefaults,
@@ -8,6 +15,9 @@ import {
 import { ja } from "../../../src/i18n/locales/ja";
 import { createApp } from "../../../src/server/app";
 import { openNodeRepository } from "../../../src/server/db/node-driver";
+import { IslandHeader } from "../../../src/web/components/IslandHeader";
+import { I18nProvider } from "../../../src/web/i18n/I18nContext";
+import { resolveHomeRankSubText } from "../../../src/web/pages/HomePage";
 import {
   buildPlayerRuleRows,
   type RulesPayload,
@@ -60,5 +70,32 @@ describe("[H9] トーナメントの更新時間早見表", () => {
     for (const { time } of rows) {
       expect(time).toMatch(/^\d+月 \d+日 \d+時 \d+分$/);
     }
+  });
+});
+
+describe("[Q6] 順位の横の順位点", () => {
+  it("一覧と島画面で、順位ではなく順位点を括弧に入れる", async () => {
+    applyRuleset("qhako");
+    const { hako } = setupServer();
+    await mustCreateIsland(hako, "Top", "pw");
+    hako.islands[0].zyuni = 1;
+    hako.islands[0].rankPoint = 73;
+    hako.islands[0].turnsu = 5;
+    const [summary] = getIslandsCamouflagedSummary(hako);
+    expect(resolveHomeRankSubText("qhako", summary)).toBe("(73)");
+
+    const island = getCamouflagedIsland(hako, hako.islands[0].id);
+    if (!island) throw new Error("no island");
+    const html = renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(IslandHeader, {
+          island,
+          settings: getSummary(hako).settings,
+        }),
+      ),
+    );
+    expect(html).toContain("<td>1(73)</td>");
   });
 });
