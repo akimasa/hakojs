@@ -9,6 +9,7 @@ import {
   getBaseExpCap,
   HEX_RANGE_1,
   HEX_RANGE_2,
+  landLogFields,
   monsterSpec,
   replaceLandPreservingNation,
   shipSpec,
@@ -778,6 +779,7 @@ export function executeOceanCommand(
               kind: "qhako.oceanEvent",
               island: island.name,
               eventKey: "monsterKilled",
+              monsterKind: mKind,
               point: [tx, ty],
             },
             island.id,
@@ -807,6 +809,7 @@ export function executeOceanCommand(
               kind: "qhako.oceanEvent",
               island: island.name,
               eventKey: "monsterHit",
+              monsterKind: mKind,
               point: [tx, ty],
             },
             island.id,
@@ -1017,6 +1020,7 @@ export function processOceanTurn(
               kind: "qhako.oceanEvent",
               island: targetIsl.name,
               eventKey: "monsterAttack",
+              monsterKind: mKind,
               point: [destX, destY],
             },
             targetIsl.id,
@@ -1027,6 +1031,7 @@ export function processOceanTurn(
     } else {
       // Perl hako-turn.cgi:10261-10265, 10324-10334: 海だけでなく海域上の艦船等も踏み潰して移動
       const prevKind = dest.kind;
+      const prevValue = dest.value;
       ocean.grid[destX][destY] = {
         kind: Island.lands.OceanMonster,
         value: cell.value,
@@ -1056,6 +1061,13 @@ export function processOceanTurn(
             prevKind === Island.lands.Sea ? "monsterMove" : "monsterTrample",
           point: [destX, destY],
           monsterKind: mKind,
+          ...(prevKind === Island.lands.Sea
+            ? {}
+            : landLogFields(
+                prevKind,
+                prevValue,
+                (oid) => ctx.getIsland(oid)?.name,
+              )),
         },
         OCEAN_LOG_ID,
       );
@@ -1101,6 +1113,8 @@ export function wideDamageSpace(
           kind: "qhako.spaceEvent",
           island: "宇宙",
           eventKey: "wideDamageSpaceVoid",
+          landKind: prevKind,
+          landValue: prevValue,
           point: [sx, sy],
         },
         SPACE_LOG_ID,
@@ -1121,6 +1135,8 @@ export function wideDamageSpace(
             kind: "qhako.spaceEvent",
             island: "宇宙",
             eventKey: "wideDamageSpaceShatter",
+            landKind: prevKind,
+            landValue: prevValue,
             point: [sx, sy],
           },
           SPACE_LOG_ID,
@@ -1177,6 +1193,7 @@ export function executeSpaceCommand(
           kind: "qhako.spaceEvent",
           island: island.name,
           eventKey: "noSpacePrize",
+          comId: kind,
           point: [x, y],
         },
         island.id,
@@ -1190,6 +1207,7 @@ export function executeSpaceCommand(
           kind: "qhako.spaceEvent",
           island: island.name,
           eventKey: "solarWindAbort",
+          comId: kind,
           point: [x, y],
         },
         island.id,
@@ -1603,6 +1621,7 @@ export function executeSpaceCommand(
         kind: "qhako.spaceEvent",
         island: island.name,
         eventKey: `cmd_${kind}`,
+        amount: foodUse,
         point: [x, y],
       },
       island.id,
@@ -2364,6 +2383,8 @@ export function spaceHex(
             kind: "qhako.spaceEvent",
             island: "宇宙",
             eventKey: "spaceMonsterCome",
+            landKind: cell.kind,
+            landValue: cell.value,
             point: [x, y],
             monsterKind: mKind,
           },
@@ -2437,6 +2458,8 @@ export function spaceHex(
             kind: "qhako.spaceEvent",
             island: owner?.name ?? "宇宙",
             eventKey: "satelliteFall",
+            landKind: cell.kind,
+            landValue: cell.value,
             point: [x, y],
           },
           owner?.id ?? SPACE_LOG_ID,
@@ -2457,6 +2480,8 @@ export function spaceHex(
           kind: "qhako.spaceEvent",
           island: owner?.name ?? "宇宙",
           eventKey: "spaceHugeMeteo",
+          landKind: cell.kind,
+          landValue: cell.value,
           point: [x, y],
         },
         owner?.id ?? SPACE_LOG_ID,
@@ -2584,6 +2609,9 @@ export function spaceHex(
                   : "spaceMonsterTrample",
               point: [destX, destY],
               monsterKind: mKind,
+              ...(destKind === Island.lands.Sea
+                ? {}
+                : { landKind: destKind, landValue: destCell.value }),
             },
             SPACE_LOG_ID,
           );
@@ -2613,6 +2641,8 @@ export function spaceHex(
             kind: "qhako.spaceEvent",
             island: owner.name,
             eventKey: "rebellion",
+            landKind: currentCell.kind,
+            landValue: currentCell.value,
             point: [x, y],
           },
           owner.id,

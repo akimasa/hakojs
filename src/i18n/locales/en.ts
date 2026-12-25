@@ -1084,6 +1084,161 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
   ],
 };
 
+type SubmapEvent = Extract<
+  LogEvent,
+  { kind: "qhako.oceanEvent" | "qhako.spaceEvent" }
+>;
+
+const submapArea = (e: SubmapEvent): string =>
+  e.kind === "qhako.spaceEvent" ? "Space" : "Ocean";
+
+const submapPlace = (e: SubmapEvent): LogPart =>
+  pName(`${submapArea(e)}${e.point ? ` ${fmtPoint(e.point)}` : ""}`);
+
+const submapMonster = (kind: number): LogPart =>
+  pBold(`Monster ${getMonsterName(kind)}`);
+
+const submapCancel = (e: SubmapEvent, reason: string): LogPart[] | null =>
+  e.comId === undefined
+    ? null
+    : [
+        "Planned ",
+        pCmd(getCmdName(e.comId)),
+        " on ",
+        pName(fmtIsland(e.island)),
+        ` was cancelled because ${reason}.`,
+      ];
+
+const submapLandIs = (e: SubmapEvent, ...text: LogPart[]): LogPart[] | null =>
+  e.landKind === undefined
+    ? null
+    : [
+        "The ",
+        pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+        " at ",
+        submapPlace(e),
+        ...text,
+      ];
+
+const submapTrample = (e: SubmapEvent): LogPart[] | null =>
+  e.monsterKind === undefined
+    ? null
+    : submapLandIs(
+        e,
+        " was destroyed without a trace by ",
+        submapMonster(e.monsterKind),
+        ".",
+      );
+
+/** Space and ocean sentences. Returns null for old logs that lack the required values. */
+const submapEventTexts: Record<string, (e: SubmapEvent) => LogPart[] | null> = {
+  noSpacePrize: (e) => submapCancel(e, "of insufficient technology"),
+  solarWindAbort: (e) => submapCancel(e, "the solar wind is raging"),
+  solarWindEnd: (e) => ["The solar wind in ", submapPlace(e), " subsided."],
+  wideDamageSpaceVoid: (e) =>
+    submapLandIs(e, " turned into ", pBold("void"), " in an instant."),
+  wideDamageSpaceShatter: (e) =>
+    submapLandIs(e, " was ", pBold("shattered"), " in an instant."),
+  satelliteFall: (e) =>
+    submapLandIs(e, " ran out of fuel and fell toward Earth."),
+  spaceHugeMeteo: (e) =>
+    submapLandIs(
+      e,
+      " saw space warp nearby, and a huge meteor suddenly appeared!",
+    ),
+  rebellion: (e) =>
+    submapLandIs(e, " rose up all at once and became independent."),
+  spaceMonsterTrample: submapTrample,
+  monsterTrample: submapTrample,
+  monsterCome: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [submapMonster(e.monsterKind), " appeared at ", submapPlace(e), "!"],
+  spaceMonsterCome: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [
+          submapMonster(e.monsterKind),
+          " appeared at ",
+          submapPlace(e),
+          "! The ",
+          pBold(
+            getLandName(
+              e.landKind ?? lands.SpaceCity,
+              e.landValue ?? (e.landKind === undefined ? 100 : 0),
+            ),
+          ),
+          " was destroyed without a trace.",
+        ],
+  monsterMove: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [submapMonster(e.monsterKind), " moved to ", submapPlace(e), "."],
+  spaceMonsterMove: (e) => submapEventTexts.monsterMove(e),
+  monsterAttack: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [
+          submapMonster(e.monsterKind),
+          " attacked ",
+          pBold(fmtIsland(e.island)),
+          " at ",
+          submapPlace(e),
+          ".",
+        ],
+  playerHit: (e) =>
+    e.point
+      ? [
+          "--- fell near ",
+          pBold(
+            `${getLandName(lands.OceanPlayer, 0)} (${fmtIsland(e.island)})`,
+          ),
+          " at ",
+          pName(fmtPoint(e.point)),
+          ". Debris seems to have rained down.",
+        ]
+      : null,
+};
+
+function submapEventText(e: SubmapEvent): LogPart[] | null {
+  const text = submapEventTexts[e.eventKey]?.(e);
+  if (text) return text;
+  if (
+    (e.eventKey === "monsterHit" || e.eventKey === "monsterKilled") &&
+    e.monsterKind !== undefined &&
+    e.point
+  ) {
+    return [
+      "--- hit ",
+      pBold(getMonsterName(e.monsterKind)),
+      " at ",
+      pName(fmtPoint(e.point)),
+      e.eventKey === "monsterHit" ? ". It roared in pain." : ". It collapsed.",
+    ];
+  }
+  if (e.eventKey.startsWith("cmd_")) {
+    const command = pCmd(getCmdName(Number(e.eventKey.slice(4))));
+    return e.amount === undefined
+      ? [
+          pName(fmtIsland(e.island)),
+          " carried out ",
+          command,
+          " at ",
+          submapPlace(e),
+          ".",
+        ]
+      : [
+          pName(fmtIsland(e.island)),
+          " sent ",
+          pBold(fmtFood(e.amount)),
+          " of food to space (",
+          command,
+          ").",
+        ];
+  }
+  return null;
+}
+
 export const en = {
   code: "en",
   label: "English",
@@ -3001,6 +3156,8 @@ export const en = {
       ` (bases ${e.bases}, traps ${e.traps}).`,
     ],
     "qhako.oceanEvent": (e) => {
+      const text = submapEventText(e);
+      if (text) return text;
       const oceanLabels: Record<string, string> = {
         monsterCome: "an ocean monster appeared",
         monsterKilled: "defeated an ocean monster",
@@ -3013,28 +3170,14 @@ export const en = {
         monsterTrample: "ocean monster trampled a vessel/facility",
       };
       return [
-        pName(
-          `${fmtIsland(e.island)}${e.point ? ` ${fmtPoint(e.point)}` : ""}`,
-        ),
+        submapPlace(e),
+        ...(e.island === "海域" ? [] : [" (", pName(fmtIsland(e.island)), ")"]),
         `: ${oceanLabels[e.eventKey] ?? `Ocean event (${e.eventKey})`}.`,
       ];
     },
     "qhako.spaceEvent": (e) => {
-      if (
-        (e.eventKey === "monsterHit" || e.eventKey === "monsterKilled") &&
-        e.monsterKind !== undefined &&
-        e.point
-      ) {
-        return [
-          "--- hit ",
-          pBold(getMonsterName(e.monsterKind)),
-          " at ",
-          pName(fmtPoint(e.point)),
-          e.eventKey === "monsterHit"
-            ? ". It roared in pain."
-            : ". It collapsed.",
-        ];
-      }
+      const text = submapEventText(e);
+      if (text) return text;
       const missileResults: Record<string, string> = {
         missileDust: "turned to space dust",
         missileDestroyed: "was destroyed",
@@ -3073,14 +3216,10 @@ export const en = {
         spaceHugeMeteo:
           "Space warped near a Space Factory and a huge meteor appeared",
       };
-      const label = e.eventKey.startsWith("cmd_")
-        ? `executed ${getCmdName(Number(e.eventKey.slice(4)))}`
-        : (spaceLabels[e.eventKey] ?? `Space event (${e.eventKey})`);
       return [
-        pName(
-          `${fmtIsland(e.island)}${e.point ? ` ${fmtPoint(e.point)}` : ""}`,
-        ),
-        `: ${label}.`,
+        submapPlace(e),
+        ...(e.island === "宇宙" ? [] : [" (", pName(fmtIsland(e.island)), ")"]),
+        `: ${spaceLabels[e.eventKey] ?? `Space event (${e.eventKey})`}.`,
       ];
     },
     "qhako.monsterBattle": (e) => {

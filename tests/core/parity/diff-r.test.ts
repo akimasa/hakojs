@@ -32,7 +32,10 @@ import {
   spawnKInoraMultiHex,
 } from "../../../src/core/turn/qhakoMonsters";
 import { processQhakoShips } from "../../../src/core/turn/qhakoShips";
-import { executeSpaceCommand } from "../../../src/core/turn/submaps";
+import {
+  executeSpaceCommand,
+  wideDamageSpace,
+} from "../../../src/core/turn/submaps";
 import {
   en,
   formatLogText,
@@ -656,5 +659,72 @@ describe("[L8] 1発も撃てなかったとき", () => {
     ]);
     expect(textOf(logs[1].event)).toContain("何者かが");
     expect(textOf(logs[1].event)).toContain("0発の");
+  });
+});
+
+describe("[C8][L6] 宇宙と海域のログ", () => {
+  const spaceCmd = async (kind: number, land: Land, arg = 0) => {
+    const { hako, alpha } = await newHako();
+    alpha.prize = "512,0,0,";
+    alpha.money = 99999;
+    hako.spaceMap.grid[3][3] = land;
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    executeSpaceCommand(ctx, alpha, cmd(kind, { x: 3, y: 3, arg }), 100);
+    return logs;
+  };
+
+  it("puts the coordinates of a space command on the space map", async () => {
+    const [log] = await spaceCmd(coms.coms.spaceLaunch.id, {
+      kind: LandKind.Sea,
+      value: 0,
+    });
+    expect(textOf(log.event)).toBe(
+      "宇宙(3, 3)でAlpha島による宇宙ユニット建設が行われました。",
+    );
+  });
+
+  it("logs how much food was sent to space", async () => {
+    const [log] = await spaceCmd(
+      coms.coms.spaceFood.id,
+      { kind: LandKind.Sea, value: 0 },
+      2,
+    );
+    expect(textOf(log.event)).toBe(
+      "Alpha島が宇宙へ20000トンの宇宙食料打上げを行いました。",
+    );
+  });
+
+  it("names the terrain lost to wide damage", async () => {
+    const { hako } = await newHako();
+    hako.spaceMap.grid[3][3] = { kind: LandKind.SpaceFactory, value: 30 };
+    const { ctx, logs } = makeCtx(hako, () => 0);
+    wideDamageSpace(ctx, hako.spaceMap, 3, 3, 1, 1);
+    expect(logs.map((l) => textOf(l.event))).toEqual([
+      "宇宙(3, 3)の宇宙工場は一瞬にして虚無になりました。",
+    ]);
+  });
+
+  it("names the monster and the raided island on the ocean", async () => {
+    const event: LogEvent = {
+      v: 1,
+      kind: "qhako.oceanEvent",
+      eventKey: "monsterAttack",
+      island: "Beta",
+      point: [4, 5],
+      monsterKind: 9,
+    };
+    expect(textOf(event)).toBe(
+      "怪獣シーいのらが海域(4, 5)のBeta島へ特攻しました。",
+    );
+    // 値の無い古いログも、座標を島のものとして書かない
+    const old: LogEvent = {
+      v: 1,
+      kind: "qhako.spaceEvent",
+      eventKey: "rebellion",
+      island: "Alpha",
+      point: [1, 2],
+    };
+    expect(textOf(old)).toBe("宇宙(1, 2)（Alpha島）：宇宙施設が独立蜂起。");
+    expect(textOf(old, en)).toContain("Space (1, 2) (Alpha Island)");
   });
 });

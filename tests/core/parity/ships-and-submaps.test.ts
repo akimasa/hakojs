@@ -5226,7 +5226,7 @@ describe("w7_03 Task 1: space monster move and trample logs (hako-turn.cgi L42)"
     expect(moveJa).toContain("が移動しました。");
     expect(moveJa).not.toContain("宇宙島");
     expect(formatLogText(JSON.stringify(moveLog.event), en)).toContain(
-      "Space monster moved",
+      "moved to Space",
     );
 
     // 2) 施設踏み潰し (移動先が SpaceFactory)
@@ -5268,10 +5268,10 @@ describe("w7_03 Task 1: space monster move and trample logs (hako-turn.cgi L42)"
       expect(trampleLog.event.point).toEqual([dest.sx, dest.sy]);
     }
     expect(formatLogText(JSON.stringify(trampleLog.event), ja)).toContain(
-      "宇宙怪獣が施設を破壊",
+      "の宇宙工場が怪獣",
     );
     expect(formatLogText(JSON.stringify(trampleLog.event), en)).toContain(
-      "Space monster destroyed a facility",
+      "was destroyed without a trace by",
     );
   });
 });

@@ -830,6 +830,11 @@ export type LogEvent =
       eventKey: string;
       point?: Point;
       monsterKind?: number;
+      landKind?: number;
+      landValue?: number;
+      landOwner?: string;
+      comId?: number;
+      amount?: number;
     }
   | {
       v: 1;
@@ -841,6 +846,8 @@ export type LogEvent =
       landKind?: number;
       landValue?: number;
       landOwner?: string;
+      comId?: number;
+      amount?: number;
     }
   | {
       v: 1;

@@ -1099,6 +1099,144 @@ const qhakoEventTexts: Record<string, (e: QhakoEvent) => LogPart[] | null> = {
   ],
 };
 
+type SubmapEvent = Extract<
+  LogEvent,
+  { kind: "qhako.oceanEvent" | "qhako.spaceEvent" }
+>;
+
+const submapPlace = (e: SubmapEvent): LogPart =>
+  pName(
+    `${e.kind === "qhako.spaceEvent" ? "宇宙" : "海域"}${e.point ? fmtPoint(e.point) : ""}`,
+  );
+
+const submapCancel = (e: SubmapEvent, reason: string): LogPart[] | null =>
+  e.comId === undefined
+    ? null
+    : [
+        pName(fmtIsland(e.island)),
+        "で予定されていた",
+        pCmd(getCmdName(e.comId)),
+        `は、${reason}ため中止されました。`,
+      ];
+
+const submapLandIs = (e: SubmapEvent, ...text: LogPart[]): LogPart[] | null =>
+  e.landKind === undefined
+    ? null
+    : [
+        submapPlace(e),
+        "の",
+        pBold(getLandName(e.landKind, e.landValue ?? 0, e.landOwner)),
+        ...text,
+      ];
+
+const submapTrample = (e: SubmapEvent): LogPart[] | null =>
+  e.monsterKind === undefined
+    ? null
+    : submapLandIs(
+        e,
+        "が",
+        pBold(`怪獣${getMonsterName(e.monsterKind)}`),
+        "に跡形も無く破壊されました。",
+      );
+
+/** 宇宙・海域の出来事の文。必要な値が無い古いログでは null を返す */
+const submapEventTexts: Record<string, (e: SubmapEvent) => LogPart[] | null> = {
+  // Perl hako-turn.cgi:3555-3559 (logMiss)
+  noSpacePrize: (e) => submapCancel(e, "技術不足の"),
+  solarWindAbort: (e) => submapCancel(e, "宇宙風が激しく吹き荒れている"),
+  // Perl logSpaceEvent
+  solarWindEnd: (e) => [submapPlace(e), "で太陽風が収まりました。"],
+  // Perl logWideDamageSpace
+  wideDamageSpaceVoid: (e) =>
+    submapLandIs(e, "は一瞬にして", pBold("虚無"), "になりました。"),
+  wideDamageSpaceShatter: (e) =>
+    submapLandIs(e, "は一瞬にして", pBold("粉々"), "になりました。"),
+  // Perl logSpaceDisEvent
+  satelliteFall: (e) =>
+    submapLandIs(e, "が、燃料切れで地球に向け降下しました。"),
+  spaceHugeMeteo: (e) =>
+    submapLandIs(
+      e,
+      "付近で空間が歪んだと思うと突然巨大な隕石が出現しました！！",
+    ),
+  rebellion: (e) => submapLandIs(e, "が、一斉に蜂起され独立しました。"),
+  // Perl logMonsMoveSpace
+  spaceMonsterTrample: submapTrample,
+  monsterTrample: submapTrample,
+  // Perl logMonsMoveOcean
+  monsterAttack: (e) =>
+    e.monsterKind === undefined
+      ? null
+      : [
+          pBold(`怪獣${getMonsterName(e.monsterKind)}`),
+          "が",
+          submapPlace(e),
+          "の",
+          pBold(fmtIsland(e.island)),
+          "へ特攻しました。",
+        ],
+  // Perl logMsOPlayer
+  playerHit: (e) =>
+    e.point
+      ? [
+          "--- ",
+          pName(fmtPoint(e.point)),
+          "の",
+          pBold(`${getLandName(lands.OceanPlayer, 0)}(${fmtIsland(e.island)})`),
+          "付近に落下、破片が降り注いだ模様。",
+        ]
+      : null,
+};
+
+function submapEventText(e: SubmapEvent): LogPart[] | null {
+  const text = submapEventTexts[e.eventKey]?.(e);
+  if (text) return text;
+  if (
+    (e.eventKey === "monsterHit" || e.eventKey === "monsterKilled") &&
+    e.monsterKind !== undefined &&
+    e.point
+  ) {
+    // Perl hako-turn.cgi:7979-7991 (logMsMonSpace / logMsMonKillSpace)
+    const monster = pBold(`怪獣${getMonsterName(e.monsterKind)}`);
+    return [
+      "--- ",
+      pName(fmtPoint(e.point)),
+      "の",
+      monster,
+      "に命中、",
+      monster,
+      e.eventKey === "monsterHit"
+        ? "は苦しそうに咆哮しました。"
+        : "は力尽き、倒れました。",
+    ];
+  }
+  if (e.eventKey.startsWith("cmd_")) {
+    const command = pCmd(getCmdName(Number(e.eventKey.slice(4))));
+    return e.amount === undefined
+      ? // Perl logLandSucS
+        [
+          submapPlace(e),
+          "で",
+          pName(fmtIsland(e.island)),
+          "による",
+          command,
+          "が行われました。",
+        ]
+      : // Perl hako-turn.cgi:3573 (logAid)
+        [
+          pName(fmtIsland(e.island)),
+          "が",
+          pName("宇宙"),
+          "へ",
+          pBold(fmtFood(e.amount)),
+          "の",
+          command,
+          "を行いました。",
+        ];
+  }
+  return null;
+}
+
 export const ja = {
   code: "ja",
   label: "日本語",
@@ -3192,7 +3330,9 @@ export const ja = {
       `周辺を偵察（基地${e.bases} / 罠${e.traps}）。`,
     ],
     "qhako.oceanEvent": (e) => {
-      const areaName = e.island === "海域" ? "海域" : fmtIsland(e.island);
+      const text = submapEventText(e);
+      if (text) return text;
+      const areaName = "海域";
       if (e.eventKey === "monsterCome") {
         // Perl hako-turn.cgi:8266-8269 (logMonsComeOcean)
         const monsterLabel =
@@ -3233,12 +3373,17 @@ export const ja = {
         monsterTrample: "海域怪獣が艦船・施設を破壊",
       };
       return [
-        pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
+        submapPlace(e),
+        ...(e.island === areaName
+          ? []
+          : ["（", pName(fmtIsland(e.island)), "）"]),
         `：${oceanLabels[e.eventKey] ?? `海域イベント（${e.eventKey}）`}。`,
       ];
     },
     "qhako.spaceEvent": (e) => {
-      const areaName = e.island === "宇宙" ? "宇宙" : fmtIsland(e.island);
+      const text = submapEventText(e);
+      if (text) return text;
+      const areaName = "宇宙";
       if (e.eventKey === "spaceMonsterCome") {
         // Perl hako-turn.cgi:8260-8263 (logMonsComeSpace)
         const monsterLabel =
@@ -3251,7 +3396,12 @@ export const ja = {
           pBold(monsterLabel),
           "出現！！",
           ...(e.point ? [pName(fmtPoint(e.point)), "の"] : []),
-          pBold(getLandName(lands.SpaceCity, 100)),
+          pBold(
+            getLandName(
+              e.landKind ?? lands.SpaceCity,
+              e.landValue ?? (e.landKind === undefined ? 100 : 0),
+            ),
+          ),
           "が跡形も無く破壊されました。",
         ];
       }
@@ -3300,25 +3450,6 @@ export const ja = {
           "が移動しました。",
         ];
       }
-      if (
-        (e.eventKey === "monsterHit" || e.eventKey === "monsterKilled") &&
-        e.monsterKind !== undefined &&
-        e.point
-      ) {
-        // Perl hako-turn.cgi:7979-7991 (logMsMonSpace / logMsMonKillSpace)
-        const monster = pBold(`怪獣${getMonsterName(e.monsterKind)}`);
-        return [
-          "--- ",
-          pName(fmtPoint(e.point)),
-          "の",
-          monster,
-          "に命中、",
-          monster,
-          e.eventKey === "monsterHit"
-            ? "は苦しそうに咆哮しました。"
-            : "は力尽き、倒れました。",
-        ];
-      }
       const missileResults: Record<string, string> = {
         missileDust: "宇宙の塵になり",
         missileDestroyed: "破壊され",
@@ -3353,12 +3484,12 @@ export const ja = {
         satelliteFall: "人工衛星が墜落",
         spaceHugeMeteo: "宇宙工場付近で空間が歪み巨大な隕石が出現",
       };
-      const label = e.eventKey.startsWith("cmd_")
-        ? `${getCmdName(Number(e.eventKey.slice(4)))}を実行`
-        : (spaceLabels[e.eventKey] ?? `宇宙イベント（${e.eventKey}）`);
       return [
-        pName(`${areaName}${e.point ? fmtPoint(e.point) : ""}`),
-        `：${label}。`,
+        submapPlace(e),
+        ...(e.island === areaName
+          ? []
+          : ["（", pName(fmtIsland(e.island)), "）"]),
+        `：${spaceLabels[e.eventKey] ?? `宇宙イベント（${e.eventKey}）`}。`,
       ];
     },
     "qhako.monsterBattle": (e) => {
