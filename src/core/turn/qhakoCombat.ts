@@ -131,11 +131,11 @@ export function executeQhakoCombatCommand(
             v: 1,
             kind: "qhako.event",
             eventKey: "sss2Blocked",
-            island: targetIsl.name,
-            point: [x, y],
+            island: name,
+            landKind: kind,
           },
-          targetIsl.id,
           id,
+          targetIsl.id,
         );
         return 1;
       }

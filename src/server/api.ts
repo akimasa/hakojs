@@ -70,6 +70,7 @@ import {
   resolveBbsClientAddr,
   updateIslandComment,
 } from "../core/islandActions";
+import type { LogData } from "../core/Log";
 import {
   cutColumnEuc,
   encodepass,
@@ -115,6 +116,7 @@ import {
   syncOceanMap,
 } from "../core/turn/submaps";
 import { type ErrorCode, formatError } from "../i18n";
+import { sanitizeLogForApi } from "../i18n/publicLog";
 import type { GameRepository } from "./db/repository";
 
 const newIslandSchema = z.object({
@@ -1017,13 +1019,27 @@ function maskSubmapBbs(
   });
 }
 
+// 保存済みのログは書き換わらないので、変換結果はエントリ単位で使い回す
+const apiLogCache = new WeakMap<LogData, LogData>();
+
+function toApiLogs(entries: LogData[]): LogData[] {
+  return entries.map((entry) => {
+    let dto = apiLogCache.get(entry);
+    if (!dto) {
+      dto = { ...entry, log: sanitizeLogForApi(entry.log, entry.secret) };
+      apiLogCache.set(entry, dto);
+    }
+    return dto;
+  });
+}
+
 function getSubmapRecentLogs(
   hako: Hakojima,
   submap: "ocean" | "space",
 ): ReturnType<Hakojima["logData"]["getPublicLogs"]> {
   const minTurn = hako.islandTurn - settings.topLogTurn + 1;
   const publicLogs = hako.logData.getPublicLogs(minTurn);
-  return publicLogs.filter((entry) => {
+  const submapLogs = publicLogs.filter((entry) => {
     if (submap === "ocean") {
       return (
         entry.log.includes('"qhako.oceanEvent"') ||
@@ -1035,6 +1051,7 @@ function getSubmapRecentLogs(
       entry.log.includes('"qhako.spaceEvent"') || entry.log.includes("宇宙")
     );
   });
+  return toApiLogs(submapLogs);
 }
 
 interface SocketWithRemoteAddress {
@@ -1468,7 +1485,7 @@ export function createApiRoutes(
       })
       .get("/logs", (c) => {
         const minTurn = hako.islandTurn - settings.topLogTurn + 1;
-        return c.json(hako.logData.getPublicLogs(minTurn), 200);
+        return c.json(toApiLogs(hako.logData.getPublicLogs(minTurn)), 200);
       })
       .get("/history", (c) => {
         return c.json(hako.history, 200);
@@ -1722,7 +1739,7 @@ export function createApiRoutes(
           return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
         }
         const minTurn = hako.islandTurn - settings.logMax + 1;
-        const logs = hako.logData.getIslandLogs(id, false, minTurn);
+        const logs = toApiLogs(hako.logData.getIslandLogs(id, false, minTurn));
         return c.json({ island, turn: hako.islandTurn, logs }, 200);
       })
       .post(
@@ -1752,7 +1769,9 @@ export function createApiRoutes(
             return c.json(apiErr("ISLAND_NOT_FOUND"), 404);
           }
           const minTurn = hako.islandTurn - settings.logMax + 1;
-          const logs = hako.logData.getIslandLogs(id, false, minTurn);
+          const logs = toApiLogs(
+            hako.logData.getIslandLogs(id, false, minTurn),
+          );
           return c.json(
             {
               island,
@@ -1846,7 +1865,9 @@ export function createApiRoutes(
               }
             }
             const minTurn = hako.islandTurn - settings.logMax + 1;
-            const logs = hako.logData.getIslandLogs(id, true, minTurn);
+            const logs = toApiLogs(
+              hako.logData.getIslandLogs(id, true, minTurn),
+            );
             return c.json(
               {
                 island: toOwnerIsland(
@@ -3158,7 +3179,7 @@ export function createApiRoutes(
           const page = Math.min(Math.max(1, rawPage ?? 1), totalPages);
           const end = Math.max(0, total - (page - 1) * pageSize);
           const start = Math.max(0, end - pageSize);
-          const pagedLogs = filtered.slice(start, end);
+          const pagedLogs = toApiLogs(filtered.slice(start, end));
           return c.json(
             {
               logs: pagedLogs,

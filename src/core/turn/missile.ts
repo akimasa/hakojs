@@ -803,11 +803,11 @@ export function executeQhakoMissileUnified(
         v: 1,
         kind: "qhako.event",
         eventKey: "sss2Blocked",
-        island: tIsland.name,
-        point: [x, y],
+        island: name,
+        landKind: kind,
       },
-      tIsland.id,
       id,
+      tIsland.id,
     );
     return 1;
   }
@@ -1172,11 +1172,11 @@ export function executeQhakoMissileUnified(
               v: 1,
               kind: "qhako.event",
               eventKey: "sss2Blocked",
-              island: tIsland.name,
-              point: [x, y],
+              island: name,
+              landKind: kind,
             },
-            tIsland.id,
             id,
+            tIsland.id,
           );
           return 1;
         }

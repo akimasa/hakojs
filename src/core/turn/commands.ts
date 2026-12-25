@@ -481,7 +481,6 @@ export function executeSingleCommand(
             eventKey: "sss2Blocked",
             island: name,
             target: tIsland.name,
-            point,
             landKind: kind,
           },
           id,
