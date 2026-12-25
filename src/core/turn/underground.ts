@@ -2,6 +2,7 @@ import type { LandSuccessLabelKey } from "../../i18n/types";
 import coms from "../coms";
 import {
   inBounds,
+  landFailFields,
   replaceLandPreservingNation,
   restoreSeaBackingTerrain,
 } from "../hex";
@@ -139,8 +140,10 @@ export function executeUndergroundCommand(
         id: island.id,
         name: island.name,
         comId: kind,
-        landKind: cell.kind,
-        landValue: cell.value,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point: [x, y],
         turn: ctx.turn,
       });

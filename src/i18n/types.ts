@@ -87,6 +87,7 @@ export type LogEvent =
       point: Point;
       landKind: number;
       landValue: number;
+      landOwner?: string;
     }
   | {
       v: 1;

@@ -538,6 +538,15 @@ export function landLogFields(
   return { landKind, landValue, ...(landOwner ? { landOwner } : {}) };
 }
 
+/** 予定地に建てられないときのログに載せる地形。海底都市・海底農場は「海」にしない */
+export function landFailFields(
+  cell: Island.Land,
+  getIslandName: (islandId: number) => string | undefined,
+): ReturnType<typeof landLogFields> {
+  const { landKind, landValue } = resolveUnderseaLogLand(cell);
+  return landLogFields(landKind, landValue, getIslandName);
+}
+
 // 地形の呼び方
 export function landName(
   land: number,

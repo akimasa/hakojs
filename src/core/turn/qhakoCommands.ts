@@ -4,6 +4,7 @@ import {
   getSeaCheckType,
   inBounds,
   isUnderseaCityOrFarm,
+  landFailFields,
   replaceLandPreservingNation,
   seaAround,
   stepHex,
@@ -258,8 +259,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -330,8 +333,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -380,8 +385,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -496,8 +503,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -524,8 +533,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -564,8 +575,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -652,8 +665,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -754,8 +769,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -798,8 +815,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -826,8 +845,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -881,8 +902,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -987,8 +1010,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -1042,8 +1067,7 @@ export function executeQhakoCommand(
       id,
       name,
       comId: kind,
-      landKind,
-      landValue: lv,
+      ...landFailFields(island.lands[x][y], (oid) => ctx.getIsland(oid)?.name),
       point,
       turn,
     });
@@ -1073,8 +1097,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -1099,8 +1125,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -1131,8 +1159,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });
@@ -1188,8 +1218,10 @@ export function executeQhakoCommand(
           id,
           name,
           comId: kind,
-          landKind,
-          landValue: lv,
+          ...landFailFields(
+            island.lands[x][y],
+            (oid) => ctx.getIsland(oid)?.name,
+          ),
           point,
           turn,
         });
@@ -1264,8 +1296,10 @@ export function executeQhakoCommand(
         id,
         name,
         comId: kind,
-        landKind,
-        landValue: lv,
+        ...landFailFields(
+          island.lands[x][y],
+          (oid) => ctx.getIsland(oid)?.name,
+        ),
         point,
         turn,
       });

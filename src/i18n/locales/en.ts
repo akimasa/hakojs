@@ -1175,7 +1175,7 @@ export const en = {
       " was cancelled because ",
       pName(fmtPoint(e.point)),
       " was ",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       ".",
     ],
     "command.cancel.noLandAround": (e) => [

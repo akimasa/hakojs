@@ -200,15 +200,16 @@ export default class Log {
     comId: number;
     landKind: number;
     landValue: number;
+    landOwner?: string;
     point: Point;
     turn: number;
   }): void {
-    let landKind = obj.landKind;
-    let landValue = obj.landValue;
+    let { landKind, landValue, landOwner } = obj;
     if (isQhakoRuleset()) {
       if (landKind === lands.GhostShip) {
         landKind = lands.Sea;
         landValue = 0;
+        landOwner = undefined;
       } else if (
         landKind === lands.Monster &&
         Math.floor(landValue / 100) === 26
@@ -226,6 +227,7 @@ export default class Log {
         point: obj.point,
         landKind,
         landValue,
+        ...(landOwner ? { landOwner } : {}),
       },
       obj.turn,
       obj.id,

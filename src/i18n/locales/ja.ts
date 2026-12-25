@@ -1191,7 +1191,7 @@ export const ja = {
       "は、予定地の",
       pName(fmtPoint(e.point)),
       "が",
-      pBold(getLandName(e.landKind, e.landValue)),
+      pBold(getLandName(e.landKind, e.landValue, e.landOwner)),
       "だったため中止されました。",
     ],
     "command.cancel.noLandAround": (e) => [

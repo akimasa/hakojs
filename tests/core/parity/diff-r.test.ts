@@ -7,7 +7,7 @@ import {
   encodeShipValue,
   stepHex,
 } from "../../../src/core/hex";
-import type { Command } from "../../../src/core/Island";
+import type { Command, Land } from "../../../src/core/Island";
 import { lands as LandKind } from "../../../src/core/lands";
 import settings, {
   applyRuleset,
@@ -501,5 +501,38 @@ describe("[C8] 怪獣", () => {
       monsterKind: 1,
     };
     expect(textOf(event)).toContain("小型漁船(Beta島所属)");
+  });
+});
+
+describe("[L4][C8] 予定地に建てられないとき", () => {
+  const failText = async (land: Land, kind = coms.coms.farm.id) => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[5][5] = land;
+    hako.logData.beginTurn();
+    runCommand(hako, cmd(kind), alpha.id, () => 0);
+    hako.logData.flushTurn();
+    return hako.logData.getLog().map((l) => formatLogText(l.log, ja));
+  };
+
+  it("names undersea cities and farms instead of the sea", async () => {
+    const city: Land = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 50,
+    };
+    const farm: Land = { ...city, kind2: LandKind.Farm, value2: 20 };
+    expect((await failText(city)).join()).toContain("が海底都市だったため");
+    expect((await failText(farm)).join()).toContain("が海底農場だったため");
+  });
+
+  it("names the owner of a ship but keeps the ghost ship disguised", async () => {
+    const value = encodeShipValue(1, 1, 2);
+    expect(
+      (await failText({ kind: LandKind.FishSShip, value })).join(),
+    ).toContain("が小型漁船(Beta島所属)だったため");
+    expect(
+      (await failText({ kind: LandKind.GhostShip, value })).join(),
+    ).toContain("が海だったため");
   });
 });
