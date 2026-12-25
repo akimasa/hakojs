@@ -1905,10 +1905,7 @@ export function executeQhakoMissileUnified(
           if (bounty > 0) {
             const isBfTarget = Boolean(tIsland.isBattleField) || target > 90;
             const receiver = isBfTarget ? island : tIsland;
-            receiver.money = Math.min(
-              settings.maxMoney,
-              receiver.money + bounty,
-            );
+            receiver.money += bounty;
             ctx.addPrizeMoney?.(receiver.id, bounty);
             ctx.logEvent(
               {
@@ -2103,8 +2100,8 @@ export function executeQhakoMissileUnified(
             }
           } else if (tL === Island.lands.TreasureS) {
             // 宝船: 攻撃側・防御側双方に +5000 (Perl hako-turn.cgi:2903-2911: カテゴリ "宝船")
-            island.money = Math.min(settings.maxMoney, island.money + 5000);
-            tIsland.money = Math.min(settings.maxMoney, tIsland.money + 5000);
+            island.money += 5000;
+            tIsland.money += 5000;
             ctx.addPrizeMoney?.(id, 5000, "treasureShip");
             ctx.addPrizeMoney?.(target, 5000, "treasureShip");
           } else if (tL === Island.lands.BalloonS) {
@@ -2147,10 +2144,7 @@ export function executeQhakoMissileUnified(
               const p = ctx.random(100);
               if (p < 20) {
                 const bonus = ctx.random(10000);
-                tIsland.money = Math.min(
-                  settings.maxMoney,
-                  tIsland.money + bonus,
-                );
+                tIsland.money += bonus;
                 ctx.addPrizeMoney?.(id, bonus, "balloon");
                 ctx.logEvent(
                   {
@@ -2165,7 +2159,7 @@ export function executeQhakoMissileUnified(
                   target,
                 );
               } else if (p < 30) {
-                tIsland.food = Math.min(settings.maxFood, tIsland.food + 10000);
+                tIsland.food += 10000;
                 ctx.logEvent(
                   {
                     v: 1,
@@ -2480,7 +2474,7 @@ export function executeQhakoMissileUnified(
           findTrumpPair(tLand, tNumber, tx, ty)
         ) {
           if (tNumber < 6) {
-            island.money = Math.min(settings.maxMoney, island.money + 10000);
+            island.money += 10000;
             ctx.addPrizeMoney?.(id, 10000, "trump");
             ctx.logEvent(
               {
@@ -2494,7 +2488,7 @@ export function executeQhakoMissileUnified(
               target,
             );
           } else if (tNumber < 10) {
-            island.money = Math.min(settings.maxMoney, island.money + 5000);
+            island.money += 5000;
             ctx.addPrizeMoney?.(id, 5000, "trump");
             (island as Island.Island & { event2?: number }).event2 = 1;
             ctx.logEvent(
@@ -2509,7 +2503,7 @@ export function executeQhakoMissileUnified(
               target,
             );
           } else if (tNumber < 13) {
-            island.money = Math.min(settings.maxMoney, island.money + 4000);
+            island.money += 4000;
             ctx.addPrizeMoney?.(id, 4000, "trump");
             island.presents[4] = (island.presents[4] ?? 0) + 1;
             island.presents[5] = (island.presents[5] ?? 0) + 1;
@@ -2586,7 +2580,7 @@ export function executeQhakoMissileUnified(
       if (!isStealth && tL === Island.lands.Bank) {
         // Perl L3112-3116: 銀行破壊時は攻撃側へ tLv * 500 加算（防御側資金は減らない）
         const bankReward = tLv * 500;
-        island.money = Math.min(settings.maxMoney, island.money + bankReward);
+        island.money += bankReward;
         if (bankReward > 0) {
           ctx.logEvent(
             {

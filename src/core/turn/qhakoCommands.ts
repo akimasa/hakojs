@@ -608,7 +608,7 @@ export function executeQhakoCommand(
           parsedPrize.flags |= 1 << 9;
           island.prize = formatPrize(parsedPrize);
         }
-        island.money = Math.min(settings.maxMoney, island.money + reward);
+        island.money += reward;
         ctx.addPrizeMoney?.(id, reward);
         ctx.logEvent(
           {
@@ -1167,10 +1167,7 @@ export function executeQhakoCommand(
     if (resOp.action === "sell") {
       // Perl hako-turn.cgi:3396-3416: 在庫 0 でも amount=0 で売却ログを出力
       island[resOp.resource] -= amount;
-      island.money = Math.min(
-        settings.maxMoney,
-        island.money + amount * resOp.rate,
-      );
+      island.money += amount * resOp.rate;
       ctx.logEvent(
         {
           v: 1,
@@ -1218,24 +1215,20 @@ export function executeQhakoCommand(
       {
         resource: "ore" | "oil" | "weapon";
         unitCost: number;
-        maxCap: number;
       }
     >
   > = {
     [Commands.buyOre.id]: {
       resource: "ore",
       unitCost: 2,
-      maxCap: settings.maxOre,
     },
     [Commands.buyOil.id]: {
       resource: "oil",
       unitCost: 5,
-      maxCap: settings.maxOil,
     },
     [Commands.buyWeapon.id]: {
       resource: "weapon",
       unitCost: 24,
-      maxCap: settings.maxWeapon,
     },
   };
   const buyOp = buyOps[kind];
@@ -1258,10 +1251,8 @@ export function executeQhakoCommand(
       return 0;
     }
     island.money -= totalCost;
-    island[buyOp.resource] = Math.min(
-      buyOp.maxCap,
-      island[buyOp.resource] + units,
-    );
+    // Perl hako-turn.cgi:3417-3444: 上限を超えた分はターン末の capAndConvertResources で換金する
+    island[buyOp.resource] += units;
     ctx.logEvent(
       {
         v: 1,
@@ -1284,7 +1275,7 @@ export function executeQhakoCommand(
     }
     const payment = Math.min(5000, Math.floor(island.money / 2));
     island.money = Math.max(0, island.money - payment);
-    tIsland.money = Math.min(settings.maxMoney, tIsland.money + payment);
+    tIsland.money += payment;
     tIsland.rankPoint += 30;
     for (let sx = 0; sx < settings.islandSize; sx++) {
       for (let sy = 0; sy < settings.islandSize; sy++) {

@@ -1467,7 +1467,7 @@ export function processEachHex(
       } else if (landKind === Island.lands.Seisei) {
         // 精製場収入・枯渇判定 (Perl hako-turn.cgi:5370-5383)
         const value = lv * 100;
-        island.money = Math.min(settings.maxMoney, island.money + value);
+        island.money += value;
         ctx.addPrizeMoney?.(id, value, "onsen");
         ctx.logEvent(
           {

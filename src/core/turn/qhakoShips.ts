@@ -977,7 +977,7 @@ export function executeShipCommand(
     const soldKind = cell.kind;
     const sellPrice = getShipMeta(soldKind)?.sellPrice ?? 500;
     restoreUnderTerrain(island.lands, x, y);
-    island.money = Math.min(settings.maxMoney, island.money + sellPrice);
+    island.money += sellPrice;
     ctx.logEvent(
       {
         v: 1,
@@ -1418,14 +1418,8 @@ function runShipActionStep(
           const ownerIsl = ctx.getIsland(ownerId);
           if (ownerIsl) {
             const mult = isUnderseaFarm ? 80 : 20;
-            ownerIsl.money = Math.min(
-              settings.maxMoney,
-              ownerIsl.money + plunderLv * mult,
-            );
-            ownerIsl.food = Math.min(
-              settings.maxFood,
-              ownerIsl.food + plunderLv * mult,
-            );
+            ownerIsl.money += plunderLv * mult;
+            ownerIsl.food += plunderLv * mult;
           }
         }
         const plunderLandKind =

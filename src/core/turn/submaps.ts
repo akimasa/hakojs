@@ -828,7 +828,7 @@ export function executeOceanCommand(
           const baseValue = settings.monsterValue[mKind] ?? 0;
           if (baseValue > 0) {
             const bounty = baseValue * 2;
-            island.money = Math.min(settings.maxMoney, island.money + bounty);
+            island.money += bounty;
             ctx.addPrizeMoney?.(island.id, bounty);
             ctx.logEvent(
               {
@@ -1458,7 +1458,7 @@ export function executeSpaceCommand(
             // Perl hako-turn.cgi:3790-3794: 討伐賞金付与・logMsMonMoney出力
             const bounty = settings.monsterValue[spec.kind] ?? 0;
             if (bounty > 0) {
-              island.money = Math.min(settings.maxMoney, island.money + bounty);
+              island.money += bounty;
               ctx.addPrizeMoney?.(island.id, bounty);
               ctx.logEvent(
                 {
@@ -1664,7 +1664,7 @@ export function executeSpaceCommand(
 
   // 輸送・衛星制御（非建設コマンド）
   if (kind === Commands.spaceTransport.id) {
-    island.money = Math.min(settings.maxMoney, island.money - cost + 300);
+    island.money += 300 - cost;
     ctx.logEvent(
       {
         v: 1,
@@ -1710,7 +1710,7 @@ export function executeSpaceCommand(
       (island.satellites[1] ?? 0) > 0 &&
       curEn >= 10
     ) {
-      island.money = Math.min(settings.maxMoney, island.money + 100);
+      island.money += 100;
       if (satCell) satCell.value2 = curEn - 10;
     } else if (
       satType === 3 &&
@@ -2346,10 +2346,7 @@ export function spaceHex(
       const avail = ownerExt.spop2 ?? 0;
       const used = Math.min(avail, cell.value);
       if (used > 0) {
-        owner.money = Math.min(
-          settings.maxMoney,
-          owner.money + used * SPACE_INCOME,
-        );
+        owner.money += used * SPACE_INCOME;
         ownerExt.spop2 = avail - used;
       }
     }

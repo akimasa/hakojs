@@ -1131,7 +1131,8 @@ export function evaluateDepartmentPrizes(
       bestIsland.rankPoint += 50;
       if (survival && prizeIdx !== 12) {
         // Perl hako-turn.cgi:192-307: サバイバルモード時は宇宙王(prizeIdx=12, spaceEstimate L9115-9120)を除く13部門賞で +2000億
-        bestIsland.money = Math.min(settings.maxMoney, bestIsland.money + 2000);
+        // doIslandProcess2 の後なので上限で切らず、超過分は次のターンへ持ち越す
+        bestIsland.money += 2000;
       }
       ctx.logEvent(
         {

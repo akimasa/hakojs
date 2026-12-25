@@ -753,7 +753,7 @@ export function executePetMonsterCommand(
       island.id,
     );
     const price = (pet.wins + 1) * 1000;
-    island.money = Math.min(settings.maxMoney, island.money + price);
+    island.money += price;
     island.petMonster = null;
     return 0;
   }
