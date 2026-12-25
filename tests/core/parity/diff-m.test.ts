@@ -8,6 +8,11 @@ import settings, {
   resetSettingsToDefaults,
   type Settings,
 } from "../../../src/core/settings";
+import { ja } from "../../../src/i18n/locales/ja";
+import {
+  buildPlayerRuleRows,
+  type RulesPayload,
+} from "../../../src/web/pages/RulesPage";
 
 afterEach(() => {
   resetSettingsToDefaults();
@@ -54,5 +59,30 @@ describe("[I2] qhako の既定値 (Perl hako-init.cgi / init-game.cgi)", () => {
     applyRuleset("qhako");
     expect(settings.flexTime).toEqual([]);
     expect(settings.flexTime).not.toBe(QHAKO_CONFIG_DEFAULTS.flexTime);
+  });
+});
+
+describe("[I13] flexTime のルール画面表示 (Perl hako-top.cgi:49-52)", () => {
+  function flexRow(flexTime: Settings["flexTime"]): string | number {
+    const rows = buildPlayerRuleRows(
+      { flexTime, disasters: {} } as unknown as RulesPayload,
+      true,
+      ja.ui.rulesPage.labels,
+    );
+    return Object.fromEntries(rows)[ja.ui.rulesPage.labels.flexTime];
+  }
+
+  it("数値の並びを時間単位でターン順に出す", () => {
+    expect(flexRow([6, 0, 4.5])).toBe("6h, 0h, 4.5h");
+    expect(flexRow([])).toBe("OFF");
+  });
+
+  it("時間帯付きの指定は、実際に使われる間隔だけを出す", () => {
+    expect(
+      flexRow([
+        { startHour: 0, endHour: 12, unitTime: 7200 },
+        { startHour: 12, endHour: 24, unitTime: 14400 },
+      ]),
+    ).toBe("2h, 4h");
   });
 });

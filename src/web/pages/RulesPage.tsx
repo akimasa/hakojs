@@ -47,7 +47,7 @@ export interface RulesPayload {
   gameMode: string;
   unitTime: number;
   effectiveUnitTime: number;
-  flexTime?: FlexTimeSlotPayload[];
+  flexTime?: Array<number | FlexTimeSlotPayload>;
   lastTurn: number;
   repeatTurn: number;
   maxIsland: number;
@@ -562,6 +562,20 @@ export interface RulesPageLabels {
   disableBuyCommand: string;
 }
 
+/**
+ * ターン順に使われる更新間隔を並べる (Perl hako-top.cgi:49-52)。
+ * 時間帯付きの指定でも startHour / endHour は使われないため、間隔だけを出す。
+ */
+function formatFlexTime(
+  flexTime: NonNullable<RulesPayload["flexTime"]>,
+): string {
+  return flexTime
+    .map((entry) =>
+      typeof entry === "number" ? `${entry}h` : `${entry.unitTime / 3600}h`,
+    )
+    .join(", ");
+}
+
 export function buildPlayerRuleRows(
   rules: RulesPayload,
   isJa: boolean,
@@ -588,9 +602,7 @@ export function buildPlayerRuleRows(
     (rules.survFlg ?? (rules.gameMode === "survival" ? 1 : 0)) ? "ON" : "OFF";
   const flexStr =
     rules.flexTime && rules.flexTime.length > 0
-      ? rules.flexTime
-          .map((s) => `${s.startHour}-${s.endHour}h: ${s.unitTime}s`)
-          .join(", ")
+      ? formatFlexTime(rules.flexTime)
       : "OFF";
   const bigcityFoodStr = rules.bigcityFood
     ? labels.bigcityFoodNormal

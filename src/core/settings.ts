@@ -28,7 +28,11 @@ export interface Settings {
 
   // ゲームの進行やファイルなど
   unitTime: number; // 1ターンが何秒か
-  flexTime: FlexTimeSlot[]; // 時間帯別更新間隔
+  /**
+   * ターン順の更新間隔。数値は時間単位 (Perl @HflexTime)、オブジェクトは unitTime(秒) だけを使う。
+   * 「現在のターン % 個数」番目が次の更新までの間隔になる
+   */
+  flexTime: Array<number | FlexTimeSlot>;
   lastTurn: number; // 終了ターン上限 (0で無制限)
   repeatTurn: number; // 1回の更新で進めるターン数
   gameMode: GameMode; // ゲームモード
