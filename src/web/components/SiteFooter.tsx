@@ -26,12 +26,12 @@ const IMAGE_CREDITS = [
   ["P L U S +", "http://color.2.pro.tok2.com/"],
 ] as const;
 
-/** 改造元・配布元 (Perl hako-main.cgi:2526-2531) */
+/** 参考元・画像配布元 (Perl hako-main.cgi:2526-2531) */
 function QhakoCredits({ isJa }: { isJa: boolean }) {
   return (
     <>
       <div>
-        {isJa ? "改造元：究想の箱庭開発" : "Based on: 究想の箱庭開発"}(
+        {isJa ? "参考元：究想の箱庭開発" : "Reference: 究想の箱庭開発"}(
         <a href="http://www8.plala.or.jp/nayupon/">
           http://www8.plala.or.jp/nayupon/
         </a>
@@ -56,7 +56,7 @@ function QhakoCredits({ isJa }: { isJa: boolean }) {
 
 /**
  * ページ下部の管理者名・連絡先と CPU 時間 (Perl hako-main.cgi:2520-2551)。無い項目は出さない。
- * qhako では版の番号と、改造元・画像の配布元も出す。
+ * qhako では hakojs が参考にした元の版の番号と、参考元・画像の配布元も出す。
  */
 export function SiteFooterView({
   info,
@@ -81,7 +81,11 @@ export function SiteFooterView({
       {(hasAdmin || isQhako) && (
         <div id="LinkFoot">
           {isQhako && (
-            <div>究想の箱庭「みんなで歩む箱庭進化論」{QHAKO_VERSION}</div>
+            <div>
+              {isJa
+                ? `hakojs（参考：究想の箱庭「みんなで歩む箱庭進化論」${QHAKO_VERSION}）`
+                : `hakojs (inspired by 究想の箱庭「みんなで歩む箱庭進化論」${QHAKO_VERSION})`}
+            </div>
           )}
           {hasAdmin && (
             <div>

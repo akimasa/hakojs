@@ -278,7 +278,7 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
     expect(hrefs({ ruleset: "classic" })).toEqual([]);
   });
 
-  it("[Y5] ページ下部に版の番号と、改造元・画像の配布元を出す", async () => {
+  it("[Y5] ページ下部に hakojs と参考元の版・参考元・画像の配布元を出す", async () => {
     const render = (ruleset: string) =>
       renderToStaticMarkup(
         createElement(SiteFooterView, {
@@ -288,7 +288,11 @@ describe("qhako 差分 W: 近況・一覧・リンク", () => {
         }),
       );
     const html = render("qhako");
-    expect(html).toContain("究想の箱庭「みんなで歩む箱庭進化論」version5.54e");
+    expect(html).toContain(
+      "hakojs（参考：究想の箱庭「みんなで歩む箱庭進化論」version5.54e）",
+    );
+    expect(html).toContain("参考元：究想の箱庭開発");
+    expect(html).not.toContain("改造元：");
     expect([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "http://www8.plala.or.jp/nayupon/",
       "http://t.pos.to/hako/",
