@@ -455,6 +455,28 @@ export function processHexOnsenSubsidence(
 }
 
 /**
+ * 海風船の下に残す地形。Perl (hako-turn.cgi:5659-5661) は裏地形に触れないので、
+ * 同じターンに沈んだ船の下に施設があれば、それを引き継ぐ。
+ */
+function getBalloonUnderTerrain(
+  cell: Island.Land,
+): Required<Pick<Island.Land, "kind2" | "value2">> {
+  const kind2 = cell.kind2 ?? Island.lands.Sea;
+  const value2 = cell.value2 ?? 0;
+  if (kind2 === Island.lands.Sea && value2 === 0) {
+    return { kind2: cell.kind, value2: cell.value };
+  }
+  // 船のマスでは、海底都市・海底農場を Town / Farm の形で持つ
+  if (kind2 === Island.lands.Oil && value2 >= 10) {
+    return {
+      kind2: value2 >= 35 ? Island.lands.Town : Island.lands.Farm,
+      value2,
+    };
+  }
+  return { kind2, value2 };
+}
+
+/**
  * Perl hako-turn.cgi:5636-5663 準拠: 単ヘクス海底過剰シーいのら・埋立いのら・海風船自然出現。
  */
 export function processHexSeaInoraAndBalloon(
@@ -517,10 +539,9 @@ export function processHexSeaInoraAndBalloon(
     if (r === 0 && !(isSurvivalMode(ctx.hako) && settings.disMonster === 0)) {
       const bhp = settings.monsterBHP[16] ?? 3;
       const dhp = settings.monsterDHP[16] ?? 2;
-      setLandKindValuePreservingNation(
-        lands,
-        px,
-        py,
+      // Perl は裏地形に触れない。沈んだ船の下の施設は、その場で倒されればターン末に戻る
+      lands[px][py] = replaceLandPreservingNation(
+        latest,
         Island.lands.Monster,
         encodeMonsterValue(16, bhp + (dhp > 0 ? ctx.random(dhp) : 0)),
       );
@@ -543,8 +564,7 @@ export function processHexSeaInoraAndBalloon(
       lands[px][py] = {
         kind: Island.lands.BalloonS,
         value: encodeShipValue(1, ctx.random(6) + 1, 0),
-        kind2: latest.kind,
-        value2: latest.value,
+        ...getBalloonUnderTerrain(latest),
         ...(latest.nation !== undefined ? { nation: latest.nation } : {}),
       };
       if (markSpawnInGrowth) {

@@ -22,6 +22,8 @@ import {
 } from "../../../src/core/turn/context";
 import { turnMain } from "../../../src/core/turn/engine";
 import { processEachHex } from "../../../src/core/turn/growth";
+import { processHexSeaInoraAndBalloon } from "../../../src/core/turn/qhakoEvents";
+import { restoreUnderTerrain } from "../../../src/core/turn/qhakoShips";
 import {
   makeEmptyLands,
   mustCreateIsland,
@@ -151,6 +153,45 @@ describe("[C5] 成長・船・怪獣を同じ1周の中でマスに来た順に�
     expect(island.lands[to.x][to.y].kind).toBe(LandKind.FishSShip);
     expect(island.lands[8][8].kind).toBe(LandKind.BalloonS);
   });
+
+  it.each([
+    [LandKind.Oil, 0, { kind: LandKind.Oil, value: 0 }],
+    [
+      LandKind.Oil,
+      50,
+      { kind: LandKind.Sea, value: 0, kind2: LandKind.Town, value2: 50 },
+    ],
+  ])(
+    "沈んだ船の下の施設 (%i, %i) は、同じターンに海風船や埋め立ていのらが出ても残る (Perl 5650-5662)",
+    async (kind2, value2, restored) => {
+      const { hako, islands } = await setup("Under");
+      const [island] = islands;
+      island.pop = settings.disMonsBorder1;
+      const ctx = {
+        turn: hako.islandTurn,
+        hako,
+        islandMemo: { [island.id]: createIslandMemo() },
+        random: () => 1,
+        logEvent: () => {},
+      } as unknown as TurnContext;
+      const sunk: Land = { kind: LandKind.Sea, value: 0, kind2, value2 };
+
+      island.lands[5][5] = { ...sunk };
+      processHexSeaInoraAndBalloon(ctx, island, 5, 5, 0);
+      expect(island.lands[5][5].kind).toBe(LandKind.BalloonS);
+      restoreUnderTerrain(island.lands, 5, 5);
+      expect(island.lands[5][5]).toEqual(restored);
+
+      island.lands[5][5] = { ...sunk };
+      ctx.random = () => 0;
+      processHexSeaInoraAndBalloon(ctx, island, 5, 5, 0);
+      expect(island.lands[5][5]).toMatchObject({
+        kind: LandKind.Monster,
+        kind2,
+        value2,
+      });
+    },
+  );
 
   it("維持費不足で壊れたマスにも、同じターンの汚染が広がる", async () => {
     const { hako, islands } = await setup("NoMoney");
