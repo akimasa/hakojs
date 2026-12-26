@@ -10,6 +10,7 @@ import {
   inBounds,
   isSeaKind,
   isUnderseaCityOrFarm,
+  landFailFields,
   landLogFields,
   monsterSpec,
   replaceLandPreservingNation,
@@ -67,8 +68,10 @@ function applyMeteoImpact(
   const id = targetIsland.id;
   const name = targetIsland.name;
   const lands = targetIsland.lands;
-  const landKind = lands[x][y].kind;
-  const lv = lands[x][y].value;
+  // Perl では海底都市・海底農場は海底油田と同じ地形種で、海とは別に扱う (hako-turn.cgi:6400-6425)
+  const { landKind, landValue: lv } = qhakoMode
+    ? resolveUnderseaLogLand(lands[x][y])
+    : { landKind: lands[x][y].kind, landValue: lands[x][y].value };
   const point: [number, number] = [x, y];
   const logLand = landLogFields(
     landKind,
@@ -1259,11 +1262,7 @@ export function processIslandDisastersAndPrizes(
             eventKey: "meteoIntercepted",
             island: name,
             point: [x, y],
-            ...landLogFields(
-              lands[x][y].kind,
-              lands[x][y].value,
-              (oid) => ctx.getIsland(oid)?.name,
-            ),
+            ...landFailFields(lands[x][y], (oid) => ctx.getIsland(oid)?.name),
             detail: "huge",
           },
           id,

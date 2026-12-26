@@ -22,6 +22,7 @@ import {
   createIslandMemo,
   type TurnContext,
 } from "../../../src/core/turn/context";
+import { processIslandDisastersAndPrizes } from "../../../src/core/turn/disasters";
 import {
   maintainMegaAndHugeFacilities,
   tryMergeGiantPairAtHex,
@@ -222,6 +223,37 @@ describe("[C8] 災害と成長", () => {
     );
   });
 
+  // 海底都市・海底農場は「海」ではなく、独立した地形として書く (Perl hako-turn.cgi:6341, 6385, 6425)
+  it.each([
+    ["隕石の迎撃", 7, true, "meteoIntercepted"],
+    ["巨大隕石の迎撃", 6, true, "meteoIntercepted"],
+    ["隕石の落下", 7, false, "disaster.meteoLand"],
+  ] as const)("names the undersea city: %s", async (_, kind, defended, key) => {
+    const { hako, alpha } = await newHako();
+    alpha.lands[5][5] = {
+      kind: LandKind.Sea,
+      value: 0,
+      kind2: LandKind.Town,
+      value2: 50,
+    };
+    if (defended) alpha.lands[5][6] = { kind: LandKind.Defence, value: 2 };
+    const { ctx, logs } = makeCtx(hako, (n) =>
+      n === settings.islandSize ? 5 : n - 1,
+    );
+    processIslandDisastersAndPrizes(ctx, alpha, ...orderedPoints(), {
+      kind,
+      x: 5,
+      y: 5,
+    });
+    const texts = logs
+      .filter(({ event }) =>
+        [event.kind, "eventKey" in event && event.eventKey].includes(key),
+      )
+      .map(({ event }) => textOf(event));
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("海底都市に");
+  });
+
   it("logs the bank bailout as Perl does, without the scale", async () => {
     const { hako, alpha } = await newHako();
     alpha.lands[4][7] = { kind: LandKind.Bank, value: 60 };
@@ -278,7 +310,7 @@ describe("[C8] 災害と成長", () => {
 describe("[C8] ミサイル", () => {
   const fire = async (
     kind: number,
-    land: { kind: number; value: number },
+    land: Land,
     random: (n: number) => number = () => 0,
   ) => {
     const { hako, alpha, beta } = await newHako();
@@ -419,7 +451,7 @@ describe("[C8] 工作員・コロニー・地下・ダミー命令", () => {
 describe("[C8] 怪獣", () => {
   const step = async (
     monster: [number, number],
-    land: { kind: number; value: number },
+    land: Land,
     random: (n: number) => number,
     turn = 11,
   ) => {
@@ -457,6 +489,17 @@ describe("[C8] 怪獣", () => {
     expect(textsOf(logs, "monsterMoneyDrop")).toEqual([
       `${at}の農場が怪獣${ja.monsters[24]}に踏み荒らされましたが、2000億円を落としました。`,
     ]);
+  });
+
+  it("names the undersea farm trampled by a sea monster", async () => {
+    const { logs, at } = await step(
+      [9, 3],
+      { kind: LandKind.Sea, value: 0, kind2: LandKind.Farm, value2: 20 },
+      () => 0,
+    );
+    expect(logs.map(({ event }) => textOf(event)).join()).toContain(
+      `${at}の海底農場が`,
+    );
   });
 
   it("hides only the coordinates of the camouflaged monster", async () => {

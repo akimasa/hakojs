@@ -9,7 +9,7 @@ import {
   inBounds,
   isRestoredCell,
   isSeaKind,
-  landLogFields,
+  landFailFields,
   monsterSpec,
   replaceLandPreservingNation,
   SEA_CHECK_TABLE,
@@ -365,9 +365,8 @@ function moveMonsterStep(
 
   const destKind = lands[sx][sy].kind;
   const destLv = lands[sx][sy].value;
-  const destLand = landLogFields(
-    destKind,
-    destLv,
+  const destLand = landFailFields(
+    lands[sx][sy],
     (oid) => ctx.getIsland(oid)?.name,
   );
   let curKind = mKind;
